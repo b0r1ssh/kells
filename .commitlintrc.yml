@@ -1,0 +1,4 @@
+# Commit message rules, checked in CI by .github/workflows/semantic-commits.yml.
+# See https://commitlint.js.org/reference/rules.html to change them.
+extends:
+  - "@commitlint/config-conventional"
