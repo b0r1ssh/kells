@@ -86,6 +86,9 @@ type Rect struct {
 type Workbook struct {
 	Meta   Meta
 	Sheets []*Sheet
+	// Date1904 counts dates from 1904, as Excel for the Mac did, rather
+	// than from 1900.
+	Date1904 bool
 }
 
 // Meta holds the properties of a file, the ones office suites show in
