@@ -99,4 +99,56 @@ type ParagraphFormat struct {
 	SpaceAfter  Opt[int64]
 	LineSpacing Opt[LineSpacing]
 	RightToLeft Opt[bool]
+	// KeepWithNext keeps the paragraph on the page of the next one, and
+	// KeepTogether its lines on one page, as headings do.
+	KeepWithNext Opt[bool]
+	KeepTogether Opt[bool]
+}
+
+// Overlay returns f with what top sets in place of what f sets.
+func (f RunFormat) Overlay(top RunFormat) RunFormat {
+	str := func(base, over string) string {
+		if over != "" {
+			return over
+		}
+		return base
+	}
+	f.Font = str(f.Font, top.Font)
+	f.EastAsianFont = str(f.EastAsianFont, top.EastAsianFont)
+	f.ComplexFont = str(f.ComplexFont, top.ComplexFont)
+	f.Language = str(f.Language, top.Language)
+	f.Size = over(f.Size, top.Size)
+	f.Bold = over(f.Bold, top.Bold)
+	f.Italic = over(f.Italic, top.Italic)
+	f.Strike = over(f.Strike, top.Strike)
+	f.Caps = over(f.Caps, top.Caps)
+	f.SmallCaps = over(f.SmallCaps, top.SmallCaps)
+	f.Underline = over(f.Underline, top.Underline)
+	f.Color = over(f.Color, top.Color)
+	f.Highlight = over(f.Highlight, top.Highlight)
+	f.VertAlign = over(f.VertAlign, top.VertAlign)
+	f.LetterSpacing = over(f.LetterSpacing, top.LetterSpacing)
+	return f
+}
+
+// Overlay returns f with what top sets in place of what f sets.
+func (f ParagraphFormat) Overlay(top ParagraphFormat) ParagraphFormat {
+	f.Align = over(f.Align, top.Align)
+	f.IndentLeft = over(f.IndentLeft, top.IndentLeft)
+	f.IndentRight = over(f.IndentRight, top.IndentRight)
+	f.FirstLine = over(f.FirstLine, top.FirstLine)
+	f.SpaceBefore = over(f.SpaceBefore, top.SpaceBefore)
+	f.SpaceAfter = over(f.SpaceAfter, top.SpaceAfter)
+	f.LineSpacing = over(f.LineSpacing, top.LineSpacing)
+	f.RightToLeft = over(f.RightToLeft, top.RightToLeft)
+	f.KeepWithNext = over(f.KeepWithNext, top.KeepWithNext)
+	f.KeepTogether = over(f.KeepTogether, top.KeepTogether)
+	return f
+}
+
+func over[T comparable](base, top Opt[T]) Opt[T] {
+	if top.Set {
+		return top
+	}
+	return base
 }

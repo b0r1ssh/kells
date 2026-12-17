@@ -1,9 +1,11 @@
 package odf
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -16,54 +18,121 @@ const (
 )
 
 // Styles names the automatic styles of the paragraphs and runs of a
-// content.xml, one per distinct format, and the fonts they use.
+// content.xml, one per distinct format over a named style, and the fonts
+// they use.
 type Styles struct {
-	paragraphs map[model.ParagraphFormat]string
-	texts      map[model.RunFormat]string
-	pOrder     []model.ParagraphFormat
-	tOrder     []model.RunFormat
-	fonts      []string
-	font       map[string]bool
+	paragraphs map[paragraphKey]string
+	texts      map[textKey]string
+	pOrder     []paragraphKey
+	tOrder     []textKey
+	normal     string // the parent of the paragraphs without a style
+	fonts      Fonts
 }
 
-// NewStyles returns an empty Styles.
-func NewStyles() *Styles {
+// An automatic style sets a format over the named style it inherits from.
+type paragraphKey struct {
+	parent string
+	format model.ParagraphFormat
+}
+
+type textKey struct {
+	parent string
+	format model.RunFormat
+}
+
+// NewStyles returns an empty Styles. normal is the named style the
+// paragraphs without a style inherit from, "" in a presentation, which
+// has none.
+func NewStyles(normal string) *Styles {
 	return &Styles{
-		paragraphs: map[model.ParagraphFormat]string{},
-		texts:      map[model.RunFormat]string{},
-		font:       map[string]bool{},
+		paragraphs: map[paragraphKey]string{},
+		texts:      map[textKey]string{},
+		normal:     normal,
 	}
+}
+
+// StyleName returns the name ODF gives the named style called name: that
+// of LibreOffice, Standard, for Normal, and for the others name with each
+// character a name cannot hold written as _ and its code in hexadecimal
+// then _, as LibreOffice writes Heading_20_1.
+func StyleName(name string) string {
+	if name == model.NormalStyle {
+		return "Standard"
+	}
+	var b strings.Builder
+	for i, r := range name {
+		if unicode.IsLetter(r) || r == '_' || i > 0 && (unicode.IsDigit(r) || r == '-' || r == '.') {
+			if r == '_' {
+				b.WriteString("_5f_")
+				continue
+			}
+			b.WriteRune(r)
+			continue
+		}
+		fmt.Fprintf(&b, "_%x_", r)
+	}
+	return b.String()
+}
+
+func (s *Styles) parent(style string) string {
+	if style == "" {
+		return s.normal
+	}
+	return StyleName(style)
 }
 
 // Add names the formats of p and of its runs.
 func (s *Styles) Add(p *model.Paragraph) {
-	if f := p.Format; f != (model.ParagraphFormat{}) && s.paragraphs[f] == "" {
-		s.paragraphs[f] = "P" + strconv.Itoa(len(s.pOrder)+1)
-		s.pOrder = append(s.pOrder, f)
+	if f := p.Format; f != (model.ParagraphFormat{}) {
+		k := paragraphKey{s.parent(p.Style), f}
+		if s.paragraphs[k] == "" {
+			s.paragraphs[k] = "P" + strconv.Itoa(len(s.pOrder)+1)
+			s.pOrder = append(s.pOrder, k)
+		}
 	}
 	for _, r := range p.Runs {
-		f := r.Format
-		if f == (model.RunFormat{}) || s.texts[f] != "" {
+		if r.Format == (model.RunFormat{}) {
 			continue
 		}
-		s.texts[f] = "T" + strconv.Itoa(len(s.tOrder)+1)
-		s.tOrder = append(s.tOrder, f)
-		for _, name := range []string{f.Font, f.EastAsianFont, f.ComplexFont} {
-			if name != "" && !s.font[name] {
-				s.font[name] = true
-				s.fonts = append(s.fonts, name)
-			}
+		k := textKey{"", r.Format}
+		if r.Style != "" {
+			k.parent = StyleName(r.Style)
+		}
+		if s.texts[k] != "" {
+			continue
+		}
+		s.texts[k] = "T" + strconv.Itoa(len(s.tOrder)+1)
+		s.tOrder = append(s.tOrder, k)
+		s.fonts.Add(r.Format)
+	}
+}
+
+// Fonts lists the fonts that styles name, each once, in order.
+type Fonts struct {
+	names []string
+	seen  map[string]bool
+}
+
+// Add adds the fonts f names.
+func (fs *Fonts) Add(f model.RunFormat) {
+	if fs.seen == nil {
+		fs.seen = map[string]bool{}
+	}
+	for _, name := range []string{f.Font, f.EastAsianFont, f.ComplexFont} {
+		if name != "" && !fs.seen[name] {
+			fs.seen[name] = true
+			fs.names = append(fs.names, name)
 		}
 	}
 }
 
-// WriteFontFaces writes office:font-face-decls, the fonts the styles name.
-func (s *Styles) WriteFontFaces(x *xmlx.Writer) {
-	if len(s.fonts) == 0 {
+// Write writes office:font-face-decls, the fonts listed.
+func (fs *Fonts) Write(x *xmlx.Writer) {
+	if len(fs.names) == 0 {
 		return
 	}
 	x.Start("office:font-face-decls")
-	for _, name := range s.fonts {
+	for _, name := range fs.names {
 		x.Start("style:font-face")
 		x.Attr("style:name", name)
 		family := name
@@ -76,26 +145,61 @@ func (s *Styles) WriteFontFaces(x *xmlx.Writer) {
 	x.End()
 }
 
+// WriteFontFaces writes office:font-face-decls, the fonts the automatic
+// styles name.
+func (s *Styles) WriteFontFaces(x *xmlx.Writer) { s.fonts.Write(x) }
+
 // WriteStyles writes the automatic styles, inside office:automatic-styles.
 func (s *Styles) WriteStyles(x *xmlx.Writer) {
-	for _, f := range s.pOrder {
+	for _, k := range s.pOrder {
 		x.Start("style:style")
-		x.Attr("style:name", s.paragraphs[f])
+		x.Attr("style:name", s.paragraphs[k])
 		x.Attr("style:family", "paragraph")
-		writeParagraphProperties(x, f)
+		if k.parent != "" {
+			x.Attr("style:parent-style-name", k.parent)
+		}
+		WriteParagraphProperties(x, k.format)
 		x.End()
 	}
-	for _, f := range s.tOrder {
+	for _, k := range s.tOrder {
 		x.Start("style:style")
-		x.Attr("style:name", s.texts[f])
+		x.Attr("style:name", s.texts[k])
 		x.Attr("style:family", "text")
-		writeTextProperties(x, f)
+		if k.parent != "" {
+			x.Attr("style:parent-style-name", k.parent)
+		}
+		WriteTextProperties(x, k.format)
 		x.End()
 	}
 }
 
-// Paragraph returns the name of the style of p, "" when it has none.
-func (s *Styles) Paragraph(p *model.Paragraph) string { return s.paragraphs[p.Format] }
+// Paragraph returns the name of the style of p: its automatic style, or
+// its named style, "" when it has neither.
+func (s *Styles) Paragraph(p *model.Paragraph) string {
+	if p.Format != (model.ParagraphFormat{}) {
+		return s.paragraphs[paragraphKey{s.parent(p.Style), p.Format}]
+	}
+	if p.Style == "" {
+		return ""
+	}
+	return StyleName(p.Style)
+}
+
+// run returns the name of the style of r: its automatic style, or its
+// named style, "" when it has neither.
+func (s *Styles) run(r *model.Run) string {
+	if r.Format != (model.RunFormat{}) {
+		k := textKey{"", r.Format}
+		if r.Style != "" {
+			k.parent = StyleName(r.Style)
+		}
+		return s.texts[k]
+	}
+	if r.Style == "" {
+		return ""
+	}
+	return StyleName(r.Style)
+}
 
 // WriteRuns writes the runs of a paragraph: each formatted one in a
 // text:span of its style, and inside it, for a hyperlink, a text:a.
@@ -103,11 +207,12 @@ func (s *Styles) Paragraph(p *model.Paragraph) string { return s.paragraphs[p.Fo
 // which Writer reads: this order suits both.
 func (s *Styles) WriteRuns(x *xmlx.Writer, runs []model.Run) {
 	afterSpace := true
-	for _, r := range runs {
+	for i := range runs {
+		r := &runs[i]
 		if r.Text == "" {
 			continue
 		}
-		style := s.texts[r.Format]
+		style := s.run(r)
 		if style != "" {
 			x.Start("text:span")
 			x.Attr("text:style-name", style)
@@ -156,7 +261,8 @@ func onOff(x *xmlx.Writer, o model.Opt[bool], on, off string, names ...string) {
 	}
 }
 
-func writeTextProperties(x *xmlx.Writer, f model.RunFormat) {
+// WriteTextProperties writes style:text-properties of f.
+func WriteTextProperties(x *xmlx.Writer, f model.RunFormat) {
 	x.Start("style:text-properties")
 	if f.Font != "" {
 		x.Attr("style:font-name", f.Font)
@@ -257,7 +363,8 @@ func isLetters(s string) bool {
 
 var textAligns = [...]string{model.AlignLeft: "left", model.AlignCenter: "center", model.AlignRight: "right", model.AlignJustify: "justify"}
 
-func writeParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
+// WriteParagraphProperties writes style:paragraph-properties of f.
+func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
 	x.Start("style:paragraph-properties")
 	if f.Align.Set {
 		x.Attr("fo:text-align", textAligns[f.Align.Value])
@@ -286,5 +393,7 @@ func writeParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
 	if f.RightToLeft.Set {
 		onOff(x, f.RightToLeft, "rl-tb", "lr-tb", "style:writing-mode")
 	}
+	onOff(x, f.KeepWithNext, "always", "auto", "fo:keep-with-next")
+	onOff(x, f.KeepTogether, "always", "auto", "fo:keep-together")
 	x.End()
 }

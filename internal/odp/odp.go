@@ -66,7 +66,7 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation) {
 // the text, the style of the text boxes, without line nor fill, which keep
 // their size, and the slides.
 func writeContent(x *xmlx.Writer, p *model.Presentation) {
-	styles := odf.NewStyles()
+	styles := odf.NewStyles("")
 	for _, s := range p.Slides {
 		for _, sh := range s.Shapes {
 			for _, para := range sh.Paragraphs {

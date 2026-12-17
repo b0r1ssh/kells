@@ -61,14 +61,14 @@ func (b *TextBox) Text() string {
 func (b *TextBox) AddParagraph(text string) *Paragraph {
 	p := newParagraph(text)
 	b.model.Paragraphs = append(b.model.Paragraphs, p)
-	return &Paragraph{model: p}
+	return wrapParagraph(p, nil)
 }
 
 // Paragraphs returns the paragraphs of the text box.
 func (b *TextBox) Paragraphs() []*Paragraph {
 	ps := make([]*Paragraph, len(b.model.Paragraphs))
 	for i, p := range b.model.Paragraphs {
-		ps[i] = &Paragraph{model: p}
+		ps[i] = wrapParagraph(p, nil)
 	}
 	return ps
 }
