@@ -9,6 +9,11 @@ import "time"
 type Document struct {
 	Meta Meta
 	Body []Block
+	// DefaultRun and DefaultParagraph are the formats every style and
+	// paragraph starts from, before the styles.
+	DefaultRun       RunFormat
+	DefaultParagraph ParagraphFormat
+	Styles           []*Style
 }
 
 // Block is a block of the body of a document: a *Paragraph.
@@ -16,6 +21,7 @@ type Block interface{ block() }
 
 // Paragraph is a paragraph of text, of a document or of a shape.
 type Paragraph struct {
+	Style  string // the name of its paragraph style, "" for the default one
 	Format ParagraphFormat
 	Runs   []Run
 }
@@ -26,6 +32,7 @@ func (*Paragraph) block() {}
 // holds tabs ("\t") and line breaks ("\n").
 type Run struct {
 	Text   string
+	Style  string // the name of its character style, "" for none
 	Format RunFormat
 	Link   string // the target of a hyperlink: a URL, or a path relative to the file
 }
