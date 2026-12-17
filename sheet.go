@@ -39,8 +39,7 @@ func (s *Sheet) SetCellText(ref, text string) error {
 	if n := utf16Len(text); n > maxCellText {
 		return fmt.Errorf("kells: cell %s: text of %d characters, over the %d a cell holds", ref, n, maxCellText)
 	}
-	s.set(row, model.Cell{Col: col, Type: model.TextCell, Text: text})
-	return nil
+	return s.set(row, model.Cell{Col: col, Type: model.TextCell, Text: text})
 }
 
 // SetCellNumber sets the cell at ref, such as "B2", to the number n, which
@@ -53,8 +52,7 @@ func (s *Sheet) SetCellNumber(ref string, n float64) error {
 	if math.IsNaN(n) || math.IsInf(n, 0) {
 		return fmt.Errorf("kells: cell %s: %v is not a finite number", ref, n)
 	}
-	s.set(row, model.Cell{Col: col, Type: model.NumberCell, Number: n})
-	return nil
+	return s.set(row, model.Cell{Col: col, Type: model.NumberCell, Number: n})
 }
 
 // SetCellBool sets the cell at ref, such as "C3", to the boolean b, which
@@ -64,8 +62,7 @@ func (s *Sheet) SetCellBool(ref string, b bool) error {
 	if err != nil {
 		return err
 	}
-	s.set(row, model.Cell{Col: col, Type: model.BoolCell, Bool: b})
-	return nil
+	return s.set(row, model.Cell{Col: col, Type: model.BoolCell, Bool: b})
 }
 
 // SetCellDate sets the cell at ref, such as "D4", to the date and time t,
@@ -83,8 +80,7 @@ func (s *Sheet) SetCellDate(ref string, t time.Time) error {
 	if wall.Before(first) || wall.Year() > 9999 {
 		return fmt.Errorf("kells: cell %s: date %s out of the range of %s to 9999-12-31", ref, wall.Format(time.DateTime), first.Format(time.DateOnly))
 	}
-	s.set(row, model.Cell{Col: col, Type: model.DateCell, Time: wall})
-	return nil
+	return s.set(row, model.Cell{Col: col, Type: model.DateCell, Time: wall})
 }
 
 // firstDate returns the first date of the date system of a workbook.
@@ -120,9 +116,10 @@ const (
 	NumberCell
 	BoolCell
 	DateCell
+	FormulaCell // a formula, which office suites compute
 )
 
-// String returns "empty", "text", "number", "bool" or "date".
+// String returns "empty", "text", "number", "bool", "date" or "formula".
 func (t CellType) String() string {
 	switch t {
 	case EmptyCell:
@@ -135,6 +132,8 @@ func (t CellType) String() string {
 		return "bool"
 	case DateCell:
 		return "date"
+	case FormulaCell:
+		return "formula"
 	}
 	return "CellType(" + strconv.Itoa(int(t)) + ")"
 }
@@ -147,6 +146,9 @@ type Cell struct {
 	Bool   bool      // the boolean of a BoolCell
 	Time   time.Time // the date of a DateCell, in UTC as its clock shows it
 	Link   string    // the target of the hyperlink of a TextCell, "" for none
+	// Formula is the formula of a FormulaCell, in the syntax of Excel,
+	// without "=".
+	Formula string
 }
 
 // Cell returns the value of the cell at ref, such as "A1": of type
@@ -167,13 +169,16 @@ func (s *Sheet) Cell(ref string) (Cell, error) {
 		return Cell{Type: BoolCell, Bool: c.Bool}, nil
 	case model.DateCell:
 		return Cell{Type: DateCell, Time: c.Time}, nil
+	case model.FormulaCell:
+		return Cell{Type: FormulaCell, Formula: c.Text}, nil
 	}
 	return Cell{Type: TextCell, Text: c.Text, Link: c.Link}, nil
 }
 
 // CellText returns the text of the cell at ref, such as "A1": its text,
 // its number written out, TRUE or FALSE, its date as 2026-12-17 or
-// 2026-12-17 10:30:00, or "" when it is empty.
+// 2026-12-17 10:30:00, its formula after "=", which kells does not
+// compute, or "" when it is empty.
 func (s *Sheet) CellText(ref string) (string, error) {
 	c, err := s.Cell(ref)
 	switch c.Type {
@@ -186,6 +191,8 @@ func (s *Sheet) CellText(ref string) (string, error) {
 		return "FALSE", err
 	case DateCell:
 		return formatDate(c.Time), err
+	case FormulaCell:
+		return "=" + c.Formula, err
 	}
 	return c.Text, err
 }
@@ -201,11 +208,18 @@ func formatDate(t time.Time) string {
 
 // set sets the cell at row and column c.Col to the value of c, keeping the
 // format the cell has.
-func (s *Sheet) set(row int, c model.Cell) {
+func (s *Sheet) set(row int, c model.Cell) error {
+	if a, ok := s.model.Array(row, c.Col); ok {
+		if a.Top != row || a.Left != c.Col {
+			return fmt.Errorf("kells: cell %s is a result of the array formula of %s", cellRef(row, c.Col), rangeRef(a))
+		}
+		s.removeArray(a) // a value in the place of the formula
+	}
 	if old := s.model.Cell(row, c.Col); old != nil {
 		c.Format = old.Format
 	}
 	s.model.SetCell(row, c)
+	return nil
 }
 
 // parseCellRef returns the row and the column, from 0, of a cell reference

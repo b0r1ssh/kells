@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -131,7 +132,25 @@ func writeWorkbook(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 		x.End()
 	}
 	x.End()
+	if hasFormulas(sheets) {
+		// The formulas hold no values: Excel computes them all on open.
+		x.Raw(`<calcPr calcId="0" fullCalcOnLoad="1"/>`)
+	}
 	x.End()
+}
+
+// hasFormulas reports whether a cell of sheets holds a formula.
+func hasFormulas(sheets []*model.Sheet) bool {
+	for _, sh := range sheets {
+		for _, r := range sh.Rows {
+			for _, c := range r.Cells {
+				if c.Type == model.FormulaCell {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // writeSheet writes the color of the tab of sh, its view, its columns, its
@@ -188,6 +207,15 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 				}
 			case model.DateCell:
 				x.Leaf("v", strconv.FormatFloat(numfmt.Serial(c.Time, date1904), 'g', -1, 64))
+			case model.FormulaCell:
+				// No value: Excel computes it when it opens the file.
+				x.Start("f")
+				if a, ok := sh.Array(r.Index, c.Col); ok && a.Top == r.Index && a.Left == c.Col {
+					x.Attr("t", "array")
+					x.Attr("ref", string(appendRef(appendRef(nil, a.Top, a.Left), a.Bottom, a.Right)))
+				}
+				x.Text(formula.Prefix(c.Text))
+				x.End()
 			}
 			x.End()
 		}

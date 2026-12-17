@@ -14,6 +14,9 @@ type Sheet struct {
 	Columns []Column
 	// Merges are the merged ranges of cells, none overlapping another.
 	Merges []CellRange
+	// Arrays are the ranges of array formulas, none overlapping another:
+	// the first cell of each holds the formula, the others its results.
+	Arrays []CellRange
 	// FrozenRows and FrozenCols are the rows at the top and the columns at
 	// the left that stay in view when the rest scrolls.
 	FrozenRows, FrozenCols int
@@ -58,6 +61,7 @@ const (
 	NumberCell
 	BoolCell
 	DateCell
+	FormulaCell // its Text the formula, in the syntax of Excel, without "="
 )
 
 // Cell is a cell of a row that has a value, a format, or both. It holds
@@ -164,4 +168,15 @@ func (sh *Sheet) findRow(row int) (int, bool) {
 	}
 	i := sort.Search(n, func(i int) bool { return sh.Rows[i].Index >= row })
 	return i, sh.Rows[i].Index == row
+}
+
+// Array returns the range of the array formula of sh that holds the cell
+// at row and col, and whether one does.
+func (sh *Sheet) Array(row, col int) (CellRange, bool) {
+	for _, a := range sh.Arrays {
+		if a.Top <= row && row <= a.Bottom && a.Left <= col && col <= a.Right {
+			return a, true
+		}
+	}
+	return CellRange{}, false
 }
