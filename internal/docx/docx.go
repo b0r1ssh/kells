@@ -3,6 +3,7 @@ package docx
 
 import (
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -14,6 +15,8 @@ const (
 	nsW = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 	documentName = "word/document.xml"
+
+	relHyperlink = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 	// ContentType is the content type of the main part of a docx file.
 	ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
@@ -21,35 +24,83 @@ const (
 // Write writes d to w as a docx file.
 func Write(w io.Writer, d *model.Document) error {
 	props, rels := opc.Properties(&d.Meta)
+	links := linkIDs(d)
 	parts := []opc.Part{
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
-		{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d) })},
+		{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, links) })},
+	}
+	if len(links.rels) > 0 {
+		parts = append(parts, opc.RelsPart(documentName, links.rels))
 	}
 	return opc.Write(w, append(parts, props...))
 }
 
-func writeDocument(x *xmlx.Writer, d *model.Document) {
+// links gives the hyperlinks of a document their relationships, one per
+// target.
+type links struct {
+	ids  map[string]string
+	rels []opc.Rel
+}
+
+func linkIDs(d *model.Document) links {
+	l := links{ids: map[string]string{}}
+	for _, b := range d.Body {
+		p, ok := b.(*model.Paragraph)
+		if !ok {
+			continue
+		}
+		for _, r := range p.Runs {
+			if r.Link == "" || l.ids[r.Link] != "" {
+				continue
+			}
+			id := "rId" + strconv.Itoa(len(l.rels)+1)
+			l.ids[r.Link] = id
+			l.rels = append(l.rels, opc.Rel{ID: id, Type: relHyperlink, Target: r.Link, External: true})
+		}
+	}
+	return l
+}
+
+func writeDocument(x *xmlx.Writer, d *model.Document, l links) {
 	x.Start("w:document")
 	x.Attr("xmlns:w", nsW)
 	x.Attr("xmlns:r", opc.NSRelationship)
 	x.Start("w:body")
 	for _, b := range d.Body {
 		if p, ok := b.(*model.Paragraph); ok {
-			writeParagraph(x, p)
+			writeParagraph(x, p, l)
 		}
 	}
 	x.End()
 	x.End()
 }
 
-func writeParagraph(x *xmlx.Writer, p *model.Paragraph) {
+// writeParagraph writes p, the runs that follow each other to the same
+// target in one w:hyperlink.
+func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links) {
 	x.Start("w:p")
+	writeParagraphFormat(x, p.Format)
+	link := ""
 	for _, r := range p.Runs {
 		if r.Text == "" {
 			continue
 		}
+		if r.Link != link {
+			if link != "" {
+				x.End()
+			}
+			if r.Link != "" {
+				x.Start("w:hyperlink")
+				x.Attr("r:id", l.ids[r.Link])
+			}
+			link = r.Link
+		}
 		x.Start("w:r")
+		writeRunFormat(x, r.Format)
 		writeText(x, r.Text)
+		x.End()
+	}
+	if link != "" {
 		x.End()
 	}
 	x.End()

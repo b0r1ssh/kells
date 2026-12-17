@@ -177,8 +177,9 @@ func checkOOXML(t *testing.T, f Format, parts map[string][]byte, names []string)
 func checkRels(t *testing.T, f Format, name string, parts map[string][]byte) {
 	var rels struct {
 		Rels []struct {
-			ID     string `xml:"Id,attr"`
-			Target string `xml:",attr"`
+			ID         string `xml:"Id,attr"`
+			Target     string `xml:",attr"`
+			TargetMode string `xml:",attr"`
 		} `xml:"Relationship"`
 	}
 	if err := xml.Unmarshal(parts[name], &rels); err != nil {
@@ -190,7 +191,7 @@ func checkRels(t *testing.T, f Format, name string, parts map[string][]byte) {
 	ids := map[string]bool{}
 	for _, r := range rels.Rels {
 		target := path.Join(source, r.Target)
-		if parts[target] == nil {
+		if r.TargetMode != "External" && parts[target] == nil {
 			t.Errorf("%v: %s targets %s, missing", f, name, target)
 		}
 		if ids[r.ID] {

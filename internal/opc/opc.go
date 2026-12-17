@@ -58,9 +58,10 @@ type Part struct {
 // Target is relative to the folder of the part, or to the root of the
 // package for a relationship of the package.
 type Rel struct {
-	ID     string
-	Type   string
-	Target string
+	ID       string
+	Type     string
+	Target   string
+	External bool // a target outside the package, such as a URL
 }
 
 // Write writes a package of parts to w: [Content_Types].xml first, where
@@ -149,6 +150,9 @@ func RelsPart(name string, rels []Rel) Part {
 			x.Attr("Id", id)
 			x.Attr("Type", r.Type)
 			x.Attr("Target", r.Target)
+			if r.External {
+				x.Attr("TargetMode", "External")
+			}
 			x.End()
 		}
 		x.End()

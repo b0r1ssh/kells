@@ -156,6 +156,7 @@ func addContent(t *testing.T, f file) {
 	t.Helper()
 	switch f := f.(type) {
 	case *Document:
+		f.AddParagraph("").AddLink("link", "https://example.com")
 		f.AddParagraph("Hello  world, \ttab")
 		f.AddParagraph("line\nbreak ")
 		f.AddParagraph("")
