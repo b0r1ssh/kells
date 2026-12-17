@@ -181,7 +181,7 @@ func TestTextBoxGetters(t *testing.T) {
 	r := p.AddText("x")
 	r.SetBold(true)
 	check(t, p.SetAlignment(AlignCenter))
-	again := pres.Slides()[0].TextBoxes()[0].Paragraphs()[0]
+	again := pres.Slides()[0].Shapes()[0].Paragraphs()[0]
 	if a, _ := again.Alignment(); a != AlignCenter {
 		t.Errorf("Alignment() = %v", a)
 	}
