@@ -42,11 +42,11 @@ func listsOf(d *model.Document) *lists {
 	for _, l := range d.Lists {
 		add(l)
 	}
-	for _, b := range d.Body {
-		if p, ok := b.(*model.Paragraph); ok && p.List != nil {
+	d.Paragraphs(func(p *model.Paragraph) {
+		if p.List != nil {
 			add(p.List)
 		}
-	}
+	})
 	return ls
 }
 
@@ -173,7 +173,13 @@ type listWriter struct {
 	depth int         // the text:list open
 	item  [model.ListLevels + 1]bool
 	ids   map[*model.List]string // the xml:id of the last piece of each list
-	n     int
+	n     *int                   // the pieces of lists written, shared by the writers of a document
+}
+
+// inside returns a writer of the lists of a table cell, which continue
+// those of w.
+func (w *listWriter) inside() *listWriter {
+	return &listWriter{x: w.x, ls: w.ls, ids: w.ids, n: w.n}
 }
 
 // open opens the elements of the item p, after closing those of the item
@@ -198,8 +204,8 @@ func (w *listWriter) open(p *model.Paragraph) {
 		}
 		w.x.Start("text:list")
 		if w.depth == 0 {
-			w.n++
-			id := "list" + strconv.Itoa(w.n)
+			*w.n++
+			id := "list" + strconv.Itoa(*w.n)
 			w.x.Attr("xml:id", id)
 			w.x.Attr("text:style-name", w.ls.names[p.List])
 			if prev := w.ids[p.List]; prev != "" {

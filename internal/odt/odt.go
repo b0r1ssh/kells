@@ -25,11 +25,8 @@ func Write(w io.Writer, d *model.Document) error {
 // as text:h, the list items in text:list.
 func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
 	styles := odf.NewStyles(odf.StyleName(model.NormalStyle))
-	for _, b := range d.Body {
-		if p, ok := b.(*model.Paragraph); ok {
-			styles.Add(p)
-		}
-	}
+	d.Paragraphs(styles.Add)
+	tables := tableStylesOf(d)
 	x.Start("office:document-content")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
@@ -37,6 +34,9 @@ func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
+	if len(tables.tables) > 0 {
+		x.Attr("xmlns:table", odf.NSTable)
+	}
 	if len(ls.order) > 0 {
 		x.Attr("xmlns:loext", nsLoext)
 	}
@@ -45,39 +45,65 @@ func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
 	x.Start("office:automatic-styles")
 	styles.WriteStyles(x)
 	ls.write(x)
+	tables.write(x)
 	x.End()
 	x.Start("office:body")
 	x.Start("office:text")
-	lw := &listWriter{x: x, ls: ls, ids: map[*model.List]string{}}
-	for _, b := range d.Body {
-		p, ok := b.(*model.Paragraph)
-		if !ok {
-			continue
-		}
+	lw := &listWriter{x: x, ls: ls, ids: map[*model.List]string{}, n: new(int)}
+	// para writes p in the lists w writes, which it opens or closes.
+	para := func(w *listWriter, p *model.Paragraph) {
 		if p.List != nil {
-			lw.open(p)
+			w.open(p)
 		} else {
+			w.close()
+		}
+		writeParagraph(x, d, p, styles)
+	}
+	cell := func(ps []*model.Paragraph) {
+		w := lw.inside()
+		for _, p := range ps {
+			para(w, p)
+		}
+		w.close()
+	}
+	for i, b := range d.Body {
+		switch b := b.(type) {
+		case *model.Paragraph:
+			para(lw, b)
+		case *model.Table:
 			lw.close()
+			tables.writeTable(x, b, cell)
+			// As in docx, where Word joins tables that follow each other.
+			if i+1 < len(d.Body) {
+				if _, ok := d.Body[i+1].(*model.Table); ok {
+					x.Raw(`<text:p/>`)
+				}
+			}
 		}
-		level := 0
-		if p.Style != "" {
-			level = d.OutlineLevel(p.Style)
-		}
-		if level > 0 {
-			x.Start("text:h")
-			x.Attr("text:outline-level", strconv.Itoa(level))
-		} else {
-			x.Start("text:p")
-		}
-		if name := styles.Paragraph(p); name != "" {
-			x.Attr("text:style-name", name)
-		}
-		styles.WriteRuns(x, p.Runs)
-		x.End()
 	}
 	lw.close()
 	x.End()
 	x.End()
+	x.End()
+}
+
+// writeParagraph writes p: a heading as text:h, another paragraph as
+// text:p.
+func writeParagraph(x *xmlx.Writer, d *model.Document, p *model.Paragraph, styles *odf.Styles) {
+	level := 0
+	if p.Style != "" {
+		level = d.OutlineLevel(p.Style)
+	}
+	if level > 0 {
+		x.Start("text:h")
+		x.Attr("text:outline-level", strconv.Itoa(level))
+	} else {
+		x.Start("text:p")
+	}
+	if name := styles.Paragraph(p); name != "" {
+		x.Attr("text:style-name", name)
+	}
+	styles.WriteRuns(x, p.Runs)
 	x.End()
 }
 
