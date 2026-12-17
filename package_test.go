@@ -122,6 +122,13 @@ func TestPackages(t *testing.T) {
 			styled.SetFillColor(RGB(0xDD, 0xEB, 0xF7))
 			check(t, styled.SetBorder(BorderOutline, BorderMedium, RGB(0, 0, 0)))
 			check(t, styled.SetNumberFormat("#,##0.00 €"))
+			merged, _ := types.Range("E1:F2")
+			check(t, merged.Merge())
+			check(t, types.SetColumnWidth("A:B", Cm(3)))
+			check(t, types.SetRowHidden(3, true))
+			check(t, types.SetFrozenPanes(1, 1))
+			types.SetTabColor(RGB(0xC0, 0, 0))
+			check(t, book.SetActiveSheet(types))
 		}
 		var b bytes.Buffer
 		if err := f.Write(&b); err != nil {
