@@ -1,0 +1,220 @@
+package xmlx
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/b0r1ssh/kells/internal/errs"
+)
+
+func write(t *testing.T, fn func(x *Writer)) string {
+	t.Helper()
+	var b bytes.Buffer
+	x := NewWriter(&b)
+	fn(x)
+	if err := x.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func TestWriter(t *testing.T) {
+	got := write(t, func(x *Writer) {
+		x.Declaration()
+		x.Start("w:document")
+		x.Attr("xmlns:w", "urn:w")
+		x.Start("w:p")
+		x.Start("w:r")
+		x.Leaf("w:t", "a < b & c > d \"e\"")
+		x.End()
+		x.Start("w:br")
+		x.End()
+		x.End()
+		x.Start("w:sz")
+		x.AttrInt("w:val", -24)
+		x.End()
+		x.Leaf("w:t", "")
+		x.End()
+	})
+	want := Declaration + `<w:document xmlns:w="urn:w"><w:p><w:r><w:t>a &lt; b &amp; c &gt; d "e"</w:t></w:r><w:br/></w:p><w:sz w:val="-24"/><w:t/></w:document>`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestEscape(t *testing.T) {
+	tests := []struct{ in, text, attr string }{
+		{"plain", "plain", "plain"},
+		{"tab\tline\nret\r", "tab\tline\nret&#xD;", "tab&#x9;line&#xA;ret&#xD;"},
+		{`"q"`, `"q"`, "&quot;q&quot;"},
+		{"bell\a nul\x00 esc\x1b", "bell nul esc", "bell nul esc"},
+		{"é ü 中 😀 �", "é ü 中 😀 �", "é ü 中 😀 �"},
+		{"bad \xff\xfe utf8", "bad �� utf8", "bad �� utf8"},
+		{"non ￾￿ chars", "non  chars", "non  chars"},
+	}
+	for _, tt := range tests {
+		text := write(t, func(x *Writer) { x.Leaf("t", tt.in) })
+		if want := "<t>" + tt.text + "</t>"; text != want && !(tt.text == "" && text == "<t/>") {
+			t.Errorf("text %q = %q, want %q", tt.in, text, want)
+		}
+		attr := write(t, func(x *Writer) { x.Start("t"); x.Attr("v", tt.in); x.End() })
+		if want := `<t v="` + tt.attr + `"/>`; attr != want {
+			t.Errorf("attr %q = %q, want %q", tt.in, attr, want)
+		}
+	}
+}
+
+// TestEscapeRoundTrip checks that encoding/xml reads back what was written,
+// the characters XML cannot hold aside.
+func TestEscapeRoundTrip(t *testing.T) {
+	in := "a\tb\nc\rd & <e> \"f\" 'g' é 😀"
+	doc := write(t, func(x *Writer) {
+		x.Start("t")
+		x.Attr("v", in)
+		x.Text(in)
+		x.End()
+	})
+	var v struct {
+		V    string `xml:"v,attr"`
+		Text string `xml:",chardata"`
+	}
+	if err := xml.Unmarshal([]byte(doc), &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.V != in || v.Text != in {
+		t.Errorf("read back attr %q, text %q, want %q", v.V, v.Text, in)
+	}
+}
+
+func TestWriterMisuse(t *testing.T) {
+	tests := map[string]func(x *Writer){
+		"attr after text": func(x *Writer) { x.Start("a"); x.Text("t"); x.Attr("b", "c"); x.End() },
+		"attr after child": func(x *Writer) {
+			x.Start("a")
+			x.Leaf("b", "")
+			x.Attr("c", "d")
+			x.End()
+		},
+		"end without start": func(x *Writer) { x.End() },
+		"not ended":         func(x *Writer) { x.Start("a"); x.Start("b"); x.End() },
+	}
+	for name, fn := range tests {
+		x := NewWriter(io.Discard)
+		fn(x)
+		if err := x.Flush(); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestWriterError(t *testing.T) {
+	x := NewWriter(failWriter{})
+	x.Start("a")
+	x.Text(strings.Repeat("x", 100<<10)) // more than the buffer
+	x.End()
+	if err := x.Flush(); err == nil || err.Error() != "disk full" {
+		t.Errorf("Flush = %v", err)
+	}
+}
+
+const doc = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- comment -->
+<w:document xmlns:w="urn:w" xmlns:r="urn:r" plain="1">
+  <w:body>
+    <w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:t xml:space="preserve"> world</w:t></w:r></w:p>
+    <?pi data?>
+    <w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    <w:p r:id="rId1"/>
+  </w:body>
+</w:document>`
+
+func TestReader(t *testing.T) {
+	r := NewReader(strings.NewReader(doc))
+	root, err := r.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root.Name != (xml.Name{Space: "urn:w", Local: "document"}) || r.Depth() != 1 {
+		t.Fatalf("root %v at depth %d", root.Name, r.Depth())
+	}
+	if v, ok := Attr(root, "", "plain"); !ok || v != "1" {
+		t.Errorf("plain = %q, %v", v, ok)
+	}
+	if _, ok := Attr(root, "urn:w", "plain"); ok {
+		t.Error("plain found in the wrong namespace")
+	}
+	var seen []string
+	err = r.Children(func(body xml.StartElement) error {
+		return r.Children(func(se xml.StartElement) error {
+			switch se.Name.Local {
+			case "p":
+				if id, ok := Attr(se, "urn:r", "id"); ok {
+					seen = append(seen, "p "+id)
+					return nil
+				}
+				text, err := r.Text()
+				seen = append(seen, "p "+text)
+				return err
+			case "tbl":
+				seen = append(seen, "tbl") // left unread: skipped
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(seen, "|"); got != "p Hello world|tbl|p rId1" {
+		t.Errorf("seen %s", got)
+	}
+	if r.Depth() != 0 {
+		t.Errorf("depth %d after the root", r.Depth())
+	}
+	if _, err := r.Next(); err != io.EOF {
+		t.Errorf("after the root: %v", err)
+	}
+}
+
+func TestReaderSkip(t *testing.T) {
+	r := NewReader(strings.NewReader(`<a><b><c>x</c></b><d>y</d></a>`))
+	r.Root()
+	r.Next() // <b>
+	if err := r.Skip(); err != nil {
+		t.Fatal(err)
+	}
+	r.Next() // <d>
+	if text, err := r.Text(); err != nil || text != "y" {
+		t.Errorf("Text = %q, %v", text, err)
+	}
+}
+
+func TestReaderErrors(t *testing.T) {
+	tests := []struct {
+		name, doc string
+		want      error
+	}{
+		{"empty", "", errs.ErrCorrupt},
+		{"comment only", "<!-- x -->", errs.ErrCorrupt},
+		{"mismatched", "<a><b></a>", errs.ErrCorrupt},
+		{"cut short", "<a><b>text", errs.ErrCorrupt},
+		{"too deep", strings.Repeat("<a>", MaxDepth+1), errs.ErrTooLarge},
+	}
+	for _, tt := range tests {
+		r := NewReader(strings.NewReader(tt.doc))
+		_, err := r.Root()
+		if err == nil {
+			err = r.Skip()
+		}
+		if !errors.Is(err, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
+		}
+	}
+}
