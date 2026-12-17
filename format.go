@@ -121,3 +121,6 @@ func (f Format) IsWorkbook() bool { return f.kind() == workbook }
 // IsWritable reports whether kells writes the format. The legacy binary
 // formats, Doc, Ppt and Xls, are read only.
 func (f Format) IsWritable() bool { return f.valid() && !formats[f].readOnly }
+
+// isODF reports whether f is a format of LibreOffice.
+func isODF(f Format) bool { return f == Odt || f == Odp || f == Ods }

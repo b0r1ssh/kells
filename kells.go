@@ -63,11 +63,6 @@ func saveFormat(path string, k kind) (Format, error) {
 	return f, nil
 }
 
-// notWritten is the error of writing a format kells does not write yet.
-func notWritten(f Format) error {
-	return fmt.Errorf("writing %v is not implemented yet: %w", f, ErrUnsupported)
-}
-
 // saveFile writes the file at path with write, to a temporary file next to
 // it, then renamed: a save that fails leaves no partial file, and any file
 // already at path as it was. A file replaced keeps its permissions.

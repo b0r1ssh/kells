@@ -1,7 +1,6 @@
 package kells
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -65,8 +64,8 @@ func entries(t *testing.T, dir string) string {
 	return strings.Join(names, " ")
 }
 
-// TestSaveRefused checks the paths a file cannot be saved to, nor written
-// yet, and that a refused Save leaves no file.
+// TestSaveRefused checks the paths a file cannot be saved to, and that a
+// refused Save leaves no file.
 func TestSaveRefused(t *testing.T) {
 	dir := t.TempDir()
 	doc, _ := NewDocument(Docx)
@@ -85,9 +84,6 @@ func TestSaveRefused(t *testing.T) {
 		{doc, "a.pptx", nil},
 		{pres, "a.ods", nil},
 		{book, "a.odt", nil},
-		{doc, "a.odt", ErrUnsupported}, // not written yet
-		{pres, "a.pptx", ErrUnsupported},
-		{book, "a.ods", ErrUnsupported},
 	}
 	for _, tt := range tests {
 		err := tt.f.Save(filepath.Join(dir, tt.path))
@@ -100,12 +96,6 @@ func TestSaveRefused(t *testing.T) {
 	}
 	if got := entries(t, dir); got != "" {
 		t.Errorf("files left: %s", got)
-	}
-	for _, f := range []file{doc, pres, book} {
-		var b bytes.Buffer
-		if err := f.Write(&b); !errors.Is(err, ErrUnsupported) || b.Len() > 0 {
-			t.Errorf("write %v: %v, %d bytes", f.Format(), err, b.Len())
-		}
 	}
 }
 

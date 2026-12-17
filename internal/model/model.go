@@ -43,8 +43,8 @@ type Meta struct {
 	Custom []Property
 }
 
-// Property is a custom property of a file. Its Value is a string, a
-// float64, a bool or a time.Time.
+// Property is a custom property of a file. Its Value is a string, an
+// int64, a float64, a bool or a time.Time.
 type Property struct {
 	Name  string
 	Value any
