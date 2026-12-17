@@ -39,7 +39,7 @@ func (s *Sheet) SetCellText(ref, text string) error {
 	if n := utf16Len(text); n > maxCellText {
 		return fmt.Errorf("kells: cell %s: text of %d characters, over the %d a cell holds", ref, n, maxCellText)
 	}
-	s.model.SetCell(row, model.Cell{Col: col, Type: model.TextCell, Text: text})
+	s.set(row, model.Cell{Col: col, Type: model.TextCell, Text: text})
 	return nil
 }
 
@@ -53,7 +53,7 @@ func (s *Sheet) SetCellNumber(ref string, n float64) error {
 	if math.IsNaN(n) || math.IsInf(n, 0) {
 		return fmt.Errorf("kells: cell %s: %v is not a finite number", ref, n)
 	}
-	s.model.SetCell(row, model.Cell{Col: col, Type: model.NumberCell, Number: n})
+	s.set(row, model.Cell{Col: col, Type: model.NumberCell, Number: n})
 	return nil
 }
 
@@ -64,7 +64,7 @@ func (s *Sheet) SetCellBool(ref string, b bool) error {
 	if err != nil {
 		return err
 	}
-	s.model.SetCell(row, model.Cell{Col: col, Type: model.BoolCell, Bool: b})
+	s.set(row, model.Cell{Col: col, Type: model.BoolCell, Bool: b})
 	return nil
 }
 
@@ -83,7 +83,7 @@ func (s *Sheet) SetCellDate(ref string, t time.Time) error {
 	if wall.Before(first) || wall.Year() > 9999 {
 		return fmt.Errorf("kells: cell %s: date %s out of the range of %s to 9999-12-31", ref, wall.Format(time.DateTime), first.Format(time.DateOnly))
 	}
-	s.model.SetCell(row, model.Cell{Col: col, Type: model.DateCell, Time: wall})
+	s.set(row, model.Cell{Col: col, Type: model.DateCell, Time: wall})
 	return nil
 }
 
@@ -157,7 +157,7 @@ func (s *Sheet) Cell(ref string) (Cell, error) {
 		return Cell{}, err
 	}
 	c := s.model.Cell(row, col)
-	if c == nil {
+	if c == nil || c.Type == model.NoValue {
 		return Cell{Type: EmptyCell}, nil
 	}
 	switch c.Type {
@@ -197,6 +197,15 @@ func formatDate(t time.Time) string {
 		return t.Format(time.DateOnly)
 	}
 	return t.Format(time.DateTime)
+}
+
+// set sets the cell at row and column c.Col to the value of c, keeping the
+// format the cell has.
+func (s *Sheet) set(row int, c model.Cell) {
+	if old := s.model.Cell(row, c.Col); old != nil {
+		c.Format = old.Format
+	}
+	s.model.SetCell(row, c)
 }
 
 // parseCellRef returns the row and the column, from 0, of a cell reference
