@@ -53,10 +53,9 @@ func numberingOf(d *model.Document) *numbering {
 	for _, l := range d.Lists {
 		add(l)
 	}
-	for _, b := range d.Body {
-		p, ok := b.(*model.Paragraph)
-		if !ok || p.List == nil {
-			continue
+	d.Paragraphs(func(p *model.Paragraph) {
+		if p.List == nil {
+			return
 		}
 		add(p.List)
 		if p.Restart > 0 {
@@ -64,7 +63,7 @@ func numberingOf(d *model.Document) *numbering {
 			current[p.List] = len(n.nums)
 		}
 		n.items[p] = current[p.List]
-	}
+	})
 	for _, l := range n.lists {
 		for _, lv := range l.Levels {
 			if lv.Picture != nil && n.picture(lv.Picture) < 0 {
