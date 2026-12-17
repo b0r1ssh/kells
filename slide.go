@@ -120,6 +120,7 @@ func (s *Slide) Shapes() []*Shape {
 // paragraphs of text; a table holds them in its cells.
 type Shape struct {
 	model *model.Shape
+	doc   *model.Document // the document of a drawing, nil on a slide
 }
 
 func modelRect(r Rect) model.Rect {
