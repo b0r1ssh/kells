@@ -25,12 +25,13 @@ const (
 func Write(w io.Writer, d *model.Document) error {
 	props, rels := opc.Properties(&d.Meta)
 	links := linkIDs(d)
+	ids := styleIDs(d)
+	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: relStyles, Target: "styles.xml"}}, links.rels...)
 	parts := []opc.Part{
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
-		{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, links) })},
-	}
-	if len(links.rels) > 0 {
-		parts = append(parts, opc.RelsPart(documentName, links.rels))
+		{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, links, ids) })},
+		opc.RelsPart(documentName, docRels),
+		{Name: stylesName, ContentType: typeStyles, Write: opc.XML(func(x *xmlx.Writer) { writeStyles(x, d, ids) })},
 	}
 	return opc.Write(w, append(parts, props...))
 }
@@ -61,14 +62,14 @@ func linkIDs(d *model.Document) links {
 	return l
 }
 
-func writeDocument(x *xmlx.Writer, d *model.Document, l links) {
+func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]string) {
 	x.Start("w:document")
 	x.Attr("xmlns:w", nsW)
 	x.Attr("xmlns:r", opc.NSRelationship)
 	x.Start("w:body")
 	for _, b := range d.Body {
 		if p, ok := b.(*model.Paragraph); ok {
-			writeParagraph(x, p, l)
+			writeParagraph(x, p, l, ids)
 		}
 	}
 	x.End()
@@ -77,9 +78,9 @@ func writeDocument(x *xmlx.Writer, d *model.Document, l links) {
 
 // writeParagraph writes p, the runs that follow each other to the same
 // target in one w:hyperlink.
-func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links) {
+func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]string) {
 	x.Start("w:p")
-	writeParagraphFormat(x, p.Format)
+	writeParagraphFormat(x, ids[strings.ToLower(p.Style)], p.Format, 0)
 	link := ""
 	for _, r := range p.Runs {
 		if r.Text == "" {
@@ -96,7 +97,7 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links) {
 			link = r.Link
 		}
 		x.Start("w:r")
-		writeRunFormat(x, r.Format)
+		writeRunFormat(x, ids[strings.ToLower(r.Style)], r.Format)
 		writeText(x, r.Text)
 		x.End()
 	}

@@ -67,13 +67,17 @@ func val(x *xmlx.Writer, name, value string) {
 	x.End()
 }
 
-// writeRunFormat writes w:rPr, its elements in the order of the schema,
-// which Word requires.
-func writeRunFormat(x *xmlx.Writer, f model.RunFormat) {
-	if f == (model.RunFormat{}) {
+// writeRunFormat writes w:rPr: the character style of ID style, when not
+// "", then the elements of f in the order of the schema, which Word
+// requires.
+func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
+	if style == "" && f == (model.RunFormat{}) {
 		return
 	}
 	x.Start("w:rPr")
+	if style != "" {
+		val(x, "w:rStyle", style)
+	}
 	if f.Font != "" || f.EastAsianFont != "" || f.ComplexFont != "" {
 		x.Start("w:rFonts")
 		if f.Font != "" {
@@ -128,13 +132,19 @@ func writeRunFormat(x *xmlx.Writer, f model.RunFormat) {
 
 var aligns = [...]string{model.AlignLeft: "left", model.AlignCenter: "center", model.AlignRight: "right", model.AlignJustify: "both"}
 
-// writeParagraphFormat writes w:pPr, its elements in the order of the
-// schema.
-func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat) {
-	if f == (model.ParagraphFormat{}) {
+// writeParagraphFormat writes w:pPr: the paragraph style of ID style,
+// when not "", then the elements of f and the outline level, 1 to 9, of a
+// heading style, in the order of the schema.
+func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat, outline int) {
+	if style == "" && f == (model.ParagraphFormat{}) && outline == 0 {
 		return
 	}
 	x.Start("w:pPr")
+	if style != "" {
+		val(x, "w:pStyle", style)
+	}
+	toggle(x, f.KeepWithNext, "w:keepNext", "")
+	toggle(x, f.KeepTogether, "w:keepLines", "")
 	if f.RightToLeft.Set {
 		toggle(x, f.RightToLeft, "w:bidi", "")
 	}
@@ -181,6 +191,9 @@ func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat) {
 	}
 	if f.Align.Set {
 		val(x, "w:jc", aligns[f.Align.Value])
+	}
+	if outline > 0 {
+		val(x, "w:outlineLvl", strconv.Itoa(outline-1))
 	}
 	x.End()
 }
