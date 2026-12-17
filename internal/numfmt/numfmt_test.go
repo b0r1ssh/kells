@@ -6,6 +6,8 @@ import (
 )
 
 func TestFormat(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct {
 		v    float64
 		code string
@@ -102,6 +104,8 @@ func TestFormat(t *testing.T) {
 }
 
 func TestRound(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct {
 		x        float64
 		decimals int

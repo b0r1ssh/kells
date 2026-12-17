@@ -6,6 +6,8 @@ import (
 )
 
 func TestDateTime(t *testing.T) {
+	t.Parallel()
+
 	utc := time.Date(2026, 12, 17, 18, 5, 42, 0, time.UTC)
 	tests := []struct {
 		in   string
@@ -34,6 +36,8 @@ func TestDateTime(t *testing.T) {
 }
 
 func TestDuration(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		d time.Duration
 		s string

@@ -11,6 +11,8 @@ import (
 )
 
 func TestRanges(t *testing.T) {
+	t.Parallel()
+
 	book, _ := NewWorkbook(Xlsx)
 	s, _ := book.AddSheet("Data")
 	for ref, want := range map[string]string{"B2": "B2", "a1:c3": "A1:C3", "C3:A1": "A1:C3", "B1:A2": "A1:B2", "XFD1048576": "XFD1048576"} {
@@ -27,6 +29,8 @@ func TestRanges(t *testing.T) {
 }
 
 func TestRangeFormat(t *testing.T) {
+	t.Parallel()
+
 	book, _ := NewWorkbook(Ods)
 	s, _ := book.AddSheet("Data")
 	check(t, s.SetCellText("A1", "kept"))
@@ -120,6 +124,8 @@ func TestRangeFormat(t *testing.T) {
 }
 
 func TestRangeBorders(t *testing.T) {
+	t.Parallel()
+
 	book, _ := NewWorkbook(Xlsx)
 	s, _ := book.AddSheet("Data")
 	all, _ := s.Range("A1:C3")
@@ -158,6 +164,8 @@ func TestRangeBorders(t *testing.T) {
 }
 
 func TestFormatsKeptOnce(t *testing.T) {
+	t.Parallel()
+
 	// A cell holds the place of its format, so that it stays small.
 	if n := unsafe.Sizeof(model.Cell{}); n > 80 {
 		t.Errorf("a cell takes %d bytes", n)
@@ -221,6 +229,8 @@ func styledWorkbook(t *testing.T, format Format) *Workbook {
 }
 
 func TestCellStylesWritten(t *testing.T) {
+	t.Parallel()
+
 	wants := map[Format]map[string][]string{
 		Xlsx: {
 			"xl/styles.xml": {

@@ -3,6 +3,8 @@ package kells
 import "testing"
 
 func TestFormatOf(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		path string
 		want Format
@@ -30,6 +32,8 @@ func TestFormatOf(t *testing.T) {
 }
 
 func TestFormatProperties(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		f        Format
 		ext      string
@@ -68,6 +72,8 @@ func TestFormatProperties(t *testing.T) {
 }
 
 func TestInvalidFormat(t *testing.T) {
+	t.Parallel()
+
 	for _, f := range []Format{0, -1, Xls + 1} {
 		if f.Extension() != "" || f.MediaType() != "" || f.IsWritable() ||
 			f.IsDocument() || f.IsPresentation() || f.IsWorkbook() {

@@ -29,6 +29,8 @@ func newFile(k kind, f Format) (file, error) {
 }
 
 func TestNew(t *testing.T) {
+	t.Parallel()
+
 	for k := document; k <= workbook; k++ {
 		for f := Format(0); f <= Xls+1; f++ {
 			file, err := newFile(k, f)
@@ -67,6 +69,8 @@ func entries(t *testing.T, dir string) string {
 // TestSaveRefused checks the paths a file cannot be saved to, and that a
 // refused Save leaves no file.
 func TestSaveRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	doc, _ := NewDocument(Docx)
 	pres, _ := NewPresentation(Odp)
@@ -100,6 +104,8 @@ func TestSaveRefused(t *testing.T) {
 }
 
 func TestSaveFile(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	path := filepath.Join(dir, "report.docx")
 	content := func(s string) func(io.Writer) error {
@@ -139,6 +145,8 @@ func TestSaveFile(t *testing.T) {
 // TestSaveFileFailure checks that a write that fails halfway leaves the
 // file already there as it was, and no temporary file.
 func TestSaveFileFailure(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a.docx")
 	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {

@@ -7,6 +7,8 @@ import (
 )
 
 func TestRunGettersUnset(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	r := doc.AddParagraph("").AddText("x")
 	if r.Font() != "" || r.EastAsianFont() != "" || r.ComplexScriptFont() != "" || r.Language() != "" {
@@ -38,6 +40,8 @@ func TestRunGettersUnset(t *testing.T) {
 }
 
 func TestRunGetters(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Odt)
 	r := doc.AddParagraph("").AddText("x")
 	r.SetFont("Arial")
@@ -108,6 +112,8 @@ func TestRunGetters(t *testing.T) {
 }
 
 func TestParagraphGetters(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	p := doc.AddParagraph("x")
 	if _, set := p.Alignment(); set {
@@ -175,6 +181,8 @@ func TestParagraphGetters(t *testing.T) {
 // TestTextBoxGetters checks that the paragraphs of text boxes, which share
 // the type of those of documents, read back the same.
 func TestTextBoxGetters(t *testing.T) {
+	t.Parallel()
+
 	pres, _ := NewPresentation(Pptx)
 	box := pres.AddSlide().AddTextBox(Rect{Width: Cm(10), Height: Cm(2)}, "")
 	p := box.Paragraphs()[0]

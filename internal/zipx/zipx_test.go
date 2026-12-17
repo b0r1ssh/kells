@@ -60,6 +60,8 @@ func open(t *testing.T, b []byte, lim Limits) *Reader {
 }
 
 func TestRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	content := strings.Repeat("<p>hello</p>", 1000)
 	b := build(t, "mimetype", mime, "content.xml", content, "Pictures/é.png", "png")
 	r := open(t, b, Limits{})
@@ -83,6 +85,8 @@ func TestRoundTrip(t *testing.T) {
 // extra field and no data descriptor, so that its name is at offset 30 and
 // its content right after.
 func TestMimetype(t *testing.T) {
+	t.Parallel()
+
 	b := build(t, "mimetype", mime, "content.xml", "<x/>")
 	if string(b[30:38]) != "mimetype" || string(b[38:38+len(mime)]) != mime {
 		t.Fatalf("archive starts with %q", b[:38+len(mime)])
@@ -94,6 +98,8 @@ func TestMimetype(t *testing.T) {
 }
 
 func TestCopy(t *testing.T) {
+	t.Parallel()
+
 	data := strings.Repeat("pixels", 5000)
 	src := open(t, build(t, "word/media/image1.png", data), Limits{})
 	var b bytes.Buffer
@@ -128,6 +134,8 @@ func TestCopy(t *testing.T) {
 }
 
 func TestMissing(t *testing.T) {
+	t.Parallel()
+
 	r := open(t, build(t, "a.xml", "<a/>"), Limits{})
 	if _, err := r.Open("b.xml"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Open = %v", err)
@@ -138,6 +146,8 @@ func TestMissing(t *testing.T) {
 }
 
 func TestDirectoriesSkipped(t *testing.T) {
+	t.Parallel()
+
 	var b bytes.Buffer
 	zw := zip.NewWriter(&b)
 	_, err := zw.Create("Pictures/")
@@ -154,6 +164,8 @@ func TestDirectoriesSkipped(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
+	t.Parallel()
+
 	b := build(t, "a.xml", strings.Repeat("a", 60), "b.xml", strings.Repeat("b", 60))
 	tests := []struct {
 		name string
@@ -179,6 +191,8 @@ func TestLimits(t *testing.T) {
 
 // TestLyingSize reads an entry that inflates to more than its header says.
 func TestLyingSize(t *testing.T) {
+	t.Parallel()
+
 	big := strings.Repeat("x", 1<<20)
 	var c bytes.Buffer
 	cw := NewWriter(&c)
@@ -214,6 +228,8 @@ func TestLyingSize(t *testing.T) {
 }
 
 func TestCorrupt(t *testing.T) {
+	t.Parallel()
+
 	if _, err := NewReader(strings.NewReader("not a zip"), 9, Limits{}); !errors.Is(err, errs.ErrCorrupt) {
 		t.Errorf("garbage: %v", err)
 	}

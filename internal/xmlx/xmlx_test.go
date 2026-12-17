@@ -23,6 +23,8 @@ func write(t *testing.T, fn func(x *Writer)) string {
 }
 
 func TestWriter(t *testing.T) {
+	t.Parallel()
+
 	got := write(t, func(x *Writer) {
 		x.Declaration()
 		x.Start("w:document")
@@ -47,6 +49,8 @@ func TestWriter(t *testing.T) {
 }
 
 func TestEscape(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct{ in, text, attr string }{
 		{"plain", "plain", "plain"},
 		{"tab\tline\nret\r", "tab\tline\nret&#xD;", "tab&#x9;line&#xA;ret&#xD;"},
@@ -71,6 +75,8 @@ func TestEscape(t *testing.T) {
 // TestEscapeRoundTrip checks that encoding/xml reads back what was written,
 // the characters XML cannot hold aside.
 func TestEscapeRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	in := "a\tb\nc\rd & <e> \"f\" 'g' é 😀"
 	doc := write(t, func(x *Writer) {
 		x.Start("t")
@@ -91,6 +97,8 @@ func TestEscapeRoundTrip(t *testing.T) {
 }
 
 func TestWriterMisuse(t *testing.T) {
+	t.Parallel()
+
 	tests := map[string]func(x *Writer){
 		"attr after text": func(x *Writer) { x.Start("a"); x.Text("t"); x.Attr("b", "c"); x.End() },
 		"attr after child": func(x *Writer) {
@@ -116,6 +124,8 @@ type failWriter struct{}
 func (failWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
 
 func TestWriterError(t *testing.T) {
+	t.Parallel()
+
 	x := NewWriter(failWriter{})
 	x.Start("a")
 	x.Text(strings.Repeat("x", 100<<10)) // more than the buffer
@@ -137,6 +147,8 @@ const doc = `<?xml version="1.0" encoding="UTF-8"?>
 </w:document>`
 
 func TestReader(t *testing.T) {
+	t.Parallel()
+
 	r := NewReader(strings.NewReader(doc))
 	root, err := r.Root()
 	if err != nil {
@@ -184,6 +196,8 @@ func TestReader(t *testing.T) {
 }
 
 func TestReaderSkip(t *testing.T) {
+	t.Parallel()
+
 	r := NewReader(strings.NewReader(`<a><b><c>x</c></b><d>y</d></a>`))
 	for _, step := range []func() error{
 		func() error { _, err := r.Root(); return err },
@@ -201,6 +215,8 @@ func TestReaderSkip(t *testing.T) {
 }
 
 func TestReaderErrors(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name, doc string
 		want      error

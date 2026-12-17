@@ -7,6 +7,8 @@ import (
 )
 
 func TestNewLists(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	bullets, numbers := doc.AddBulletList(), doc.AddNumberedList()
 	for level, want := range map[int]string{1: "•", 2: "◦", 3: "▪", 4: "•", 9: "▪"} {
@@ -38,6 +40,8 @@ func TestNewLists(t *testing.T) {
 }
 
 func TestListLevels(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Odt)
 	l := doc.AddBulletList()
 	check(t, l.SetBullet(1, "–"))
@@ -93,6 +97,8 @@ func TestListLevels(t *testing.T) {
 }
 
 func TestListItems(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	l := doc.AddNumberedList()
 	for level, want := range map[int]int{-3: 1, 1: 1, 9: 9, 12: 9} {
@@ -164,6 +170,8 @@ func listDocument(t *testing.T, format Format) *Document {
 }
 
 func TestListsWritten(t *testing.T) {
+	t.Parallel()
+
 	wants := map[Format]map[string][]string{
 		Docx: {
 			"word/numbering.xml": {

@@ -10,6 +10,8 @@ import (
 )
 
 func TestCellTypes(t *testing.T) {
+	t.Parallel()
+
 	book, _ := NewWorkbook(Xlsx)
 	sheet, _ := book.AddSheet("Types")
 	paris := time.FixedZone("Paris", 3600)
@@ -68,6 +70,8 @@ func TestCellTypes(t *testing.T) {
 }
 
 func TestDate1904(t *testing.T) {
+	t.Parallel()
+
 	book, _ := NewWorkbook(Ods)
 	sheet, _ := book.AddSheet("Dates")
 	if book.Date1904() {
@@ -94,6 +98,8 @@ func TestDate1904(t *testing.T) {
 
 // TestSerial checks the serial numbers of Excel, with its 29 February 1900.
 func TestSerial(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		t        time.Time
 		date1904 bool
@@ -115,6 +121,8 @@ func TestSerial(t *testing.T) {
 }
 
 func TestCellTypesWritten(t *testing.T) {
+	t.Parallel()
+
 	wants := map[Format]map[string][]string{
 		Xlsx: {
 			"xl/workbook.xml": {`<workbookPr date1904="1"/><bookViews>`},

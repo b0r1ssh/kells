@@ -7,6 +7,8 @@ import (
 )
 
 func TestSlideSize(t *testing.T) {
+	t.Parallel()
+
 	pres, _ := NewPresentation(Pptx)
 	if w, h := pres.SlideSize(); w != 12192000 || h != 6858000 {
 		t.Errorf("new presentation: %v by %v", w, h)
@@ -79,6 +81,8 @@ func formattedPresentation(t *testing.T, format Format) *Presentation {
 }
 
 func TestSlideFormattingWritten(t *testing.T) {
+	t.Parallel()
+
 	wants := map[Format]map[string][]string{
 		Pptx: {
 			"ppt/slides/slide1.xml": {
