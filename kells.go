@@ -89,7 +89,7 @@ func saveFile(path string, write func(io.Writer) error) error {
 		err = os.Rename(tmp.Name(), path)
 	}
 	if err != nil {
-		os.Remove(tmp.Name())
+		_ = os.Remove(tmp.Name()) // the error that stopped the save matters more
 	}
 	return err
 }

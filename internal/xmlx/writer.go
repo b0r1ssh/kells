@@ -40,8 +40,8 @@ func (x *Writer) Start(name string) {
 		return
 	}
 	x.closeTag()
-	x.w.WriteByte('<')
-	x.w.WriteString(name)
+	x.byte('<')
+	x.str(name)
 	x.stack = append(x.stack, name)
 	x.open = true
 }
@@ -55,11 +55,11 @@ func (x *Writer) Attr(name, value string) {
 		x.err = errors.New("xmlx: attribute " + name + " outside a start tag")
 		return
 	}
-	x.w.WriteByte(' ')
-	x.w.WriteString(name)
-	x.w.WriteString(`="`)
+	x.byte(' ')
+	x.str(name)
+	x.str(`="`)
 	x.escape(value, true)
-	x.w.WriteByte('"')
+	x.byte('"')
 }
 
 // AttrInt adds an integer attribute to the element just started.
@@ -88,12 +88,12 @@ func (x *Writer) End() {
 		return
 	}
 	if x.open {
-		x.w.WriteString("/>")
+		x.str("/>")
 		x.open = false
 	} else {
-		x.w.WriteString("</")
-		x.w.WriteString(x.stack[n-1])
-		x.w.WriteByte('>')
+		x.str("</")
+		x.str(x.stack[n-1])
+		x.byte('>')
 	}
 	x.stack = x.stack[:n-1]
 }
@@ -111,7 +111,7 @@ func (x *Writer) Raw(s string) {
 		return
 	}
 	x.closeTag()
-	x.w.WriteString(s)
+	x.str(s)
 }
 
 // Flush writes what is buffered. It fails when an element is still open,
@@ -127,10 +127,16 @@ func (x *Writer) Flush() error {
 	return x.err
 }
 
+// str and byte write to the buffer: bufio keeps the first error it meets,
+// and writes nothing more, which Flush then returns.
+func (x *Writer) str(s string) { _, _ = x.w.WriteString(s) }
+
+func (x *Writer) byte(c byte) { _ = x.w.WriteByte(c) }
+
 // closeTag ends the start tag left open for attributes.
 func (x *Writer) closeTag() {
 	if x.open {
-		x.w.WriteByte('>')
+		x.byte('>')
 		x.open = false
 	}
 }
@@ -179,10 +185,10 @@ func (x *Writer) escape(s string, attr bool) {
 			i++
 			continue
 		}
-		x.w.WriteString(s[last:i])
-		x.w.WriteString(esc)
+		x.str(s[last:i])
+		x.str(esc)
 		i += size
 		last = i
 	}
-	x.w.WriteString(s[last:])
+	x.str(s[last:])
 }

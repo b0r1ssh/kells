@@ -30,7 +30,7 @@ func Metadata(path string) (FileMetadata, error) {
 	if err != nil {
 		return FileMetadata{}, fmt.Errorf("kells: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read only: nothing to report on close
 	fi, err := f.Stat()
 	if err != nil {
 		return FileMetadata{}, fmt.Errorf("kells: %w", err)

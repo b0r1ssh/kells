@@ -69,7 +69,8 @@ func Write(w io.Writer, p *model.Presentation) error {
 	props, rels := opc.Properties(&p.Meta)
 	// The relationships of the presentation: the master first, then the
 	// slides, whose IDs presentation.xml gives.
-	presRels := []opc.Rel{{ID: "rId1", Type: relSlideMaster, Target: "slideMasters/slideMaster1.xml"}}
+	presRels := make([]opc.Rel, 0, 1+len(p.Slides)+4)
+	presRels = append(presRels, opc.Rel{ID: "rId1", Type: relSlideMaster, Target: "slideMasters/slideMaster1.xml"})
 	slideIDs := make([]string, len(p.Slides))
 	for i := range p.Slides {
 		slideIDs[i] = "rId" + strconv.Itoa(i+2)

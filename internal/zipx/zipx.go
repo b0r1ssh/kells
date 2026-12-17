@@ -139,7 +139,7 @@ func (r *Reader) ReadFile(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
 	// Room for the declared size and one byte more, so that reading the end
 	// of the entry needs no growth; but the size can lie: past 1 MiB, the
 	// buffer grows as the content comes.

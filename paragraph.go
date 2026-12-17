@@ -49,7 +49,7 @@ func (p *Paragraph) AddLink(text, target string) *Run {
 	if target != "" {
 		r.SetLink(target)
 		r.SetColor(linkColor)
-		r.SetUnderline(UnderlineSingle)
+		r.format().Underline = model.Some(model.UnderlineSingle)
 	}
 	return r
 }

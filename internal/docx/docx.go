@@ -27,12 +27,13 @@ func Write(w io.Writer, d *model.Document) error {
 	links := linkIDs(d)
 	ids := styleIDs(d)
 	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: relStyles, Target: "styles.xml"}}, links.rels...)
-	parts := []opc.Part{
+	parts := make([]opc.Part, 0, 4+len(props))
+	parts = append(parts,
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
-		{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, links, ids) })},
+		opc.Part{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, links, ids) })},
 		opc.RelsPart(documentName, docRels),
-		{Name: stylesName, ContentType: typeStyles, Write: opc.XML(func(x *xmlx.Writer) { writeStyles(x, d, ids) })},
-	}
+		opc.Part{Name: stylesName, ContentType: typeStyles, Write: opc.XML(func(x *xmlx.Writer) { writeStyles(x, d, ids) })},
+	)
 	return opc.Write(w, append(parts, props...))
 }
 
