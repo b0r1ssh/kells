@@ -16,15 +16,18 @@ type Block interface{ block() }
 
 // Paragraph is a paragraph of text, of a document or of a shape.
 type Paragraph struct {
-	Runs []Run
+	Format ParagraphFormat
+	Runs   []Run
 }
 
 func (*Paragraph) block() {}
 
-// Run is a piece of the text of a paragraph. Its text holds tabs ("\t")
-// and line breaks ("\n").
+// Run is a piece of the text of a paragraph, of one formatting. Its text
+// holds tabs ("\t") and line breaks ("\n").
 type Run struct {
-	Text string
+	Text   string
+	Format RunFormat
+	Link   string // the target of a hyperlink: a URL, or a path relative to the file
 }
 
 // Text returns the text of the paragraph.
