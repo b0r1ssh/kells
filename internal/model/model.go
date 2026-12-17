@@ -14,6 +14,8 @@ type Document struct {
 	DefaultRun       RunFormat
 	DefaultParagraph ParagraphFormat
 	Styles           []*Style
+	// Lists are the lists the paragraphs refer to, and those unused.
+	Lists []*List
 }
 
 // Block is a block of the body of a document: a *Paragraph.
@@ -24,6 +26,11 @@ type Paragraph struct {
 	Style  string // the name of its paragraph style, "" for the default one
 	Format ParagraphFormat
 	Runs   []Run
+	// List makes the paragraph an item of a list, at level ListLevel from
+	// 0. Restart, from 1, restarts the numbering of its level at it.
+	List      *List
+	ListLevel int
+	Restart   int
 }
 
 func (*Paragraph) block() {}
