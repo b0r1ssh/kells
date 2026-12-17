@@ -1,0 +1,149 @@
+package xmlx
+
+import (
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/b0r1ssh/kells/internal/errs"
+)
+
+// MaxDepth is the deepest nesting of elements a Reader reads.
+const MaxDepth = 1000
+
+// Reader reads an XML document token by token with encoding/xml: element
+// names come in their namespace, and elements are checked to match. The
+// nesting of elements is bounded by MaxDepth.
+type Reader struct {
+	d     *xml.Decoder
+	depth int
+}
+
+// NewReader returns a Reader of the document in r.
+func NewReader(r io.Reader) *Reader { return &Reader{d: xml.NewDecoder(r)} }
+
+// Depth returns the number of elements open: 1 inside the root element.
+func (r *Reader) Depth() int { return r.depth }
+
+// Next returns the next element start, element end or character data,
+// leaving out comments, processing instructions and directives. Character
+// data is valid until the next call. At the end of the document, the error
+// is io.EOF.
+func (r *Reader) Next() (xml.Token, error) {
+	for {
+		tok, err := r.d.Token()
+		if err != nil {
+			var syntax *xml.SyntaxError
+			if errors.As(err, &syntax) {
+				return nil, fmt.Errorf("%w: %w", errs.ErrCorrupt, err)
+			}
+			return nil, err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			r.depth++
+			if r.depth > MaxDepth {
+				return nil, fmt.Errorf("%w: elements nested over %d deep", errs.ErrTooLarge, MaxDepth)
+			}
+			return t, nil
+		case xml.EndElement:
+			r.depth--
+			return t, nil
+		case xml.CharData:
+			return t, nil
+		}
+	}
+}
+
+// Root returns the start of the root element.
+func (r *Reader) Root() (xml.StartElement, error) {
+	for {
+		tok, err := r.Next()
+		if err == io.EOF {
+			return xml.StartElement{}, fmt.Errorf("%w: no root element", errs.ErrCorrupt)
+		}
+		if err != nil {
+			return xml.StartElement{}, err
+		}
+		if se, ok := tok.(xml.StartElement); ok {
+			return se, nil
+		}
+	}
+}
+
+// Children calls fn with the start of each child element of the element
+// whose start was read last, up to the end of that element. What fn leaves
+// unread of a child is skipped.
+func (r *Reader) Children(fn func(xml.StartElement) error) error {
+	base := r.depth
+	for r.depth >= base {
+		tok, err := r.Next()
+		if err != nil {
+			return unexpectedEOF(err)
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		if err := fn(se); err != nil {
+			return err
+		}
+		for r.depth > base {
+			if _, err := r.Next(); err != nil {
+				return unexpectedEOF(err)
+			}
+		}
+	}
+	return nil
+}
+
+// Text returns the character data of the element whose start was read
+// last, up to its end, that of its child elements included.
+func (r *Reader) Text() (string, error) {
+	base := r.depth
+	var b strings.Builder
+	for r.depth >= base {
+		tok, err := r.Next()
+		if err != nil {
+			return "", unexpectedEOF(err)
+		}
+		if cd, ok := tok.(xml.CharData); ok {
+			b.Write(cd)
+		}
+	}
+	return b.String(), nil
+}
+
+// Skip skips to the end of the element whose start was read last.
+func (r *Reader) Skip() error {
+	base := r.depth
+	for r.depth >= base {
+		if _, err := r.Next(); err != nil {
+			return unexpectedEOF(err)
+		}
+	}
+	return nil
+}
+
+// unexpectedEOF turns the end of the document met inside an element into
+// an error: encoding/xml gives a syntax error first, but a document cut
+// short by its reader may not.
+func unexpectedEOF(err error) error {
+	if err == io.EOF {
+		return fmt.Errorf("%w: unexpected end of document", errs.ErrCorrupt)
+	}
+	return err
+}
+
+// Attr returns the value of the attribute local of namespace space of se,
+// an empty space standing for no namespace, and whether se has it.
+func Attr(se xml.StartElement, space, local string) (string, bool) {
+	for _, a := range se.Attr {
+		if a.Name.Local == local && a.Name.Space == space {
+			return a.Value, true
+		}
+	}
+	return "", false
+}
