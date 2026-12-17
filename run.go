@@ -134,3 +134,87 @@ func (r *Run) SetLanguage(tag string) error {
 	r.model().Format.Language = tag
 	return nil
 }
+
+// The getters below tell what the run sets: a value, and whether the run
+// sets it (true) or leaves it to what it inherits from its paragraph and
+// the defaults of the document (false, with the zero value). The fonts and
+// the language are "" when inherited.
+
+// Font returns the font of the Latin, Greek and Cyrillic text of the run.
+func (r *Run) Font() string { return r.model().Format.Font }
+
+// EastAsianFont returns the font of the Chinese, Japanese and Korean text
+// of the run.
+func (r *Run) EastAsianFont() string { return r.model().Format.EastAsianFont }
+
+// ComplexScriptFont returns the font of the text of the run in the scripts
+// of complex layout.
+func (r *Run) ComplexScriptFont() string { return r.model().Format.ComplexFont }
+
+// Language returns the language of the text of the run, a BCP 47 tag.
+func (r *Run) Language() string { return r.model().Format.Language }
+
+// Size returns the size of the font of the run.
+func (r *Run) Size() (Length, bool) {
+	s := r.model().Format.Size
+	return Length(s.Value), s.Set
+}
+
+// Bold returns whether the text of the run is bold.
+func (r *Run) Bold() (on, set bool) { return opt(r.model().Format.Bold) }
+
+// Italic returns whether the text of the run is italic.
+func (r *Run) Italic() (on, set bool) { return opt(r.model().Format.Italic) }
+
+// Strikethrough returns whether a line goes through the text of the run.
+func (r *Run) Strikethrough() (on, set bool) { return opt(r.model().Format.Strike) }
+
+// AllCaps returns whether the letters of the run show as capitals.
+func (r *Run) AllCaps() (on, set bool) { return opt(r.model().Format.Caps) }
+
+// SmallCaps returns whether the lowercase letters of the run show as small
+// capitals.
+func (r *Run) SmallCaps() (on, set bool) { return opt(r.model().Format.SmallCaps) }
+
+// Underline returns the kind of line under the text of the run.
+func (r *Run) Underline() (Underline, bool) {
+	u := r.model().Format.Underline
+	return Underline(u.Value), u.Set
+}
+
+// Color returns the color of the text of the run.
+func (r *Run) Color() (Color, bool) { return color(r.model().Format.Color) }
+
+// Highlight returns the color behind the text of the run.
+func (r *Run) Highlight() (Color, bool) { return color(r.model().Format.Highlight) }
+
+// Superscript returns whether the text of the run is raised above the
+// line. A run that sets subscript, or the line, sets it off.
+func (r *Run) Superscript() (on, set bool) {
+	v := r.model().Format.VertAlign
+	return v.Value == model.Superscript && v.Set, v.Set
+}
+
+// Subscript returns whether the text of the run is lowered below the line.
+// A run that sets superscript, or the line, sets it off.
+func (r *Run) Subscript() (on, set bool) {
+	v := r.model().Format.VertAlign
+	return v.Value == model.Subscript && v.Set, v.Set
+}
+
+// LetterSpacing returns how much the space between the characters of the
+// run is widened, or narrowed when negative.
+func (r *Run) LetterSpacing() (Length, bool) {
+	s := r.model().Format.LetterSpacing
+	return Length(s.Value), s.Set
+}
+
+func opt(o model.Opt[bool]) (on, set bool) { return o.Value && o.Set, o.Set }
+
+func color(o model.Opt[model.Color]) (Color, bool) {
+	if !o.Set {
+		return Color{}, false
+	}
+	c := o.Value
+	return Color{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c)}, true
+}
