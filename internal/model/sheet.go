@@ -10,12 +10,42 @@ import (
 type Sheet struct {
 	Name string
 	Rows []Row
+	// Columns are the columns of a width of their own or hidden, in order.
+	Columns []Column
+	// Merges are the merged ranges of cells, none overlapping another.
+	Merges []CellRange
+	// FrozenRows and FrozenCols are the rows at the top and the columns at
+	// the left that stay in view when the rest scrolls.
+	FrozenRows, FrozenCols int
+	TabColor               Opt[Color]
+	Hidden                 bool
 }
 
-// Row is a row of a sheet that has cells.
+// Row is a row of a sheet that has cells, a height of its own, or is
+// hidden.
 type Row struct {
-	Index int // from 0
-	Cells []Cell
+	Index  int // from 0
+	Cells  []Cell
+	Height int64 // in EMU, 0 for the default height
+	Hidden bool
+}
+
+// Column is a column of a sheet of a width of its own, or hidden.
+type Column struct {
+	Index  int   // from 0
+	Width  int64 // in EMU, 0 for the default width
+	Hidden bool
+}
+
+// CellRange is a rectangle of cells, from its top left to its bottom
+// right cell, from 0.
+type CellRange struct {
+	Top, Left, Bottom, Right int
+}
+
+// Overlaps reports whether r and o share a cell.
+func (r CellRange) Overlaps(o CellRange) bool {
+	return r.Top <= o.Bottom && o.Top <= r.Bottom && r.Left <= o.Right && o.Left <= r.Right
 }
 
 // CellType is the type of the value of a cell.
@@ -69,15 +99,48 @@ func (sh *Sheet) Touch(row, col int) *Cell {
 	return sh.Cell(row, col)
 }
 
-// SetCell sets the cell of sh at row and column c.Col to c.
-func (sh *Sheet) SetCell(row int, c Cell) {
+// Row returns row of sh, nil when it has no entry.
+func (sh *Sheet) Row(row int) *Row {
+	if i, ok := sh.findRow(row); ok {
+		return &sh.Rows[i]
+	}
+	return nil
+}
+
+// TouchRow returns row of sh, adding an empty entry when it has none.
+func (sh *Sheet) TouchRow(row int) *Row {
 	i, ok := sh.findRow(row)
 	if !ok {
 		sh.Rows = append(sh.Rows, Row{})
 		copy(sh.Rows[i+1:], sh.Rows[i:])
 		sh.Rows[i] = Row{Index: row}
 	}
-	r := &sh.Rows[i]
+	return &sh.Rows[i]
+}
+
+// Column returns column col of sh, nil when it has no entry.
+func (sh *Sheet) Column(col int) *Column {
+	i := sort.Search(len(sh.Columns), func(i int) bool { return sh.Columns[i].Index >= col })
+	if i < len(sh.Columns) && sh.Columns[i].Index == col {
+		return &sh.Columns[i]
+	}
+	return nil
+}
+
+// TouchColumn returns column col of sh, adding an entry when it has none.
+func (sh *Sheet) TouchColumn(col int) *Column {
+	i := sort.Search(len(sh.Columns), func(i int) bool { return sh.Columns[i].Index >= col })
+	if i == len(sh.Columns) || sh.Columns[i].Index != col {
+		sh.Columns = append(sh.Columns, Column{})
+		copy(sh.Columns[i+1:], sh.Columns[i:])
+		sh.Columns[i] = Column{Index: col}
+	}
+	return &sh.Columns[i]
+}
+
+// SetCell sets the cell of sh at row and column c.Col to c.
+func (sh *Sheet) SetCell(row int, c Cell) {
+	r := sh.TouchRow(row)
 	n := len(r.Cells)
 	if n == 0 || r.Cells[n-1].Col < c.Col { // filled in order
 		r.Cells = append(r.Cells, c)

@@ -152,6 +152,8 @@ type Workbook struct {
 	// cell is Formats[n-1]. FormatID adds them.
 	Formats   []CellFormat
 	formatIDs map[CellFormat]uint32
+	// Active is the sheet shown when the workbook opens, from 0.
+	Active int
 }
 
 // Meta holds the properties of a file, the ones office suites show in

@@ -3,6 +3,7 @@ package xlsx
 
 import (
 	"io"
+	"math"
 	"strconv"
 	"strings"
 
@@ -64,7 +65,10 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	styles := newStyleTable(wb)
 	for i, sh := range sheets {
 		links := sheetLinks(sh)
-		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) { writeSheet(x, sh, sst, styles, links, wb.Date1904) })})
+		active := i == activeSheet(wb, sheets)
+		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) {
+			writeSheet(x, sh, sst, styles, links, active, wb.Date1904)
+		})})
 		if len(links) > 0 {
 			rels := make([]opc.Rel, len(links))
 			for j, l := range links {
@@ -110,6 +114,9 @@ func writeWorkbook(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 	}
 	x.Start("bookViews")
 	x.Start("workbookView")
+	if active := activeSheet(wb, sheets); active > 0 {
+		x.AttrInt("activeTab", int64(active))
+	}
 	x.End()
 	x.End()
 	x.Start("sheets")
@@ -117,6 +124,9 @@ func writeWorkbook(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 		x.Start("sheet")
 		x.Attr("name", sh.Name)
 		x.AttrInt("sheetId", int64(i+1))
+		if sh.Hidden {
+			x.Attr("state", "hidden")
+		}
 		x.Attr("r:id", "rId"+strconv.Itoa(i+1))
 		x.End()
 	}
@@ -124,20 +134,37 @@ func writeWorkbook(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 	x.End()
 }
 
-// writeSheet writes the cells of sh, row by row, their texts as indexes
-// into sst and their dates as serial numbers, then its hyperlinks.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *styleTable, links []link, date1904 bool) {
+// writeSheet writes the color of the tab of sh, its view, its columns, its
+// cells, row by row, their texts as indexes into sst and their dates as
+// serial numbers, then its merged cells and its hyperlinks.
+func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *styleTable, links []link, active, date1904 bool) {
 	x.Start("worksheet")
 	x.Attr("xmlns", nsMain)
 	if len(links) > 0 {
 		x.Attr("xmlns:r", opc.NSRelationship)
 	}
+	if sh.TabColor.Set {
+		x.Start("sheetPr")
+		x.Start("tabColor")
+		x.Attr("rgb", argb(sh.TabColor.Value))
+		x.End()
+		x.End()
+	}
+	writeSheetView(x, sh, active)
+	writeColumns(x, sh.Columns)
 	x.Start("sheetData")
 	var ref []byte
 	for _, r := range sh.Rows {
 		row := strconv.Itoa(r.Index + 1)
 		x.Start("row")
 		x.Attr("r", row)
+		if r.Height > 0 {
+			x.Attr("ht", points(r.Height))
+			x.Attr("customHeight", "1")
+		}
+		if r.Hidden {
+			x.Attr("hidden", "1")
+		}
 		for i := range r.Cells {
 			c := &r.Cells[i]
 			ref = append(appendColumn(ref[:0], c.Col), row...)
@@ -167,6 +194,16 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 		x.End()
 	}
 	x.End()
+	if len(sh.Merges) > 0 {
+		x.Start("mergeCells")
+		x.AttrInt("count", int64(len(sh.Merges)))
+		for _, m := range sh.Merges {
+			x.Start("mergeCell")
+			x.Attr("ref", string(appendRef(appendRef(nil, m.Top, m.Left), m.Bottom, m.Right)))
+			x.End()
+		}
+		x.End()
+	}
 	if len(links) > 0 {
 		x.Start("hyperlinks")
 		for _, l := range links {
@@ -248,4 +285,105 @@ func (s *sharedStrings) write(x *xmlx.Writer) {
 		x.End()
 	}
 	x.End()
+}
+
+// activeSheet returns the sheet of sheets shown when the workbook opens:
+// the active one, unless it is out of sheets or hidden, then the first
+// one shown.
+func activeSheet(wb *model.Workbook, sheets []*model.Sheet) int {
+	if a := wb.Active; a >= 0 && a < len(sheets) && !sheets[a].Hidden {
+		return a
+	}
+	for i, sh := range sheets {
+		if !sh.Hidden {
+			return i
+		}
+	}
+	return 0
+}
+
+// writeSheetView writes the view of sh when it has something to show:
+// its tab selected when the sheet is active, and its frozen panes.
+func writeSheetView(x *xmlx.Writer, sh *model.Sheet, active bool) {
+	rows, cols := sh.FrozenRows, sh.FrozenCols
+	if !active && rows == 0 && cols == 0 {
+		return
+	}
+	x.Start("sheetViews")
+	x.Start("sheetView")
+	if active {
+		x.Attr("tabSelected", "1")
+	}
+	x.Attr("workbookViewId", "0")
+	if rows > 0 || cols > 0 {
+		pane := "bottomRight"
+		switch {
+		case cols == 0:
+			pane = "bottomLeft"
+		case rows == 0:
+			pane = "topRight"
+		}
+		x.Start("pane")
+		if cols > 0 {
+			x.AttrInt("xSplit", int64(cols))
+		}
+		if rows > 0 {
+			x.AttrInt("ySplit", int64(rows))
+		}
+		x.Attr("topLeftCell", string(appendRef(nil, rows, cols)))
+		x.Attr("activePane", pane)
+		x.Attr("state", "frozen")
+		x.End()
+		x.Start("selection")
+		x.Attr("pane", pane)
+		x.End()
+	}
+	x.End()
+	x.End()
+}
+
+// writeColumns writes the columns of a width of their own or hidden, those
+// that follow each other alike in one element. Excel measures widths in
+// characters of the widest digit of the default font, 7 pixels of Calibri
+// 11, to the 256th.
+func writeColumns(x *xmlx.Writer, cols []model.Column) {
+	if len(cols) == 0 {
+		return
+	}
+	x.Start("cols")
+	for i := 0; i < len(cols); {
+		c := cols[i]
+		j := i + 1
+		for j < len(cols) && cols[j].Index == cols[j-1].Index+1 && cols[j].Width == c.Width && cols[j].Hidden == c.Hidden {
+			j++
+		}
+		x.Start("col")
+		x.AttrInt("min", int64(c.Index+1))
+		x.AttrInt("max", int64(cols[j-1].Index+1))
+		if c.Width > 0 {
+			chars := math.Trunc(float64(c.Width)/9525/7*256) / 256
+			x.Attr("width", strconv.FormatFloat(chars, 'f', -1, 64))
+			x.Attr("customWidth", "1")
+		}
+		if c.Hidden {
+			x.Attr("hidden", "1")
+		}
+		x.End()
+		i = j
+	}
+	x.End()
+}
+
+// appendRef appends the reference of the cell at row and col, from 0,
+// such as B2, to b, after a colon when b holds one already.
+func appendRef(b []byte, row, col int) []byte {
+	if len(b) > 0 {
+		b = append(b, ':')
+	}
+	return strconv.AppendInt(appendColumn(b, col), int64(row+1), 10)
+}
+
+// points returns emu in points, to the hundredth.
+func points(emu int64) string {
+	return strconv.FormatFloat(math.Round(float64(emu)/127)/100, 'f', -1, 64)
 }
