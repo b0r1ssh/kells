@@ -17,15 +17,16 @@ type ShapeKind int
 
 // The kinds of shapes.
 const (
-	TextBox   ShapeKind = iota // text, without fill nor outline
-	Rectangle                  //
-	Ellipse                    //
-	Line                       // a straight line, which shows no text
-	Picture                    // a picture, which shows no text
+	TextBox    ShapeKind = iota // text, without fill nor outline
+	Rectangle                   //
+	Ellipse                     //
+	Line                        // a straight line, which shows no text
+	Picture                     // a picture, which shows no text
+	TableFrame                  // a table, its text in its cells
 )
 
-// String returns "text box", "rectangle", "ellipse", "line" or
-// "picture".
+// String returns "text box", "rectangle", "ellipse", "line", "picture" or
+// "table".
 func (k ShapeKind) String() string {
 	switch k {
 	case TextBox:
@@ -38,6 +39,8 @@ func (k ShapeKind) String() string {
 		return "line"
 	case Picture:
 		return "picture"
+	case TableFrame:
+		return "table"
 	}
 	return fmt.Sprintf("ShapeKind(%d)", int(k))
 }
@@ -61,8 +64,8 @@ var (
 // rectangle or an ellipse, filled in blue with a darker outline as
 // PowerPoint makes them; an empty text box; or a line across frame, from
 // its top left to its bottom right. A kind kells does not know adds a
-// rectangle, as does Picture, which AddPicture adds. A negative width or
-// height counts as zero.
+// rectangle, as do Picture and TableFrame, which AddPicture and AddTable
+// add. A negative width or height counts as zero.
 func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
 	sh := &model.Shape{Frame: modelRect(frame)}
 	switch kind {
@@ -112,8 +115,9 @@ func (s *Slide) Shapes() []*Shape {
 	return shapes
 }
 
-// Shape is a shape of a slide: a text box, a rectangle, an ellipse, a line
-// or a picture. All but lines and pictures hold paragraphs of text.
+// Shape is a shape of a slide: a text box, a rectangle, an ellipse, a line,
+// a picture or a table. Text boxes, rectangles and ellipses hold
+// paragraphs of text; a table holds them in its cells.
 type Shape struct {
 	model *model.Shape
 }
@@ -133,6 +137,8 @@ func (sh *Shape) Kind() ShapeKind {
 		return Line
 	case model.PictureShape:
 		return Picture
+	case model.TableShape:
+		return TableFrame
 	}
 	return TextBox
 }

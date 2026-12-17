@@ -94,6 +94,7 @@ const (
 	EllipseShape
 	LineShape
 	PictureShape
+	TableShape
 )
 
 // Arrowhead is the end a line has at one of its points.
@@ -133,6 +134,8 @@ type Shape struct {
 	PictureLink string
 	// Alt is the alternative text of the shape, which screen readers say.
 	Alt string
+	// Table is the table of a TableShape, spread over its frame.
+	Table *Table
 }
 
 // Rect is a position and a size, in EMU: 914400 to the inch, 360000 to
