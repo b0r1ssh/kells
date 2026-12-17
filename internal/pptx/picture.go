@@ -53,7 +53,7 @@ func slideRels(s *model.Slide, m *media) (links map[string]string, pictures map[
 	links, pictures = map[string]string{}, map[*model.Shape]string{}
 	next := func() string { return "rId" + strconv.Itoa(len(rels)+2) }
 	for _, sh := range s.Shapes {
-		for _, p := range sh.Paragraphs {
+		for _, p := range shapeParagraphs(sh) {
 			for _, r := range p.Runs {
 				if r.Link != "" && links[r.Link] == "" {
 					links[r.Link] = next()
