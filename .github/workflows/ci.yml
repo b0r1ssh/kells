@@ -13,10 +13,12 @@ permissions:
 
 jobs:
   test:
-    name: Go 1.24
-    runs-on: ubuntu-latest
+    name: Go 1.24 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - name: Check out code
@@ -35,6 +37,7 @@ jobs:
         run: go mod download
 
       - name: golangci-lint
+        if: matrix.os == 'ubuntu-latest'
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version-file: .golangci-lint-version
@@ -44,10 +47,11 @@ jobs:
         run: go vet ./...
 
       - name: Run tests
+        shell: bash
         run: go test -race -covermode=atomic -coverprofile=coverage.out -failfast ./...
 
       - name: Upload coverage to Codecov
-        if: success()
+        if: success() && matrix.os == 'ubuntu-latest'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
