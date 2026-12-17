@@ -220,8 +220,8 @@ func TestFormattingWritten(t *testing.T) {
 		Odt: {
 			"content.xml": {
 				`<office:font-face-decls><style:font-face style:name="Times New Roman" svg:font-family="'Times New Roman'"/><style:font-face style:name="MS Mincho" svg:font-family="'MS Mincho'"/><style:font-face style:name="Arial" svg:font-family="Arial"/></office:font-face-decls>`,
-				`<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:margin-left="1cm" fo:margin-right="0.5cm" fo:text-indent="-0.5cm" fo:margin-top="0.2117cm" fo:margin-bottom="0.4233cm" fo:line-height="150%"/></style:style>`,
-				`<style:style style:name="P2" style:family="paragraph"><style:paragraph-properties fo:text-align="center" style:line-height-at-least="0.4939cm" style:writing-mode="rl-tb"/></style:style>`,
+				`<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="justify" fo:margin-left="1cm" fo:margin-right="0.5cm" fo:text-indent="-0.5cm" fo:margin-top="0.2117cm" fo:margin-bottom="0.4233cm" fo:line-height="150%"/></style:style>`,
+				`<style:style style:name="P2" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="center" style:line-height-at-least="0.4939cm" style:writing-mode="rl-tb"/></style:style>`,
 				`<style:style style:name="T1" style:family="text"><style:text-properties style:font-name="Times New Roman" fo:font-size="14pt" style:font-size-asian="14pt" style:font-size-complex="14pt" fo:font-weight="bold" style:font-weight-asian="bold" style:font-weight-complex="bold" style:text-underline-style="solid" style:text-underline-type="double" style:text-underline-width="auto" style:text-underline-color="font-color" fo:color="#C00000" fo:language="fr" fo:country="FR"/></style:style>`,
 				`<style:text-properties style:text-underline-style="solid" style:text-underline-type="single" style:text-underline-width="auto" style:text-underline-color="font-color" fo:color="#0563C1"/>`,
 				`<style:text-properties fo:background-color="#123456" style:text-position="sub 58%"/>`,

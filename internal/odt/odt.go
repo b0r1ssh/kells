@@ -3,6 +3,7 @@ package odt
 
 import (
 	"io"
+	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -13,14 +14,15 @@ import (
 func Write(w io.Writer, d *model.Document) error {
 	return odf.Write(w, odf.MediaText, []odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d) })},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d) })},
 		odf.MetaPart(&d.Meta),
 	})
 }
 
 // writeContent writes content.xml: the fonts and the automatic styles of
-// the formats of the document, then its body.
+// the formats of the document, then its body, the headings as text:h.
 func writeContent(x *xmlx.Writer, d *model.Document) {
-	styles := odf.NewStyles()
+	styles := odf.NewStyles(odf.StyleName(model.NormalStyle))
 	for _, b := range d.Body {
 		if p, ok := b.(*model.Paragraph); ok {
 			styles.Add(p)
@@ -41,16 +43,95 @@ func writeContent(x *xmlx.Writer, d *model.Document) {
 	x.Start("office:body")
 	x.Start("office:text")
 	for _, b := range d.Body {
-		if p, ok := b.(*model.Paragraph); ok {
-			x.Start("text:p")
-			if name := styles.Paragraph(p); name != "" {
-				x.Attr("text:style-name", name)
-			}
-			styles.WriteRuns(x, p.Runs)
-			x.End()
+		p, ok := b.(*model.Paragraph)
+		if !ok {
+			continue
 		}
+		level := 0
+		if p.Style != "" {
+			level = d.OutlineLevel(p.Style)
+		}
+		if level > 0 {
+			x.Start("text:h")
+			x.Attr("text:outline-level", strconv.Itoa(level))
+		} else {
+			x.Start("text:p")
+		}
+		if name := styles.Paragraph(p); name != "" {
+			x.Attr("text:style-name", name)
+		}
+		styles.WriteRuns(x, p.Runs)
+		x.End()
 	}
 	x.End()
 	x.End()
+	x.End()
+}
+
+// writeStyles writes styles.xml: the fonts of the styles, the defaults of
+// the document, then its named styles.
+func writeStyles(x *xmlx.Writer, d *model.Document) {
+	var fonts odf.Fonts
+	fonts.Add(d.DefaultRun)
+	for _, s := range d.Styles {
+		fonts.Add(s.Run)
+	}
+	x.Start("office:document-styles")
+	x.Attr("xmlns:office", odf.NSOffice)
+	x.Attr("xmlns:style", odf.NSStyle)
+	x.Attr("xmlns:text", odf.NSText)
+	x.Attr("xmlns:fo", odf.NSFO)
+	x.Attr("xmlns:svg", odf.NSSVG)
+	x.Attr("office:version", odf.Version)
+	fonts.Write(x)
+	x.Start("office:styles")
+	// LibreOffice gives its own parents to the headings, the title and the
+	// subtitle, which then do not inherit from Normal as in Word: what
+	// Normal sets goes to the defaults too, which every style inherits.
+	run, para := d.DefaultRun, d.DefaultParagraph
+	if normal := d.Style(model.NormalStyle, model.ParagraphStyle); normal != nil {
+		run, para = run.Overlay(normal.Run), para.Overlay(normal.Paragraph)
+	}
+	x.Start("style:default-style")
+	x.Attr("style:family", "paragraph")
+	odf.WriteParagraphProperties(x, para)
+	odf.WriteTextProperties(x, run)
+	x.End()
+	for _, s := range d.Styles {
+		writeStyle(x, d, s)
+	}
+	x.End()
+	x.End()
+}
+
+func writeStyle(x *xmlx.Writer, d *model.Document, s *model.Style) {
+	x.Start("style:style")
+	name := odf.StyleName(s.Name)
+	x.Attr("style:name", name)
+	// Normal is the Standard style LibreOffice builds in, which keeps the
+	// name it shows.
+	if name != s.Name && s.Name != model.NormalStyle {
+		x.Attr("style:display-name", s.Name)
+	}
+	if s.Kind == model.CharacterStyle {
+		x.Attr("style:family", "text")
+	} else {
+		x.Attr("style:family", "paragraph")
+	}
+	if s.BasedOn != "" && d.Style(s.BasedOn, s.Kind) != nil {
+		x.Attr("style:parent-style-name", odf.StyleName(s.BasedOn))
+	}
+	if s.Next != "" && d.Style(s.Next, model.ParagraphStyle) != nil {
+		x.Attr("style:next-style-name", odf.StyleName(s.Next))
+	}
+	if s.Outline > 0 {
+		x.Attr("style:default-outline-level", strconv.Itoa(s.Outline))
+	}
+	if s.Kind == model.ParagraphStyle && s.Paragraph != (model.ParagraphFormat{}) {
+		odf.WriteParagraphProperties(x, s.Paragraph)
+	}
+	if s.Run != (model.RunFormat{}) {
+		odf.WriteTextProperties(x, s.Run)
+	}
 	x.End()
 }
