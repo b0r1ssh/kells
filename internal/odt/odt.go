@@ -17,28 +17,40 @@ func Write(w io.Writer, d *model.Document) error {
 	})
 }
 
+// writeContent writes content.xml: the fonts and the automatic styles of
+// the formats of the document, then its body.
 func writeContent(x *xmlx.Writer, d *model.Document) {
+	styles := odf.NewStyles()
+	for _, b := range d.Body {
+		if p, ok := b.(*model.Paragraph); ok {
+			styles.Add(p)
+		}
+	}
 	x.Start("office:document-content")
 	x.Attr("xmlns:office", odf.NSOffice)
+	x.Attr("xmlns:style", odf.NSStyle)
 	x.Attr("xmlns:text", odf.NSText)
+	x.Attr("xmlns:fo", odf.NSFO)
+	x.Attr("xmlns:svg", odf.NSSVG)
+	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("office:version", odf.Version)
+	styles.WriteFontFaces(x)
+	x.Start("office:automatic-styles")
+	styles.WriteStyles(x)
+	x.End()
 	x.Start("office:body")
 	x.Start("office:text")
 	for _, b := range d.Body {
 		if p, ok := b.(*model.Paragraph); ok {
-			writeParagraph(x, p)
+			x.Start("text:p")
+			if name := styles.Paragraph(p); name != "" {
+				x.Attr("text:style-name", name)
+			}
+			styles.WriteRuns(x, p.Runs)
+			x.End()
 		}
 	}
 	x.End()
 	x.End()
-	x.End()
-}
-
-func writeParagraph(x *xmlx.Writer, p *model.Paragraph) {
-	x.Start("text:p")
-	afterSpace := true
-	for _, r := range p.Runs {
-		afterSpace = odf.WriteText(x, r.Text, afterSpace)
-	}
 	x.End()
 }

@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	nsFO  = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
-	nsSVG = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+	nsFO  = odf.NSFO
+	nsSVG = odf.NSSVG
 )
 
 // The size of the slides, 16:9 as PowerPoint makes them: 12192000 by
