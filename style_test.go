@@ -11,8 +11,9 @@ import (
 
 func TestBuiltinStyles(t *testing.T) {
 	doc, _ := NewDocument(Docx)
-	var names []string
-	for _, s := range doc.ParagraphStyles() {
+	styles := doc.ParagraphStyles()
+	names := make([]string, 0, len(styles))
+	for _, s := range styles {
 		names = append(names, s.Name())
 	}
 	want := "Normal|Heading 1|Heading 2|Heading 3|Heading 4|Heading 5|Heading 6|Heading 7|Heading 8|Heading 9|Title|Subtitle"
@@ -175,23 +176,23 @@ func TestStyleName(t *testing.T) {
 func styledDocument(t *testing.T, format Format) *Document {
 	t.Helper()
 	doc, _ := NewDocument(format)
-	doc.AddParagraph("Annual report").SetStyle("Title")
+	check(t, doc.AddParagraph("Annual report").SetStyle("Title"))
 	doc.AddHeading("Sales", 1)
 	h := doc.AddHeading("Europe", 2)
-	h.SetAlignment(AlignCenter)
+	check(t, h.SetAlignment(AlignCenter))
 	box, _ := doc.AddParagraphStyle("Quote Box")
 	box.SetItalic(true)
 	box.SetIndentation(Cm(1), Cm(1), 0)
-	box.SetNextStyle("Normal")
+	check(t, box.SetNextStyle("Normal"))
 	clash, _ := doc.AddParagraphStyle("Quote-Box")
 	clash.SetBold(true)
-	doc.AddParagraph("A boxed quote.").SetStyle("Quote Box")
+	check(t, doc.AddParagraph("A boxed quote.").SetStyle("Quote Box"))
 	code, _ := doc.AddCharacterStyle("Code")
 	code.SetFont("Courier New")
 	p := doc.AddParagraph("Run ")
-	p.AddText("go test").SetStyle("Code")
+	check(t, p.AddText("go test").SetStyle("Code"))
 	bold := p.AddText(" now")
-	bold.SetStyle("Code")
+	check(t, bold.SetStyle("Code"))
 	bold.SetBold(true)
 	normal, _ := doc.ParagraphStyle("Normal")
 	normal.SetFont("Arial")

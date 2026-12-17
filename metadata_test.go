@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -109,16 +110,8 @@ func TestMetadataErrors(t *testing.T) {
 		}
 		return path
 	}
-	var other bytes.Buffer
-	zw := zip.NewWriter(&other)
-	w, _ := zw.Create("readme.txt")
-	w.Write([]byte("hello"))
-	zw.Close()
-	var odg bytes.Buffer
-	zw = zip.NewWriter(&odg)
-	w, _ = zw.Create("mimetype")
-	w.Write([]byte("application/vnd.oasis.opendocument.graphics"))
-	zw.Close()
+	other := buildZip(t, "readme.txt", "hello")
+	odg := buildZip(t, "mimetype", "application/vnd.oasis.opendocument.graphics")
 
 	tests := []struct {
 		name string
@@ -129,8 +122,8 @@ func TestMetadataErrors(t *testing.T) {
 		{"text", write("a.docx", []byte("plain text")), ErrUnsupported},
 		{"empty", write("b.docx", nil), ErrUnsupported},
 		{"compound file", write("c.doc", append(compoundSignature, make([]byte, 504)...)), ErrUnsupported},
-		{"other zip", write("d.zip", other.Bytes()), ErrUnsupported},
-		{"drawing", write("e.odg", odg.Bytes()), ErrUnsupported},
+		{"other zip", write("d.zip", other), ErrUnsupported},
+		{"drawing", write("e.odg", odg), ErrUnsupported},
 		{"cut zip", write("f.docx", append(append([]byte{}, zipSignature...), "garbage"...)), ErrCorrupt},
 	}
 	for _, tt := range tests {
@@ -156,20 +149,22 @@ func TestMetadataBadValues(t *testing.T) {
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
 	for _, f := range zr.File {
-		w, _ := zw.Create(f.Name)
+		w, err := zw.Create(f.Name)
+		check(t, err)
 		if f.Name == "docProps/core.xml" {
-			w.Write([]byte(`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/">` +
+			_, err := w.Write([]byte(`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/">` +
 				`<dc:title> Spaced </dc:title><cp:revision>many</cp:revision><dcterms:created>yesterday</dcterms:created>` +
 				`<cp:keywords>a; b, ,c</cp:keywords><unknown>x</unknown></cp:coreProperties>`))
+			check(t, err)
 			continue
 		}
-		rc, _ := f.Open()
-		var part bytes.Buffer
-		part.ReadFrom(rc)
-		rc.Close()
-		w.Write(part.Bytes())
+		rc, err := f.Open()
+		check(t, err)
+		_, err = io.Copy(w, rc)
+		check(t, err)
+		check(t, rc.Close())
 	}
-	zw.Close()
+	check(t, zw.Close())
 	md, err := readMetadata(bytes.NewReader(out.Bytes()), int64(out.Len()))
 	if err != nil {
 		t.Fatal(err)

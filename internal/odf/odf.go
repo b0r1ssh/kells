@@ -189,7 +189,7 @@ func Mimetype(zr *zipx.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
 	// A media type is short: what follows its first 256 bytes is no part
 	// of one.
 	b, err := io.ReadAll(io.LimitReader(rc, 256))
@@ -210,7 +210,7 @@ func ReadMeta(zr *zipx.Reader) (model.Meta, error) {
 	if err != nil {
 		return m, err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
 	x := xmlx.NewReader(rc)
 	if _, err := x.Root(); err != nil {
 		return m, fmt.Errorf("meta.xml: %w", err)

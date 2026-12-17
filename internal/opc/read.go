@@ -18,7 +18,7 @@ func readXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error 
 	if err != nil {
 		return err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
 	x := xmlx.NewReader(rc)
 	if _, err := x.Root(); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
