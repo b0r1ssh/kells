@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -22,19 +23,33 @@ func Write(w io.Writer, wb *model.Workbook) error {
 		sheets = []*model.Sheet{{Name: defaultSheet}}
 	}
 	return odf.Write(w, odf.MediaSpreadsheet, []odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, sheets) })},
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, sheets) })},
 		odf.MetaPart(&wb.Meta),
 	})
 }
 
-func writeContent(x *xmlx.Writer, sheets []*model.Sheet) {
+// writeContent writes content.xml: the styles of the dates, the date the
+// workbook counts dates from when it is not the usual one, then the
+// sheets.
+func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 	x.Start("office:document-content")
 	x.Attr("xmlns:office", odf.NSOffice)
+	x.Attr("xmlns:style", odf.NSStyle)
 	x.Attr("xmlns:table", odf.NSTable)
 	x.Attr("xmlns:text", odf.NSText)
+	x.Attr("xmlns:number", nsNumber)
+	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("office:version", odf.Version)
+	if hasDates(sheets) {
+		x.Start("office:automatic-styles")
+		x.Raw(dateStyles)
+		x.End()
+	}
 	x.Start("office:body")
 	x.Start("office:spreadsheet")
+	if wb.Date1904 {
+		x.Raw(`<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`)
+	}
 	for _, sh := range sheets {
 		writeSheet(x, sh)
 	}
@@ -100,7 +115,8 @@ func writeRow(x *xmlx.Writer, r model.Row) {
 }
 
 // writeCell writes a cell with a value: its type, its value, and its text
-// as LibreOffice shows it, a paragraph per line.
+// as LibreOffice shows it, a paragraph per line, in a hyperlink when the
+// cell has one.
 func writeCell(x *xmlx.Writer, c model.Cell) {
 	x.Start("table:table-cell")
 	text := c.Text
@@ -111,13 +127,64 @@ func writeCell(x *xmlx.Writer, c model.Cell) {
 		text = strconv.FormatFloat(c.Number, 'g', -1, 64)
 		x.Attr("office:value-type", "float")
 		x.Attr("office:value", text)
+	case model.BoolCell:
+		text = "FALSE"
+		if c.Bool {
+			text = "TRUE"
+		}
+		x.Attr("office:value-type", "boolean")
+		x.Attr("office:boolean-value", strconv.FormatBool(c.Bool))
+	case model.DateCell:
+		value, style := c.Time.Format("2006-01-02T15:04:05.999999999"), "ce2"
+		text = c.Time.Format(time.DateTime)
+		if c.Time.Equal(c.Time.Truncate(24 * time.Hour)) {
+			value, style, text = c.Time.Format(time.DateOnly), "ce1", c.Time.Format(time.DateOnly)
+		}
+		x.Attr("table:style-name", style)
+		x.Attr("office:value-type", "date")
+		x.Attr("office:date-value", value)
 	}
 	for _, line := range strings.Split(text, "\n") {
 		x.Start("text:p")
+		if c.Link != "" {
+			x.Start("text:a")
+			x.Attr("xlink:type", "simple")
+			x.Attr("xlink:href", c.Link)
+		}
 		odf.WriteText(x, line, true)
+		if c.Link != "" {
+			x.End()
+		}
 		x.End()
 	}
 	x.End()
+}
+
+const nsNumber = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"
+
+// dateStyles are the styles of the cells of dates, ISO as kells shows
+// them: ce1 for a date, ce2 for a date and time.
+const dateStyles = `<number:date-style style:name="N1"><number:year number:style="long"/><number:text>-</number:text>` +
+	`<number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/></number:date-style>` +
+	`<number:date-style style:name="N2"><number:year number:style="long"/><number:text>-</number:text>` +
+	`<number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/><number:text> </number:text>` +
+	`<number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text>` +
+	`<number:seconds number:style="long"/></number:date-style>` +
+	`<style:style style:name="ce1" style:family="table-cell" style:data-style-name="N1"/>` +
+	`<style:style style:name="ce2" style:family="table-cell" style:data-style-name="N2"/>`
+
+// hasDates reports whether a cell of sheets holds a date.
+func hasDates(sheets []*model.Sheet) bool {
+	for _, sh := range sheets {
+		for _, r := range sh.Rows {
+			for _, c := range r.Cells {
+				if c.Type == model.DateCell {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // repeat states that an element stands for n columns or rows, when n > 1.
