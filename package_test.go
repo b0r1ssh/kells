@@ -98,6 +98,12 @@ func TestPackages(t *testing.T) {
 			check(t, types.SetCellBool("A1", true))
 			check(t, types.SetCellDate("B1", time.Date(2026, 12, 17, 10, 30, 0, 0, time.UTC)))
 			check(t, types.SetCellLink("C1", "site", "https://example.com"))
+			styled, err := types.Range("A1:D2")
+			check(t, err)
+			styled.SetBold(true)
+			styled.SetFillColor(RGB(0xDD, 0xEB, 0xF7))
+			check(t, styled.SetBorder(BorderOutline, BorderMedium, RGB(0, 0, 0)))
+			check(t, styled.SetNumberFormat("#,##0.00 €"))
 		}
 		var b bytes.Buffer
 		if err := f.Write(&b); err != nil {

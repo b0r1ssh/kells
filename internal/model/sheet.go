@@ -19,28 +19,33 @@ type Row struct {
 }
 
 // CellType is the type of the value of a cell.
-type CellType int
+type CellType uint8
 
-// The types of cell values.
+// The types of cell values. A cell of NoValue has a format alone.
 const (
-	TextCell CellType = iota + 1
+	NoValue CellType = iota
+	TextCell
 	NumberCell
 	BoolCell
 	DateCell
 )
 
-// Cell is a cell of a row that has a value.
+// Cell is a cell of a row that has a value, a format, or both. It holds
+// the place of its format in the formats of its workbook, which keeps
+// each once, so that a sheet of many cells stays small.
 type Cell struct {
 	Col    int // from 0
-	Type   CellType
 	Text   string
 	Number float64
-	Bool   bool
 	Time   time.Time // the date of a DateCell, as its clock shows it, in UTC
 	Link   string    // the target of the hyperlink of a TextCell
+	Format uint32    // see Workbook.Format, 0 for the default format
+	Type   CellType
+	Bool   bool
 }
 
-// Cell returns the cell of sh at row and col, nil when it has no value.
+// Cell returns the cell of sh at row and col, nil when it has neither
+// value nor format.
 func (sh *Sheet) Cell(row, col int) *Cell {
 	i, ok := sh.findRow(row)
 	if !ok {
@@ -52,6 +57,16 @@ func (sh *Sheet) Cell(row, col int) *Cell {
 		return nil
 	}
 	return &cells[j]
+}
+
+// Touch returns the cell of sh at row and col, adding a cell of NoValue
+// when it has none.
+func (sh *Sheet) Touch(row, col int) *Cell {
+	if c := sh.Cell(row, col); c != nil {
+		return c
+	}
+	sh.SetCell(row, Cell{Col: col})
+	return sh.Cell(row, col)
 }
 
 // SetCell sets the cell of sh at row and column c.Col to c.

@@ -133,6 +133,10 @@ type Workbook struct {
 	// Date1904 counts dates from 1904, as Excel for the Mac did, rather
 	// than from 1900.
 	Date1904 bool
+	// Formats are the formats of the cells, each once: format n of a
+	// cell is Formats[n-1]. FormatID adds them.
+	Formats   []CellFormat
+	formatIDs map[CellFormat]uint32
 }
 
 // Meta holds the properties of a file, the ones office suites show in

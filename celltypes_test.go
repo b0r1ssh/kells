@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/b0r1ssh/kells/internal/xlsx"
+	"github.com/b0r1ssh/kells/internal/numfmt"
 )
 
 func TestCellTypes(t *testing.T) {
@@ -108,7 +108,7 @@ func TestSerial(t *testing.T) {
 		{time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC), true, 0},
 		{time.Date(2026, 12, 17, 6, 0, 0, 0, time.UTC), true, 44911.25},
 	} {
-		if got := xlsx.Serial(tt.t, tt.date1904); got != tt.want {
+		if got := numfmt.Serial(tt.t, tt.date1904); got != tt.want {
 			t.Errorf("Serial(%v, %v) = %v, want %v", tt.t, tt.date1904, got, tt.want)
 		}
 	}

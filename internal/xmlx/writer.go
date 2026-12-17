@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -191,4 +192,14 @@ func (x *Writer) escape(s string, attr bool) {
 		last = i
 	}
 	x.str(s[last:])
+}
+
+// Escape returns s escaped for character data and attribute values in
+// double quotes, as the Writer escapes them.
+func Escape(s string) string {
+	var b strings.Builder
+	x := NewWriter(&b)
+	x.escape(s, true)
+	_ = x.w.Flush() // a strings.Builder fails no write
+	return b.String()
 }

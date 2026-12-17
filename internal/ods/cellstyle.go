@@ -1,0 +1,132 @@
+package ods
+
+import (
+	"strconv"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/odf"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+)
+
+// cellStyles names the automatic styles of the cells, ce1, ce2..., one
+// per distinct format, and the data styles of their number formats.
+type cellStyles struct {
+	book  *model.Workbook
+	ids   map[model.CellFormat]int // the place in order, from 1
+	cells map[cellKey]int          // the same, by what cells hold
+	order []model.CellFormat
+	names []string
+	data  *dataStyles
+	fonts odf.Fonts
+}
+
+// cellKey is what the format a cell is shown with depends on.
+type cellKey struct {
+	format uint32
+	iso    string
+}
+
+func newCellStyles(book *model.Workbook) *cellStyles {
+	return &cellStyles{book: book, ids: map[model.CellFormat]int{}, cells: map[cellKey]int{}, data: newDataStyles("N")}
+}
+
+// add returns the place, from 1, of the style of the format c is shown
+// with, naming it the first time; 0 for the default format. It looks the
+// format up once for each format of the workbook and ISO code.
+func (cs *cellStyles) add(c *model.Cell) int {
+	if c.Format == 0 && c.Type != model.DateCell {
+		return 0
+	}
+	k := cellKey{c.Format, c.ISOCode()}
+	if i, ok := cs.cells[k]; ok {
+		return i
+	}
+	f := cs.book.Shown(c)
+	i := cs.ids[f]
+	if i == 0 && f != (model.CellFormat{}) {
+		cs.order = append(cs.order, f)
+		i = len(cs.order)
+		cs.names = append(cs.names, "ce"+strconv.Itoa(i))
+		cs.ids[f] = i
+		cs.data.name(f.NumFmt)
+		cs.fonts.Add(f.Run())
+	}
+	cs.cells[k] = i
+	return i
+}
+
+var borderLines = [...]string{
+	model.BorderThin: "0.74pt solid", model.BorderMedium: "1.75pt solid", model.BorderThick: "2.5pt solid",
+	model.BorderDashed: "0.74pt dashed", model.BorderDotted: "0.74pt dotted", model.BorderDouble: "2.01pt double",
+}
+
+var textAligns = [...]string{model.AlignLeft: "start", model.AlignCenter: "center", model.AlignRight: "end", model.AlignJustify: "justify"}
+
+var verticalAligns = [...]string{model.VAlignTop: "top", model.VAlignMiddle: "middle", model.VAlignBottom: "bottom"}
+
+func color(c model.Color) string {
+	const digits = "0123456789ABCDEF"
+	b := [7]byte{'#'}
+	for i := 6; i >= 1; i-- {
+		b[i] = digits[c&0xF]
+		c >>= 4
+	}
+	return string(b[:])
+}
+
+// write writes the data styles, then the cell styles.
+func (cs *cellStyles) write(x *xmlx.Writer) {
+	x.Raw(cs.data.b.String())
+	for i, f := range cs.order {
+		x.Start("style:style")
+		x.Attr("style:name", cs.names[i])
+		x.Attr("style:family", "table-cell")
+		if data := cs.data.name(f.NumFmt); data != "" {
+			x.Attr("style:data-style-name", data)
+		}
+		sides := []struct {
+			b    model.Border
+			side string
+		}{{f.Top, "top"}, {f.Bottom, "bottom"}, {f.Left, "left"}, {f.Right, "right"}}
+		hasBorder := f.Top.Style != model.NoBorder || f.Bottom.Style != model.NoBorder ||
+			f.Left.Style != model.NoBorder || f.Right.Style != model.NoBorder
+		if f.Fill.Set || hasBorder || f.Wrap.Set || f.VAlign.Set || f.Align.Set {
+			x.Start("style:table-cell-properties")
+			if f.Fill.Set {
+				x.Attr("fo:background-color", color(f.Fill.Value))
+			}
+			for _, s := range sides {
+				if s.b.Style == model.NoBorder {
+					continue
+				}
+				x.Attr("fo:border-"+s.side, borderLines[s.b.Style]+" "+color(s.b.Color))
+				if s.b.Style == model.BorderDouble {
+					x.Attr("style:border-line-width-"+s.side, "0.03cm 0.03cm 0.03cm")
+				}
+			}
+			if f.Wrap.Set {
+				if f.Wrap.Value {
+					x.Attr("fo:wrap-option", "wrap")
+				} else {
+					x.Attr("fo:wrap-option", "no-wrap")
+				}
+			}
+			if f.VAlign.Set {
+				x.Attr("style:vertical-align", verticalAligns[f.VAlign.Value])
+			}
+			if f.Align.Set {
+				x.Attr("style:text-align-source", "fix")
+			}
+			x.End()
+		}
+		if f.Align.Set {
+			x.Start("style:paragraph-properties")
+			x.Attr("fo:text-align", textAligns[f.Align.Value])
+			x.End()
+		}
+		if run := f.Run(); run != (model.RunFormat{}) {
+			odf.WriteTextProperties(x, run)
+		}
+		x.End()
+	}
+}

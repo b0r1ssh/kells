@@ -5,9 +5,9 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -35,22 +35,6 @@ const (
 // Excel opens no workbook without one.
 const defaultSheet = "Sheet1"
 
-// stylesXML holds the styles every workbook needs: the default font, the
-// two fills Excel reserves, no border, the Normal cell style, and the
-// formats of dates, ISO as kells shows them: style 1 for a date, 2 for a
-// date and time.
-const stylesXML = xmlx.Declaration + `<styleSheet xmlns="` + nsMain + `">` +
-	`<numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="yyyy-mm-dd hh:mm:ss"/></numFmts>` +
-	`<fonts count="1"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>` +
-	`<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
-	`<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
-	`<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-	`<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
-	`<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>` +
-	`<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>` +
-	`<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
-	`</styleSheet>`
-
 // Write writes wb to w as an xlsx file.
 func Write(w io.Writer, wb *model.Workbook) error {
 	props, rels := opc.Properties(&wb.Meta)
@@ -77,9 +61,10 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	}
 	// The sheets put their texts in the shared strings, written after them.
 	sst := &sharedStrings{index: map[string]int{}}
+	styles := newStyleTable(wb)
 	for i, sh := range sheets {
 		links := sheetLinks(sh)
-		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) { writeSheet(x, sh, sst, links, wb.Date1904) })})
+		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) { writeSheet(x, sh, sst, styles, links, wb.Date1904) })})
 		if len(links) > 0 {
 			rels := make([]opc.Rel, len(links))
 			for j, l := range links {
@@ -88,7 +73,9 @@ func Write(w io.Writer, wb *model.Workbook) error {
 			parts = append(parts, opc.RelsPart(sheetName(i), rels))
 		}
 	}
-	parts = append(parts, opc.Part{Name: stylesName, ContentType: typeStyles, Write: opc.Static(stylesXML)})
+	// The sheets gather the formats of their cells, which styles.xml,
+	// written after them, lists.
+	parts = append(parts, opc.Part{Name: stylesName, ContentType: typeStyles, Write: opc.XML(styles.write)})
 	if text {
 		parts = append(parts, opc.Part{Name: sharedStringsName, ContentType: typeSharedStrings, Write: opc.XML(sst.write)})
 	}
@@ -139,7 +126,7 @@ func writeWorkbook(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 
 // writeSheet writes the cells of sh, row by row, their texts as indexes
 // into sst and their dates as serial numbers, then its hyperlinks.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, links []link, date1904 bool) {
+func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *styleTable, links []link, date1904 bool) {
 	x.Start("worksheet")
 	x.Attr("xmlns", nsMain)
 	if len(links) > 0 {
@@ -151,10 +138,14 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, links []lin
 		row := strconv.Itoa(r.Index + 1)
 		x.Start("row")
 		x.Attr("r", row)
-		for _, c := range r.Cells {
+		for i := range r.Cells {
+			c := &r.Cells[i]
 			ref = append(appendColumn(ref[:0], c.Col), row...)
 			x.Start("c")
 			x.Attr("r", string(ref))
+			if s := styles.cell(c); s != 0 {
+				x.AttrInt("s", int64(s))
+			}
 			switch c.Type {
 			case model.TextCell:
 				x.Attr("t", "s")
@@ -169,12 +160,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, links []lin
 					x.Leaf("v", "0")
 				}
 			case model.DateCell:
-				if c.Time.Equal(c.Time.Truncate(24 * time.Hour)) {
-					x.Attr("s", "1")
-				} else {
-					x.Attr("s", "2")
-				}
-				x.Leaf("v", strconv.FormatFloat(Serial(c.Time, date1904), 'g', -1, 64))
+				x.Leaf("v", strconv.FormatFloat(numfmt.Serial(c.Time, date1904), 'g', -1, 64))
 			}
 			x.End()
 		}
@@ -213,25 +199,6 @@ func sheetLinks(sh *model.Sheet) []link {
 		}
 	}
 	return links
-}
-
-// Serial returns t as Excel counts dates: days, and fractions of a day,
-// since 1904-01-01, or since 1899-12-30 in the 1900 system, which holds a
-// 29 February 1900 that never was: the dates before it count from
-// 1899-12-31.
-func Serial(t time.Time, date1904 bool) float64 {
-	epoch := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
-	switch {
-	case date1904:
-		epoch = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
-	case t.Before(time.Date(1900, 3, 1, 0, 0, 0, 0, time.UTC)):
-		epoch = time.Date(1899, 12, 31, 0, 0, 0, 0, time.UTC)
-	}
-	// Days in seconds of Unix time, which a time.Duration, of 292 years at
-	// most, could not hold; then the time of the day.
-	midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-	days := (midnight.Unix() - epoch.Unix()) / 86400
-	return float64(days) + float64(t.Sub(midnight))/float64(24*time.Hour)
 }
 
 // appendColumn appends the letters of column col, from 0, to b: A for 0,
