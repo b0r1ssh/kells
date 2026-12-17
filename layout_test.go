@@ -235,6 +235,9 @@ func TestLayoutWritten(t *testing.T) {
 				`<table:table table:name="Hidden" table:style-name="ta2">`,
 			},
 			"settings.xml": {
+				// LibreOffice skips the view settings without ooo declared
+				`xmlns:ooo="http://openoffice.org/2004/office"`,
+				`<config:config-item-set config:name="ooo:view-settings">`,
 				`<config:config-item-map-entry config:name="Data"><config:config-item config:name="HorizontalSplitMode" config:type="short">2</config:config-item>` +
 					`<config:config-item config:name="HorizontalSplitPosition" config:type="int">2</config:config-item><config:config-item config:name="PositionRight" config:type="int">2</config:config-item>` +
 					`<config:config-item config:name="VerticalSplitMode" config:type="short">2</config:config-item><config:config-item config:name="VerticalSplitPosition" config:type="int">1</config:config-item>` +
