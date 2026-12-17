@@ -69,8 +69,9 @@ func propertiesOf(m *model.Meta) Properties {
 	}
 }
 
-// languageTag matches the form of a BCP 47 tag: a language, then subtags.
-var languageTag = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$`)
+// languageTag matches the form of a BCP 47 tag: a language of ISO 639,
+// two or three letters, then subtags such as a script and a region.
+var languageTag = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`)
 
 // setProperties replaces the properties of m by p, after checking them.
 func setProperties(m *model.Meta, p Properties) error {
