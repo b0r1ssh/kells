@@ -217,7 +217,7 @@ func writeRow(x *xmlx.Writer, i int, sh *model.Sheet, styles *cellStyles, layout
 	cellsUpTo := func(to int, element string) {
 		for k < len(cells) && cells[k].Col < to {
 			gap(element, cells[k].Col)
-			writeCell(x, element, &cells[k], styles, date1904, nil)
+			writeCell(x, element, &cells[k], styles, date1904, nil, arrayAt(sh, i, &cells[k]))
 			next = cells[k].Col + 1
 			k++
 		}
@@ -238,7 +238,7 @@ func writeRow(x *xmlx.Writer, i int, sh *model.Sheet, styles *cellStyles, layout
 				c = cells[k]
 				k++
 			}
-			writeCell(x, "table:table-cell", &c, styles, date1904, &m)
+			writeCell(x, "table:table-cell", &c, styles, date1904, &m, arrayAt(sh, i, &c))
 			next = m.Left + 1
 		}
 		cellsUpTo(m.Right+1, "table:covered-table-cell")
@@ -246,7 +246,7 @@ func writeRow(x *xmlx.Writer, i int, sh *model.Sheet, styles *cellStyles, layout
 	cellsUpTo(0, "table:table-cell")
 	for ; k < len(cells); k++ {
 		gap("table:table-cell", cells[k].Col)
-		writeCell(x, "table:table-cell", &cells[k], styles, date1904, nil)
+		writeCell(x, "table:table-cell", &cells[k], styles, date1904, nil, arrayAt(sh, i, &cells[k]))
 		next = cells[k].Col + 1
 	}
 	if next == 0 {
@@ -347,4 +347,16 @@ func activeSheet(wb *model.Workbook, sheets []*model.Sheet) int {
 		}
 	}
 	return 0
+}
+
+// arrayAt returns the range of the array formula c starts, in row i of
+// sh, nil when it starts none.
+func arrayAt(sh *model.Sheet, i int, c *model.Cell) *model.CellRange {
+	if c.Type != model.FormulaCell {
+		return nil
+	}
+	if a, ok := sh.Array(i, c.Col); ok && a.Top == i && a.Left == c.Col {
+		return &a
+	}
+	return nil
 }

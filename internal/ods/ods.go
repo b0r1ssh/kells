@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -57,6 +58,11 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:loext", nsLoext)
+	if hasFormulas(sheets) {
+		// The namespace of the formulas, whose prefix, of:=, LibreOffice
+		// reads as one.
+		x.Attr("xmlns:of", nsOF)
+	}
 	if layout.tabColors() {
 		x.Attr("xmlns:tableooo", nsTableOOo)
 	}
@@ -86,7 +92,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 // the merged range m, its type, its value, and its text as its number
 // format shows it, a paragraph per line, in a hyperlink when the cell has
 // one.
-func writeCell(x *xmlx.Writer, element string, c *model.Cell, styles *cellStyles, date1904 bool, m *model.CellRange) {
+func writeCell(x *xmlx.Writer, element string, c *model.Cell, styles *cellStyles, date1904 bool, m, array *model.CellRange) {
 	x.Start(element)
 	if m != nil {
 		x.AttrInt("table:number-columns-spanned", int64(m.Right-m.Left+1))
@@ -100,6 +106,16 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, styles *cellStyles
 	text := c.Text
 	switch c.Type {
 	case model.NoValue:
+		x.End()
+		return
+	case model.FormulaCell:
+		// No value nor text: office suites compute the formula on open,
+		// LibreOffice all those of a file it did not write.
+		x.Attr("table:formula", formula.ToODF(c.Text))
+		if array != nil {
+			x.AttrInt("table:number-matrix-columns-spanned", int64(array.Right-array.Left+1))
+			x.AttrInt("table:number-matrix-rows-spanned", int64(array.Bottom-array.Top+1))
+		}
 		x.End()
 		return
 	case model.TextCell:
@@ -149,6 +165,7 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, styles *cellStyles
 }
 
 const (
+	nsOF     = "urn:oasis:names:tc:opendocument:xmlns:of:1.2"
 	nsNumber = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"
 	nsLoext  = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 )
@@ -176,4 +193,18 @@ func writeStyles(x *xmlx.Writer) {
 		` style:font-name-asian="Calibri" style:font-size-asian="11pt" style:font-name-complex="Calibri" style:font-size-complex="11pt"/></style:default-style>`)
 	x.End()
 	x.End()
+}
+
+// hasFormulas reports whether a cell of sheets holds a formula.
+func hasFormulas(sheets []*model.Sheet) bool {
+	for _, sh := range sheets {
+		for _, r := range sh.Rows {
+			for _, c := range r.Cells {
+				if c.Type == model.FormulaCell {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
