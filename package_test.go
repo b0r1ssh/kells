@@ -45,6 +45,7 @@ func wellFormed(t *testing.T, name string, b []byte) {
 	d := xml.NewDecoder(bytes.NewReader(b))
 	roots := 0
 	depth := 0
+	var declared []map[string]bool // the prefixes each open element declares
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
@@ -73,8 +74,34 @@ func wellFormed(t *testing.T, name string, b []byte) {
 					t.Errorf("%s: prefix %s of %s not declared", name, n.Space, n.Local)
 				}
 			}
+			// LibreOffice reads the prefix of some values as a namespace,
+			// that of formulas, of:=, and of the set of view settings,
+			// ooo:view-settings, and skips them when it is not declared.
+			own := map[string]bool{}
+			for _, a := range se.Attr {
+				if a.Name.Space == "xmlns" {
+					own[a.Name.Local] = true
+				}
+			}
+			declared = append(declared, own)
+			for _, a := range se.Attr {
+				qname := a.Name.Local == "formula" && strings.HasSuffix(a.Name.Space, ":table:1.0") ||
+					a.Name.Local == "name" && se.Name.Local == "config-item-set"
+				prefix, _, ok := strings.Cut(a.Value, ":")
+				if !qname || !ok {
+					continue
+				}
+				found := false
+				for _, m := range declared {
+					found = found || m[prefix]
+				}
+				if !found {
+					t.Errorf("%s: prefix %s of the value %q not declared", name, prefix, a.Value)
+				}
+			}
 		case xml.EndElement:
 			depth--
+			declared = declared[:len(declared)-1]
 		}
 	}
 	if roots != 1 {
@@ -140,6 +167,8 @@ func TestPackages(t *testing.T) {
 			check(t, types.SetFrozenPanes(1, 1))
 			types.SetTabColor(RGB(0xC0, 0, 0))
 			check(t, book.SetActiveSheet(types))
+			check(t, types.SetCellFormula("G1", `IF(SUM(A1:B2)>1,"big",CONCAT("a","b"))`))
+			check(t, types.SetArrayFormula("H1:H2", "A1:A2*2"))
 		}
 		var b bytes.Buffer
 		if err := f.Write(&b); err != nil {
