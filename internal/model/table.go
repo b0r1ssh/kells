@@ -58,3 +58,14 @@ func (d *Document) Paragraphs(fn func(p *Paragraph)) {
 		}
 	}
 }
+
+// Drawings calls fn on each drawing of the paragraphs of d, in order.
+func (d *Document) Drawings(fn func(sh *Shape)) {
+	d.Paragraphs(func(p *Paragraph) {
+		for _, r := range p.Runs {
+			if r.Shape != nil {
+				fn(r.Shape)
+			}
+		}
+	})
+}

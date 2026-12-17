@@ -42,6 +42,9 @@ type Run struct {
 	Style  string // the name of its character style, "" for none
 	Format RunFormat
 	Link   string // the target of a hyperlink: a URL, or a path relative to the file
+	// Shape is a drawing of the paragraph, such as a picture, in place of
+	// text: in the line of the text, or anchored to the paragraph.
+	Shape *Shape
 }
 
 // Text returns the text of the paragraph.
@@ -136,7 +139,23 @@ type Shape struct {
 	Alt string
 	// Table is the table of a TableShape, spread over its frame.
 	Table *Table
+	// Wrap places a drawing of a document: in the line of its text, or
+	// anchored to its paragraph, at Frame.X from the left margin and
+	// Frame.Y from the top of the paragraph, the text flowing around it.
+	Wrap Wrap
 }
+
+// Wrap is how the text of a document flows around a drawing.
+type Wrap uint8
+
+// The wraps. WrapInline sets the drawing in the line of the text.
+const (
+	WrapInline    Wrap = iota
+	WrapSquare         // the text on both sides of its frame
+	WrapTopBottom      // the text above and below it, none beside
+	WrapInFront        // over the text, which ignores it
+	WrapBehind         // under the text, which ignores it
+)
 
 // Rect is a position and a size, in EMU: 914400 to the inch, 360000 to
 // the centimetre.
