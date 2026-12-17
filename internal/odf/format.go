@@ -98,37 +98,32 @@ func (s *Styles) WriteStyles(x *xmlx.Writer) {
 func (s *Styles) Paragraph(p *model.Paragraph) string { return s.paragraphs[p.Format] }
 
 // WriteRuns writes the runs of a paragraph: each formatted one in a
-// text:span of its style, those that follow each other to the same target
-// in one text:a.
+// text:span of its style, and inside it, for a hyperlink, a text:a.
+// LibreOffice Impress drops the text of a text:a that holds a text:span,
+// which Writer reads: this order suits both.
 func (s *Styles) WriteRuns(x *xmlx.Writer, runs []model.Run) {
 	afterSpace := true
-	link := ""
 	for _, r := range runs {
 		if r.Text == "" {
 			continue
 		}
-		if r.Link != link {
-			if link != "" {
-				x.End()
-			}
-			if r.Link != "" {
-				x.Start("text:a")
-				x.Attr("xlink:type", "simple")
-				x.Attr("xlink:href", r.Link)
-			}
-			link = r.Link
-		}
-		if style := s.texts[r.Format]; style != "" {
+		style := s.texts[r.Format]
+		if style != "" {
 			x.Start("text:span")
 			x.Attr("text:style-name", style)
-			afterSpace = WriteText(x, r.Text, afterSpace)
-			x.End()
-		} else {
-			afterSpace = WriteText(x, r.Text, afterSpace)
 		}
-	}
-	if link != "" {
-		x.End()
+		if r.Link != "" {
+			x.Start("text:a")
+			x.Attr("xlink:type", "simple")
+			x.Attr("xlink:href", r.Link)
+		}
+		afterSpace = WriteText(x, r.Text, afterSpace)
+		if r.Link != "" {
+			x.End()
+		}
+		if style != "" {
+			x.End()
+		}
 	}
 }
 

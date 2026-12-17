@@ -228,7 +228,7 @@ func TestFormattingWritten(t *testing.T) {
 				`<style:text-properties style:font-name-asian="MS Mincho" style:font-name-complex="Arial" fo:font-style="normal" style:font-style-asian="normal" style:font-style-complex="normal" style:text-line-through-style="solid" fo:text-transform="uppercase" fo:font-variant="small-caps" style:text-underline-style="none" style:text-position="super 58%" fo:letter-spacing="0.0529cm"/>`,
 				// A space that ends a run is written as text:s: what the next run
 				// starts with is not known yet.
-				`<text:p text:style-name="P1">Sales rose by<text:s/><text:span text:style-name="T1">12%</text:span><text:span text:style-name="T1"> again</text:span>, see<text:s/><text:a xlink:type="simple" xlink:href="https://example.com/q3?a=1&amp;b=2"><text:span text:style-name="T2">the details</text:span><text:span text:style-name="T2"> here</text:span></text:a></text:p>`,
+				`<text:p text:style-name="P1">Sales rose by<text:s/><text:span text:style-name="T1">12%</text:span><text:span text:style-name="T1"> again</text:span>, see<text:s/><text:span text:style-name="T2"><text:a xlink:type="simple" xlink:href="https://example.com/q3?a=1&amp;b=2">the details</text:a></text:span><text:span text:style-name="T2"><text:a xlink:type="simple" xlink:href="https://example.com/q3?a=1&amp;b=2"> here</text:a></text:span></text:p>`,
 				`<text:p text:style-name="P2"><text:span text:style-name="T3">H</text:span>`,
 			},
 		},
