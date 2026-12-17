@@ -58,7 +58,7 @@ func TestEscape(t *testing.T) {
 	}
 	for _, tt := range tests {
 		text := write(t, func(x *Writer) { x.Leaf("t", tt.in) })
-		if want := "<t>" + tt.text + "</t>"; text != want && !(tt.text == "" && text == "<t/>") {
+		if want := "<t>" + tt.text + "</t>"; text != want && (tt.text != "" || text != "<t/>") {
 			t.Errorf("text %q = %q, want %q", tt.in, text, want)
 		}
 		attr := write(t, func(x *Writer) { x.Start("t"); x.Attr("v", tt.in); x.End() })
@@ -185,12 +185,16 @@ func TestReader(t *testing.T) {
 
 func TestReaderSkip(t *testing.T) {
 	r := NewReader(strings.NewReader(`<a><b><c>x</c></b><d>y</d></a>`))
-	r.Root()
-	r.Next() // <b>
-	if err := r.Skip(); err != nil {
-		t.Fatal(err)
+	for _, step := range []func() error{
+		func() error { _, err := r.Root(); return err },
+		func() error { _, err := r.Next(); return err }, // <b>
+		r.Skip,
+		func() error { _, err := r.Next(); return err }, // <d>
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	r.Next() // <d>
 	if text, err := r.Text(); err != nil || text != "y" {
 		t.Errorf("Text = %q, %v", text, err)
 	}

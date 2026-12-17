@@ -31,8 +31,9 @@ func TestParagraphs(t *testing.T) {
 	if got := p.Text(); got != "a\tb\nc\nd" {
 		t.Errorf("Text() = %q", got)
 	}
-	var texts []string
-	for _, p := range doc.Paragraphs() {
+	paragraphs := doc.Paragraphs()
+	texts := make([]string, 0, len(paragraphs))
+	for _, p := range paragraphs {
 		texts = append(texts, p.Text())
 	}
 	if got := strings.Join(texts, "|"); got != "First|a\tb\nc\nd|" {
@@ -172,11 +173,11 @@ func addContent(t *testing.T, f file) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data.SetCellText("A1", "Region")
-		data.SetCellNumber("B1", 46.5)
-		data.SetCellText("A2", "Region")
-		data.SetCellText("D4", " spaced  text\nline")
-		data.SetCellNumber("AA10", -1e-7)
+		check(t, data.SetCellText("A1", "Region"))
+		check(t, data.SetCellNumber("B1", 46.5))
+		check(t, data.SetCellText("A2", "Region"))
+		check(t, data.SetCellText("D4", " spaced  text\nline"))
+		check(t, data.SetCellNumber("AA10", -1e-7))
 		if _, err := f.AddSheet("Empty"); err != nil {
 			t.Fatal(err)
 		}

@@ -14,9 +14,9 @@ func FuzzMetadata(f *testing.F) {
 			f.Fatal(err)
 		}
 		file := created.(propertied)
-		file.SetProperties(fullProperties)
+		check(f, file.SetProperties(fullProperties))
 		for _, c := range fullCustom {
-			file.SetCustomProperty(c.Name, c.Value)
+			check(f, file.SetCustomProperty(c.Name, c.Value))
 		}
 		var b bytes.Buffer
 		if err := file.Write(&b); err == nil {
@@ -24,6 +24,6 @@ func FuzzMetadata(f *testing.F) {
 		}
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		readMetadata(bytes.NewReader(data), int64(len(data)))
+		_, _ = readMetadata(bytes.NewReader(data), int64(len(data))) // errors are expected: only panics and hangs fail
 	})
 }

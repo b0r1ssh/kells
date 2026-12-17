@@ -22,8 +22,9 @@ type propertied interface {
 // files returns a new file of each kind, in each format kells writes.
 func files(t *testing.T) []propertied {
 	t.Helper()
-	var all []propertied
-	for _, f := range []Format{Odt, Docx, Odp, Pptx, Ods, Xlsx} {
+	formats := []Format{Odt, Docx, Odp, Pptx, Ods, Xlsx}
+	all := make([]propertied, 0, len(formats))
+	for _, f := range formats {
 		file, err := newFile(f.kind(), f)
 		if err != nil {
 			t.Fatal(err)

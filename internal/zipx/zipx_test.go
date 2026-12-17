@@ -42,6 +42,14 @@ func build(t *testing.T, files ...string) []byte {
 	return b.Bytes()
 }
 
+// check fails the test at once when err is not nil.
+func check(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func open(t *testing.T, b []byte, lim Limits) *Reader {
 	t.Helper()
 	r, err := NewReader(bytes.NewReader(b), int64(len(b)), lim)
@@ -55,7 +63,7 @@ func TestRoundTrip(t *testing.T) {
 	content := strings.Repeat("<p>hello</p>", 1000)
 	b := build(t, "mimetype", mime, "content.xml", content, "Pictures/é.png", "png")
 	r := open(t, b, Limits{})
-	var names []string
+	names := make([]string, 0, len(r.Files()))
 	for _, f := range r.Files() {
 		names = append(names, f.Name)
 	}
@@ -132,10 +140,13 @@ func TestMissing(t *testing.T) {
 func TestDirectoriesSkipped(t *testing.T) {
 	var b bytes.Buffer
 	zw := zip.NewWriter(&b)
-	zw.Create("Pictures/")
-	w, _ := zw.Create("Pictures/a.png")
-	w.Write([]byte("a"))
-	zw.Close()
+	_, err := zw.Create("Pictures/")
+	check(t, err)
+	w, err := zw.Create("Pictures/a.png")
+	check(t, err)
+	_, err = w.Write([]byte("a"))
+	check(t, err)
+	check(t, zw.Close())
 	r := open(t, b.Bytes(), Limits{})
 	if len(r.Files()) != 1 || r.File("Pictures/") != nil {
 		t.Errorf("directory entry kept: %d entries", len(r.Files()))
@@ -171,23 +182,29 @@ func TestLyingSize(t *testing.T) {
 	big := strings.Repeat("x", 1<<20)
 	var c bytes.Buffer
 	cw := NewWriter(&c)
-	fw, _ := cw.Create("big.xml")
-	io.WriteString(fw, big)
-	cw.Close()
+	fw, err := cw.Create("big.xml")
+	check(t, err)
+	_, err = io.WriteString(fw, big)
+	check(t, err)
+	check(t, cw.Close())
 	f := open(t, c.Bytes(), Limits{}).File("big.xml")
-	raw, _ := f.OpenRaw()
-	compressed, _ := io.ReadAll(raw)
+	raw, err := f.OpenRaw()
+	check(t, err)
+	compressed, err := io.ReadAll(raw)
+	check(t, err)
 
 	var b bytes.Buffer
 	zw := zip.NewWriter(&b)
 	h := &zip.FileHeader{Name: "big.xml", Method: zip.Deflate, CRC32: f.CRC32,
 		CompressedSize64: uint64(len(compressed)), UncompressedSize64: 10}
-	w, _ := zw.CreateRaw(h)
-	w.Write(compressed)
-	zw.Close()
+	w, err := zw.CreateRaw(h)
+	check(t, err)
+	_, err = w.Write(compressed)
+	check(t, err)
+	check(t, zw.Close())
 
 	r := open(t, b.Bytes(), Limits{MaxEntrySize: 1000})
-	_, err := r.ReadFile("big.xml")
+	_, err = r.ReadFile("big.xml")
 	if !errors.Is(err, errs.ErrCorrupt) && !errors.Is(err, errs.ErrTooLarge) {
 		t.Fatalf("ReadFile = %v", err)
 	}
@@ -204,10 +221,12 @@ func TestCorrupt(t *testing.T) {
 	var b bytes.Buffer
 	zw := zip.NewWriter(&b)
 	for range 2 {
-		w, _ := zw.Create("dup.xml")
-		w.Write([]byte("<a/>"))
+		w, err := zw.Create("dup.xml")
+		check(t, err)
+		_, err = w.Write([]byte("<a/>"))
+		check(t, err)
 	}
-	zw.Close()
+	check(t, zw.Close())
 	if _, err := NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()), Limits{}); !errors.Is(err, errs.ErrCorrupt) {
 		t.Errorf("duplicate: %v", err)
 	}

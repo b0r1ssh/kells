@@ -57,7 +57,7 @@ func entries(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	names := make([]string, 0, len(des))
 	for _, de := range des {
 		names = append(names, de.Name())
 	}
@@ -146,7 +146,7 @@ func TestSaveFileFailure(t *testing.T) {
 	}
 	boom := errors.New("boom")
 	err := saveFile(path, func(w io.Writer) error {
-		io.WriteString(w, "partial")
+		_, _ = io.WriteString(w, "partial") // a write that fails halfway
 		return boom
 	})
 	if !errors.Is(err, boom) {

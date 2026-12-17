@@ -30,7 +30,7 @@ func TestSlideSize(t *testing.T) {
 		Odp:  {"styles.xml", `fo:page-width="19.05cm" fo:page-height="25.4cm" style:print-orientation="portrait"`},
 	} {
 		pres, _ := NewPresentation(format)
-		pres.SetSlideSize(Cm(19.05), Cm(25.4))
+		check(t, pres.SetSlideSize(Cm(19.05), Cm(25.4)))
 		var b bytes.Buffer
 		if err := pres.Write(&b); err != nil {
 			t.Fatal(err)
@@ -54,27 +54,27 @@ func formattedPresentation(t *testing.T, format Format) *Presentation {
 	r.SetBold(true)
 	r.SetItalic(false)
 	r.SetFont("Arial")
-	r.SetSize(Pt(28))
+	check(t, r.SetSize(Pt(28)))
 	r.SetColor(RGB(0xC0, 0, 0))
-	r.SetUnderline(UnderlineDouble)
-	r.SetLanguage("fr-FR")
+	check(t, r.SetUnderline(UnderlineDouble))
+	check(t, r.SetLanguage("fr-FR"))
 	p.AddLink(" here", "https://example.com/q3")
-	p.SetAlignment(AlignCenter)
+	check(t, p.SetAlignment(AlignCenter))
 	p.SetIndentation(Cm(1), Cm(0.5), -Cm(0.5))
-	p.SetSpacing(Pt(6), Pt(12))
-	p.SetLineSpacingMultiple(1.5)
+	check(t, p.SetSpacing(Pt(6), Pt(12)))
+	check(t, p.SetLineSpacingMultiple(1.5))
 
 	q := box.AddParagraph("")
 	s := q.AddText("x\ny")
 	s.SetSuperscript(true)
 	s.SetStrikethrough(true)
 	s.SetSmallCaps(true)
-	s.SetLetterSpacing(Pt(1.5))
+	check(t, s.SetLetterSpacing(Pt(1.5)))
 	s.SetHighlight(RGB(0xFF, 0xFF, 0))
 	s.SetEastAsianFont("MS Mincho")
 	s.SetComplexScriptFont("Arial")
 	q.SetRightToLeft(true)
-	q.SetLineSpacingExact(Pt(20))
+	check(t, q.SetLineSpacingExact(Pt(20)))
 	return pres
 }
 

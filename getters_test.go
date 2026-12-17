@@ -43,8 +43,8 @@ func TestRunGetters(t *testing.T) {
 	r.SetFont("Arial")
 	r.SetEastAsianFont("MS Mincho")
 	r.SetComplexScriptFont("Arial Unicode MS")
-	r.SetLanguage("fr-FR")
-	r.SetSize(Pt(14))
+	check(t, r.SetLanguage("fr-FR"))
+	check(t, r.SetSize(Pt(14)))
 	r.SetBold(true)
 	r.SetItalic(false)
 	r.SetStrikethrough(true)
@@ -52,7 +52,7 @@ func TestRunGetters(t *testing.T) {
 	r.SetSmallCaps(true)
 	r.SetColor(RGB(0xC0, 0x12, 0x34))
 	r.SetHighlight(RGB(0xFF, 0xFF, 0))
-	r.SetLetterSpacing(-Pt(0.5))
+	check(t, r.SetLetterSpacing(-Pt(0.5)))
 
 	if r.Font() != "Arial" || r.EastAsianFont() != "MS Mincho" || r.ComplexScriptFont() != "Arial Unicode MS" || r.Language() != "fr-FR" {
 		t.Errorf("fonts %q %q %q, language %q", r.Font(), r.EastAsianFont(), r.ComplexScriptFont(), r.Language())
@@ -81,7 +81,7 @@ func TestRunGetters(t *testing.T) {
 		t.Errorf("Highlight() = %v, %v", c, set)
 	}
 	for u := UnderlineNone; u <= UnderlineWavy; u++ {
-		r.SetUnderline(u)
+		check(t, r.SetUnderline(u))
 		if got, set := r.Underline(); got != u || !set {
 			t.Errorf("Underline() = %v, %v, want %v", got, set, u)
 		}
@@ -127,7 +127,7 @@ func TestParagraphGetters(t *testing.T) {
 	}
 
 	for a := AlignLeft; a <= AlignJustify; a++ {
-		p.SetAlignment(a)
+		check(t, p.SetAlignment(a))
 		if got, set := p.Alignment(); got != a || !set {
 			t.Errorf("Alignment() = %v, %v, want %v", got, set, a)
 		}
@@ -136,7 +136,7 @@ func TestParagraphGetters(t *testing.T) {
 	if l, r, f, set := p.Indentation(); l != Cm(1) || r != Cm(0.5) || f != -Cm(0.5) || !set {
 		t.Errorf("Indentation() = %v %v %v %v", l, r, f, set)
 	}
-	p.SetSpacing(Pt(6), Pt(12))
+	check(t, p.SetSpacing(Pt(6), Pt(12)))
 	if b, a, set := p.Spacing(); b != Pt(6) || a != Pt(12) || !set {
 		t.Errorf("Spacing() = %v %v %v", b, a, set)
 	}
@@ -180,7 +180,7 @@ func TestTextBoxGetters(t *testing.T) {
 	p := box.Paragraphs()[0]
 	r := p.AddText("x")
 	r.SetBold(true)
-	p.SetAlignment(AlignCenter)
+	check(t, p.SetAlignment(AlignCenter))
 	again := pres.Slides()[0].TextBoxes()[0].Paragraphs()[0]
 	if a, _ := again.Alignment(); a != AlignCenter {
 		t.Errorf("Alignment() = %v", a)

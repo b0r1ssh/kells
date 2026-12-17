@@ -20,14 +20,14 @@ func readZip(t *testing.T, b []byte) (map[string][]byte, []string) {
 		t.Fatal(err)
 	}
 	parts := map[string][]byte{}
-	var names []string
+	names := make([]string, 0, len(zr.File))
 	for _, f := range zr.File {
 		rc, err := f.Open()
 		if err != nil {
 			t.Fatal(err)
 		}
 		data, err := io.ReadAll(rc)
-		rc.Close()
+		check(t, rc.Close())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,13 +86,13 @@ func wellFormed(t *testing.T, name string, b []byte) {
 // first entry where programs that identify files look for it.
 func TestPackages(t *testing.T) {
 	for _, f := range files(t) {
-		f.SetCustomProperty("Client", "ACME")
+		check(t, f.SetCustomProperty("Client", "ACME"))
 		addContent(t, f)
 		if book, ok := f.(*Workbook); ok {
 			types, _ := book.AddSheet("Types")
-			types.SetCellBool("A1", true)
-			types.SetCellDate("B1", time.Date(2026, 12, 17, 10, 30, 0, 0, time.UTC))
-			types.SetCellLink("C1", "site", "https://example.com")
+			check(t, types.SetCellBool("A1", true))
+			check(t, types.SetCellDate("B1", time.Date(2026, 12, 17, 10, 30, 0, 0, time.UTC)))
+			check(t, types.SetCellLink("C1", "site", "https://example.com"))
 		}
 		var b bytes.Buffer
 		if err := f.Write(&b); err != nil {
@@ -162,7 +162,8 @@ func checkOOXML(t *testing.T, f Format, parts map[string][]byte, names []string)
 	if err := xml.Unmarshal(parts["[Content_Types].xml"], &types); err != nil {
 		t.Fatalf("%v: content types: %v", f, err)
 	}
-	var exts, overrides []string
+	exts := make([]string, 0, len(types.Defaults))
+	overrides := make([]string, 0, len(types.Overrides))
 	for _, d := range types.Defaults {
 		exts = append(exts, d.Extension)
 	}

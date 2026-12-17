@@ -73,11 +73,11 @@ func TestDate1904(t *testing.T) {
 	if book.Date1904() {
 		t.Error("new workbook counts from 1904")
 	}
-	sheet.SetCellDate("A1", time.Date(1903, 6, 1, 0, 0, 0, 0, time.UTC))
+	check(t, sheet.SetCellDate("A1", time.Date(1903, 6, 1, 0, 0, 0, 0, time.UTC)))
 	if err := book.SetDate1904(true); err == nil || book.Date1904() {
 		t.Error("1904 accepted with a date of 1903")
 	}
-	sheet.SetCellNumber("A1", 1)
+	check(t, sheet.SetCellNumber("A1", 1))
 	if err := book.SetDate1904(true); err != nil || !book.Date1904() {
 		t.Fatalf("SetDate1904: %v", err)
 	}
@@ -139,13 +139,13 @@ func TestCellTypesWritten(t *testing.T) {
 	}
 	for format, parts := range wants {
 		book, _ := NewWorkbook(format)
-		book.SetDate1904(true)
+		check(t, book.SetDate1904(true))
 		s, _ := book.AddSheet("Types")
-		s.SetCellBool("A1", true)
-		s.SetCellBool("B1", false)
-		s.SetCellDate("C1", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC))
-		s.SetCellDate("D1", time.Date(2026, 12, 17, 10, 30, 0, 0, time.UTC))
-		s.SetCellLink("E1", "site", "https://example.com/a?b=1&c=2")
+		check(t, s.SetCellBool("A1", true))
+		check(t, s.SetCellBool("B1", false))
+		check(t, s.SetCellDate("C1", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)))
+		check(t, s.SetCellDate("D1", time.Date(2026, 12, 17, 10, 30, 0, 0, time.UTC)))
+		check(t, s.SetCellLink("E1", "site", "https://example.com/a?b=1&c=2"))
 		var b bytes.Buffer
 		if err := book.Write(&b); err != nil {
 			t.Fatal(err)
