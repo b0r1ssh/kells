@@ -25,10 +25,12 @@ const (
 func Write(w io.Writer, d *model.Document) error {
 	props, rels := opc.Properties(&d.Meta)
 	links := linkIDs(d)
+	links.drawings = drawingsOf(d)
 	ids := styleIDs(d)
 	num := numberingOf(d)
 	numParts := num.parts()
 	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: relStyles, Target: "styles.xml"}}, links.rels...)
+	docRels = append(docRels, links.drawings.docRels...)
 	if len(numParts) > 0 {
 		docRels = append(docRels, opc.Rel{ID: "rIdNumbering", Type: relNumbering, Target: "numbering.xml"})
 	}
@@ -40,14 +42,16 @@ func Write(w io.Writer, d *model.Document) error {
 		opc.Part{Name: stylesName, ContentType: typeStyles, Write: opc.XML(func(x *xmlx.Writer) { writeStyles(x, d, ids) })},
 	)
 	parts = append(parts, numParts...)
+	parts = append(parts, links.drawings.parts...)
 	return opc.Write(w, append(parts, props...))
 }
 
 // links gives the hyperlinks of a document their relationships, one per
 // target.
 type links struct {
-	ids  map[string]string
-	rels []opc.Rel
+	ids      map[string]string
+	rels     []opc.Rel
+	drawings *drawings
 }
 
 func linkIDs(d *model.Document) links {
@@ -69,6 +73,11 @@ func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]st
 	x.Start("w:document")
 	x.Attr("xmlns:w", nsW)
 	x.Attr("xmlns:r", opc.NSRelationship)
+	if len(l.drawings.ids) > 0 {
+		x.Attr("xmlns:wp", nsWP)
+		x.Attr("xmlns:a", nsA)
+		x.Attr("xmlns:pic", nsPic)
+	}
 	x.Start("w:body")
 	para := func(p *model.Paragraph) { writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel}) }
 	for i, b := range d.Body {
@@ -97,6 +106,14 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]
 	writeParagraphFormat(x, ids[strings.ToLower(p.Style)], p.Format, 0, num)
 	link := ""
 	for _, r := range p.Runs {
+		if r.Shape != nil {
+			if link != "" {
+				x.End()
+				link = ""
+			}
+			l.drawings.writeDrawing(x, r.Shape)
+			continue
+		}
 		if r.Text == "" {
 			continue
 		}
