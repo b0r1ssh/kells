@@ -21,9 +21,11 @@ const (
 	Rectangle                  //
 	Ellipse                    //
 	Line                       // a straight line, which shows no text
+	Picture                    // a picture, which shows no text
 )
 
-// String returns "text box", "rectangle", "ellipse" or "line".
+// String returns "text box", "rectangle", "ellipse", "line" or
+// "picture".
 func (k ShapeKind) String() string {
 	switch k {
 	case TextBox:
@@ -34,6 +36,8 @@ func (k ShapeKind) String() string {
 		return "ellipse"
 	case Line:
 		return "line"
+	case Picture:
+		return "picture"
 	}
 	return fmt.Sprintf("ShapeKind(%d)", int(k))
 }
@@ -57,7 +61,8 @@ var (
 // rectangle or an ellipse, filled in blue with a darker outline as
 // PowerPoint makes them; an empty text box; or a line across frame, from
 // its top left to its bottom right. A kind kells does not know adds a
-// rectangle. A negative width or height counts as zero.
+// rectangle, as does Picture, which AddPicture adds. A negative width or
+// height counts as zero.
 func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
 	sh := &model.Shape{Frame: modelRect(frame)}
 	switch kind {
@@ -107,8 +112,8 @@ func (s *Slide) Shapes() []*Shape {
 	return shapes
 }
 
-// Shape is a shape of a slide: a text box, a rectangle, an ellipse or a
-// line. All but lines hold paragraphs of text.
+// Shape is a shape of a slide: a text box, a rectangle, an ellipse, a line
+// or a picture. All but lines and pictures hold paragraphs of text.
 type Shape struct {
 	model *model.Shape
 }
@@ -126,6 +131,8 @@ func (sh *Shape) Kind() ShapeKind {
 		return Ellipse
 	case model.LineShape:
 		return Line
+	case model.PictureShape:
+		return Picture
 	}
 	return TextBox
 }

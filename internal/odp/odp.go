@@ -18,11 +18,12 @@ const (
 // Write writes p to w as an odp file.
 func Write(w io.Writer, p *model.Presentation) error {
 	graphics := newGraphicStyles(p)
-	return odf.Write(w, odf.MediaPresentation, []odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics) })},
+	pics := picturesOf(p)
+	return odf.Write(w, odf.MediaPresentation, append([]odf.Part{
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics) })},
 		odf.MetaPart(&p.Meta),
-	})
+	}, pics.parts()...))
 }
 
 // writeStyles writes styles.xml: the master page of every slide, whose
@@ -69,7 +70,7 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles)
 // writeContent writes content.xml: the fonts and the automatic styles of
 // the text, the graphic styles of the shapes, one per distinct look, and
 // the slides.
-func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles) {
+func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles, pics *pictures) {
 	styles := odf.NewStyles("")
 	for _, s := range p.Slides {
 		for _, sh := range s.Shapes {
@@ -100,7 +101,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 		x.Attr("draw:name", "page"+strconv.Itoa(i+1))
 		x.Attr("draw:master-page-name", "Default")
 		for _, sh := range s.Shapes {
-			writeShape(x, sh, styles, graphics)
+			writeShape(x, sh, styles, graphics, pics)
 		}
 		x.End()
 	}
@@ -110,10 +111,11 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 }
 
 // writeShape writes sh: a text box as a draw:frame holding a
-// draw:text-box, a rectangle and an ellipse as draw:rect and
-// draw:ellipse holding their paragraphs, centered, a line as a draw:line
-// between its points.
-func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *graphicStyles) {
+// draw:text-box, a picture as a draw:frame holding a draw:image, a
+// rectangle and an ellipse as draw:rect and draw:ellipse holding their
+// paragraphs, centered, a line as a draw:line between its points; each
+// with its alternative text where ODF puts it.
+func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *graphicStyles, pics *pictures) {
 	f := sh.Frame
 	if sh.Kind == model.LineShape {
 		x1, y1, x2, y2 := f.X, f.Y, f.X+f.Width, f.Y+f.Height
@@ -129,11 +131,19 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *g
 		x.Attr("svg:y1", odf.Length(y1))
 		x.Attr("svg:x2", odf.Length(x2))
 		x.Attr("svg:y2", odf.Length(y2))
+		writeDesc(x, sh)
 		x.End()
 		return
 	}
+	href := ""
+	if sh.Kind == model.PictureShape {
+		if href = pics.href(sh); href == "" {
+			return
+		}
+	}
 	element := map[model.ShapeKind]string{
 		model.TextBoxShape: "draw:frame", model.RectangleShape: "draw:rect", model.EllipseShape: "draw:ellipse",
+		model.PictureShape: "draw:frame",
 	}[sh.Kind]
 	x.Start(element)
 	x.Attr("draw:style-name", graphics.name(sh))
@@ -141,7 +151,20 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *g
 	x.Attr("svg:y", odf.Length(f.Y))
 	x.Attr("svg:width", odf.Length(f.Width))
 	x.Attr("svg:height", odf.Length(f.Height))
-	if sh.Kind == model.TextBoxShape {
+	switch sh.Kind {
+	case model.PictureShape:
+		x.Start("draw:image")
+		x.Attr("xlink:href", href)
+		x.Attr("xlink:type", "simple")
+		x.Attr("xlink:show", "embed")
+		x.Attr("xlink:actuate", "onLoad")
+		x.End()
+		writeDesc(x, sh) // a frame has its description after its content
+		x.End()
+		return
+	case model.RectangleShape, model.EllipseShape:
+		writeDesc(x, sh) // the other shapes before their text
+	case model.TextBoxShape:
 		x.Start("draw:text-box")
 	}
 	for _, p := range sh.Paragraphs {
@@ -155,6 +178,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *g
 	}
 	if sh.Kind == model.TextBoxShape {
 		x.End()
+		writeDesc(x, sh)
 	}
 	x.End()
 }

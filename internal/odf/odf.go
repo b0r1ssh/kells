@@ -321,3 +321,17 @@ func readUserDefined(m *model.Meta, name, typ, text string) {
 	}
 	m.Custom = append(m.Custom, model.Property{Name: name, Value: v})
 }
+
+// Href returns the xlink:href of a link to target, outside the package:
+// a URL as it is, and a path relative to the document from the folder
+// above the package, as ODF resolves relative links from inside it, so
+// that a file next to the document is "../name".
+func Href(target string) string {
+	if target == "" || strings.HasPrefix(target, "#") || strings.HasPrefix(target, "/") || strings.HasPrefix(target, `\`) {
+		return target
+	}
+	if i := strings.IndexAny(target, ":/#?"); i > 0 && target[i] == ':' {
+		return target // a URL, or a path with a drive letter
+	}
+	return "../" + target
+}

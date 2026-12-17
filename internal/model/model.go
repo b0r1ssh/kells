@@ -93,6 +93,7 @@ const (
 	RectangleShape
 	EllipseShape
 	LineShape
+	PictureShape
 )
 
 // Arrowhead is the end a line has at one of its points.
@@ -125,6 +126,13 @@ type Shape struct {
 	// The arrowheads of a line, at its start and at its end.
 	HeadEnd, TailEnd Arrowhead
 	Paragraphs       []*Paragraph
+	// The picture of a PictureShape: Picture, held in the file, or
+	// PictureLink, the target of a picture kept out of it, a URL or a path
+	// relative to the file.
+	Picture     *Picture
+	PictureLink string
+	// Alt is the alternative text of the shape, which screen readers say.
+	Alt string
 }
 
 // Rect is a position and a size, in EMU: 914400 to the inch, 360000 to

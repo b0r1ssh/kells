@@ -220,7 +220,7 @@ func (s *Styles) WriteRuns(x *xmlx.Writer, runs []model.Run) {
 		if r.Link != "" {
 			x.Start("text:a")
 			x.Attr("xlink:type", "simple")
-			x.Attr("xlink:href", r.Link)
+			x.Attr("xlink:href", Href(r.Link))
 		}
 		afterSpace = WriteText(x, r.Text, afterSpace)
 		if r.Link != "" {

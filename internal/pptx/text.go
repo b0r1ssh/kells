@@ -2,7 +2,6 @@ package pptx
 
 import (
 	"math"
-	"strconv"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -195,22 +194,4 @@ func writeRunFormat(x *xmlx.Writer, f model.RunFormat, link string) {
 		x.End()
 	}
 	x.End()
-}
-
-// slideLinks gives the hyperlink targets of the text of s relationships of
-// the slide, after the first, which goes to its layout.
-func slideLinks(s *model.Slide) (map[string]string, []string) {
-	ids := map[string]string{}
-	var targets []string
-	for _, sh := range s.Shapes {
-		for _, p := range sh.Paragraphs {
-			for _, r := range p.Runs {
-				if r.Link != "" && ids[r.Link] == "" {
-					ids[r.Link] = "rId" + strconv.Itoa(len(targets)+2)
-					targets = append(targets, r.Link)
-				}
-			}
-		}
-	}
-	return ids, targets
 }

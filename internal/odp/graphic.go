@@ -81,7 +81,8 @@ func hexColor(c model.Color) string {
 }
 
 // write writes the graphic styles. Text boxes keep their size; the text
-// of rectangles and ellipses is white and centered both ways.
+// of rectangles and ellipses is white and centered both ways; pictures
+// have neither fill nor outline unless set.
 func (g *graphicStyles) write(x *xmlx.Writer) {
 	for _, l := range g.order {
 		x.Start("style:style")

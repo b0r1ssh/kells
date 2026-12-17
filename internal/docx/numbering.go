@@ -3,7 +3,6 @@ package docx
 import (
 	"bytes"
 	"io"
-	"math"
 	"strconv"
 	"strings"
 
@@ -79,7 +78,7 @@ func numberingOf(d *model.Document) *numbering {
 // picture returns the w:numPicBulletId of pic, -1 when it has none.
 func (n *numbering) picture(pic *model.Picture) int {
 	for i, p := range n.pictures {
-		if p == pic || bytes.Equal(p.Data, pic.Data) && p.Width == pic.Width && p.Height == pic.Height {
+		if p == pic || bytes.Equal(p.Data, pic.Data) {
 			return i
 		}
 	}
@@ -144,7 +143,9 @@ func (n *numbering) write(x *xmlx.Writer) {
 		x.Start("v:shape")
 		x.Attr("id", "_x0000_i"+strconv.Itoa(1025+i))
 		x.Attr("type", "#_x0000_t75")
-		x.Attr("style", "width:"+points(p.Width)+"pt;height:"+points(p.Height)+"pt")
+		// A point a pixel, as Word writes it: Word sizes picture bullets from
+		// the text, scaled by the ratio of that size to the pixels.
+		x.Attr("style", "width:"+strconv.Itoa(p.PixelWidth)+"pt;height:"+strconv.Itoa(p.PixelHeight)+"pt")
 		x.Attr("o:bullet", "t")
 		x.Start("v:imagedata")
 		x.Attr("r:id", "rId"+strconv.Itoa(i+1))
@@ -201,9 +202,4 @@ func (n *numbering) writeLevel(x *xmlx.Writer, level int, lv model.ListLevel) {
 	x.End()
 	x.End()
 	x.End()
-}
-
-// points returns emu in points, to the hundredth.
-func points(emu int64) string {
-	return strconv.FormatFloat(math.Round(float64(emu)/127)/100, 'f', -1, 64)
 }
