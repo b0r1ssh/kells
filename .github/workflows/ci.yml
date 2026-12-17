@@ -40,6 +40,9 @@ jobs:
           version-file: .golangci-lint-version
           args: --config=.golangci.yaml
 
+      - name: Vet
+        run: go vet ./...
+
       - name: Run tests
         run: go test -race -covermode=atomic -coverprofile=coverage.out -failfast ./...
 
