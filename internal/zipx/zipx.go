@@ -140,9 +140,10 @@ func (r *Reader) ReadFile(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer rc.Close()
-	// Room for the declared size, which can lie, and one byte more, so that
-	// reading the end of the entry needs no growth.
-	b := make([]byte, 0, min(f.UncompressedSize64, 64<<20)+1)
+	// Room for the declared size and one byte more, so that reading the end
+	// of the entry needs no growth; but the size can lie: past 1 MiB, the
+	// buffer grows as the content comes.
+	b := make([]byte, 0, min(f.UncompressedSize64, 1<<20)+1)
 	for {
 		if len(b) == cap(b) {
 			b = append(b, 0)[:len(b)]
