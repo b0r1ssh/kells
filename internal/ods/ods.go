@@ -179,7 +179,7 @@ func writeCell(x *xmlx.Writer, c *model.Cell, styles *cellStyles, date1904 bool)
 		if c.Link != "" {
 			x.Start("text:a")
 			x.Attr("xlink:type", "simple")
-			x.Attr("xlink:href", c.Link)
+			x.Attr("xlink:href", odf.Href(c.Link))
 		}
 		odf.WriteText(x, line, true)
 		if c.Link != "" {
