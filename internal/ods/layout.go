@@ -1,0 +1,346 @@
+package ods
+
+import (
+	"sort"
+	"strconv"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/odf"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+)
+
+const (
+	nsConfig   = "urn:oasis:names:tc:opendocument:xmlns:config:1.0"
+	nsTableOOo = "http://openoffice.org/2009/table" // the tab colors of LibreOffice
+)
+
+// layoutStyles names the automatic styles of the tables, columns and rows
+// of a workbook: ta1, co1 and ro1..., one per distinct look.
+type layoutStyles struct {
+	tables  map[tableLook]string
+	tableOf []tableLook
+	columns map[int64]string // by width
+	colOf   []int64
+	rows    map[int64]string // by height
+	rowOf   []int64
+}
+
+// tableLook is what the style of a table sets: whether it shows, and the
+// color of its tab.
+type tableLook struct {
+	hidden bool
+	tab    model.Opt[model.Color]
+}
+
+func newLayoutStyles(sheets []*model.Sheet) *layoutStyles {
+	ls := &layoutStyles{tables: map[tableLook]string{}, columns: map[int64]string{}, rows: map[int64]string{}}
+	for _, sh := range sheets {
+		if l := (tableLook{sh.Hidden, sh.TabColor}); l != (tableLook{}) && ls.tables[l] == "" {
+			ls.tableOf = append(ls.tableOf, l)
+			ls.tables[l] = "ta" + strconv.Itoa(len(ls.tableOf))
+		}
+		for _, c := range sh.Columns {
+			if c.Width > 0 && ls.columns[c.Width] == "" {
+				ls.colOf = append(ls.colOf, c.Width)
+				ls.columns[c.Width] = "co" + strconv.Itoa(len(ls.colOf))
+			}
+		}
+		for _, r := range sh.Rows {
+			if r.Height > 0 && ls.rows[r.Height] == "" {
+				ls.rowOf = append(ls.rowOf, r.Height)
+				ls.rows[r.Height] = "ro" + strconv.Itoa(len(ls.rowOf))
+			}
+		}
+	}
+	return ls
+}
+
+func (ls *layoutStyles) empty() bool { return len(ls.tableOf)+len(ls.colOf)+len(ls.rowOf) == 0 }
+
+// tabColors reports whether a table style sets the color of a tab.
+func (ls *layoutStyles) tabColors() bool {
+	for _, l := range ls.tableOf {
+		if l.tab.Set {
+			return true
+		}
+	}
+	return false
+}
+
+func (ls *layoutStyles) write(x *xmlx.Writer) {
+	for _, l := range ls.tableOf {
+		x.Start("style:style")
+		x.Attr("style:name", ls.tables[l])
+		x.Attr("style:family", "table")
+		x.Start("style:table-properties")
+		x.Attr("table:display", strconv.FormatBool(!l.hidden))
+		if l.tab.Set {
+			x.Attr("tableooo:tab-color", color(l.tab.Value))
+		}
+		x.End()
+		x.End()
+	}
+	for _, w := range ls.colOf {
+		x.Start("style:style")
+		x.Attr("style:name", ls.columns[w])
+		x.Attr("style:family", "table-column")
+		x.Start("style:table-column-properties")
+		x.Attr("style:column-width", odf.Length(w))
+		x.End()
+		x.End()
+	}
+	for _, h := range ls.rowOf {
+		x.Start("style:style")
+		x.Attr("style:name", ls.rows[h])
+		x.Attr("style:family", "table-row")
+		x.Start("style:table-row-properties")
+		x.Attr("style:row-height", odf.Length(h))
+		x.Attr("style:use-optimal-row-height", "false")
+		x.End()
+		x.End()
+	}
+}
+
+// writeSheet writes the table of sh: its columns, then its rows, the empty
+// ones and the empty cells between those with values each written once
+// with the number of times they repeat, merged cells spanning the others,
+// which ODF then covers. ODF requires a column and a row in every table,
+// even an empty one.
+func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool) {
+	x.Start("table:table")
+	x.Attr("table:name", sh.Name)
+	if name := layout.tables[tableLook{sh.Hidden, sh.TabColor}]; name != "" {
+		x.Attr("table:style-name", name)
+	}
+	writeColumns(x, sh, layout)
+	// The rows to write: those of the model, and those of merged cells.
+	indexes := make([]int, 0, len(sh.Rows))
+	for _, r := range sh.Rows {
+		indexes = append(indexes, r.Index)
+	}
+	for _, m := range sh.Merges {
+		for i := m.Top; i <= m.Bottom; i++ {
+			indexes = append(indexes, i)
+		}
+	}
+	sort.Ints(indexes)
+	next := 0 // the next row to write
+	for k, i := range indexes {
+		if k > 0 && i == indexes[k-1] {
+			continue
+		}
+		if i > next {
+			x.Start("table:table-row")
+			repeat(x, "table:number-rows-repeated", i-next)
+			x.Start("table:table-cell")
+			x.End()
+			x.End()
+		}
+		writeRow(x, i, sh, styles, layout, date1904)
+		next = i + 1
+	}
+	if next == 0 {
+		x.Start("table:table-row")
+		x.Start("table:table-cell")
+		x.End()
+		x.End()
+	}
+	x.End()
+}
+
+// writeColumns writes the columns of sh up to the last one that holds a
+// cell, has a width of its own or is hidden, those that follow each other
+// alike in one element.
+func writeColumns(x *xmlx.Writer, sh *model.Sheet, layout *layoutStyles) {
+	n := 1
+	for _, r := range sh.Rows {
+		if k := len(r.Cells); k > 0 {
+			n = max(n, r.Cells[k-1].Col+1)
+		}
+	}
+	for _, m := range sh.Merges {
+		n = max(n, m.Right+1)
+	}
+	if k := len(sh.Columns); k > 0 {
+		n = max(n, sh.Columns[k-1].Index+1)
+	}
+	look := func(col int) model.Column {
+		if c := sh.Column(col); c != nil {
+			return model.Column{Width: c.Width, Hidden: c.Hidden}
+		}
+		return model.Column{}
+	}
+	for col := 0; col < n; {
+		c := look(col)
+		end := col + 1
+		for end < n && look(end) == c {
+			end++
+		}
+		x.Start("table:table-column")
+		if c.Width > 0 {
+			x.Attr("table:style-name", layout.columns[c.Width])
+		}
+		if c.Hidden {
+			x.Attr("table:visibility", "collapse")
+		}
+		repeat(x, "table:number-columns-repeated", end-col)
+		x.End()
+		col = end
+	}
+}
+
+// writeRow writes row i of sh: its cells, those of the merged ranges that
+// cross it spanning or covered.
+func writeRow(x *xmlx.Writer, i int, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool) {
+	x.Start("table:table-row")
+	var cells []model.Cell
+	if r := sh.Row(i); r != nil {
+		cells = r.Cells
+		if r.Height > 0 {
+			x.Attr("table:style-name", layout.rows[r.Height])
+		}
+		if r.Hidden {
+			x.Attr("table:visibility", "collapse")
+		}
+	}
+	next, k := 0, 0 // the next column to write, and the next cell
+	gap := func(element string, to int) {
+		if to > next {
+			x.Start(element)
+			repeat(x, "table:number-columns-repeated", to-next)
+			x.End()
+			next = to
+		}
+	}
+	// cellsUpTo writes the cells before column to, covered or not.
+	cellsUpTo := func(to int, element string) {
+		for k < len(cells) && cells[k].Col < to {
+			gap(element, cells[k].Col)
+			writeCell(x, element, &cells[k], styles, date1904, nil)
+			next = cells[k].Col + 1
+			k++
+		}
+		gap(element, to)
+	}
+	var across []model.CellRange // the merged ranges that cross the row
+	for _, m := range sh.Merges {
+		if m.Top <= i && i <= m.Bottom {
+			across = append(across, m)
+		}
+	}
+	sort.Slice(across, func(a, b int) bool { return across[a].Left < across[b].Left })
+	for _, m := range across {
+		cellsUpTo(m.Left, "table:table-cell")
+		if i == m.Top {
+			var c model.Cell
+			if k < len(cells) && cells[k].Col == m.Left {
+				c = cells[k]
+				k++
+			}
+			writeCell(x, "table:table-cell", &c, styles, date1904, &m)
+			next = m.Left + 1
+		}
+		cellsUpTo(m.Right+1, "table:covered-table-cell")
+	}
+	cellsUpTo(0, "table:table-cell")
+	for ; k < len(cells); k++ {
+		gap("table:table-cell", cells[k].Col)
+		writeCell(x, "table:table-cell", &cells[k], styles, date1904, nil)
+		next = cells[k].Col + 1
+	}
+	if next == 0 {
+		x.Start("table:table-cell")
+		x.End()
+	}
+	x.End()
+}
+
+// writeSettings writes settings.xml: the active sheet, and the frozen
+// panes of the sheets, where LibreOffice keeps them.
+func writeSettings(x *xmlx.Writer, sheets []*model.Sheet, active int) {
+	item := func(name, typ, value string) {
+		x.Start("config:config-item")
+		x.Attr("config:name", name)
+		x.Attr("config:type", typ)
+		x.Text(value)
+		x.End()
+	}
+	x.Start("office:document-settings")
+	x.Attr("xmlns:office", odf.NSOffice)
+	x.Attr("xmlns:config", nsConfig)
+	x.Attr("office:version", odf.Version)
+	x.Start("office:settings")
+	x.Start("config:config-item-set")
+	x.Attr("config:name", "ooo:view-settings")
+	x.Start("config:config-item-map-indexed")
+	x.Attr("config:name", "Views")
+	x.Start("config:config-item-map-entry")
+	item("ViewId", "string", "view1")
+	x.Start("config:config-item-map-named")
+	x.Attr("config:name", "Tables")
+	for _, sh := range sheets {
+		rows, cols := sh.FrozenRows, sh.FrozenCols
+		if rows == 0 && cols == 0 {
+			continue
+		}
+		x.Start("config:config-item-map-entry")
+		x.Attr("config:name", sh.Name)
+		// Split mode 2 freezes; the split positions count columns and
+		// rows; the active part is the one below and right of them.
+		pane := "3"
+		switch {
+		case cols == 0:
+			pane = "2"
+		case rows == 0:
+			pane = "1"
+		}
+		if cols > 0 {
+			item("HorizontalSplitMode", "short", "2")
+			item("HorizontalSplitPosition", "int", strconv.Itoa(cols))
+			item("PositionRight", "int", strconv.Itoa(cols))
+		}
+		if rows > 0 {
+			item("VerticalSplitMode", "short", "2")
+			item("VerticalSplitPosition", "int", strconv.Itoa(rows))
+			item("PositionBottom", "int", strconv.Itoa(rows))
+		}
+		item("ActiveSplitRange", "short", pane)
+		x.End()
+	}
+	x.End()
+	item("ActiveTable", "string", sheets[active].Name)
+	x.End()
+	x.End()
+	x.End()
+	x.End()
+	x.End()
+}
+
+// needsSettings reports whether a sheet other than the first is active, or
+// a sheet has frozen panes.
+func needsSettings(sheets []*model.Sheet, active int) bool {
+	if active > 0 {
+		return true
+	}
+	for _, sh := range sheets {
+		if sh.FrozenRows > 0 || sh.FrozenCols > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// activeSheet returns the sheet of sheets shown when the workbook opens:
+// the active one, unless it is out of sheets or hidden, then the first
+// one shown.
+func activeSheet(wb *model.Workbook, sheets []*model.Sheet) int {
+	if a := wb.Active; a >= 0 && a < len(sheets) && !sheets[a].Hidden {
+		return a
+	}
+	for i, sh := range sheets {
+		if !sh.Hidden {
+			return i
+		}
+	}
+	return 0
+}

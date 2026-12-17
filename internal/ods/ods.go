@@ -23,11 +23,15 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	if len(sheets) == 0 {
 		sheets = []*model.Sheet{{Name: defaultSheet}}
 	}
-	return odf.Write(w, odf.MediaSpreadsheet, []odf.Part{
+	parts := []odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, sheets) })},
 		{Name: "styles.xml", Write: odf.XML(writeStyles)},
 		odf.MetaPart(&wb.Meta),
-	})
+	}
+	if active := activeSheet(wb, sheets); needsSettings(sheets, active) {
+		parts = append(parts, odf.Part{Name: "settings.xml", Write: odf.XML(func(x *xmlx.Writer) { writeSettings(x, sheets, active) })})
+	}
+	return odf.Write(w, odf.MediaSpreadsheet, parts)
 }
 
 // writeContent writes content.xml: the styles of the dates, the date the
@@ -35,6 +39,7 @@ func Write(w io.Writer, wb *model.Workbook) error {
 // sheets.
 func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 	styles := newCellStyles(wb)
+	layout := newLayoutStyles(sheets)
 	for _, sh := range sheets {
 		for _, r := range sh.Rows {
 			for i := range r.Cells {
@@ -52,10 +57,14 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:loext", nsLoext)
+	if layout.tabColors() {
+		x.Attr("xmlns:tableooo", nsTableOOo)
+	}
 	x.Attr("office:version", odf.Version)
 	styles.fonts.Write(x)
-	if len(styles.order) > 0 {
+	if len(styles.order) > 0 || !layout.empty() {
 		x.Start("office:automatic-styles")
+		layout.write(x)
 		styles.write(x)
 		x.End()
 	}
@@ -65,75 +74,24 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 		x.Raw(`<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`)
 	}
 	for _, sh := range sheets {
-		writeSheet(x, sh, styles, wb.Date1904)
+		writeSheet(x, sh, styles, layout, wb.Date1904)
 	}
 	x.End()
 	x.End()
 	x.End()
 }
 
-// writeSheet writes the table of sh: its columns, then its rows, the empty
-// ones and the empty cells between those with values each written once
-// with the number of times they repeat. ODF requires a column and a row in
-// every table, even an empty one.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, date1904 bool) {
-	x.Start("table:table")
-	x.Attr("table:name", sh.Name)
-	cols := 1
-	for _, r := range sh.Rows {
-		if n := len(r.Cells); n > 0 {
-			cols = max(cols, r.Cells[n-1].Col+1)
-		}
+// writeCell writes a cell as element, a table:table-cell or a
+// table:covered-table-cell: its style, the cells it spans when it starts
+// the merged range m, its type, its value, and its text as its number
+// format shows it, a paragraph per line, in a hyperlink when the cell has
+// one.
+func writeCell(x *xmlx.Writer, element string, c *model.Cell, styles *cellStyles, date1904 bool, m *model.CellRange) {
+	x.Start(element)
+	if m != nil {
+		x.AttrInt("table:number-columns-spanned", int64(m.Right-m.Left+1))
+		x.AttrInt("table:number-rows-spanned", int64(m.Bottom-m.Top+1))
 	}
-	x.Start("table:table-column")
-	repeat(x, "table:number-columns-repeated", cols)
-	x.End()
-	next := 0 // the next row to write
-	for _, r := range sh.Rows {
-		if r.Index > next {
-			x.Start("table:table-row")
-			repeat(x, "table:number-rows-repeated", r.Index-next)
-			x.Start("table:table-cell")
-			x.End()
-			x.End()
-		}
-		writeRow(x, r, styles, date1904)
-		next = r.Index + 1
-	}
-	if next == 0 {
-		x.Start("table:table-row")
-		x.Start("table:table-cell")
-		x.End()
-		x.End()
-	}
-	x.End()
-}
-
-func writeRow(x *xmlx.Writer, r model.Row, styles *cellStyles, date1904 bool) {
-	x.Start("table:table-row")
-	next := 0 // the next column to write
-	for i := range r.Cells {
-		c := &r.Cells[i]
-		if c.Col > next {
-			x.Start("table:table-cell")
-			repeat(x, "table:number-columns-repeated", c.Col-next)
-			x.End()
-		}
-		writeCell(x, c, styles, date1904)
-		next = c.Col + 1
-	}
-	if next == 0 {
-		x.Start("table:table-cell")
-		x.End()
-	}
-	x.End()
-}
-
-// writeCell writes a cell: its style, its type, its value, and its text
-// as its number format shows it, a paragraph per line, in a hyperlink when
-// the cell has one.
-func writeCell(x *xmlx.Writer, c *model.Cell, styles *cellStyles, date1904 bool) {
-	x.Start("table:table-cell")
 	var f model.CellFormat
 	if i := styles.add(c); i != 0 {
 		f = styles.order[i-1]
