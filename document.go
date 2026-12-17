@@ -18,12 +18,20 @@ type Document struct {
 
 // NewDocument returns an empty document in format, Odt or Docx. Its
 // properties give the time it was created as its dates of creation and of
-// modification, revision 1 and kells as its application.
+// modification, revision 1 and kells as its application. It has the styles
+// that Word and LibreOffice both build in: Normal, Heading 1 to 9, Title
+// and Subtitle, which render the same in both: Calibri of 11 points,
+// which LibreOffice shows with Carlito, of the same size.
 func NewDocument(format Format) (*Document, error) {
 	if err := checkNew(format, document); err != nil {
 		return nil, err
 	}
-	return &Document{format: format, model: model.Document{Meta: newMeta()}}, nil
+	return &Document{format: format, model: model.Document{
+		Meta:             newMeta(),
+		DefaultRun:       model.DefaultRun,
+		DefaultParagraph: model.DefaultParagraph,
+		Styles:           model.BuiltinStyles(),
+	}}, nil
 }
 
 // Format returns the format of the document, the one it was created in.
@@ -34,7 +42,7 @@ func (d *Document) Format() Format { return d.format }
 func (d *Document) AddParagraph(text string) *Paragraph {
 	p := newParagraph(text)
 	d.model.Body = append(d.model.Body, p)
-	return &Paragraph{model: p}
+	return wrapParagraph(p, &d.model)
 }
 
 // Paragraphs returns the paragraphs of the document, in order.
@@ -42,7 +50,7 @@ func (d *Document) Paragraphs() []*Paragraph {
 	var ps []*Paragraph
 	for _, b := range d.model.Body {
 		if p, ok := b.(*model.Paragraph); ok {
-			ps = append(ps, &Paragraph{model: p})
+			ps = append(ps, wrapParagraph(p, &d.model))
 		}
 	}
 	return ps
