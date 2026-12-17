@@ -93,6 +93,15 @@ func TestPackages(t *testing.T) {
 			s.AddShape(Ellipse, Rect{Width: Cm(4), Height: Cm(2)}).AddParagraph("shape")
 			check(t, s.AddLine(Point{Cm(5), Cm(5)}, Point{0, 0}).SetArrowheads(ArrowStealth, ArrowOpen))
 		}
+		if doc, ok := f.(*Document); ok {
+			bullets := doc.AddBulletList()
+			check(t, bullets.SetPictureBullet(1, testPNG(t, 4, 4), Pt(8)))
+			bullets.AddItem("picture", 1)
+			bullets.AddItem("bullet", 2)
+			numbers := doc.AddNumberedList()
+			numbers.AddItem("one", 1)
+			check(t, numbers.AddItem("restarted", 1).SetNumberingRestart(4))
+		}
 		if book, ok := f.(*Workbook); ok {
 			types, _ := book.AddSheet("Types")
 			check(t, types.SetCellBool("A1", true))

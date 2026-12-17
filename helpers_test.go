@@ -3,6 +3,8 @@ package kells
 import (
 	"archive/zip"
 	"bytes"
+	"image"
+	"image/png"
 	"testing"
 )
 
@@ -27,5 +29,13 @@ func buildZip(t testing.TB, files ...string) []byte {
 		check(t, err)
 	}
 	check(t, zw.Close())
+	return b.Bytes()
+}
+
+// testPNG returns a PNG picture of width by height pixels.
+func testPNG(t testing.TB, width, height int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	check(t, png.Encode(&b, image.NewGray(image.Rect(0, 0, width, height))))
 	return b.Bytes()
 }
