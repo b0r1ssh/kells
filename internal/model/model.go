@@ -46,6 +46,23 @@ func (p *Paragraph) Text() string {
 type Presentation struct {
 	Meta   Meta
 	Slides []*Slide
+	// SlideWidth and SlideHeight are the size of the slides, in EMU; 0
+	// stands for 16:9, 12192000 by 6858000, as PowerPoint makes them.
+	SlideWidth, SlideHeight int64
+}
+
+// The size of the slides a presentation gets when it states none.
+const (
+	DefaultSlideWidth  = 12192000
+	DefaultSlideHeight = 6858000
+)
+
+// SlideSize returns the size of the slides of p, in EMU.
+func (p *Presentation) SlideSize() (width, height int64) {
+	if p.SlideWidth <= 0 || p.SlideHeight <= 0 {
+		return DefaultSlideWidth, DefaultSlideHeight
+	}
+	return p.SlideWidth, p.SlideHeight
 }
 
 // Slide is a slide of a presentation.

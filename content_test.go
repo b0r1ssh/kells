@@ -166,6 +166,7 @@ func addContent(t *testing.T, f file) {
 		s := f.AddSlide()
 		s.AddTextBox(Rect{X: Cm(2), Y: Cm(1.5), Width: Cm(20), Height: Cm(3)}, "Title\nsecond  line")
 		s.AddTextBox(Rect{Width: Inch(1), Height: Inch(1)}, "")
+		s.AddTextBox(Rect{Width: Inch(1), Height: Inch(1)}, "").Paragraphs()[0].AddLink("link", "https://example.com")
 	case *Workbook:
 		data, err := f.AddSheet("Data")
 		if err != nil {

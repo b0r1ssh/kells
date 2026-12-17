@@ -29,6 +29,27 @@ func NewPresentation(format Format) (*Presentation, error) {
 // Format returns the format of the presentation, the one it was created in.
 func (pres *Presentation) Format() Format { return pres.format }
 
+// SetSlideSize sets the size of every slide of the presentation, from 1
+// to 56 inches each way, as PowerPoint allows, such as kells.Cm(25.4) by
+// kells.Cm(19.05) for 4:3. A new presentation has slides of 16:9, 33.867
+// by 19.05 cm. The shapes keep their position and their size.
+func (pres *Presentation) SetSlideSize(width, height Length) error {
+	for _, l := range []Length{width, height} {
+		if l < Inch(1) || l > Inch(56) {
+			return fmt.Errorf("kells: slide size %v by %v out of the range of 1 to 56 inches", width, height)
+		}
+	}
+	pres.model.SlideWidth, pres.model.SlideHeight = int64(width), int64(height)
+	return nil
+}
+
+// SlideSize returns the width and the height of the slides of the
+// presentation.
+func (pres *Presentation) SlideSize() (width, height Length) {
+	w, h := pres.model.SlideSize()
+	return Length(w), Length(h)
+}
+
 // AddSlide adds a blank slide at the end of the presentation.
 func (pres *Presentation) AddSlide() *Slide {
 	s := &model.Slide{}
