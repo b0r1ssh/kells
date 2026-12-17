@@ -8,6 +8,8 @@ import (
 )
 
 func TestLength(t *testing.T) {
+	t.Parallel()
+
 	if Cm(2.54) != Inch(1) || Pt(72) != Inch(1) || Mm(10) != Cm(1) || Inch(1) != 914400*EMU {
 		t.Errorf("units disagree: %d %d %d %d", Cm(2.54), Inch(1), Pt(72), Mm(10))
 	}
@@ -24,6 +26,8 @@ func TestLength(t *testing.T) {
 }
 
 func TestParagraphs(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Odt)
 	doc.AddParagraph("First")
 	p := doc.AddParagraph("a\tb\r\nc\rd")
@@ -42,6 +46,8 @@ func TestParagraphs(t *testing.T) {
 }
 
 func TestSlides(t *testing.T) {
+	t.Parallel()
+
 	pres, _ := NewPresentation(Odp)
 	first := pres.AddSlide()
 	second := pres.AddSlide()
@@ -64,6 +70,8 @@ func TestSlides(t *testing.T) {
 }
 
 func TestSheetNames(t *testing.T) {
+	t.Parallel()
+
 	book, _ := NewWorkbook(Xlsx)
 	if _, err := book.AddSheet("Data"); err != nil {
 		t.Fatal(err)
@@ -91,6 +99,8 @@ func TestSheetNames(t *testing.T) {
 }
 
 func TestCells(t *testing.T) {
+	t.Parallel()
+
 	book, _ := NewWorkbook(Ods)
 	sheet, _ := book.AddSheet("Data")
 	set := func(err error) {
@@ -236,6 +246,8 @@ var contentWant = map[Format]map[string][]string{
 }
 
 func TestWrittenContent(t *testing.T) {
+	t.Parallel()
+
 	for _, f := range files(t) {
 		addContent(t, f)
 		var b bytes.Buffer
@@ -260,6 +272,8 @@ func TestWrittenContent(t *testing.T) {
 
 // TestDefaultSheet checks that a workbook saved without sheets gets one.
 func TestDefaultSheet(t *testing.T) {
+	t.Parallel()
+
 	for _, format := range []Format{Xlsx, Ods} {
 		book, _ := NewWorkbook(format)
 		var b bytes.Buffer

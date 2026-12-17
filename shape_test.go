@@ -7,6 +7,8 @@ import (
 )
 
 func TestShapes(t *testing.T) {
+	t.Parallel()
+
 	pres, _ := NewPresentation(Pptx)
 	s := pres.AddSlide()
 	frame := Rect{X: Cm(1), Y: Cm(2), Width: Cm(8), Height: Cm(4)}
@@ -87,6 +89,8 @@ func TestShapes(t *testing.T) {
 }
 
 func TestLines(t *testing.T) {
+	t.Parallel()
+
 	pres, _ := NewPresentation(Odp)
 	s := pres.AddSlide()
 	a, b := Point{Cm(2), Cm(3)}, Point{Cm(10), Cm(7)}
@@ -143,6 +147,8 @@ func shapesPresentation(t *testing.T, format Format) *Presentation {
 }
 
 func TestShapesWritten(t *testing.T) {
+	t.Parallel()
+
 	wants := map[Format]map[string][]string{
 		Pptx: {"ppt/slides/slide1.xml": {
 			`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Rectangle 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="360000" y="360000"/><a:ext cx="2880000" cy="1440000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="2F528F"/></a:solidFill></a:ln></p:spPr>`,

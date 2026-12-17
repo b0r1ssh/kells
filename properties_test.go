@@ -54,6 +54,8 @@ var fullProperties = Properties{
 }
 
 func TestNewProperties(t *testing.T) {
+	t.Parallel()
+
 	before := time.Now().UTC().Truncate(time.Second)
 	for _, f := range files(t) {
 		p := f.Properties()
@@ -68,6 +70,8 @@ func TestNewProperties(t *testing.T) {
 }
 
 func TestSetProperties(t *testing.T) {
+	t.Parallel()
+
 	for _, f := range files(t) {
 		if err := f.SetProperties(fullProperties); err != nil {
 			t.Fatal(err)
@@ -90,6 +94,8 @@ func TestSetProperties(t *testing.T) {
 }
 
 func TestSetPropertiesInvalid(t *testing.T) {
+	t.Parallel()
+
 	invalid := map[string]Properties{
 		"language with underscore": {Language: "fr_FR"},
 		"language of one letter":   {Language: "f"},
@@ -120,6 +126,8 @@ func TestSetPropertiesInvalid(t *testing.T) {
 }
 
 func TestCustomProperties(t *testing.T) {
+	t.Parallel()
+
 	paris := time.FixedZone("Paris", 3600)
 	when := time.Date(2026, 6, 1, 12, 0, 0, 0, paris)
 	doc, _ := NewDocument(Odt)
@@ -164,6 +172,8 @@ func TestCustomProperties(t *testing.T) {
 }
 
 func TestTouch(t *testing.T) {
+	t.Parallel()
+
 	pres, _ := NewPresentation(Pptx)
 	if err := pres.SetProperties(fullProperties); err != nil {
 		t.Fatal(err)

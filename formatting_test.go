@@ -10,6 +10,8 @@ import (
 )
 
 func TestRuns(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	p := doc.AddParagraph("Sales rose by ")
 	r := p.AddText("12%\r\n")
@@ -44,6 +46,8 @@ func TestRuns(t *testing.T) {
 }
 
 func TestRunSetters(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Odt)
 	r := doc.AddParagraph("").AddText("x")
 	must := func(err error) {
@@ -109,6 +113,8 @@ func TestRunSetters(t *testing.T) {
 }
 
 func TestParagraphSetters(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	p := doc.AddParagraph("x")
 	must := func(err error) {
@@ -204,6 +210,8 @@ func formattedDocument(t *testing.T, format Format) *Document {
 }
 
 func TestFormattingWritten(t *testing.T) {
+	t.Parallel()
+
 	wants := map[Format]map[string][]string{
 		Docx: {
 			"word/document.xml": {

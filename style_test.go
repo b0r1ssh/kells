@@ -10,6 +10,8 @@ import (
 )
 
 func TestBuiltinStyles(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	styles := doc.ParagraphStyles()
 	names := make([]string, 0, len(styles))
@@ -48,6 +50,8 @@ func TestBuiltinStyles(t *testing.T) {
 }
 
 func TestHeadings(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Odt)
 	for _, tt := range []struct{ level, want int }{{1, 1}, {2, 2}, {9, 9}, {0, 1}, {-3, 1}, {12, 9}} {
 		p := doc.AddHeading("x", tt.level)
@@ -71,6 +75,8 @@ func TestHeadings(t *testing.T) {
 }
 
 func TestCustomStyles(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	box, err := doc.AddParagraphStyle("Quote Box")
 	if err != nil {
@@ -161,6 +167,8 @@ func TestCustomStyles(t *testing.T) {
 }
 
 func TestStyleName(t *testing.T) {
+	t.Parallel()
+
 	for in, want := range map[string]string{
 		"Normal": "Standard", "Heading 1": "Heading_20_1", "Title": "Title", "Quote Box": "Quote_20_Box",
 		"1st": "_31_st", "a_b": "a_5f_b", "Résumé": "Résumé", "a/b": "a_2f_b",
@@ -200,6 +208,8 @@ func styledDocument(t *testing.T, format Format) *Document {
 }
 
 func TestStylesWritten(t *testing.T) {
+	t.Parallel()
+
 	wants := map[Format]map[string][]string{
 		Docx: {
 			"word/styles.xml": {

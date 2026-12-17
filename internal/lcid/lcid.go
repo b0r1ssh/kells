@@ -60,23 +60,33 @@ func Tag(id uint16) string {
 	return languages[id&0x3FF]
 }
 
-// ID returns the LCID of a BCP 47 tag, 0 when kells knows none: that of
-// the tag, else that of its language in its main region.
-func ID(tag string) uint16 {
-	if tag == "" {
-		return 0
-	}
-	for id, t := range lcids {
-		if strings.EqualFold(t, tag) {
-			return id
+// ids maps the tags of lcids, in lower case, to their LCID, and
+// languageIDs their languages to that of their main region: the lowest
+// LCID of those that share one, so that ID always gives the same.
+var ids, languageIDs = func() (map[string]uint16, map[string]uint16) {
+	tags, langs := map[string]uint16{}, map[string]uint16{}
+	for id, tag := range lcids {
+		tag = strings.ToLower(tag)
+		if old, ok := tags[tag]; !ok || id < old {
+			tags[tag] = id
 		}
+		lang, _, _ := strings.Cut(tag, "-")
+		old, ok := langs[lang]
+		if !ok || id>>10 == 1 || old>>10 != 1 && id < old {
+			langs[lang] = id
+		}
+	}
+	return tags, langs
+}()
+
+// ID returns the LCID of a BCP 47 tag, whatever its case, 0 when kells
+// knows none: that of the tag, else that of its language in its main
+// region.
+func ID(tag string) uint16 {
+	tag = strings.ToLower(tag)
+	if id, ok := ids[tag]; ok {
+		return id
 	}
 	lang, _, _ := strings.Cut(tag, "-")
-	best := uint16(0)
-	for id, t := range lcids {
-		if l, _, _ := strings.Cut(t, "-"); strings.EqualFold(l, lang) && (best == 0 || id>>10 == 1) {
-			best = id
-		}
-	}
-	return best
+	return languageIDs[lang]
 }

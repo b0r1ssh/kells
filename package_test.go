@@ -15,6 +15,7 @@ import (
 // readZip returns the entries of the archive b, by name and in order.
 func readZip(t *testing.T, b []byte) (map[string][]byte, []string) {
 	t.Helper()
+
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +41,7 @@ func readZip(t *testing.T, b []byte) (map[string][]byte, []string) {
 // wellFormed checks that b is a well-formed XML document of one root.
 func wellFormed(t *testing.T, name string, b []byte) {
 	t.Helper()
+
 	d := xml.NewDecoder(bytes.NewReader(b))
 	roots := 0
 	depth := 0
@@ -85,6 +87,8 @@ func wellFormed(t *testing.T, name string, b []byte) {
 // in the manifest (ODF), every relationship to a part that exists, and the
 // first entry where programs that identify files look for it.
 func TestPackages(t *testing.T) {
+	t.Parallel()
+
 	for _, f := range files(t) {
 		check(t, f.SetCustomProperty("Client", "ACME"))
 		addContent(t, f)
@@ -245,6 +249,8 @@ func checkRels(t *testing.T, f Format, name string, parts map[string][]byte) {
 // TestNoCustomPart checks that a file without custom properties has no
 // part for them.
 func TestNoCustomPart(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	var b bytes.Buffer
 	if err := doc.Write(&b); err != nil {

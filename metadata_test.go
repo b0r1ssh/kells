@@ -23,6 +23,8 @@ var fullCustom = []CustomProperty{
 }
 
 func TestMetadataRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	for _, f := range files(t) {
 		if err := f.SetProperties(fullProperties); err != nil {
@@ -62,6 +64,8 @@ func TestMetadataRoundTrip(t *testing.T) {
 
 // TestMetadataEmpty checks a file whose properties are all empty.
 func TestMetadataEmpty(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	for _, f := range files(t) {
 		if err := f.SetProperties(Properties{}); err != nil {
@@ -84,6 +88,8 @@ func TestMetadataEmpty(t *testing.T) {
 // TestMetadataByContent checks that the format comes from the content of
 // the file, not from its name.
 func TestMetadataByContent(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	for _, f := range files(t) {
 		var b bytes.Buffer
@@ -102,6 +108,8 @@ func TestMetadataByContent(t *testing.T) {
 }
 
 func TestMetadataErrors(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 	write := func(name string, b []byte) string {
 		path := filepath.Join(dir, name)
@@ -137,6 +145,8 @@ func TestMetadataErrors(t *testing.T) {
 // TestMetadataBadValues checks the values a file may hold that kells does
 // not write: they are left out, without failing.
 func TestMetadataBadValues(t *testing.T) {
+	t.Parallel()
+
 	doc, _ := NewDocument(Docx)
 	var b bytes.Buffer
 	if err := doc.Write(&b); err != nil {
