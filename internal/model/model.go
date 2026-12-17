@@ -8,16 +8,64 @@ import "time"
 // Document is a text document.
 type Document struct {
 	Meta Meta
+	Body []Block
+}
+
+// Block is a block of the body of a document: a *Paragraph.
+type Block interface{ block() }
+
+// Paragraph is a paragraph of text, of a document or of a shape.
+type Paragraph struct {
+	Runs []Run
+}
+
+func (*Paragraph) block() {}
+
+// Run is a piece of the text of a paragraph. Its text holds tabs ("\t")
+// and line breaks ("\n").
+type Run struct {
+	Text string
+}
+
+// Text returns the text of the paragraph.
+func (p *Paragraph) Text() string {
+	if len(p.Runs) == 1 {
+		return p.Runs[0].Text
+	}
+	var b []byte
+	for _, r := range p.Runs {
+		b = append(b, r.Text...)
+	}
+	return string(b)
 }
 
 // Presentation is a slide show.
 type Presentation struct {
-	Meta Meta
+	Meta   Meta
+	Slides []*Slide
+}
+
+// Slide is a slide of a presentation.
+type Slide struct {
+	Shapes []*Shape
+}
+
+// Shape is a shape of a slide: a text box.
+type Shape struct {
+	Frame      Rect
+	Paragraphs []*Paragraph
+}
+
+// Rect is a position and a size, in EMU: 914400 to the inch, 360000 to
+// the centimetre.
+type Rect struct {
+	X, Y, Width, Height int64
 }
 
 // Workbook is a spreadsheet.
 type Workbook struct {
-	Meta Meta
+	Meta   Meta
+	Sheets []*Sheet
 }
 
 // Meta holds the properties of a file, the ones office suites show in
