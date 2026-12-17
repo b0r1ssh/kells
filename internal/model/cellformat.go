@@ -1,0 +1,83 @@
+package model
+
+import "time"
+
+// BorderStyle is the line of a side of a cell.
+type BorderStyle int
+
+// The border styles. NoBorder leaves the side without line.
+const (
+	NoBorder BorderStyle = iota
+	BorderThin
+	BorderMedium
+	BorderThick
+	BorderDashed
+	BorderDotted
+	BorderDouble
+)
+
+// Border is the line of a side of a cell, none when its Style is NoBorder.
+type Border struct {
+	Style BorderStyle
+	Color Color
+}
+
+// VAlign is the vertical alignment of the content of a cell.
+type VAlign int
+
+// The vertical alignments.
+const (
+	VAlignTop VAlign = iota
+	VAlignMiddle
+	VAlignBottom
+)
+
+// CellFormat is the formatting of a cell. It is comparable, so that the
+// writers find the formats that repeat with a map. An Opt not set, an
+// empty string or a side without border leaves the default.
+type CellFormat struct {
+	Font      string
+	Size      Opt[int64] // EMU
+	Bold      Opt[bool]
+	Italic    Opt[bool]
+	Strike    Opt[bool]
+	Underline Opt[Underline]
+	Color     Opt[Color] // of the text
+	Fill      Opt[Color]
+
+	Top, Bottom, Left, Right Border
+
+	Align  Opt[Align]
+	VAlign Opt[VAlign]
+	Wrap   Opt[bool]
+
+	NumFmt string // an Excel number format code, "" for General
+}
+
+// Run returns the text formatting of f.
+func (f CellFormat) Run() RunFormat {
+	return RunFormat{
+		Font: f.Font, Size: f.Size, Bold: f.Bold, Italic: f.Italic, Strike: f.Strike,
+		Underline: f.Underline, Color: f.Color,
+	}
+}
+
+// The number formats kells shows dates with when their cells set none:
+// ISO, the same in Excel and LibreOffice.
+const (
+	DateCode     = "yyyy-mm-dd"
+	DateTimeCode = "yyyy-mm-dd hh:mm:ss"
+)
+
+// Shown returns the format c is shown with: its own, a date that sets no
+// number format shown as ISO.
+func (c *Cell) Shown() CellFormat {
+	f := c.Format
+	if c.Type == DateCell && f.NumFmt == "" {
+		f.NumFmt = DateCode
+		if !c.Time.Equal(c.Time.Truncate(24 * time.Hour)) {
+			f.NumFmt = DateTimeCode
+		}
+	}
+	return f
+}
