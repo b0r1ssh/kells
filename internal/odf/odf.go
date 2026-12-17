@@ -54,6 +54,9 @@ const (
 type Part struct {
 	Name  string
 	Write func(w io.Writer) error
+	// MediaType is the media type the manifest gives the file: text/xml
+	// for an XML file when empty.
+	MediaType string
 }
 
 // Write writes a package of media type mime to w: the mimetype first, as
@@ -96,9 +99,12 @@ func writeManifest(x *xmlx.Writer, mime string, parts []Part) {
 	for _, p := range parts {
 		x.Start("manifest:file-entry")
 		x.Attr("manifest:full-path", p.Name)
-		if strings.HasSuffix(p.Name, ".xml") {
+		switch {
+		case p.MediaType != "":
+			x.Attr("manifest:media-type", p.MediaType)
+		case strings.HasSuffix(p.Name, ".xml"):
 			x.Attr("manifest:media-type", "text/xml")
-		} else {
+		default:
 			x.Attr("manifest:media-type", "")
 		}
 		x.End()

@@ -132,11 +132,15 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 
 var aligns = [...]string{model.AlignLeft: "left", model.AlignCenter: "center", model.AlignRight: "right", model.AlignJustify: "both"}
 
+// numPr is the list a paragraph is an item of: its w:numId, 0 for none,
+// and its level, from 0.
+type numPr struct{ id, level int }
+
 // writeParagraphFormat writes w:pPr: the paragraph style of ID style,
 // when not "", then the elements of f and the outline level, 1 to 9, of a
 // heading style, in the order of the schema.
-func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat, outline int) {
-	if style == "" && f == (model.ParagraphFormat{}) && outline == 0 {
+func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat, outline int, num numPr) {
+	if style == "" && f == (model.ParagraphFormat{}) && outline == 0 && num.id == 0 {
 		return
 	}
 	x.Start("w:pPr")
@@ -145,6 +149,12 @@ func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat,
 	}
 	toggle(x, f.KeepWithNext, "w:keepNext", "")
 	toggle(x, f.KeepTogether, "w:keepLines", "")
+	if num.id != 0 {
+		x.Start("w:numPr")
+		val(x, "w:ilvl", strconv.Itoa(num.level))
+		val(x, "w:numId", strconv.Itoa(num.id))
+		x.End()
+	}
 	if f.RightToLeft.Set {
 		toggle(x, f.RightToLeft, "w:bidi", "")
 	}
