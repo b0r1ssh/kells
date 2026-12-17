@@ -1,9 +1,11 @@
 name: Go CI
 
 on:
+  # Pull requests run here; pushes only on main, so that the commits of a
+  # branch with a pull request do not run twice.
   push:
     branches:
-      - '**'
+      - main
   pull_request:
 
 permissions:
