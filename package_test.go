@@ -96,6 +96,11 @@ func TestPackages(t *testing.T) {
 			s := pres.AddSlide()
 			s.AddShape(Ellipse, Rect{Width: Cm(4), Height: Cm(2)}).AddParagraph("shape")
 			check(t, s.AddLine(Point{Cm(5), Cm(5)}, Point{0, 0}).SetArrowheads(ArrowStealth, ArrowOpen))
+			pic, err := s.AddPicture(Rect{}, testPNG(t, 8, 8))
+			check(t, err)
+			pic.SetAltText("picture")
+			_, err = s.AddLinkedPicture(Rect{Width: Cm(2), Height: Cm(2)}, "linked.png")
+			check(t, err)
 		}
 		if doc, ok := f.(*Document); ok {
 			bullets := doc.AddBulletList()
