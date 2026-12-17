@@ -125,7 +125,7 @@ func (ls *lists) writeLevel(x *xmlx.Writer, level int, lv model.ListLevel) {
 	x.Start("style:list-level-properties")
 	x.Attr("text:list-level-position-and-space-mode", "label-alignment")
 	if pic := lv.Picture; pic != nil {
-		x.Attr("fo:width", odf.Length(bulletHeight*pic.Width/max(pic.Height, 1)))
+		x.Attr("fo:width", odf.Length(bulletHeight*int64(pic.PixelWidth)/int64(max(pic.PixelHeight, 1))))
 		x.Attr("fo:height", odf.Length(bulletHeight))
 		x.Attr("style:vertical-pos", "middle")
 		x.Attr("style:vertical-rel", "line")

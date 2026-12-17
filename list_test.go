@@ -63,8 +63,8 @@ func TestListLevels(t *testing.T) {
 	if data, ok := l.PictureBullet(3); !ok || !bytes.Equal(data, pic) {
 		t.Errorf("PictureBullet(3) = %d bytes, %v", len(data), ok)
 	}
-	if p := l.model.Levels[2].Picture; p.Width != int64(Pt(20)) || p.Height != int64(Pt(10)) {
-		t.Errorf("picture of %d by %d EMU, want a point a pixel", p.Width, p.Height)
+	if p := l.model.Levels[2].Picture; p.PixelWidth != 20 || p.PixelHeight != 10 {
+		t.Errorf("picture of %d by %d pixels", p.PixelWidth, p.PixelHeight)
 	}
 	if _, ok := l.Bullet(3); ok {
 		t.Error("a picture bullet reads as a bullet")

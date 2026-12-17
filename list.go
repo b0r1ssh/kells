@@ -3,10 +3,6 @@ package kells
 import (
 	"bytes"
 	"fmt"
-	"image"
-	_ "image/gif"  // the pictures of bullets
-	_ "image/jpeg" // the pictures of bullets
-	_ "image/png"  // the pictures of bullets
 	"strconv"
 	"strings"
 	"unicode"
@@ -150,22 +146,16 @@ func (l *List) SetPictureBullet(level int, picture []byte) error {
 	if err != nil {
 		return err
 	}
-	cfg, kind, err := image.DecodeConfig(bytes.NewReader(picture))
-	if err != nil || cfg.Width == 0 || cfg.Height == 0 {
-		return fmt.Errorf("kells: picture bullet: not a PNG, JPEG or GIF picture")
+	pic, err := decodePicture(picture)
+	if err != nil {
+		return err
 	}
-	types := map[string]model.PictureType{"png": model.PNG, "jpeg": model.JPEG, "gif": model.GIF}
 	if lv.Style != model.NumBullet || lv.Text == "" {
 		lv.Text = bullets[0]
 	}
-	lv.Style = model.NumBullet
-	lv.Picture = &model.Picture{Data: bytes.Clone(picture), Type: types[kind],
-		Width: int64(cfg.Width) * int64(pixel), Height: int64(cfg.Height) * int64(pixel)}
+	lv.Style, lv.Picture = model.NumBullet, pic
 	return nil
 }
-
-// pixel is the size Word gives a pixel of a picture: a point.
-const pixel = 12700
 
 // PictureBullet returns the picture of the bullet of level, and whether it
 // has one.
