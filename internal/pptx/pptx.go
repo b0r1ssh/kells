@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"io"
 	"strconv"
-	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -23,6 +22,7 @@ const (
 	relViewProps   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps"
 	relTableStyles = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"
 	relSlide       = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"
+	relHyperlink   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 
 	// ContentType is the content type of the main part of a pptx file.
 	ContentType     = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
@@ -88,13 +88,18 @@ func Write(w io.Writer, p *model.Presentation) error {
 
 	parts := []opc.Part{
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: presentationName}}, rels...)),
-		{Name: presentationName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writePresentation(x, slideIDs) })},
+		{Name: presentationName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writePresentation(x, p, slideIDs) })},
 		opc.RelsPart(presentationName, presRels),
 	}
 	for i, s := range p.Slides {
+		links, targets := slideLinks(s)
+		slideRels := []opc.Rel{{Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"}}
+		for _, t := range targets {
+			slideRels = append(slideRels, opc.Rel{Type: relHyperlink, Target: t, External: true})
+		}
 		parts = append(parts,
-			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSlide(x, s) })},
-			opc.RelsPart(slideName(i), []opc.Rel{{Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"}}),
+			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSlide(x, s, links) })},
+			opc.RelsPart(slideName(i), slideRels),
 		)
 	}
 	parts = append(parts,
@@ -117,9 +122,9 @@ func Write(w io.Writer, p *model.Presentation) error {
 func slideName(i int) string { return "ppt/slides/slide" + strconv.Itoa(i+1) + ".xml" }
 
 // writePresentation writes presentation.xml: the slide master, the slides
-// of relationship IDs slideIDs, and slides of 16:9 with notes pages of 7.5
-// by 10 inches, as PowerPoint makes them.
-func writePresentation(x *xmlx.Writer, slideIDs []string) {
+// of relationship IDs slideIDs, their size, and notes pages of 7.5 by 10
+// inches, as PowerPoint makes them.
+func writePresentation(x *xmlx.Writer, p *model.Presentation, slideIDs []string) {
 	x.Start("p:presentation")
 	x.Attr("xmlns:a", nsA)
 	x.Attr("xmlns:r", opc.NSRelationship)
@@ -140,9 +145,10 @@ func writePresentation(x *xmlx.Writer, slideIDs []string) {
 		}
 		x.End()
 	}
+	w, h := p.SlideSize()
 	x.Start("p:sldSz")
-	x.Attr("cx", "12192000")
-	x.Attr("cy", "6858000")
+	x.AttrInt("cx", w)
+	x.AttrInt("cy", h)
 	x.End()
 	x.Start("p:notesSz")
 	x.Attr("cx", "6858000")
@@ -153,7 +159,7 @@ func writePresentation(x *xmlx.Writer, slideIDs []string) {
 
 // writeSlide writes a slide: its shapes, in the tree that holds them,
 // whose own ID is 1.
-func writeSlide(x *xmlx.Writer, s *model.Slide) {
+func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string) {
 	x.Start("p:sld")
 	x.Attr("xmlns:a", nsA)
 	x.Attr("xmlns:r", opc.NSRelationship)
@@ -161,7 +167,7 @@ func writeSlide(x *xmlx.Writer, s *model.Slide) {
 	x.Start("p:cSld")
 	x.Raw(`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`)
 	for i, sh := range s.Shapes {
-		writeTextBox(x, sh, i+2)
+		writeTextBox(x, sh, i+2, links)
 	}
 	x.Raw(`</p:spTree>`)
 	x.End()
@@ -171,7 +177,7 @@ func writeSlide(x *xmlx.Writer, s *model.Slide) {
 
 // writeTextBox writes the text box sh, of shape ID id: no fill, no line,
 // its text wrapped in its frame.
-func writeTextBox(x *xmlx.Writer, sh *model.Shape, id int) {
+func writeTextBox(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string) {
 	x.Start("p:sp")
 	x.Start("p:nvSpPr")
 	x.Start("p:cNvPr")
@@ -200,33 +206,12 @@ func writeTextBox(x *xmlx.Writer, sh *model.Shape, id int) {
 	x.Start("p:txBody")
 	x.Raw(`<a:bodyPr wrap="square" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>`)
 	for _, p := range sh.Paragraphs {
-		writeParagraph(x, p)
+		writeParagraph(x, p, links)
 	}
 	if len(sh.Paragraphs) == 0 {
 		x.Start("a:p") // a text body holds a paragraph at least
 		x.End()
 	}
 	x.End()
-	x.End()
-}
-
-// writeParagraph writes a paragraph of DrawingML: a:r for its pieces of
-// text, which keep their tabs, and a:br for its line breaks.
-func writeParagraph(x *xmlx.Writer, p *model.Paragraph) {
-	x.Start("a:p")
-	for _, r := range p.Runs {
-		for i, line := range strings.Split(r.Text, "\n") {
-			if i > 0 {
-				x.Start("a:br")
-				x.End()
-			}
-			if line == "" {
-				continue
-			}
-			x.Start("a:r")
-			x.Leaf("a:t", line)
-			x.End()
-		}
-	}
 	x.End()
 }
