@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/ods"
@@ -41,14 +42,14 @@ func (wb *Workbook) AddSheet(name string) (*Sheet, error) {
 	}
 	s := &model.Sheet{Name: name}
 	wb.model.Sheets = append(wb.model.Sheets, s)
-	return &Sheet{model: s}, nil
+	return &Sheet{model: s, book: &wb.model}, nil
 }
 
 // Sheets returns the sheets of the workbook, in order.
 func (wb *Workbook) Sheets() []*Sheet {
 	sheets := make([]*Sheet, len(wb.model.Sheets))
 	for i, s := range wb.model.Sheets {
-		sheets[i] = &Sheet{model: s}
+		sheets[i] = &Sheet{model: s, book: &wb.model}
 	}
 	return sheets
 }
@@ -58,11 +59,35 @@ func (wb *Workbook) Sheets() []*Sheet {
 func (wb *Workbook) Sheet(name string) (*Sheet, bool) {
 	for _, s := range wb.model.Sheets {
 		if strings.EqualFold(s.Name, name) {
-			return &Sheet{model: s}, true
+			return &Sheet{model: s, book: &wb.model}, true
 		}
 	}
 	return nil, false
 }
+
+// SetDate1904 makes the workbook count dates from 1904-01-01, as Excel for
+// the Mac did, or from 1900-01-01, as it does now. The dates of the cells
+// stay the same; formulas that compute with dates as numbers may not. It
+// fails when a cell holds a date before 1904 and on is true.
+func (wb *Workbook) SetDate1904(on bool) error {
+	if on {
+		first := firstDate(true)
+		for _, sh := range wb.model.Sheets {
+			for _, r := range sh.Rows {
+				for _, c := range r.Cells {
+					if c.Type == model.DateCell && c.Time.Before(first) {
+						return fmt.Errorf("kells: sheet %s holds the date %s, before 1904", sh.Name, c.Time.Format(time.DateOnly))
+					}
+				}
+			}
+		}
+	}
+	wb.model.Date1904 = on
+	return nil
+}
+
+// Date1904 reports whether the workbook counts dates from 1904.
+func (wb *Workbook) Date1904() bool { return wb.model.Date1904 }
 
 // SetProperties replaces the properties of the workbook by p, after
 // checking them: a field left empty is cleared. To change one property,
