@@ -13,17 +13,19 @@ import (
 // Write writes d to w as an odt file.
 func Write(w io.Writer, d *model.Document) error {
 	ls := listsOf(d)
-	return odf.Write(w, odf.MediaText, append([]odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d, ls) })},
+	dr := drawingsOf(d)
+	parts := append([]odf.Part{
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d, ls, dr) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d) })},
 		odf.MetaPart(&d.Meta),
-	}, ls.parts()...))
+	}, ls.parts()...)
+	return odf.Write(w, odf.MediaText, append(parts, dr.parts()...))
 }
 
 // writeContent writes content.xml: the fonts and the automatic styles of
 // the formats and the lists of the document, then its body, the headings
 // as text:h, the list items in text:list.
-func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
+func writeContent(x *xmlx.Writer, d *model.Document, ls *lists, dr *drawings) {
 	styles := odf.NewStyles(odf.StyleName(model.NormalStyle))
 	d.Paragraphs(styles.Add)
 	tables := tableStylesOf(d)
@@ -37,6 +39,9 @@ func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
 	if len(tables.tables) > 0 {
 		x.Attr("xmlns:table", odf.NSTable)
 	}
+	if len(dr.ids) > 0 {
+		x.Attr("xmlns:draw", odf.NSDraw)
+	}
 	if len(ls.order) > 0 {
 		x.Attr("xmlns:loext", nsLoext)
 	}
@@ -46,6 +51,7 @@ func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
 	styles.WriteStyles(x)
 	ls.write(x)
 	tables.write(x)
+	dr.write(x)
 	x.End()
 	x.Start("office:body")
 	x.Start("office:text")
@@ -57,7 +63,7 @@ func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
 		} else {
 			w.close()
 		}
-		writeParagraph(x, d, p, styles)
+		writeParagraph(x, d, p, styles, dr)
 	}
 	cell := func(ps []*model.Paragraph) {
 		w := lw.inside()
@@ -88,8 +94,8 @@ func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
 }
 
 // writeParagraph writes p: a heading as text:h, another paragraph as
-// text:p.
-func writeParagraph(x *xmlx.Writer, d *model.Document, p *model.Paragraph, styles *odf.Styles) {
+// text:p; its text, and its drawings in frames.
+func writeParagraph(x *xmlx.Writer, d *model.Document, p *model.Paragraph, styles *odf.Styles, dr *drawings) {
 	level := 0
 	if p.Style != "" {
 		level = d.OutlineLevel(p.Style)
@@ -103,7 +109,16 @@ func writeParagraph(x *xmlx.Writer, d *model.Document, p *model.Paragraph, style
 	if name := styles.Paragraph(p); name != "" {
 		x.Attr("text:style-name", name)
 	}
-	styles.WriteRuns(x, p.Runs)
+	start := 0 // the first run of text not written
+	for i, r := range p.Runs {
+		if r.Shape == nil {
+			continue
+		}
+		styles.WriteRuns(x, p.Runs[start:i])
+		dr.writeDrawing(x, r.Shape)
+		start = i + 1
+	}
+	styles.WriteRuns(x, p.Runs[start:])
 	x.End()
 }
 

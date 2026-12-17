@@ -66,7 +66,8 @@ func (s *Slide) AddPicture(frame Rect, picture []byte) (*Shape, error) {
 }
 
 // AddLinkedPicture adds a picture kept out of the file, at target: a URL,
-// or a path relative to the file. Office suites show it when they find it.
+// or a path, relative to the file or full. Office suites show it when they
+// find it; PowerPoint only by a full path, which Save writes.
 // It fails for an empty target, or a frame without width or height, which
 // kells cannot take from a picture it does not read.
 func (s *Slide) AddLinkedPicture(frame Rect, target string) (*Shape, error) {

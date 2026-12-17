@@ -49,7 +49,7 @@ func (m *media) parts() []opc.Part {
 // goes to its layout: those of the targets of its hyperlinks, then those
 // of its pictures, in the presentation or out of it; with their IDs, by
 // target and by picture.
-func slideRels(s *model.Slide, m *media) (links map[string]string, pictures map[*model.Shape]string, rels []opc.Rel) {
+func slideRels(s *model.Slide, m *media, dir string) (links map[string]string, pictures map[*model.Shape]string, rels []opc.Rel) {
 	links, pictures = map[string]string{}, map[*model.Shape]string{}
 	next := func() string { return "rId" + strconv.Itoa(len(rels)+2) }
 	for _, sh := range s.Shapes {
@@ -67,7 +67,7 @@ func slideRels(s *model.Slide, m *media) (links map[string]string, pictures map[
 		if sh.Kind != model.PictureShape {
 			continue
 		}
-		target, external := sh.PictureLink, true
+		target, external := opc.LinkTarget(sh.PictureLink, dir), true
 		if sh.Picture != nil {
 			target, external = "../media/"+m.name(sh.Picture)[len("ppt/media/"):], false
 		}

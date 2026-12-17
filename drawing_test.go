@@ -1,0 +1,229 @@
+package kells
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDocumentPictures(t *testing.T) {
+	t.Parallel()
+
+	doc, _ := NewDocument(Docx)
+	p := doc.AddParagraph("before ")
+	png := testPNG(t, 200, 100)
+	pic, err := p.AddPicture(Rect{}, png)
+	check(t, err)
+	if pic.Kind() != Picture || pic.Wrap() != WrapInline || pic.Frame() != (Rect{Width: 200 * 9525, Height: 100 * 9525}) {
+		t.Errorf("picture %v %v %+v", pic.Kind(), pic.Wrap(), pic.Frame())
+	}
+	if data, ok := pic.Picture(); !ok || !bytes.Equal(data, png) {
+		t.Error("Picture() lost the picture")
+	}
+	half, err := p.AddPicture(Rect{Width: Cm(4)}, png)
+	check(t, err)
+	if half.Frame().Height != Cm(2) {
+		t.Errorf("height %v, want in proportion", half.Frame().Height)
+	}
+	p.AddText(" after")
+	if p.Text() != "before  after" || len(p.Shapes()) != 2 {
+		t.Errorf("Text() = %q, %d shapes", p.Text(), len(p.Shapes()))
+	}
+
+	check(t, half.SetWrap(WrapSquare))
+	if again := p.Shapes()[1]; again.Wrap() != WrapSquare || again.Wrap().String() != "WrapSquare" {
+		t.Errorf("Wrap() = %v", again.Wrap())
+	}
+	half.SetAltText("half")
+	if p.Shapes()[1].AltText() != "half" {
+		t.Error("the alt text was lost")
+	}
+
+	link, err := doc.AddParagraph("").AddLinkedPicture(Rect{Width: Cm(2), Height: Cm(1)}, "photo.jpg")
+	check(t, err)
+	if target, ok := link.PictureLink(); !ok || target != "photo.jpg" {
+		t.Errorf("PictureLink() = %q, %v", target, ok)
+	}
+
+	pres, _ := NewPresentation(Pptx)
+	box := pres.AddSlide().AddTextBox(Rect{Width: Cm(5), Height: Cm(2)}, "box")
+	for name, err := range map[string]error{
+		"slide paragraph":     func() error { _, err := box.Paragraphs()[0].AddPicture(Rect{}, png); return err }(),
+		"not a picture":       func() error { _, err := p.AddPicture(Rect{}, []byte("no")); return err }(),
+		"empty link":          func() error { _, err := p.AddLinkedPicture(Rect{Width: 1, Height: 1}, ""); return err }(),
+		"link without height": func() error { _, err := p.AddLinkedPicture(Rect{Width: Cm(1)}, "a.png"); return err }(),
+		"wrap on a slide":     box.SetWrap(WrapSquare),
+		"unknown wrap":        pic.SetWrap(Wrap(9)),
+	} {
+		if err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if Wrap(9).String() != "Wrap(9)" {
+		t.Error("String of an unknown wrap")
+	}
+}
+
+// picturesDocument returns a document of every picture D5 writes: one in
+// the line of the text with alt text, the same floating with an outline,
+// and a linked one.
+func picturesDocument(t *testing.T, format Format) *Document {
+	t.Helper()
+
+	doc, _ := NewDocument(format)
+	p := doc.AddParagraph("a ")
+	pic, err := p.AddPicture(Rect{}, testPNG(t, 20, 10))
+	check(t, err)
+	pic.SetAltText("alt")
+	fl, err := p.AddPicture(Rect{X: Cm(1), Y: Cm(2), Width: Cm(3), Height: Cm(1)}, testPNG(t, 20, 10))
+	check(t, err)
+	check(t, fl.SetWrap(WrapSquare))
+	check(t, fl.SetOutline(RGB(0, 0, 0), Pt(1)))
+	_, err = doc.AddParagraph("").AddLinkedPicture(Rect{Width: Cm(2), Height: Cm(1)}, "linked.png")
+	check(t, err)
+	return doc
+}
+
+func TestDocumentPicturesWritten(t *testing.T) {
+	t.Parallel()
+
+	wants := map[Format]map[string][]string{
+		Docx: {
+			"word/document.xml": {
+				`xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"`,
+				`<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="190500" cy="95250"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="1" name="Picture 1" descr="alt"/>` +
+					`<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>` +
+					`<pic:nvPicPr><pic:cNvPr id="0" name="Picture 1"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdPicture1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`,
+				`<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="251658242" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>` +
+					`<wp:positionH relativeFrom="column"><wp:posOffset>360000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>720000</wp:posOffset></wp:positionV>` +
+					`<wp:extent cx="1080000" cy="360000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="2" name="Picture 2"/>`,
+				`<a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></pic:spPr>`,
+				`<a:blip r:link="rIdPicture2"/>`,
+			},
+			"word/_rels/document.xml.rels": {
+				`<Relationship Id="rIdPicture1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/picture1.png"/>`,
+				`<Relationship Id="rIdPicture2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="linked.png" TargetMode="External"/>`,
+			},
+			"[Content_Types].xml": {`<Override PartName="/word/media/picture1.png" ContentType="image/png"/>`},
+		},
+		Odt: {
+			"content.xml": {
+				`xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"`,
+				`<style:style style:name="fr1" style:family="graphic" style:parent-style-name="Graphics"><style:graphic-properties style:vertical-pos="top" style:vertical-rel="baseline" fo:border="none"/></style:style>` +
+					`<style:style style:name="fr2" style:family="graphic" style:parent-style-name="Graphics"><style:graphic-properties style:wrap="parallel" style:number-wrapped-paragraphs="no-limit" fo:margin-left="0.3175cm" fo:margin-right="0.3175cm" ` +
+					`style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph" fo:border="1pt solid #000000"/></style:style>`,
+				`<text:p>a<text:s/><draw:frame draw:style-name="fr1" draw:name="Picture 1" text:anchor-type="as-char" svg:width="0.5292cm" svg:height="0.2646cm" draw:z-index="0">` +
+					`<draw:image xlink:href="Pictures/picture1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/><svg:desc>alt</svg:desc></draw:frame>` +
+					`<draw:frame draw:style-name="fr2" draw:name="Picture 2" text:anchor-type="paragraph" svg:x="1cm" svg:y="2cm" svg:width="3cm" svg:height="1cm" draw:z-index="1">`,
+				`<draw:image xlink:href="../linked.png"`,
+			},
+			"META-INF/manifest.xml": {`<manifest:file-entry manifest:full-path="Pictures/picture1.png" manifest:media-type="image/png"/>`},
+		},
+	}
+	for format, parts := range wants {
+		var b bytes.Buffer
+		if err := picturesDocument(t, format).Write(&b); err != nil {
+			t.Fatal(err)
+		}
+		got, names := readZip(t, b.Bytes())
+		pictures := 0
+		for _, name := range names {
+			if strings.HasSuffix(name, ".png") {
+				pictures++
+			}
+		}
+		if pictures != 1 {
+			t.Errorf("%v: %d pictures, want the same one once", format, pictures)
+		}
+		for name, ws := range parts {
+			for _, w := range ws {
+				if !strings.Contains(string(got[name]), w) {
+					t.Errorf("%v: %s lacks\n%s\nin\n%s", format, name, w, got[name])
+				}
+			}
+		}
+	}
+}
+
+// TestWrapsWritten checks how each wrap is written.
+func TestWrapsWritten(t *testing.T) {
+	t.Parallel()
+
+	wants := map[Wrap][2]string{
+		WrapTopBottom: {`<wp:wrapTopAndBottom/>`, `style:wrap="none"`},
+		WrapInFront:   {`behindDoc="0"`, `style:wrap="run-through" style:run-through="foreground"`},
+		WrapBehind:    {`behindDoc="1"`, `style:wrap="run-through" style:run-through="background"`},
+	}
+	for w, want := range wants {
+		for i, format := range []Format{Docx, Odt} {
+			doc, _ := NewDocument(format)
+			pic, err := doc.AddParagraph("").AddPicture(Rect{Width: Cm(1), Height: Cm(1)}, testPNG(t, 2, 2))
+			check(t, err)
+			check(t, pic.SetWrap(w))
+			var b bytes.Buffer
+			check(t, doc.Write(&b))
+			got, _ := readZip(t, b.Bytes())
+			all := string(got["word/document.xml"]) + string(got["content.xml"])
+			if !strings.Contains(all, want[i]) || w != WrapTopBottom && i == 0 && !strings.Contains(all, `<wp:wrapNone/>`) {
+				t.Errorf("%v %v: no %s", format, w, want[i])
+			}
+		}
+	}
+}
+
+// TestLinksSaved checks that Save links docx and pptx pictures by a file
+// URL from the folder of the file, which Word and PowerPoint need, and odt
+// and odp pictures by a relative path, while Write keeps the link as it is.
+func TestLinksSaved(t *testing.T) {
+	t.Parallel()
+
+	const target = "sub dir/linked.png"
+	doc, _ := NewDocument(Docx)
+	_, err := doc.AddParagraph("").AddLinkedPicture(Rect{Width: Cm(1), Height: Cm(1)}, target)
+	check(t, err)
+	pres, _ := NewPresentation(Pptx)
+	_, err = pres.AddSlide().AddLinkedPicture(Rect{Width: Cm(1), Height: Cm(1)}, target)
+	check(t, err)
+
+	dir := t.TempDir()
+	for _, c := range []struct {
+		save  func(string) error
+		write func(io.Writer) error
+		name  string
+		part  string
+	}{
+		{doc.Save, doc.Write, "a.docx", "word/_rels/document.xml.rels"},
+		{pres.Save, pres.Write, "a.pptx", "ppt/slides/_rels/slide1.xml.rels"},
+		{doc.Save, nil, "a.odt", "content.xml"},
+		{pres.Save, nil, "a.odp", "content.xml"},
+	} {
+		path := filepath.Join(dir, c.name)
+		check(t, c.save(path))
+		data, err := os.ReadFile(path)
+		check(t, err)
+		parts, _ := readZip(t, data)
+		got := string(parts[c.part])
+		want := `Target="file:///`
+		if c.write == nil {
+			want = `xlink:href="../sub dir/linked.png"`
+		}
+		if !strings.Contains(got, want) || c.write != nil && !strings.Contains(got, `/sub dir/linked.png" TargetMode="External"`) {
+			t.Errorf("%s: no link from the folder of the file in\n%s", c.name, got)
+		}
+		if c.write == nil {
+			continue
+		}
+		var b bytes.Buffer
+		check(t, c.write(&b))
+		parts, _ = readZip(t, b.Bytes())
+		if !strings.Contains(string(parts[c.part]), `Target="sub dir/linked.png" TargetMode="External"`) {
+			t.Errorf("%s: Write changed the link\n%s", c.name, parts[c.part])
+		}
+	}
+	if link, _ := doc.Paragraphs()[0].Shapes()[0].PictureLink(); link != target {
+		t.Errorf("Save changed the link of the document to %q", link)
+	}
+}

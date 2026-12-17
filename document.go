@@ -90,30 +90,35 @@ func (d *Document) Touch(by string) { touch(&d.model.Meta, by) }
 // Save writes the document to the file at path, in the format its
 // extension names: .odt or .docx. When that format is not the format of
 // the document, Save converts the document; the document keeps its format.
+// In a docx file, linked pictures at a relative path point to the full path
+// from the folder of the file, as Word finds them only so.
 func (d *Document) Save(path string) error {
 	f, err := saveFormat(path, document)
 	if err != nil {
 		return err
 	}
-	if err := saveFile(path, func(w io.Writer) error { return writeDocument(w, &d.model, f) }); err != nil {
+	dir := saveDir(path)
+	if err := saveFile(path, func(w io.Writer) error { return writeDocument(w, &d.model, f, dir) }); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
 	return nil
 }
 
-// Write writes the document to w, in its format.
+// Write writes the document to w, in its format. Not knowing where the
+// file goes, it keeps relative links to pictures as they are, which Word
+// does not find: save the file with Save, or link to full paths or URLs.
 func (d *Document) Write(w io.Writer) error {
-	if err := writeDocument(w, &d.model, d.format); err != nil {
+	if err := writeDocument(w, &d.model, d.format, ""); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil
 }
 
 // writeDocument writes m to w in f, a format kells writes documents in.
-func writeDocument(w io.Writer, m *model.Document, f Format) error {
+func writeDocument(w io.Writer, m *model.Document, f Format, dir string) error {
 	switch f {
 	case Docx:
-		return docx.Write(w, m)
+		return docx.Write(w, m, dir)
 	case Odt:
 		return odt.Write(w, m)
 	}
