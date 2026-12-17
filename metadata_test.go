@@ -21,11 +21,6 @@ var fullCustom = []CustomProperty{
 	{"Due", time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)},
 }
 
-// wantStatistics are the counts each format states for an empty file.
-var wantStatistics = map[Format]Statistics{
-	Ods: {Sheets: 1},
-}
-
 func TestMetadataRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	for _, f := range files(t) {
@@ -60,9 +55,6 @@ func TestMetadataRoundTrip(t *testing.T) {
 		}
 		if !reflect.DeepEqual(md.CustomProperties, wantCustom) {
 			t.Errorf("%v: custom properties\n got %v\nwant %v", f.Format(), md.CustomProperties, wantCustom)
-		}
-		if md.Statistics != wantStatistics[f.Format()] {
-			t.Errorf("%v: statistics %+v", f.Format(), md.Statistics)
 		}
 	}
 }

@@ -17,14 +17,8 @@ const defaultSheet = "Sheet1"
 func Write(w io.Writer, wb *model.Workbook) error {
 	return odf.Write(w, odf.MediaSpreadsheet, []odf.Part{
 		{Name: "content.xml", Write: odf.XML(writeContent)},
-		odf.MetaPart(&wb.Meta, counts(wb)),
+		odf.MetaPart(&wb.Meta),
 	})
-}
-
-// counts returns the counts of the content of wb that meta.xml states: its
-// sheets, as tables, its cells and its objects.
-func counts(wb *model.Workbook) []odf.Count {
-	return []odf.Count{{Attr: "meta:table-count", N: 1}, {Attr: "meta:cell-count"}, {Attr: "meta:object-count"}}
 }
 
 // writeContent writes content.xml: one empty sheet, whose table holds the

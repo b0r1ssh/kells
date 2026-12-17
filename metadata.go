@@ -20,7 +20,6 @@ type FileMetadata struct {
 	Format           Format // found from the content of the file
 	Properties       Properties
 	CustomProperties []CustomProperty
-	Statistics       Statistics
 }
 
 // Metadata reads the properties of the file at path, without reading its
@@ -70,7 +69,7 @@ func readMetadata(r io.ReaderAt, size int64) (FileMetadata, error) {
 	}
 	var m model.Meta
 	if mime != "" {
-		m, err = odf.ReadMeta(zr, mime)
+		m, err = odf.ReadMeta(zr)
 	} else {
 		m, err = opc.ReadProperties(zr)
 	}
@@ -81,7 +80,6 @@ func readMetadata(r io.ReaderAt, size int64) (FileMetadata, error) {
 		Format:           format,
 		Properties:       propertiesOf(&m),
 		CustomProperties: customOf(&m),
-		Statistics:       statisticsOf(m.Stats),
 	}, nil
 }
 

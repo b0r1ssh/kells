@@ -41,10 +41,6 @@ type Meta struct {
 	Application    string        // the program that wrote the file
 
 	Custom []Property
-
-	// Stats are the counts a file states about its content, as read from
-	// it. Writers ignore them: they count the content they write.
-	Stats Stats
 }
 
 // Property is a custom property of a file. Its Value is a string, an
@@ -52,23 +48,4 @@ type Meta struct {
 type Property struct {
 	Name  string
 	Value any
-}
-
-// Stats are the counts a file states about its content. A count the file
-// does not state is 0.
-type Stats struct {
-	Pages                int
-	Paragraphs           int
-	Lines                int
-	Words                int
-	Characters           int // without spaces
-	CharactersWithSpaces int
-	Tables               int
-	Images               int
-	Objects              int
-	Slides               int
-	HiddenSlides         int
-	Notes                int
-	Sheets               int
-	Cells                int
 }

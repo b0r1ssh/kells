@@ -39,25 +39,6 @@ type CustomProperty struct {
 	Value any
 }
 
-// Statistics are the counts a file states about its content, as the
-// program that wrote it counted. A count the file does not state is 0.
-type Statistics struct {
-	Pages                int
-	Paragraphs           int
-	Lines                int
-	Words                int
-	Characters           int // without spaces
-	CharactersWithSpaces int
-	Tables               int
-	Images               int
-	Objects              int
-	Slides               int
-	HiddenSlides         int
-	Notes                int
-	Sheets               int
-	Cells                int
-}
-
 // The application kells names as the writer of the files it creates.
 const application = "kells"
 
@@ -225,9 +206,4 @@ func touch(m *model.Meta, by string) {
 	if by != "" {
 		m.LastModifiedBy = by
 	}
-}
-
-// statisticsOf returns the counts of s.
-func statisticsOf(s model.Stats) Statistics {
-	return Statistics(s)
 }

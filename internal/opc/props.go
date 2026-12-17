@@ -12,13 +12,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
-// Count is a count of the content stated in the extended properties, such
-// as Words or Slides.
-type Count struct {
-	Name string
-	N    int
-}
-
 // Names of the property parts kells writes.
 const (
 	CoreName     = "docProps/core.xml"
@@ -31,11 +24,10 @@ const fmtidUser = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
 
 // Properties returns the property parts of m, the custom one only when m
 // has custom properties, and the relationships of the package to them.
-// The extended properties state counts, in their order.
-func Properties(m *model.Meta, counts []Count) ([]Part, []Rel) {
+func Properties(m *model.Meta) ([]Part, []Rel) {
 	parts := []Part{
 		{Name: CoreName, ContentType: TypeCore, Write: XML(func(x *xmlx.Writer) { writeCore(x, m) })},
-		{Name: ExtendedName, ContentType: TypeExtended, Write: XML(func(x *xmlx.Writer) { writeExtended(x, m, counts) })},
+		{Name: ExtendedName, ContentType: TypeExtended, Write: XML(func(x *xmlx.Writer) { writeExtended(x, m) })},
 	}
 	rels := []Rel{{Type: RelCore, Target: CoreName}, {Type: RelExtended, Target: ExtendedName}}
 	if len(m.Custom) > 0 {
@@ -83,7 +75,7 @@ func writeCore(x *xmlx.Writer, m *model.Meta) {
 	x.End()
 }
 
-func writeExtended(x *xmlx.Writer, m *model.Meta, counts []Count) {
+func writeExtended(x *xmlx.Writer, m *model.Meta) {
 	x.Start("Properties")
 	x.Attr("xmlns", NSExtended)
 	x.Attr("xmlns:vt", NSVTypes)
@@ -93,9 +85,6 @@ func writeExtended(x *xmlx.Writer, m *model.Meta, counts []Count) {
 	}
 	leaf(x, "Company", m.Company)
 	leaf(x, "Manager", m.Manager)
-	for _, c := range counts {
-		x.Leaf(c.Name, strconv.Itoa(c.N))
-	}
 	x.End()
 }
 
@@ -229,7 +218,6 @@ func readExtended(x *xmlx.Reader, m *model.Meta) error {
 			return err
 		}
 		text = strings.TrimSpace(text)
-		s := &m.Stats
 		switch se.Name.Local {
 		case "Application":
 			m.Application = text
@@ -241,24 +229,6 @@ func readExtended(x *xmlx.Reader, m *model.Meta) error {
 			if n := count(text); int64(n) < math.MaxInt64/int64(time.Minute) {
 				m.EditingTime = time.Duration(n) * time.Minute
 			}
-		case "Pages":
-			s.Pages = count(text)
-		case "Words":
-			s.Words = count(text)
-		case "Characters":
-			s.Characters = count(text)
-		case "CharactersWithSpaces":
-			s.CharactersWithSpaces = count(text)
-		case "Lines":
-			s.Lines = count(text)
-		case "Paragraphs":
-			s.Paragraphs = count(text)
-		case "Slides":
-			s.Slides = count(text)
-		case "HiddenSlides":
-			s.HiddenSlides = count(text)
-		case "Notes":
-			s.Notes = count(text)
 		}
 		return nil
 	})

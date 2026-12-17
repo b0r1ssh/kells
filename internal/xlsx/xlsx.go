@@ -42,8 +42,7 @@ const stylesXML = xmlx.Declaration + `<styleSheet xmlns="` + nsMain + `">` +
 
 // Write writes wb to w as an xlsx file.
 func Write(w io.Writer, wb *model.Workbook) error {
-	// Excel states no counts in the extended properties of a workbook.
-	props, rels := opc.Properties(&wb.Meta, nil)
+	props, rels := opc.Properties(&wb.Meta)
 	parts := []opc.Part{
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: workbookName}}, rels...)),
 		{Name: workbookName, ContentType: ContentType, Write: opc.XML(writeWorkbook)},

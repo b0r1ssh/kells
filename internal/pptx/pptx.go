@@ -62,7 +62,7 @@ var themeXML string
 
 // Write writes p to w as a pptx file.
 func Write(w io.Writer, p *model.Presentation) error {
-	props, rels := opc.Properties(&p.Meta, counts(p))
+	props, rels := opc.Properties(&p.Meta)
 	parts := []opc.Part{
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: presentationName}}, rels...)),
 		{Name: presentationName, ContentType: ContentType, Write: opc.XML(writePresentation)},
@@ -86,12 +86,6 @@ func Write(w io.Writer, p *model.Presentation) error {
 		{Name: "ppt/tableStyles.xml", ContentType: typeTableStyles, Write: opc.Static(tableStylesXML)},
 	}
 	return opc.Write(w, append(parts, props...))
-}
-
-// counts returns the counts of the content of p that the extended
-// properties state.
-func counts(p *model.Presentation) []opc.Count {
-	return []opc.Count{{Name: "Words"}, {Name: "Paragraphs"}, {Name: "Slides"}, {Name: "Notes"}, {Name: "HiddenSlides"}}
 }
 
 // writePresentation writes presentation.xml: the slide master, and slides

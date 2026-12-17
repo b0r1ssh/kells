@@ -106,16 +106,9 @@ func writeManifest(x *xmlx.Writer, mime string, parts []Part) {
 	x.End()
 }
 
-// Count is a count of the content stated by meta:document-statistic: the
-// name of its attribute, such as "meta:word-count", and its value.
-type Count struct {
-	Attr string
-	N    int
-}
-
-// MetaPart returns meta.xml for the properties of m, stating counts.
-func MetaPart(m *model.Meta, counts []Count) Part {
-	return Part{Name: "meta.xml", Write: XML(func(x *xmlx.Writer) { writeMeta(x, m, counts) })}
+// MetaPart returns meta.xml for the properties of m.
+func MetaPart(m *model.Meta) Part {
+	return Part{Name: "meta.xml", Write: XML(func(x *xmlx.Writer) { writeMeta(x, m) })}
 }
 
 func leaf(x *xmlx.Writer, name, value string) {
@@ -126,7 +119,7 @@ func leaf(x *xmlx.Writer, name, value string) {
 
 // writeMeta writes meta.xml. The author is the initial creator, and the
 // last author dc:creator, which LibreOffice updates on each save.
-func writeMeta(x *xmlx.Writer, m *model.Meta, counts []Count) {
+func writeMeta(x *xmlx.Writer, m *model.Meta) {
 	x.Start("office:document-meta")
 	x.Attr("xmlns:office", NSOffice)
 	x.Attr("xmlns:meta", NSMeta)
@@ -150,13 +143,6 @@ func writeMeta(x *xmlx.Writer, m *model.Meta, counts []Count) {
 		x.Leaf("meta:editing-cycles", strconv.Itoa(m.Revision))
 	}
 	leaf(x, "meta:editing-duration", xmlx.FormatDuration(m.EditingTime))
-	if len(counts) > 0 {
-		x.Start("meta:document-statistic")
-		for _, c := range counts {
-			x.AttrInt(c.Attr, int64(c.N))
-		}
-		x.End()
-	}
 	named := map[string]bool{}
 	for _, f := range []struct{ name, value string }{{userCategory, m.Category}, {userCompany, m.Company}, {userManager, m.Manager}} {
 		if f.value != "" {
@@ -213,9 +199,9 @@ func Mimetype(zr *zipx.Reader) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// ReadMeta reads meta.xml, the properties of a package of media type mime.
-// A package without meta.xml has none.
-func ReadMeta(zr *zipx.Reader, mime string) (model.Meta, error) {
+// ReadMeta reads meta.xml, the properties of the package. A package
+// without meta.xml has none.
+func ReadMeta(zr *zipx.Reader) (model.Meta, error) {
 	var m model.Meta
 	if zr.File("meta.xml") == nil {
 		return m, nil
@@ -233,7 +219,7 @@ func ReadMeta(zr *zipx.Reader, mime string) (model.Meta, error) {
 		if se.Name != (xml.Name{Space: NSOffice, Local: "meta"}) {
 			return nil
 		}
-		return x.Children(func(se xml.StartElement) error { return readMetaField(x, se, &m, mime) })
+		return x.Children(func(se xml.StartElement) error { return readMetaField(x, se, &m) })
 	})
 	if err != nil {
 		return m, fmt.Errorf("meta.xml: %w", err)
@@ -245,11 +231,7 @@ func ReadMeta(zr *zipx.Reader, mime string) (model.Meta, error) {
 }
 
 // readMetaField reads the child se of office:meta into m.
-func readMetaField(x *xmlx.Reader, se xml.StartElement, m *model.Meta, mime string) error {
-	if se.Name == (xml.Name{Space: NSMeta, Local: "document-statistic"}) {
-		readStatistic(se, &m.Stats, mime)
-		return nil
-	}
+func readMetaField(x *xmlx.Reader, se xml.StartElement, m *model.Meta) error {
 	text, err := x.Text()
 	if err != nil {
 		return err
@@ -332,48 +314,4 @@ func readUserDefined(m *model.Meta, name, typ, text string) {
 		v = t
 	}
 	m.Custom = append(m.Custom, model.Property{Name: name, Value: v})
-}
-
-// readStatistic reads the counts of meta:document-statistic, which count
-// pages, tables and objects as fits the kind of file.
-func readStatistic(se xml.StartElement, s *model.Stats, mime string) {
-	for _, a := range se.Attr {
-		if a.Name.Space != NSMeta {
-			continue
-		}
-		n, err := strconv.Atoi(strings.TrimSpace(a.Value))
-		if err != nil || n < 0 {
-			continue
-		}
-		switch a.Name.Local {
-		case "page-count":
-			if mime == MediaPresentation {
-				s.Slides = n
-			} else {
-				s.Pages = n
-			}
-		case "table-count":
-			if mime == MediaSpreadsheet {
-				s.Sheets = n
-			} else {
-				s.Tables = n
-			}
-		case "image-count":
-			s.Images = n
-		case "object-count":
-			s.Objects = n
-		case "paragraph-count":
-			s.Paragraphs = n
-		case "row-count":
-			s.Lines = n
-		case "word-count":
-			s.Words = n
-		case "character-count":
-			s.CharactersWithSpaces = n
-		case "non-whitespace-character-count":
-			s.Characters = n
-		case "cell-count":
-			s.Cells = n
-		}
-	}
 }

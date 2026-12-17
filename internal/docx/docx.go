@@ -19,19 +19,12 @@ const (
 
 // Write writes d to w as a docx file.
 func Write(w io.Writer, d *model.Document) error {
-	props, rels := opc.Properties(&d.Meta, counts(d))
+	props, rels := opc.Properties(&d.Meta)
 	parts := []opc.Part{
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
 		{Name: documentName, ContentType: ContentType, Write: opc.XML(writeDocument)},
 	}
 	return opc.Write(w, append(parts, props...))
-}
-
-// counts returns the counts of the content of d that the extended
-// properties state. Pages and lines, which depend on the layout, are left
-// to the programs that lay the document out.
-func counts(d *model.Document) []opc.Count {
-	return []opc.Count{{Name: "Words"}, {Name: "Characters"}, {Name: "CharactersWithSpaces"}, {Name: "Paragraphs"}}
 }
 
 func writeDocument(x *xmlx.Writer) {

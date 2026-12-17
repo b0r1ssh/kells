@@ -13,14 +13,8 @@ import (
 func Write(w io.Writer, p *model.Presentation) error {
 	return odf.Write(w, odf.MediaPresentation, []odf.Part{
 		{Name: "content.xml", Write: odf.XML(writeContent)},
-		odf.MetaPart(&p.Meta, counts(p)),
+		odf.MetaPart(&p.Meta),
 	})
-}
-
-// counts returns the counts of the content of p that meta.xml states: its
-// slides, as pages, and its objects.
-func counts(p *model.Presentation) []odf.Count {
-	return []odf.Count{{Attr: "meta:page-count"}, {Attr: "meta:object-count"}}
 }
 
 func writeContent(x *xmlx.Writer) {
