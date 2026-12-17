@@ -21,11 +21,13 @@ const (
 	ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
 
-// Write writes d to w as a docx file.
-func Write(w io.Writer, d *model.Document) error {
+// Write writes d to w as a docx file. dir is the folder of the file
+// written, from which relative links to pictures become file URLs, or
+// empty when unknown: see [opc.LinkTarget].
+func Write(w io.Writer, d *model.Document, dir string) error {
 	props, rels := opc.Properties(&d.Meta)
 	links := linkIDs(d)
-	links.drawings = drawingsOf(d)
+	links.drawings = drawingsOf(d, dir)
 	ids := styleIDs(d)
 	num := numberingOf(d)
 	numParts := num.parts()

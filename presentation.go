@@ -102,30 +102,36 @@ func (pres *Presentation) Touch(by string) { touch(&pres.model.Meta, by) }
 // Save writes the presentation to the file at path, in the format its
 // extension names: .odp or .pptx. When that format is not the format of
 // the presentation, Save converts the presentation; the presentation keeps its format.
+// In a pptx file, linked pictures at a relative path point to the full path
+// from the folder of the file, as PowerPoint finds them only so.
 func (pres *Presentation) Save(path string) error {
 	f, err := saveFormat(path, presentation)
 	if err != nil {
 		return err
 	}
-	if err := saveFile(path, func(w io.Writer) error { return writePresentation(w, &pres.model, f) }); err != nil {
+	dir := saveDir(path)
+	if err := saveFile(path, func(w io.Writer) error { return writePresentation(w, &pres.model, f, dir) }); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
 	return nil
 }
 
-// Write writes the presentation to w, in its format.
+// Write writes the presentation to w, in its format. Not knowing where
+// the file goes, it keeps relative links to pictures as they are, which
+// PowerPoint does not find: save the file with Save, or link to full paths
+// or URLs.
 func (pres *Presentation) Write(w io.Writer) error {
-	if err := writePresentation(w, &pres.model, pres.format); err != nil {
+	if err := writePresentation(w, &pres.model, pres.format, ""); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil
 }
 
 // writePresentation writes m to w in f, a format kells writes presentations in.
-func writePresentation(w io.Writer, m *model.Presentation, f Format) error {
+func writePresentation(w io.Writer, m *model.Presentation, f Format, dir string) error {
 	switch f {
 	case Pptx:
-		return pptx.Write(w, m)
+		return pptx.Write(w, m, dir)
 	case Odp:
 		return odp.Write(w, m)
 	}

@@ -63,6 +63,16 @@ func saveFormat(path string, k kind) (Format, error) {
 	return f, nil
 }
 
+// saveDir returns the folder of the file at path, in full, or "" when the
+// working directory is unknown.
+func saveDir(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(abs)
+}
+
 // saveFile writes the file at path with write, to a temporary file next to
 // it, then renamed: a save that fails leaves no partial file, and any file
 // already at path as it was. A file replaced keeps its permissions.

@@ -2,6 +2,9 @@ package kells
 
 import (
 	"bytes"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -168,5 +171,59 @@ func TestWrapsWritten(t *testing.T) {
 				t.Errorf("%v %v: no %s", format, w, want[i])
 			}
 		}
+	}
+}
+
+// TestLinksSaved checks that Save links docx and pptx pictures by a file
+// URL from the folder of the file, which Word and PowerPoint need, and odt
+// and odp pictures by a relative path, while Write keeps the link as it is.
+func TestLinksSaved(t *testing.T) {
+	t.Parallel()
+
+	const target = "sub dir/linked.png"
+	doc, _ := NewDocument(Docx)
+	_, err := doc.AddParagraph("").AddLinkedPicture(Rect{Width: Cm(1), Height: Cm(1)}, target)
+	check(t, err)
+	pres, _ := NewPresentation(Pptx)
+	_, err = pres.AddSlide().AddLinkedPicture(Rect{Width: Cm(1), Height: Cm(1)}, target)
+	check(t, err)
+
+	dir := t.TempDir()
+	for _, c := range []struct {
+		save  func(string) error
+		write func(io.Writer) error
+		name  string
+		part  string
+	}{
+		{doc.Save, doc.Write, "a.docx", "word/_rels/document.xml.rels"},
+		{pres.Save, pres.Write, "a.pptx", "ppt/slides/_rels/slide1.xml.rels"},
+		{doc.Save, nil, "a.odt", "content.xml"},
+		{pres.Save, nil, "a.odp", "content.xml"},
+	} {
+		path := filepath.Join(dir, c.name)
+		check(t, c.save(path))
+		data, err := os.ReadFile(path)
+		check(t, err)
+		parts, _ := readZip(t, data)
+		got := string(parts[c.part])
+		want := `Target="file:///`
+		if c.write == nil {
+			want = `xlink:href="../sub dir/linked.png"`
+		}
+		if !strings.Contains(got, want) || c.write != nil && !strings.Contains(got, `/sub dir/linked.png" TargetMode="External"`) {
+			t.Errorf("%s: no link from the folder of the file in\n%s", c.name, got)
+		}
+		if c.write == nil {
+			continue
+		}
+		var b bytes.Buffer
+		check(t, c.write(&b))
+		parts, _ = readZip(t, b.Bytes())
+		if !strings.Contains(string(parts[c.part]), `Target="sub dir/linked.png" TargetMode="External"`) {
+			t.Errorf("%s: Write changed the link\n%s", c.name, parts[c.part])
+		}
+	}
+	if link, _ := doc.Paragraphs()[0].Shapes()[0].PictureLink(); link != target {
+		t.Errorf("Save changed the link of the document to %q", link)
 	}
 }

@@ -26,12 +26,12 @@ type drawings struct {
 	docRels  []opc.Rel
 }
 
-func drawingsOf(d *model.Document) *drawings {
+func drawingsOf(d *model.Document, dir string) *drawings {
 	dr := &drawings{ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}}
 	targets := map[string]string{}
 	d.Drawings(func(sh *model.Shape) {
 		dr.ids[sh] = len(dr.ids) + 1
-		target, external := sh.PictureLink, true
+		target, external := opc.LinkTarget(sh.PictureLink, dir), true
 		if sh.Picture != nil {
 			target, external = dr.media(sh.Picture), false
 		}

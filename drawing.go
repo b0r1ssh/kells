@@ -55,9 +55,9 @@ func (p *Paragraph) AddPicture(frame Rect, picture []byte) (*Shape, error) {
 }
 
 // AddLinkedPicture adds a picture kept out of the file, at target, a URL
-// or a path relative to the file, at the end of the paragraph, in the line
-// of its text, of the size of frame. Office suites show it when they find
-// it. It fails for an empty target, a frame without width or height, and
+// or a path, relative to the file or full, at the end of the paragraph, in
+// the line of its text, of the size of frame. Office suites show it when
+// they find it; Word only by a full path, which Save writes. It fails for an empty target, a frame without width or height, and
 // in the paragraphs of slides.
 func (p *Paragraph) AddLinkedPicture(frame Rect, target string) (*Shape, error) {
 	if err := checkTarget(target); err != nil {

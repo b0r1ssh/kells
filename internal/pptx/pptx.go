@@ -64,8 +64,10 @@ const (
 //go:embed theme1.xml
 var themeXML string
 
-// Write writes p to w as a pptx file.
-func Write(w io.Writer, p *model.Presentation) error {
+// Write writes p to w as a pptx file. dir is the folder of the file
+// written, from which relative links to pictures become file URLs, or
+// empty when unknown: see [opc.LinkTarget].
+func Write(w io.Writer, p *model.Presentation, dir string) error {
 	props, rels := opc.Properties(&p.Meta)
 	// The relationships of the presentation: the master first, then the
 	// slides, whose IDs presentation.xml gives.
@@ -94,7 +96,7 @@ func Write(w io.Writer, p *model.Presentation) error {
 	}
 	var m media
 	for i, s := range p.Slides {
-		links, pictures, rels := slideRels(s, &m)
+		links, pictures, rels := slideRels(s, &m, dir)
 		rels = append([]opc.Rel{{ID: "rId1", Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"}}, rels...)
 		parts = append(parts,
 			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSlide(x, s, links, pictures) })},
