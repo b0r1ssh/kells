@@ -25,8 +25,10 @@ type Table struct {
 
 // TableCell is a cell of a table.
 type TableCell struct {
-	model *model.TableCell
-	doc   *model.Document
+	model    *model.TableCell
+	doc      *model.Document
+	table    *model.Table
+	row, col int // from 0
 }
 
 // AddTable adds a table of rows by columns empty cells at the end of the
@@ -83,7 +85,7 @@ func (t *Table) Cell(row, column int) (*TableCell, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &TableCell{model: &t.model.Cells[r][c], doc: t.doc}, nil
+	return &TableCell{model: &t.model.Cells[r][c], doc: t.doc, table: t.model, row: r, col: c}, nil
 }
 
 // SetColumnWidths sets the widths of the columns of the table, one per
@@ -276,7 +278,9 @@ func (c *TableCell) RemoveFill() { c.model.Fill = model.Opt[model.Color]{} }
 func (c *TableCell) FillColor() (Color, bool) { return color(c.model.Fill) }
 
 // SetBorder draws sides of the cell in style and color col; BorderAll and
-// BorderOutline draw its four sides, and style BorderNone removes them.
+// BorderOutline draw its four sides, and style BorderNone removes them. A
+// side the cell shares with another is one line, which office suites draw
+// from both cells: SetBorder sets the side of the other cell too.
 func (c *TableCell) SetBorder(sides BorderSides, style BorderStyle, col Color) error {
 	b, err := tableBorder(sides, style, col)
 	if err != nil {
@@ -285,12 +289,30 @@ func (c *TableCell) SetBorder(sides BorderSides, style BorderStyle, col Color) e
 	if sides&BorderOutline != 0 {
 		sides |= BorderAll
 	}
+	cells := c.table.Cells
 	for _, s := range []struct {
-		side BorderSides
-		b    *model.Border
-	}{{BorderTop, &c.model.Top}, {BorderBottom, &c.model.Bottom}, {BorderLeft, &c.model.Left}, {BorderRight, &c.model.Right}} {
-		if sides&s.side != 0 {
-			*s.b = b
+		side   BorderSides
+		b      *model.Border
+		dr, dc int // the cell across the side
+	}{{BorderTop, &c.model.Top, -1, 0}, {BorderBottom, &c.model.Bottom, 1, 0}, {BorderLeft, &c.model.Left, 0, -1}, {BorderRight, &c.model.Right, 0, 1}} {
+		if sides&s.side == 0 {
+			continue
+		}
+		*s.b = b
+		r, k := c.row+s.dr, c.col+s.dc
+		if r < 0 || r >= len(cells) || k < 0 || k >= len(cells[r]) {
+			continue
+		}
+		other := &cells[r][k]
+		switch s.side {
+		case BorderTop:
+			other.Bottom = b
+		case BorderBottom:
+			other.Top = b
+		case BorderLeft:
+			other.Right = b
+		case BorderRight:
+			other.Left = b
 		}
 	}
 	return nil

@@ -84,6 +84,19 @@ func TestTableBorders(t *testing.T) {
 
 	doc, _ := NewDocument(Odt)
 	tb, _ := doc.AddTable(3, 3)
+	// A side a cell shares with another is one line: both cells draw it.
+	mid, _ := tb.Cell(2, 2)
+	check(t, mid.SetBorder(BorderBottom|BorderRight, BorderDashed, RGB(0, 0, 0xC0)))
+	below, _ := tb.Cell(3, 2)
+	right, _ := tb.Cell(2, 3)
+	if style, col := below.Border(BorderTop); style != BorderDashed || col != RGB(0, 0, 0xC0) {
+		t.Errorf("the cell below: top %v %v", style, col)
+	}
+	if style, _ := right.Border(BorderLeft); style != BorderDashed {
+		t.Errorf("the cell on the right: left %v", style)
+	}
+	corner, _ := tb.Cell(3, 3)
+	check(t, corner.SetBorder(BorderBottom|BorderRight, BorderThick, RGB(0, 0, 0))) // no cell across: nothing else
 
 	check(t, tb.SetBorder(BorderAll, BorderThin, RGB(0x80, 0x80, 0x80)))
 	check(t, tb.SetBorder(BorderOutline, BorderThick, RGB(0, 0, 0)))
