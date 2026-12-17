@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // readZip returns the entries of the archive b, by name and in order.
@@ -51,12 +52,25 @@ func wellFormed(t *testing.T, name string, b []byte) {
 			t.Errorf("%s: %v", name, err)
 			return
 		}
-		switch tok.(type) {
+		switch se := tok.(type) {
 		case xml.StartElement:
 			if depth == 0 {
 				roots++
 			}
 			depth++
+			// encoding/xml leaves the prefix of a name whose namespace is
+			// not declared in its Space: a namespace is a URI.
+			names := []xml.Name{se.Name}
+			for _, a := range se.Attr {
+				if a.Name.Space != "xmlns" && a.Name.Space != "xml" {
+					names = append(names, a.Name)
+				}
+			}
+			for _, n := range names {
+				if n.Space != "" && !strings.Contains(n.Space, ":") {
+					t.Errorf("%s: prefix %s of %s not declared", name, n.Space, n.Local)
+				}
+			}
 		case xml.EndElement:
 			depth--
 		}
@@ -74,6 +88,12 @@ func TestPackages(t *testing.T) {
 	for _, f := range files(t) {
 		f.SetCustomProperty("Client", "ACME")
 		addContent(t, f)
+		if book, ok := f.(*Workbook); ok {
+			types, _ := book.AddSheet("Types")
+			types.SetCellBool("A1", true)
+			types.SetCellDate("B1", time.Date(2026, 12, 17, 10, 30, 0, 0, time.UTC))
+			types.SetCellLink("C1", "site", "https://example.com")
+		}
 		var b bytes.Buffer
 		if err := f.Write(&b); err != nil {
 			t.Fatal(err)

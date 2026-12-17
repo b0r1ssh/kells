@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -21,6 +22,7 @@ const (
 // Sheet is a sheet of a workbook.
 type Sheet struct {
 	model *model.Sheet
+	book  *model.Workbook
 }
 
 // Name returns the name of the sheet.
@@ -55,6 +57,59 @@ func (s *Sheet) SetCellNumber(ref string, n float64) error {
 	return nil
 }
 
+// SetCellBool sets the cell at ref, such as "C3", to the boolean b, which
+// office suites show as TRUE or FALSE.
+func (s *Sheet) SetCellBool(ref string, b bool) error {
+	row, col, err := parseCellRef(ref)
+	if err != nil {
+		return err
+	}
+	s.model.SetCell(row, model.Cell{Col: col, Type: model.BoolCell, Bool: b})
+	return nil
+}
+
+// SetCellDate sets the cell at ref, such as "D4", to the date and time t,
+// as its clock shows it: the time zone of t is not kept, as spreadsheets
+// keep none. It is shown as 2026-12-17, or 2026-12-17 10:30:00 when it has
+// a time. The date ranges from 1900-01-01, or from 1904-01-01 when the
+// workbook counts dates from 1904, to 9999-12-31.
+func (s *Sheet) SetCellDate(ref string, t time.Time) error {
+	row, col, err := parseCellRef(ref)
+	if err != nil {
+		return err
+	}
+	wall := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+	first := firstDate(s.book.Date1904)
+	if wall.Before(first) || wall.Year() > 9999 {
+		return fmt.Errorf("kells: cell %s: date %s out of the range of %s to 9999-12-31", ref, wall.Format(time.DateTime), first.Format(time.DateOnly))
+	}
+	s.model.SetCell(row, model.Cell{Col: col, Type: model.DateCell, Time: wall})
+	return nil
+}
+
+// firstDate returns the first date of the date system of a workbook.
+func firstDate(date1904 bool) time.Time {
+	if date1904 {
+		return time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
+}
+
+// SetCellLink sets the cell at ref, such as "E5", to text that is a
+// hyperlink to target, a URL or a path relative to the file. Text holds
+// 32767 characters at most.
+func (s *Sheet) SetCellLink(ref, text, target string) error {
+	if target == "" {
+		return fmt.Errorf("kells: cell %s: hyperlink without a target", ref)
+	}
+	if err := s.SetCellText(ref, text); err != nil {
+		return err
+	}
+	row, col, _ := parseCellRef(ref)
+	s.model.Cell(row, col).Link = target
+	return nil
+}
+
 // CellType is the type of the value of a cell.
 type CellType int
 
@@ -63,9 +118,11 @@ const (
 	EmptyCell CellType = iota
 	TextCell
 	NumberCell
+	BoolCell
+	DateCell
 )
 
-// String returns "empty", "text" or "number".
+// String returns "empty", "text", "number", "bool" or "date".
 func (t CellType) String() string {
 	switch t {
 	case EmptyCell:
@@ -74,6 +131,10 @@ func (t CellType) String() string {
 		return "text"
 	case NumberCell:
 		return "number"
+	case BoolCell:
+		return "bool"
+	case DateCell:
+		return "date"
 	}
 	return "CellType(" + strconv.Itoa(int(t)) + ")"
 }
@@ -81,8 +142,11 @@ func (t CellType) String() string {
 // Cell is the value of a cell.
 type Cell struct {
 	Type   CellType
-	Text   string  // the text of a TextCell
-	Number float64 // the number of a NumberCell
+	Text   string    // the text of a TextCell
+	Number float64   // the number of a NumberCell
+	Bool   bool      // the boolean of a BoolCell
+	Time   time.Time // the date of a DateCell, in UTC as its clock shows it
+	Link   string    // the target of the hyperlink of a TextCell, "" for none
 }
 
 // Cell returns the value of the cell at ref, such as "A1": of type
@@ -93,23 +157,46 @@ func (s *Sheet) Cell(ref string) (Cell, error) {
 		return Cell{}, err
 	}
 	c := s.model.Cell(row, col)
-	switch {
-	case c == nil:
+	if c == nil {
 		return Cell{Type: EmptyCell}, nil
-	case c.Type == model.NumberCell:
-		return Cell{Type: NumberCell, Number: c.Number}, nil
 	}
-	return Cell{Type: TextCell, Text: c.Text}, nil
+	switch c.Type {
+	case model.NumberCell:
+		return Cell{Type: NumberCell, Number: c.Number}, nil
+	case model.BoolCell:
+		return Cell{Type: BoolCell, Bool: c.Bool}, nil
+	case model.DateCell:
+		return Cell{Type: DateCell, Time: c.Time}, nil
+	}
+	return Cell{Type: TextCell, Text: c.Text, Link: c.Link}, nil
 }
 
-// CellText returns the text of the cell at ref, such as "A1": its text, its
-// number written out, or "" when it is empty.
+// CellText returns the text of the cell at ref, such as "A1": its text,
+// its number written out, TRUE or FALSE, its date as 2026-12-17 or
+// 2026-12-17 10:30:00, or "" when it is empty.
 func (s *Sheet) CellText(ref string) (string, error) {
 	c, err := s.Cell(ref)
-	if c.Type == NumberCell {
+	switch c.Type {
+	case NumberCell:
 		return strconv.FormatFloat(c.Number, 'g', -1, 64), err
+	case BoolCell:
+		if c.Bool {
+			return "TRUE", err
+		}
+		return "FALSE", err
+	case DateCell:
+		return formatDate(c.Time), err
 	}
 	return c.Text, err
+}
+
+// formatDate writes a date as kells shows dates: 2026-12-17, or
+// 2026-12-17 10:30:00 when it has a time.
+func formatDate(t time.Time) string {
+	if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() == 0 {
+		return t.Format(time.DateOnly)
+	}
+	return t.Format(time.DateTime)
 }
 
 // parseCellRef returns the row and the column, from 0, of a cell reference

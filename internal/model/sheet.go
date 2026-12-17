@@ -1,6 +1,9 @@
 package model
 
-import "sort"
+import (
+	"sort"
+	"time"
+)
 
 // Sheet is a sheet of a workbook. Its rows are in order, each with its
 // cells in order: a sheet filled row by row, cell by cell, only appends.
@@ -22,6 +25,8 @@ type CellType int
 const (
 	TextCell CellType = iota + 1
 	NumberCell
+	BoolCell
+	DateCell
 )
 
 // Cell is a cell of a row that has a value.
@@ -30,6 +35,9 @@ type Cell struct {
 	Type   CellType
 	Text   string
 	Number float64
+	Bool   bool
+	Time   time.Time // the date of a DateCell, as its clock shows it, in UTC
+	Link   string    // the target of the hyperlink of a TextCell
 }
 
 // Cell returns the cell of sh at row and col, nil when it has no value.
