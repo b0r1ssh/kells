@@ -73,6 +73,7 @@ func wellFormed(t *testing.T, name string, b []byte) {
 func TestPackages(t *testing.T) {
 	for _, f := range files(t) {
 		f.SetCustomProperty("Client", "ACME")
+		addContent(t, f)
 		var b bytes.Buffer
 		if err := f.Write(&b); err != nil {
 			t.Fatal(err)

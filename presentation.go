@@ -29,6 +29,22 @@ func NewPresentation(format Format) (*Presentation, error) {
 // Format returns the format of the presentation, the one it was created in.
 func (pres *Presentation) Format() Format { return pres.format }
 
+// AddSlide adds a blank slide at the end of the presentation.
+func (pres *Presentation) AddSlide() *Slide {
+	s := &model.Slide{}
+	pres.model.Slides = append(pres.model.Slides, s)
+	return &Slide{model: s}
+}
+
+// Slides returns the slides of the presentation, in order.
+func (pres *Presentation) Slides() []*Slide {
+	slides := make([]*Slide, len(pres.model.Slides))
+	for i, s := range pres.model.Slides {
+		slides[i] = &Slide{model: s}
+	}
+	return slides
+}
+
 // SetProperties replaces the properties of the presentation by p, after
 // checking them: a field left empty is cleared. To change one property,
 // read them with Properties, change it, then set them back.

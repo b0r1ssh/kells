@@ -29,6 +29,25 @@ func NewDocument(format Format) (*Document, error) {
 // Format returns the format of the document, the one it was created in.
 func (d *Document) Format() Format { return d.format }
 
+// AddParagraph adds a paragraph of text at the end of the document. In
+// text, "\t" is a tab, and "\n", "\r\n" or "\r" a line break.
+func (d *Document) AddParagraph(text string) *Paragraph {
+	p := newParagraph(text)
+	d.model.Body = append(d.model.Body, p)
+	return &Paragraph{model: p}
+}
+
+// Paragraphs returns the paragraphs of the document, in order.
+func (d *Document) Paragraphs() []*Paragraph {
+	var ps []*Paragraph
+	for _, b := range d.model.Body {
+		if p, ok := b.(*model.Paragraph); ok {
+			ps = append(ps, &Paragraph{model: p})
+		}
+	}
+	return ps
+}
+
 // SetProperties replaces the properties of the document by p, after
 // checking them: a field left empty is cleared. To change one property,
 // read them with Properties, change it, then set them back.
