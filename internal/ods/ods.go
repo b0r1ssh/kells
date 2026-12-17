@@ -34,11 +34,11 @@ func Write(w io.Writer, wb *model.Workbook) error {
 // workbook counts dates from when it is not the usual one, then the
 // sheets.
 func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
-	styles := newCellStyles()
+	styles := newCellStyles(wb)
 	for _, sh := range sheets {
 		for _, r := range sh.Rows {
 			for i := range r.Cells {
-				styles.add(r.Cells[i].Shown())
+				styles.add(&r.Cells[i])
 			}
 		}
 	}
@@ -112,13 +112,14 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, date1904 bo
 func writeRow(x *xmlx.Writer, r model.Row, styles *cellStyles, date1904 bool) {
 	x.Start("table:table-row")
 	next := 0 // the next column to write
-	for _, c := range r.Cells {
+	for i := range r.Cells {
+		c := &r.Cells[i]
 		if c.Col > next {
 			x.Start("table:table-cell")
 			repeat(x, "table:number-columns-repeated", c.Col-next)
 			x.End()
 		}
-		writeCell(x, &c, styles, date1904)
+		writeCell(x, c, styles, date1904)
 		next = c.Col + 1
 	}
 	if next == 0 {
@@ -133,9 +134,10 @@ func writeRow(x *xmlx.Writer, r model.Row, styles *cellStyles, date1904 bool) {
 // the cell has one.
 func writeCell(x *xmlx.Writer, c *model.Cell, styles *cellStyles, date1904 bool) {
 	x.Start("table:table-cell")
-	f := c.Shown()
-	if name := styles.names[f]; name != "" {
-		x.Attr("table:style-name", name)
+	var f model.CellFormat
+	if i := styles.add(c); i != 0 {
+		f = styles.order[i-1]
+		x.Attr("table:style-name", styles.names[i-1])
 	}
 	text := c.Text
 	switch c.Type {

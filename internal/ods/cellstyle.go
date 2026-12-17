@@ -11,25 +11,48 @@ import (
 // cellStyles names the automatic styles of the cells, ce1, ce2..., one
 // per distinct format, and the data styles of their number formats.
 type cellStyles struct {
-	names map[model.CellFormat]string
+	book  *model.Workbook
+	ids   map[model.CellFormat]int // the place in order, from 1
+	cells map[cellKey]int          // the same, by what cells hold
 	order []model.CellFormat
+	names []string
 	data  *dataStyles
 	fonts odf.Fonts
 }
 
-func newCellStyles() *cellStyles {
-	return &cellStyles{names: map[model.CellFormat]string{}, data: newDataStyles("N")}
+// cellKey is what the format a cell is shown with depends on.
+type cellKey struct {
+	format uint32
+	iso    string
 }
 
-// add names the style of format f, the default one aside.
-func (cs *cellStyles) add(f model.CellFormat) {
-	if f == (model.CellFormat{}) || cs.names[f] != "" {
-		return
+func newCellStyles(book *model.Workbook) *cellStyles {
+	return &cellStyles{book: book, ids: map[model.CellFormat]int{}, cells: map[cellKey]int{}, data: newDataStyles("N")}
+}
+
+// add returns the place, from 1, of the style of the format c is shown
+// with, naming it the first time; 0 for the default format. It looks the
+// format up once for each format of the workbook and ISO code.
+func (cs *cellStyles) add(c *model.Cell) int {
+	if c.Format == 0 && c.Type != model.DateCell {
+		return 0
 	}
-	cs.names[f] = "ce" + strconv.Itoa(len(cs.order)+1)
-	cs.order = append(cs.order, f)
-	cs.data.name(f.NumFmt)
-	cs.fonts.Add(f.Run())
+	k := cellKey{c.Format, c.ISOCode()}
+	if i, ok := cs.cells[k]; ok {
+		return i
+	}
+	f := cs.book.Shown(c)
+	i := cs.ids[f]
+	if i == 0 && f != (model.CellFormat{}) {
+		cs.order = append(cs.order, f)
+		i = len(cs.order)
+		cs.names = append(cs.names, "ce"+strconv.Itoa(i))
+		cs.ids[f] = i
+		cs.data.name(f.NumFmt)
+		cs.fonts.Add(f.Run())
+	}
+	cs.cells[k] = i
+	return i
 }
 
 var borderLines = [...]string{
@@ -54,9 +77,9 @@ func color(c model.Color) string {
 // write writes the data styles, then the cell styles.
 func (cs *cellStyles) write(x *xmlx.Writer) {
 	x.Raw(cs.data.b.String())
-	for _, f := range cs.order {
+	for i, f := range cs.order {
 		x.Start("style:style")
-		x.Attr("style:name", cs.names[f])
+		x.Attr("style:name", cs.names[i])
 		x.Attr("style:family", "table-cell")
 		if data := cs.data.name(f.NumFmt); data != "" {
 			x.Attr("style:data-style-name", data)

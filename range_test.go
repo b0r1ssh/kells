@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
+
+	"github.com/b0r1ssh/kells/internal/model"
 )
 
 func TestRanges(t *testing.T) {
@@ -151,6 +154,36 @@ func TestRangeBorders(t *testing.T) {
 	b2, _ := s.Range("B2")
 	if style, col := b2.Border(BorderTop); style != BorderNone || col != (Color{}) {
 		t.Errorf("BorderNone left %v %v", style, col)
+	}
+}
+
+func TestFormatsKeptOnce(t *testing.T) {
+	// A cell holds the place of its format, so that it stays small.
+	if n := unsafe.Sizeof(model.Cell{}); n > 80 {
+		t.Errorf("a cell takes %d bytes", n)
+	}
+	book, _ := NewWorkbook(Xlsx)
+	s1, _ := book.AddSheet("One")
+	s2, _ := book.AddSheet("Two")
+	r1, _ := s1.Range("A1:J1000")
+	r1.SetBold(true)
+	r2, _ := s2.Range("B2")
+	r2.SetBold(true)
+	if n := len(book.model.Formats); n != 1 {
+		t.Errorf("one format kept %d times", n)
+	}
+	c1, c2 := s1.model.Cell(999, 9), s2.model.Cell(1, 1)
+	if c1.Format == 0 || c1.Format != c2.Format {
+		t.Errorf("formats %d and %d", c1.Format, c2.Format)
+	}
+	// Around the range, the 4 corners and the 4 sides take a format each;
+	// the inside keeps the bold one.
+	check(t, r1.SetBorder(BorderOutline, BorderThin, RGB(0, 0, 0)))
+	if n := len(book.model.Formats); n != 9 {
+		t.Errorf("%d formats, want 9", n)
+	}
+	if inside := s1.model.Cell(500, 5); inside.Format != c2.Format {
+		t.Errorf("the inside took format %d", inside.Format)
 	}
 }
 

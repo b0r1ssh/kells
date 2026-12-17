@@ -69,15 +69,57 @@ const (
 	DateTimeCode = "yyyy-mm-dd hh:mm:ss"
 )
 
-// Shown returns the format c is shown with: its own, a date that sets no
-// number format shown as ISO.
-func (c *Cell) Shown() CellFormat {
-	f := c.Format
-	if c.Type == DateCell && f.NumFmt == "" {
-		f.NumFmt = DateCode
-		if !c.Time.Equal(c.Time.Truncate(24 * time.Hour)) {
-			f.NumFmt = DateTimeCode
+// Format returns format id of the cells of wb, the default one for 0.
+func (wb *Workbook) Format(id uint32) CellFormat {
+	if id == 0 {
+		return CellFormat{}
+	}
+	return wb.Formats[id-1]
+}
+
+// FormatID returns the id of format f in wb, adding f to wb.Formats the
+// first time; the default format is 0.
+func (wb *Workbook) FormatID(f CellFormat) uint32 {
+	if f == (CellFormat{}) {
+		return 0
+	}
+	if wb.formatIDs == nil {
+		wb.formatIDs = make(map[CellFormat]uint32, len(wb.Formats))
+		for i, g := range wb.Formats {
+			if _, ok := wb.formatIDs[g]; !ok {
+				wb.formatIDs[g] = uint32(i + 1)
+			}
 		}
+	}
+	if id, ok := wb.formatIDs[f]; ok {
+		return id
+	}
+	wb.Formats = append(wb.Formats, f)
+	id := uint32(len(wb.Formats))
+	wb.formatIDs[f] = id
+	return id
+}
+
+// ISOCode returns the number format kells shows the date of c with when
+// its format sets none: DateCode at midnight, DateTimeCode at another
+// time, "" for a cell that holds no date.
+func (c *Cell) ISOCode() string {
+	switch {
+	case c.Type != DateCell:
+		return ""
+	case c.Time.Equal(c.Time.Truncate(24 * time.Hour)):
+		return DateCode
+	}
+	return DateTimeCode
+}
+
+// Shown returns the format c is shown with: its format in wb, a date that
+// sets no number format shown as ISO. Two cells of the same Format and
+// ISOCode are shown alike.
+func (wb *Workbook) Shown(c *Cell) CellFormat {
+	f := wb.Format(c.Format)
+	if f.NumFmt == "" {
+		f.NumFmt = c.ISOCode()
 	}
 	return f
 }

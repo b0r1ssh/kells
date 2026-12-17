@@ -19,7 +19,7 @@ type Row struct {
 }
 
 // CellType is the type of the value of a cell.
-type CellType int
+type CellType uint8
 
 // The types of cell values. A cell of NoValue has a format alone.
 const (
@@ -30,16 +30,18 @@ const (
 	DateCell
 )
 
-// Cell is a cell of a row that has a value.
+// Cell is a cell of a row that has a value, a format, or both. It holds
+// the place of its format in the formats of its workbook, which keeps
+// each once, so that a sheet of many cells stays small.
 type Cell struct {
 	Col    int // from 0
-	Type   CellType
 	Text   string
 	Number float64
-	Bool   bool
 	Time   time.Time // the date of a DateCell, as its clock shows it, in UTC
 	Link   string    // the target of the hyperlink of a TextCell
-	Format CellFormat
+	Format uint32    // see Workbook.Format, 0 for the default format
+	Type   CellType
+	Bool   bool
 }
 
 // Cell returns the cell of sh at row and col, nil when it has neither

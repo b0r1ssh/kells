@@ -21,14 +21,39 @@ type styleTable struct {
 	borderList [][4]model.Border
 	xfs        map[model.CellFormat]int
 	xfList     []model.CellFormat
+
+	book  *model.Workbook
+	cells map[cellKey]int
 }
 
-func newStyleTable() *styleTable {
+// cellKey is what the format a cell is shown with depends on.
+type cellKey struct {
+	format uint32
+	iso    string
+}
+
+func newStyleTable(book *model.Workbook) *styleTable {
 	return &styleTable{
+		book: book, cells: map[cellKey]int{},
 		numFmts: map[string]int{}, fonts: map[model.RunFormat]int{{}: 0},
 		fontList: []model.RunFormat{{}}, fills: map[model.Color]int{}, borders: map[[4]model.Border]int{{}: 0},
 		borderList: [][4]model.Border{{}}, xfs: map[model.CellFormat]int{{}: 0}, xfList: []model.CellFormat{{}},
 	}
+}
+
+// cell returns the index in cellXfs of the format c is shown with, looked
+// up once for each format of the workbook and ISO code.
+func (t *styleTable) cell(c *model.Cell) int {
+	if c.Format == 0 && c.Type != model.DateCell {
+		return 0
+	}
+	k := cellKey{c.Format, c.ISOCode()}
+	i, ok := t.cells[k]
+	if !ok {
+		i = t.index(t.book.Shown(c))
+		t.cells[k] = i
+	}
+	return i
 }
 
 // index returns the index of the cell format f in cellXfs, adding it and

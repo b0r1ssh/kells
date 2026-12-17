@@ -60,11 +60,51 @@ func cellRef(row, col int) string {
 	return fmt.Sprintf("%s%d", letters[i:], row+1)
 }
 
-// each calls fn with the format of each cell of the range, row by row.
-func (r *Range) each(fn func(f *model.CellFormat, row, col int)) {
+// edges are the outer sides of a range a cell lies on.
+type edges uint8
+
+const (
+	onTop edges = 1 << iota
+	onBottom
+	onLeft
+	onRight
+)
+
+// each changes with fn the format of each cell of the range, given the
+// outer sides of the range the cell lies on. Cells of the same format on
+// the same sides get the same one, which fn makes once.
+func (r *Range) each(fn func(f *model.CellFormat, e edges)) {
+	type key struct {
+		id uint32
+		e  edges
+	}
+	book := r.sheet.book
+	made := map[key]uint32{}
 	for row := r.top; row <= r.bottom; row++ {
 		for col := r.left; col <= r.right; col++ {
-			fn(&r.sheet.model.Touch(row, col).Format, row, col)
+			var e edges
+			if row == r.top {
+				e |= onTop
+			}
+			if row == r.bottom {
+				e |= onBottom
+			}
+			if col == r.left {
+				e |= onLeft
+			}
+			if col == r.right {
+				e |= onRight
+			}
+			c := r.sheet.model.Touch(row, col)
+			k := key{c.Format, e}
+			id, ok := made[k]
+			if !ok {
+				f := book.Format(c.Format)
+				fn(&f, e)
+				id = book.FormatID(f)
+				made[k] = id
+			}
+			c.Format = id
 		}
 	}
 }
@@ -72,13 +112,13 @@ func (r *Range) each(fn func(f *model.CellFormat, row, col int)) {
 // first returns the format of the first cell of the range.
 func (r *Range) first() model.CellFormat {
 	if c := r.sheet.model.Cell(r.top, r.left); c != nil {
-		return c.Format
+		return r.sheet.book.Format(c.Format)
 	}
 	return model.CellFormat{}
 }
 
 // SetFont sets the font of the text of the cells, such as "Arial".
-func (r *Range) SetFont(name string) { r.each(func(f *model.CellFormat, _, _ int) { f.Font = name }) }
+func (r *Range) SetFont(name string) { r.each(func(f *model.CellFormat, _ edges) { f.Font = name }) }
 
 // SetSize sets the size of the font of the cells, from 1 to 409 points, as
 // Excel allows.
@@ -86,23 +126,23 @@ func (r *Range) SetSize(size Length) error {
 	if size < Pt(1) || size > Pt(409) {
 		return fmt.Errorf("kells: font size %v out of the range of 1 to 409 points", size)
 	}
-	r.each(func(f *model.CellFormat, _, _ int) { f.Size = model.Some(int64(size)) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Size = model.Some(int64(size)) })
 	return nil
 }
 
 // SetBold makes the text of the cells bold, or not bold.
 func (r *Range) SetBold(on bool) {
-	r.each(func(f *model.CellFormat, _, _ int) { f.Bold = model.Some(on) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Bold = model.Some(on) })
 }
 
 // SetItalic makes the text of the cells italic, or not italic.
 func (r *Range) SetItalic(on bool) {
-	r.each(func(f *model.CellFormat, _, _ int) { f.Italic = model.Some(on) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Italic = model.Some(on) })
 }
 
 // SetStrikethrough draws a line through the text of the cells, or none.
 func (r *Range) SetStrikethrough(on bool) {
-	r.each(func(f *model.CellFormat, _, _ int) { f.Strike = model.Some(on) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Strike = model.Some(on) })
 }
 
 // SetUnderline underlines the text of the cells: UnderlineSingle,
@@ -112,23 +152,23 @@ func (r *Range) SetUnderline(u Underline) error {
 	if u != UnderlineNone && u != UnderlineSingle && u != UnderlineDouble {
 		return fmt.Errorf("kells: underline %d: cells take UnderlineNone, UnderlineSingle or UnderlineDouble", u)
 	}
-	r.each(func(f *model.CellFormat, _, _ int) { f.Underline = model.Some(model.Underline(u)) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Underline = model.Some(model.Underline(u)) })
 	return nil
 }
 
 // SetFontColor sets the color of the text of the cells.
 func (r *Range) SetFontColor(c Color) {
-	r.each(func(f *model.CellFormat, _, _ int) { f.Color = model.Some(model.Color(c.rgb())) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Color = model.Some(model.Color(c.rgb())) })
 }
 
 // SetFillColor fills the cells with color c.
 func (r *Range) SetFillColor(c Color) {
-	r.each(func(f *model.CellFormat, _, _ int) { f.Fill = model.Some(model.Color(c.rgb())) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Fill = model.Some(model.Color(c.rgb())) })
 }
 
 // RemoveFill leaves the cells without fill.
 func (r *Range) RemoveFill() {
-	r.each(func(f *model.CellFormat, _, _ int) { f.Fill = model.Opt[model.Color]{} })
+	r.each(func(f *model.CellFormat, _ edges) { f.Fill = model.Opt[model.Color]{} })
 }
 
 // BorderStyle is the line of a side of a cell.
@@ -173,18 +213,18 @@ func (r *Range) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
 	if style == BorderNone {
 		b = model.Border{}
 	}
-	r.each(func(f *model.CellFormat, row, col int) {
+	r.each(func(f *model.CellFormat, e edges) {
 		outline := sides&BorderOutline != 0
-		if sides&BorderTop != 0 || outline && row == r.top {
+		if sides&BorderTop != 0 || outline && e&onTop != 0 {
 			f.Top = b
 		}
-		if sides&BorderBottom != 0 || outline && row == r.bottom {
+		if sides&BorderBottom != 0 || outline && e&onBottom != 0 {
 			f.Bottom = b
 		}
-		if sides&BorderLeft != 0 || outline && col == r.left {
+		if sides&BorderLeft != 0 || outline && e&onLeft != 0 {
 			f.Left = b
 		}
-		if sides&BorderRight != 0 || outline && col == r.right {
+		if sides&BorderRight != 0 || outline && e&onRight != 0 {
 			f.Right = b
 		}
 	})
@@ -196,7 +236,7 @@ func (r *Range) SetAlignment(a Alignment) error {
 	if a < AlignLeft || a > AlignJustify {
 		return fmt.Errorf("kells: unknown alignment %d", a)
 	}
-	r.each(func(f *model.CellFormat, _, _ int) { f.Align = model.Some(model.Align(a)) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Align = model.Some(model.Align(a)) })
 	return nil
 }
 
@@ -216,14 +256,14 @@ func (r *Range) SetVerticalAlignment(v VerticalAlignment) error {
 	if v < AlignTop || v > AlignBottom {
 		return fmt.Errorf("kells: unknown vertical alignment %d", v)
 	}
-	r.each(func(f *model.CellFormat, _, _ int) { f.VAlign = model.Some(model.VAlign(v)) })
+	r.each(func(f *model.CellFormat, _ edges) { f.VAlign = model.Some(model.VAlign(v)) })
 	return nil
 }
 
 // SetWrapText wraps the text of the cells on several lines, or keeps it
 // on one.
 func (r *Range) SetWrapText(on bool) {
-	r.each(func(f *model.CellFormat, _, _ int) { f.Wrap = model.Some(on) })
+	r.each(func(f *model.CellFormat, _ edges) { f.Wrap = model.Some(on) })
 }
 
 // SetNumberFormat shows the numbers and dates of the cells in code, a
@@ -237,7 +277,7 @@ func (r *Range) SetNumberFormat(code string) error {
 	if strings.EqualFold(code, "General") {
 		code = ""
 	}
-	r.each(func(f *model.CellFormat, _, _ int) { f.NumFmt = code })
+	r.each(func(f *model.CellFormat, _ edges) { f.NumFmt = code })
 	return nil
 }
 

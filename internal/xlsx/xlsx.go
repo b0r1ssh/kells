@@ -61,7 +61,7 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	}
 	// The sheets put their texts in the shared strings, written after them.
 	sst := &sharedStrings{index: map[string]int{}}
-	styles := newStyleTable()
+	styles := newStyleTable(wb)
 	for i, sh := range sheets {
 		links := sheetLinks(sh)
 		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) { writeSheet(x, sh, sst, styles, links, wb.Date1904) })})
@@ -143,7 +143,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 			ref = append(appendColumn(ref[:0], c.Col), row...)
 			x.Start("c")
 			x.Attr("r", string(ref))
-			if s := styles.index(c.Shown()); s != 0 {
+			if s := styles.cell(c); s != 0 {
 				x.AttrInt("s", int64(s))
 			}
 			switch c.Type {
