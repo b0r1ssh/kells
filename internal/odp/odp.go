@@ -15,18 +15,11 @@ const (
 	nsSVG = odf.NSSVG
 )
 
-// The size of the slides, 16:9 as PowerPoint makes them: 12192000 by
-// 6858000 EMU.
-const (
-	slideWidth  = 12192000
-	slideHeight = 6858000
-)
-
 // Write writes p to w as an odp file.
 func Write(w io.Writer, p *model.Presentation) error {
 	return odf.Write(w, odf.MediaPresentation, []odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p) })},
-		{Name: "styles.xml", Write: odf.XML(writeStyles)},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p) })},
 		odf.MetaPart(&p.Meta),
 	})
 }
@@ -34,7 +27,7 @@ func Write(w io.Writer, p *model.Presentation) error {
 // writeStyles writes styles.xml: the master page of every slide, whose
 // page layout gives the size of the slides. LibreOffice takes that size
 // only from a styles.xml that has office:styles, be it empty.
-func writeStyles(x *xmlx.Writer) {
+func writeStyles(x *xmlx.Writer, p *model.Presentation) {
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
@@ -49,9 +42,14 @@ func writeStyles(x *xmlx.Writer) {
 	for _, m := range []string{"fo:margin-top", "fo:margin-bottom", "fo:margin-left", "fo:margin-right"} {
 		x.Attr(m, "0cm")
 	}
-	x.Attr("fo:page-width", odf.Length(slideWidth))
-	x.Attr("fo:page-height", odf.Length(slideHeight))
-	x.Attr("style:print-orientation", "landscape")
+	w, h := p.SlideSize()
+	x.Attr("fo:page-width", odf.Length(w))
+	x.Attr("fo:page-height", odf.Length(h))
+	if w >= h {
+		x.Attr("style:print-orientation", "landscape")
+	} else {
+		x.Attr("style:print-orientation", "portrait")
+	}
 	x.End()
 	x.End()
 	x.End()
@@ -64,9 +62,18 @@ func writeStyles(x *xmlx.Writer) {
 	x.End()
 }
 
-// writeContent writes content.xml: the slides, and the style of their text
-// boxes, without line nor fill, which keep their size.
+// writeContent writes content.xml: the fonts and the automatic styles of
+// the text, the style of the text boxes, without line nor fill, which keep
+// their size, and the slides.
 func writeContent(x *xmlx.Writer, p *model.Presentation) {
+	styles := odf.NewStyles()
+	for _, s := range p.Slides {
+		for _, sh := range s.Shapes {
+			for _, para := range sh.Paragraphs {
+				styles.Add(para)
+			}
+		}
+	}
 	x.Start("office:document-content")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
@@ -74,7 +81,10 @@ func writeContent(x *xmlx.Writer, p *model.Presentation) {
 	x.Attr("xmlns:draw", odf.NSDraw)
 	x.Attr("xmlns:svg", nsSVG)
 	x.Attr("xmlns:presentation", odf.NSPresentation)
+	x.Attr("xmlns:fo", nsFO)
+	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("office:version", odf.Version)
+	styles.WriteFontFaces(x)
 	x.Start("office:automatic-styles")
 	x.Start("style:style")
 	x.Attr("style:name", "gr1")
@@ -86,6 +96,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation) {
 	x.Attr("draw:auto-grow-width", "false")
 	x.End()
 	x.End()
+	styles.WriteStyles(x)
 	x.End()
 	x.Start("office:body")
 	x.Start("office:presentation")
@@ -94,7 +105,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation) {
 		x.Attr("draw:name", "page"+strconv.Itoa(i+1))
 		x.Attr("draw:master-page-name", "Default")
 		for _, sh := range s.Shapes {
-			writeTextBox(x, sh)
+			writeTextBox(x, sh, styles)
 		}
 		x.End()
 	}
@@ -103,7 +114,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation) {
 	x.End()
 }
 
-func writeTextBox(x *xmlx.Writer, sh *model.Shape) {
+func writeTextBox(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles) {
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", "gr1")
 	x.Attr("svg:x", odf.Length(sh.Frame.X))
@@ -113,10 +124,10 @@ func writeTextBox(x *xmlx.Writer, sh *model.Shape) {
 	x.Start("draw:text-box")
 	for _, p := range sh.Paragraphs {
 		x.Start("text:p")
-		afterSpace := true
-		for _, r := range p.Runs {
-			afterSpace = odf.WriteText(x, r.Text, afterSpace)
+		if name := styles.Paragraph(p); name != "" {
+			x.Attr("text:style-name", name)
 		}
+		styles.WriteRuns(x, p.Runs)
 		x.End()
 	}
 	x.End()
