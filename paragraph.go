@@ -142,3 +142,60 @@ func normalizeNewlines(text string) string {
 	}
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 }
+
+// The getters below tell what the paragraph sets, and whether it sets it
+// (true) or leaves it to what it inherits (false, with zero values).
+
+// Alignment returns the alignment of the lines of the paragraph.
+func (p *Paragraph) Alignment() (Alignment, bool) {
+	a := p.model.Format.Align
+	return Alignment(a.Value), a.Set
+}
+
+// Indentation returns the indents of the paragraph from the left and the
+// right margins, and that of its first line, as SetIndentation sets them:
+// set is true when the paragraph sets one of them at least, and the others
+// are then 0.
+func (p *Paragraph) Indentation() (left, right, firstLine Length, set bool) {
+	f := p.model.Format
+	return Length(f.IndentLeft.Value), Length(f.IndentRight.Value), Length(f.FirstLine.Value),
+		f.IndentLeft.Set || f.IndentRight.Set || f.FirstLine.Set
+}
+
+// Spacing returns the space before and after the paragraph, as SetSpacing
+// sets them: set is true when the paragraph sets one of them at least, and
+// the other is then 0.
+func (p *Paragraph) Spacing() (before, after Length, set bool) {
+	f := p.model.Format
+	return Length(f.SpaceBefore.Value), Length(f.SpaceAfter.Value), f.SpaceBefore.Set || f.SpaceAfter.Set
+}
+
+// LineSpacingRule says how the line spacing of a paragraph is measured.
+type LineSpacingRule int
+
+// The rules of line spacing, as the setters of Paragraph set them.
+const (
+	LineSpacingMultiple LineSpacingRule = iota // SetLineSpacingMultiple
+	LineSpacingExact                           // SetLineSpacingExact
+	LineSpacingAtLeast                         // SetLineSpacingAtLeast
+)
+
+// LineSpacing is the line spacing of a paragraph: a Multiple of single
+// spacing, or a Height, exact or at least, as its Rule says.
+type LineSpacing struct {
+	Rule     LineSpacingRule
+	Multiple float64 // for LineSpacingMultiple
+	Height   Length  // for LineSpacingExact and LineSpacingAtLeast
+}
+
+// LineSpacing returns the line spacing of the paragraph.
+func (p *Paragraph) LineSpacing() (LineSpacing, bool) {
+	ls := p.model.Format.LineSpacing
+	if !ls.Set {
+		return LineSpacing{}, false
+	}
+	return LineSpacing{Rule: LineSpacingRule(ls.Value.Rule), Multiple: ls.Value.Multiple, Height: Length(ls.Value.Height)}, true
+}
+
+// RightToLeft returns whether the paragraph is laid out from right to left.
+func (p *Paragraph) RightToLeft() (on, set bool) { return opt(p.model.Format.RightToLeft) }
