@@ -18,7 +18,7 @@ type Document struct {
 	Lists []*List
 }
 
-// Block is a block of the body of a document: a *Paragraph.
+// Block is a block of the body of a document: a *Paragraph or a *Table.
 type Block interface{ block() }
 
 // Paragraph is a paragraph of text, of a document or of a shape.

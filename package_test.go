@@ -103,6 +103,12 @@ func TestPackages(t *testing.T) {
 			check(t, err)
 		}
 		if doc, ok := f.(*Document); ok {
+			tb, err := doc.AddTable(2, 2)
+			check(t, err)
+			check(t, tb.MergeCells(1, 1, 1, 2))
+			cell, _ := tb.Cell(1, 1)
+			cell.AddParagraph("").AddLink("cell link", "https://example.com")
+			cell.SetFillColor(RGB(0xDD, 0xEB, 0xF7))
 			bullets := doc.AddBulletList()
 			check(t, bullets.SetPictureBullet(1, testPNG(t, 4, 4)))
 			bullets.AddItem("picture", 1)

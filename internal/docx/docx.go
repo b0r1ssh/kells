@@ -52,11 +52,7 @@ type links struct {
 
 func linkIDs(d *model.Document) links {
 	l := links{ids: map[string]string{}}
-	for _, b := range d.Body {
-		p, ok := b.(*model.Paragraph)
-		if !ok {
-			continue
-		}
+	d.Paragraphs(func(p *model.Paragraph) {
 		for _, r := range p.Runs {
 			if r.Link == "" || l.ids[r.Link] != "" {
 				continue
@@ -65,7 +61,7 @@ func linkIDs(d *model.Document) links {
 			l.ids[r.Link] = id
 			l.rels = append(l.rels, opc.Rel{ID: id, Type: relHyperlink, Target: r.Link, External: true})
 		}
-	}
+	})
 	return l
 }
 
@@ -74,9 +70,20 @@ func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]st
 	x.Attr("xmlns:w", nsW)
 	x.Attr("xmlns:r", opc.NSRelationship)
 	x.Start("w:body")
-	for _, b := range d.Body {
-		if p, ok := b.(*model.Paragraph); ok {
-			writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel})
+	para := func(p *model.Paragraph) { writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel}) }
+	for i, b := range d.Body {
+		switch b := b.(type) {
+		case *model.Paragraph:
+			para(b)
+		case *model.Table:
+			writeTable(x, b, para)
+			// Word joins tables that follow each other, and ends a body
+			// with a paragraph: an empty one keeps them apart.
+			if i+1 == len(d.Body) {
+				x.Raw(`<w:p/>`)
+			} else if _, ok := d.Body[i+1].(*model.Table); ok {
+				x.Raw(`<w:p/>`)
+			}
 		}
 	}
 	x.End()
