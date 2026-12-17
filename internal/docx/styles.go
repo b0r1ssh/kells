@@ -66,7 +66,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, ids map[string]string) {
 	writeRunFormat(x, "", d.DefaultRun)
 	x.End()
 	x.Start("w:pPrDefault")
-	writeParagraphFormat(x, "", d.DefaultParagraph, 0)
+	writeParagraphFormat(x, "", d.DefaultParagraph, 0, numPr{})
 	x.End()
 	x.End()
 	x.Raw(`<w:style w:type="character" w:default="1" w:styleId="` + defaultFont + `"><w:name w:val="Default Paragraph Font"/>` +
@@ -92,7 +92,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, ids map[string]string) {
 		x.Start("w:qFormat")
 		x.End()
 		if s.Kind == model.ParagraphStyle {
-			writeParagraphFormat(x, "", s.Paragraph, s.Outline)
+			writeParagraphFormat(x, "", s.Paragraph, s.Outline, numPr{})
 		}
 		writeRunFormat(x, "", s.Run)
 		x.End()

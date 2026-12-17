@@ -26,14 +26,20 @@ func Write(w io.Writer, d *model.Document) error {
 	props, rels := opc.Properties(&d.Meta)
 	links := linkIDs(d)
 	ids := styleIDs(d)
+	num := numberingOf(d)
+	numParts := num.parts()
 	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: relStyles, Target: "styles.xml"}}, links.rels...)
-	parts := make([]opc.Part, 0, 4+len(props))
+	if len(numParts) > 0 {
+		docRels = append(docRels, opc.Rel{ID: "rIdNumbering", Type: relNumbering, Target: "numbering.xml"})
+	}
+	parts := make([]opc.Part, 0, 4+len(numParts)+len(props))
 	parts = append(parts,
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
-		opc.Part{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, links, ids) })},
+		opc.Part{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, links, ids, num) })},
 		opc.RelsPart(documentName, docRels),
 		opc.Part{Name: stylesName, ContentType: typeStyles, Write: opc.XML(func(x *xmlx.Writer) { writeStyles(x, d, ids) })},
 	)
+	parts = append(parts, numParts...)
 	return opc.Write(w, append(parts, props...))
 }
 
@@ -63,14 +69,14 @@ func linkIDs(d *model.Document) links {
 	return l
 }
 
-func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]string) {
+func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]string, num *numbering) {
 	x.Start("w:document")
 	x.Attr("xmlns:w", nsW)
 	x.Attr("xmlns:r", opc.NSRelationship)
 	x.Start("w:body")
 	for _, b := range d.Body {
 		if p, ok := b.(*model.Paragraph); ok {
-			writeParagraph(x, p, l, ids)
+			writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel})
 		}
 	}
 	x.End()
@@ -79,9 +85,9 @@ func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]st
 
 // writeParagraph writes p, the runs that follow each other to the same
 // target in one w:hyperlink.
-func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]string) {
+func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]string, num numPr) {
 	x.Start("w:p")
-	writeParagraphFormat(x, ids[strings.ToLower(p.Style)], p.Format, 0)
+	writeParagraphFormat(x, ids[strings.ToLower(p.Style)], p.Format, 0, num)
 	link := ""
 	for _, r := range p.Runs {
 		if r.Text == "" {
