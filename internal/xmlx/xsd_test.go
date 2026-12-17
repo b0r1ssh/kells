@@ -1,0 +1,71 @@
+package xmlx
+
+import (
+	"testing"
+	"time"
+)
+
+func TestDateTime(t *testing.T) {
+	utc := time.Date(2026, 12, 17, 18, 5, 42, 0, time.UTC)
+	tests := []struct {
+		in   string
+		want time.Time
+	}{
+		{"2026-12-17T18:05:42Z", utc},
+		{"2026-12-17T19:05:42+01:00", utc},
+		{" 2026-12-17T18:05:42 ", utc}, // LibreOffice: no time zone
+		{"2026-12-17T18:05:42.250000000", utc.Add(250 * time.Millisecond)},
+		{"2026-12-17", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)},
+		{"yesterday", time.Time{}},
+		{"", time.Time{}},
+	}
+	for _, tt := range tests {
+		if got := ParseDateTime(tt.in); !got.Equal(tt.want) {
+			t.Errorf("ParseDateTime(%q) = %v, want %v", tt.in, got, tt.want)
+		}
+	}
+	paris := time.FixedZone("Paris", 3600)
+	if got := FormatDateTime(utc.In(paris).Add(300 * time.Millisecond)); got != "2026-12-17T18:05:42Z" {
+		t.Errorf("FormatDateTime = %q", got)
+	}
+	if got := FormatDateTime(time.Time{}); got != "" {
+		t.Errorf("FormatDateTime(zero) = %q", got)
+	}
+}
+
+func TestDuration(t *testing.T) {
+	for _, tt := range []struct {
+		d time.Duration
+		s string
+	}{
+		{90 * time.Minute, "PT1H30M"},
+		{26*time.Hour + 5*time.Second, "PT26H5S"},
+		{45 * time.Second, "PT45S"},
+		{0, ""},
+		{999 * time.Millisecond, ""},
+	} {
+		if got := FormatDuration(tt.d); got != tt.s {
+			t.Errorf("FormatDuration(%v) = %q, want %q", tt.d, got, tt.s)
+		}
+		if tt.s != "" {
+			if got := ParseDuration(tt.s); got != tt.d {
+				t.Errorf("ParseDuration(%q) = %v, want %v", tt.s, got, tt.d)
+			}
+		}
+	}
+	for _, tt := range []struct {
+		s string
+		d time.Duration
+	}{
+		{"P1DT2H", 26 * time.Hour},
+		{"PT0.5S", 500 * time.Millisecond},
+		{"P1Y", 365 * 24 * time.Hour},
+		{"-PT1H", 0},
+		{"P99999999999Y", 0},
+		{"1H", 0},
+	} {
+		if got := ParseDuration(tt.s); got != tt.d {
+			t.Errorf("ParseDuration(%q) = %v, want %v", tt.s, got, tt.d)
+		}
+	}
+}
