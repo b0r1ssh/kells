@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/b0r1ssh/kells/internal/docx"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/odt"
 )
 
 // Document is a text document: Odt or Docx, which kells writes and reads,
@@ -14,16 +16,49 @@ type Document struct {
 	model  model.Document
 }
 
-// NewDocument returns an empty document in format, Odt or Docx.
+// NewDocument returns an empty document in format, Odt or Docx. Its
+// properties give the time it was created as its dates of creation and of
+// modification, revision 1 and kells as its application.
 func NewDocument(format Format) (*Document, error) {
 	if err := checkNew(format, document); err != nil {
 		return nil, err
 	}
-	return &Document{format: format}, nil
+	return &Document{format: format, model: model.Document{Meta: newMeta()}}, nil
 }
 
 // Format returns the format of the document, the one it was created in.
 func (d *Document) Format() Format { return d.format }
+
+// SetProperties replaces the properties of the document by p, after
+// checking them: a field left empty is cleared. To change one property,
+// read them with Properties, change it, then set them back.
+func (d *Document) SetProperties(p Properties) error { return setProperties(&d.model.Meta, p) }
+
+// Properties returns the properties of the document.
+func (d *Document) Properties() Properties { return propertiesOf(&d.model.Meta) }
+
+// SetCustomProperty sets the custom property name to value, which is a
+// string, an integer, a float, a bool or a time.Time. A property of that
+// name keeps its place; a new one goes after the others.
+func (d *Document) SetCustomProperty(name string, value any) error {
+	return setCustom(&d.model.Meta, name, value)
+}
+
+// DeleteCustomProperty removes the custom property name. It fails when the
+// document has no custom property of that name.
+func (d *Document) DeleteCustomProperty(name string) error {
+	return deleteCustom(&d.model.Meta, name)
+}
+
+// CustomProperties returns the custom properties of the document, in their
+// order. Integers come as int64, floats as float64.
+func (d *Document) CustomProperties() []CustomProperty { return customOf(&d.model.Meta) }
+
+// Touch records a save of the document by the person called by, as office
+// suites do on each save: the date of modification becomes now, the
+// revision goes up by one and, when by is not empty, by becomes the last
+// author. Save does not call it.
+func (d *Document) Touch(by string) { touch(&d.model.Meta, by) }
 
 // Save writes the document to the file at path, in the format its
 // extension names: .odt or .docx. When that format is not the format of
@@ -49,5 +84,11 @@ func (d *Document) Write(w io.Writer) error {
 
 // writeDocument writes m to w in f, a format kells writes documents in.
 func writeDocument(w io.Writer, m *model.Document, f Format) error {
-	return notWritten(f)
+	switch f {
+	case Docx:
+		return docx.Write(w, m)
+	case Odt:
+		return odt.Write(w, m)
+	}
+	return fmt.Errorf("writing %v: %w", f, ErrUnsupported)
 }

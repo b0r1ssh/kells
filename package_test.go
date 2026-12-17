@@ -1,0 +1,214 @@
+package kells
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/xml"
+	"io"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// readZip returns the entries of the archive b, by name and in order.
+func readZip(t *testing.T, b []byte) (map[string][]byte, []string) {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := map[string][]byte{}
+	var names []string
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts[f.Name] = data
+		names = append(names, f.Name)
+	}
+	return parts, names
+}
+
+// wellFormed checks that b is a well-formed XML document of one root.
+func wellFormed(t *testing.T, name string, b []byte) {
+	t.Helper()
+	d := xml.NewDecoder(bytes.NewReader(b))
+	roots := 0
+	depth := 0
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			return
+		}
+		switch tok.(type) {
+		case xml.StartElement:
+			if depth == 0 {
+				roots++
+			}
+			depth++
+		case xml.EndElement:
+			depth--
+		}
+	}
+	if roots != 1 {
+		t.Errorf("%s: %d root elements", name, roots)
+	}
+}
+
+// TestPackages checks the structure of each package kells writes: every
+// XML part well formed, every part with a content type (OOXML) or listed
+// in the manifest (ODF), every relationship to a part that exists, and the
+// first entry where programs that identify files look for it.
+func TestPackages(t *testing.T) {
+	for _, f := range files(t) {
+		f.SetCustomProperty("Client", "ACME")
+		var b bytes.Buffer
+		if err := f.Write(&b); err != nil {
+			t.Fatal(err)
+		}
+		parts, names := readZip(t, b.Bytes())
+		for name, data := range parts {
+			if strings.HasSuffix(name, ".xml") || strings.HasSuffix(name, ".rels") {
+				wellFormed(t, f.Format().String()+": "+name, data)
+			}
+		}
+		if isODF(f.Format()) {
+			checkODF(t, f.Format(), parts, names)
+		} else {
+			checkOOXML(t, f.Format(), parts, names)
+		}
+	}
+}
+
+func checkODF(t *testing.T, f Format, parts map[string][]byte, names []string) {
+	if names[0] != "mimetype" || string(parts["mimetype"]) != f.MediaType() {
+		t.Errorf("%v: first entry %s", f, names[0])
+	}
+	var manifest struct {
+		Entries []struct {
+			Path string `xml:"full-path,attr"`
+			Type string `xml:"media-type,attr"`
+		} `xml:"file-entry"`
+	}
+	if err := xml.Unmarshal(parts["META-INF/manifest.xml"], &manifest); err != nil {
+		t.Fatalf("%v: manifest: %v", f, err)
+	}
+	listed := map[string]bool{}
+	for _, e := range manifest.Entries {
+		listed[e.Path] = true
+		if e.Path == "/" && e.Type != f.MediaType() {
+			t.Errorf("%v: manifest gives the package the type %s", f, e.Type)
+		}
+		if e.Path != "/" && parts[e.Path] == nil {
+			t.Errorf("%v: manifest lists %s, missing", f, e.Path)
+		}
+	}
+	for _, name := range names {
+		if name != "mimetype" && name != "META-INF/manifest.xml" && !listed[name] {
+			t.Errorf("%v: %s not in the manifest", f, name)
+		}
+	}
+	for _, need := range []string{"content.xml", "meta.xml"} {
+		if parts[need] == nil {
+			t.Errorf("%v: no %s", f, need)
+		}
+	}
+}
+
+func checkOOXML(t *testing.T, f Format, parts map[string][]byte, names []string) {
+	if names[0] != "[Content_Types].xml" {
+		t.Errorf("%v: first entry %s", f, names[0])
+	}
+	var types struct {
+		Defaults []struct {
+			Extension string `xml:",attr"`
+		} `xml:"Default"`
+		Overrides []struct {
+			PartName string `xml:",attr"`
+		} `xml:"Override"`
+	}
+	if err := xml.Unmarshal(parts["[Content_Types].xml"], &types); err != nil {
+		t.Fatalf("%v: content types: %v", f, err)
+	}
+	var exts, overrides []string
+	for _, d := range types.Defaults {
+		exts = append(exts, d.Extension)
+	}
+	for _, o := range types.Overrides {
+		name := strings.TrimPrefix(o.PartName, "/")
+		overrides = append(overrides, name)
+		if parts[name] == nil {
+			t.Errorf("%v: content type of %s, missing", f, name)
+		}
+	}
+	for _, name := range names {
+		if name == "[Content_Types].xml" {
+			continue
+		}
+		ext := strings.TrimPrefix(path.Ext(name), ".")
+		if !slices.Contains(overrides, name) && !slices.Contains(exts, ext) {
+			t.Errorf("%v: %s has no content type", f, name)
+		}
+		if strings.HasSuffix(name, ".rels") {
+			checkRels(t, f, name, parts)
+		}
+	}
+	for _, need := range []string{"_rels/.rels", "docProps/core.xml", "docProps/app.xml", "docProps/custom.xml"} {
+		if parts[need] == nil {
+			t.Errorf("%v: no %s", f, need)
+		}
+	}
+}
+
+// checkRels checks that the targets of the relationships part name exist,
+// and that their IDs are unique.
+func checkRels(t *testing.T, f Format, name string, parts map[string][]byte) {
+	var rels struct {
+		Rels []struct {
+			ID     string `xml:"Id,attr"`
+			Target string `xml:",attr"`
+		} `xml:"Relationship"`
+	}
+	if err := xml.Unmarshal(parts[name], &rels); err != nil {
+		t.Fatalf("%v: %s: %v", f, name, err)
+	}
+	// _rels/.rels is of the package; word/_rels/document.xml.rels of
+	// word/document.xml, whose folder its targets are relative to.
+	source := path.Dir(path.Dir(name))
+	ids := map[string]bool{}
+	for _, r := range rels.Rels {
+		target := path.Join(source, r.Target)
+		if parts[target] == nil {
+			t.Errorf("%v: %s targets %s, missing", f, name, target)
+		}
+		if ids[r.ID] {
+			t.Errorf("%v: %s: ID %s twice", f, name, r.ID)
+		}
+		ids[r.ID] = true
+	}
+}
+
+// TestNoCustomPart checks that a file without custom properties has no
+// part for them.
+func TestNoCustomPart(t *testing.T) {
+	doc, _ := NewDocument(Docx)
+	var b bytes.Buffer
+	if err := doc.Write(&b); err != nil {
+		t.Fatal(err)
+	}
+	parts, _ := readZip(t, b.Bytes())
+	if parts["docProps/custom.xml"] != nil {
+		t.Error("custom.xml written without custom properties")
+	}
+}
