@@ -53,6 +53,9 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 	if t.ColumnWidths != nil {
 		x.Raw(`<w:tblLayout w:type="fixed"/>`)
 	}
+	// The margins of the cells, which Word takes from the table style
+	// Normal Table, which the document lacks: 0.075 inch on either side.
+	x.Raw(`<w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>`)
 	x.End()
 	x.Start("w:tblGrid")
 	for _, w := range grid {

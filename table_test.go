@@ -84,6 +84,7 @@ func TestTableBorders(t *testing.T) {
 
 	doc, _ := NewDocument(Odt)
 	tb, _ := doc.AddTable(3, 3)
+
 	check(t, tb.SetBorder(BorderAll, BorderThin, RGB(0x80, 0x80, 0x80)))
 	check(t, tb.SetBorder(BorderOutline, BorderThick, RGB(0, 0, 0)))
 	for _, tt := range []struct {
@@ -163,7 +164,9 @@ func TestTablesWritten(t *testing.T) {
 	wants := map[Format]map[string][]string{
 		Docx: {
 			"word/document.xml": {
-				`<w:body><w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/></w:tblGrid>`,
+				// Word takes the margins of cells from a table style the
+				// document lacks: each table gives them.
+				`<w:body><w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/><w:gridCol w:w="3120"/></w:tblGrid>`,
 				// The merged range: its first cell spans two columns and
 				// starts the rows it spans, without the borders inside it.
 				`<w:tr><w:tc><w:tcPr><w:tcW w:w="6240" w:type="dxa"/><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/><w:tcBorders>` + thin("top") + thin("left") + thin("right") +
@@ -171,7 +174,7 @@ func TestTablesWritten(t *testing.T) {
 				`<w:tr><w:tc><w:tcPr><w:tcW w:w="6240" w:type="dxa"/><w:gridSpan w:val="2"/><w:vMerge/><w:tcBorders>` + thin("left") + thin("bottom") + thin("right") + `</w:tcBorders>`,
 				`<w:bottom w:val="double" w:sz="4" w:space="0" w:color="C00000"/>`,
 				// Two tables apart, and a paragraph after the last.
-				`</w:tbl><w:p/><w:tbl><w:tblPr><w:tblW w:w="2835" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="1701"/><w:gridCol w:w="1134"/></w:tblGrid>` +
+				`</w:tbl><w:p/><w:tbl><w:tblPr><w:tblW w:w="2835" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="1701"/><w:gridCol w:w="1134"/></w:tblGrid>` +
 					`<w:tr><w:tc><w:tcPr><w:tcW w:w="1701" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="1134" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/></w:body>`,
 			},
 		},
