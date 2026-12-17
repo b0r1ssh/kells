@@ -203,31 +203,52 @@ func damaged(err error, name string) error {
 }
 
 // Writer writes an archive, one entry after the other.
+//
+// Every entry has a valid date and says it needs ZIP 2.0, as Word and
+// LibreOffice write them: PowerPoint repairs an odp file with an entry
+// dated 0, month 0 and day 0, the date of an entry not given one; Word,
+// PowerPoint and Excel repair any file with an entry that says it needs
+// version 0, which CreateRaw writes when not told.
 type Writer struct {
 	zw *zip.Writer
 }
 
+// dosDate is the MS-DOS date of every entry, 1 January 1980, the first
+// such date, as Word writes it: a fixed date makes the same document the
+// same file.
+const dosDate = 1<<5 | 1
+
+// zipVersion20 is the version of ZIP that makes and reads every entry: 2.0,
+// for compression.
+const zipVersion20 = 20
+
 // NewWriter returns a Writer of an archive to w.
 func NewWriter(w io.Writer) *Writer { return &Writer{zw: zip.NewWriter(w)} }
+
+// header returns the header of the entry called name, written with method.
+func header(name string, method uint16) *zip.FileHeader {
+	h := &zip.FileHeader{Name: name, Method: method, CreatorVersion: zipVersion20, ReaderVersion: zipVersion20}
+	// Modified would add an extra field of the date: ODF wants none on
+	// mimetype, and CreateRaw writes only the MS-DOS date.
+	h.ModifiedDate = dosDate //nolint:staticcheck // see above
+	setUTF8(h)
+	return h
+}
 
 // Create starts the entry called name, compressed: its content is what is
 // written to the returned writer, until the next call to the Writer.
 func (w *Writer) Create(name string) (io.Writer, error) {
-	return w.zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+	return w.zw.CreateHeader(header(name, zip.Deflate))
 }
 
 // Stored writes the entry called name, of content b, without compression,
 // data descriptor or extra field: ODF wants its first entry, "mimetype",
 // written this way.
 func (w *Writer) Stored(name string, b []byte) error {
-	h := &zip.FileHeader{
-		Name:               name,
-		Method:             zip.Store,
-		CRC32:              crc32.ChecksumIEEE(b),
-		CompressedSize64:   uint64(len(b)),
-		UncompressedSize64: uint64(len(b)),
-	}
-	setUTF8(h)
+	h := header(name, zip.Store)
+	h.CRC32 = crc32.ChecksumIEEE(b)
+	h.CompressedSize64 = uint64(len(b))
+	h.UncompressedSize64 = uint64(len(b))
 	fw, err := w.zw.CreateRaw(h)
 	if err != nil {
 		return err
@@ -237,16 +258,18 @@ func (w *Writer) Stored(name string, b []byte) error {
 }
 
 // Copy copies the entry f of another archive under the name name, as it
-// is: still compressed, without decompressing it.
+// is: still compressed, without decompressing it. It gets the date and
+// version of every entry, and its sizes, known, in its local header.
 func (w *Writer) Copy(name string, f *zip.File) error {
-	h := f.FileHeader
-	h.Name = name
-	setUTF8(&h)
+	h := header(name, f.Method)
+	h.CRC32 = f.CRC32
+	h.CompressedSize64 = f.CompressedSize64
+	h.UncompressedSize64 = f.UncompressedSize64
 	r, err := f.OpenRaw()
 	if err != nil {
 		return damaged(err, f.Name)
 	}
-	fw, err := w.zw.CreateRaw(&h)
+	fw, err := w.zw.CreateRaw(h)
 	if err != nil {
 		return err
 	}

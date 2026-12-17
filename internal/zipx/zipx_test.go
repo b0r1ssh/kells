@@ -257,3 +257,52 @@ func TestCorrupt(t *testing.T) {
 		t.Errorf("damaged data: %v", err)
 	}
 }
+
+// TestHeaders checks that every entry has a valid date and says it needs
+// ZIP 2.0, which Office wants, and that stored and copied entries have
+// their sizes in their local header, which ODF wants of mimetype.
+func TestHeaders(t *testing.T) {
+	t.Parallel()
+
+	src := open(t, build(t, "a.png", strings.Repeat("pixels", 100)), Limits{})
+	var b bytes.Buffer
+	w := NewWriter(&b)
+	check(t, w.Stored("mimetype", []byte(mime)))
+	fw, err := w.Create("content.xml")
+	check(t, err)
+	_, err = io.WriteString(fw, strings.Repeat("<x/>", 1000))
+	check(t, err)
+	_, err = w.Create("Pictures/")
+	check(t, err)
+	check(t, w.Copy("Pictures/a.png", src.File("a.png")))
+	check(t, w.Close())
+
+	r := open(t, b.Bytes(), Limits{})
+	for _, f := range r.Files() {
+		if f.ModifiedDate != 1<<5|1 { //nolint:staticcheck // the MS-DOS date is what is checked
+			t.Errorf("%s: MS-DOS date %#x, want 1 January 1980", f.Name, f.ModifiedDate) //nolint:staticcheck // idem
+		}
+		if f.ReaderVersion != 20 || f.CreatorVersion != 20 {
+			t.Errorf("%s: versions %d and %d, want 2.0", f.Name, f.CreatorVersion, f.ReaderVersion)
+		}
+		// The local header: signature, version, flags, method, time, date,
+		// CRC, sizes.
+		off, err := f.DataOffset()
+		check(t, err)
+		h := b.Bytes()[off-30-int64(len(f.Name)) : off]
+		u16 := func(i int) uint16 { return uint16(h[i]) | uint16(h[i+1])<<8 }
+		u32 := func(i int) uint32 { return uint32(u16(i)) | uint32(u16(i+2))<<16 }
+		if string(h[:4]) != "PK\x03\x04" || u16(4) != 20 || u16(12) != 1<<5|1 {
+			t.Errorf("%s: local header of version %d, date %#x", f.Name, u16(4), u16(12))
+		}
+		if f.Name == "content.xml" {
+			continue // its sizes follow its data
+		}
+		if f.Flags&0x8 != 0 || u32(14) != f.CRC32 || uint64(u32(18)) != f.CompressedSize64 || uint64(u32(22)) != f.UncompressedSize64 {
+			t.Errorf("%s: local header without the CRC and sizes", f.Name)
+		}
+	}
+	if got, err := r.ReadFile("content.xml"); err != nil || len(got) != 4000 {
+		t.Errorf("content.xml: %d bytes, %v", len(got), err)
+	}
+}
