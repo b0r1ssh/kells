@@ -12,16 +12,18 @@ import (
 
 // Write writes d to w as an odt file.
 func Write(w io.Writer, d *model.Document) error {
-	return odf.Write(w, odf.MediaText, []odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d) })},
+	ls := listsOf(d)
+	return odf.Write(w, odf.MediaText, append([]odf.Part{
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d, ls) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d) })},
 		odf.MetaPart(&d.Meta),
-	})
+	}, ls.parts()...))
 }
 
 // writeContent writes content.xml: the fonts and the automatic styles of
-// the formats of the document, then its body, the headings as text:h.
-func writeContent(x *xmlx.Writer, d *model.Document) {
+// the formats and the lists of the document, then its body, the headings
+// as text:h, the list items in text:list.
+func writeContent(x *xmlx.Writer, d *model.Document, ls *lists) {
 	styles := odf.NewStyles(odf.StyleName(model.NormalStyle))
 	for _, b := range d.Body {
 		if p, ok := b.(*model.Paragraph); ok {
@@ -35,17 +37,27 @@ func writeContent(x *xmlx.Writer, d *model.Document) {
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
+	if len(ls.order) > 0 {
+		x.Attr("xmlns:loext", nsLoext)
+	}
 	x.Attr("office:version", odf.Version)
 	styles.WriteFontFaces(x)
 	x.Start("office:automatic-styles")
 	styles.WriteStyles(x)
+	ls.write(x)
 	x.End()
 	x.Start("office:body")
 	x.Start("office:text")
+	lw := &listWriter{x: x, ls: ls, ids: map[*model.List]string{}}
 	for _, b := range d.Body {
 		p, ok := b.(*model.Paragraph)
 		if !ok {
 			continue
+		}
+		if p.List != nil {
+			lw.open(p)
+		} else {
+			lw.close()
 		}
 		level := 0
 		if p.Style != "" {
@@ -63,6 +75,7 @@ func writeContent(x *xmlx.Writer, d *model.Document) {
 		styles.WriteRuns(x, p.Runs)
 		x.End()
 	}
+	lw.close()
 	x.End()
 	x.End()
 	x.End()
