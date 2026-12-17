@@ -168,51 +168,10 @@ func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string) {
 	x.Start("p:cSld")
 	x.Raw(`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`)
 	for i, sh := range s.Shapes {
-		writeTextBox(x, sh, i+2, links)
+		writeShape(x, sh, i+2, links)
 	}
 	x.Raw(`</p:spTree>`)
 	x.End()
 	x.Raw(`<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`)
-	x.End()
-}
-
-// writeTextBox writes the text box sh, of shape ID id: no fill, no line,
-// its text wrapped in its frame.
-func writeTextBox(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string) {
-	x.Start("p:sp")
-	x.Start("p:nvSpPr")
-	x.Start("p:cNvPr")
-	x.AttrInt("id", int64(id))
-	x.Attr("name", "TextBox "+strconv.Itoa(id-1))
-	x.End()
-	x.Start("p:cNvSpPr")
-	x.Attr("txBox", "1")
-	x.End()
-	x.Start("p:nvPr")
-	x.End()
-	x.End()
-	x.Start("p:spPr")
-	x.Start("a:xfrm")
-	x.Start("a:off")
-	x.AttrInt("x", sh.Frame.X)
-	x.AttrInt("y", sh.Frame.Y)
-	x.End()
-	x.Start("a:ext")
-	x.AttrInt("cx", sh.Frame.Width)
-	x.AttrInt("cy", sh.Frame.Height)
-	x.End()
-	x.End()
-	x.Raw(`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/>`)
-	x.End()
-	x.Start("p:txBody")
-	x.Raw(`<a:bodyPr wrap="square" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>`)
-	for _, p := range sh.Paragraphs {
-		writeParagraph(x, p, links)
-	}
-	if len(sh.Paragraphs) == 0 {
-		x.Start("a:p") // a text body holds a paragraph at least
-		x.End()
-	}
-	x.End()
 	x.End()
 }

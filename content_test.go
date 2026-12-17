@@ -48,10 +48,10 @@ func TestSlides(t *testing.T) {
 	frame := Rect{X: Cm(2), Y: -Cm(1), Width: Cm(20), Height: -Cm(3)}
 	box := second.AddTextBox(frame, "Title\r\n\tIndented\n")
 	box.AddParagraph("line\nbreak")
-	if n := len(pres.Slides()); n != 2 || len(first.TextBoxes()) != 0 || len(second.TextBoxes()) != 1 {
-		t.Fatalf("%d slides, text boxes %d and %d", n, len(first.TextBoxes()), len(second.TextBoxes()))
+	if n := len(pres.Slides()); n != 2 || len(first.Shapes()) != 0 || len(second.Shapes()) != 1 {
+		t.Fatalf("%d slides, text boxes %d and %d", n, len(first.Shapes()), len(second.Shapes()))
 	}
-	got := pres.Slides()[1].TextBoxes()[0]
+	got := pres.Slides()[1].Shapes()[0]
 	if f := got.Frame(); f != (Rect{X: Cm(2), Y: -Cm(1), Width: Cm(20), Height: 0}) {
 		t.Errorf("frame %+v", f)
 	}

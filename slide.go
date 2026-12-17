@@ -1,6 +1,7 @@
 package kells
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -11,63 +12,252 @@ type Slide struct {
 	model *model.Slide
 }
 
-// AddTextBox adds a text box of frame to the slide, holding text: one
-// paragraph per line. A negative width or height counts as zero.
-func (s *Slide) AddTextBox(frame Rect, text string) *TextBox {
-	sh := &model.Shape{Frame: model.Rect{
-		X:      int64(frame.X),
-		Y:      int64(frame.Y),
-		Width:  max(0, int64(frame.Width)),
-		Height: max(0, int64(frame.Height)),
-	}}
-	for _, line := range strings.Split(normalizeNewlines(text), "\n") {
-		sh.Paragraphs = append(sh.Paragraphs, newParagraph(line))
+// ShapeKind is the kind of a shape.
+type ShapeKind int
+
+// The kinds of shapes.
+const (
+	TextBox   ShapeKind = iota // text, without fill nor outline
+	Rectangle                  //
+	Ellipse                    //
+	Line                       // a straight line, which shows no text
+)
+
+// String returns "text box", "rectangle", "ellipse" or "line".
+func (k ShapeKind) String() string {
+	switch k {
+	case TextBox:
+		return "text box"
+	case Rectangle:
+		return "rectangle"
+	case Ellipse:
+		return "ellipse"
+	case Line:
+		return "line"
+	}
+	return fmt.Sprintf("ShapeKind(%d)", int(k))
+}
+
+// Point is a position on a slide, from its top left corner.
+type Point struct {
+	X, Y Length
+}
+
+// The fill and the outline new shapes get, as in PowerPoint: the first
+// accent color of the default theme, and a darker shade of it.
+var (
+	shapeFill   = RGB(0x44, 0x72, 0xC4)
+	shapeLine   = RGB(0x2F, 0x52, 0x8F)
+	shapeWidth  = Pt(1)
+	lineDefault = shapeFill
+	lineWidth   = Pt(0.75)
+)
+
+// AddShape adds a shape of kind kind, in frame, in front of the others: a
+// rectangle or an ellipse, filled in blue with a darker outline as
+// PowerPoint makes them; an empty text box; or a line across frame, from
+// its top left to its bottom right. A kind kells does not know adds a
+// rectangle. A negative width or height counts as zero.
+func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
+	sh := &model.Shape{Frame: modelRect(frame)}
+	switch kind {
+	case TextBox:
+		sh.Kind = model.TextBoxShape
+	case Line:
+		sh.Kind = model.LineShape
+		sh.Line, sh.LineWidth, sh.HasLine = model.Color(lineDefault.rgb()), int64(lineWidth), true
+	case Ellipse:
+		sh.Kind = model.EllipseShape
+	default:
+		sh.Kind = model.RectangleShape
+	}
+	if sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape {
+		sh.Fill, sh.HasFill = model.Color(shapeFill.rgb()), true
+		sh.Line, sh.LineWidth, sh.HasLine = model.Color(shapeLine.rgb()), int64(shapeWidth), true
 	}
 	s.model.Shapes = append(s.model.Shapes, sh)
-	return &TextBox{model: sh}
+	return &Shape{model: sh}
 }
 
-// TextBoxes returns the text boxes of the slide, from back to front.
-func (s *Slide) TextBoxes() []*TextBox {
-	boxes := make([]*TextBox, len(s.model.Shapes))
-	for i, sh := range s.model.Shapes {
-		boxes[i] = &TextBox{model: sh}
+// AddLine adds a straight line from start to end, in front of the other
+// shapes, in blue as PowerPoint draws lines, without arrowheads.
+func (s *Slide) AddLine(start, end Point) *Shape {
+	sh := s.AddShape(Line, Rect{})
+	sh.setEndpoints(start, end)
+	return sh
+}
+
+// AddTextBox adds a text box of frame, in front of the other shapes,
+// holding text: one paragraph per line. A negative width or height counts
+// as zero.
+func (s *Slide) AddTextBox(frame Rect, text string) *Shape {
+	sh := s.AddShape(TextBox, frame)
+	for _, line := range strings.Split(normalizeNewlines(text), "\n") {
+		sh.model.Paragraphs = append(sh.model.Paragraphs, newParagraph(line))
 	}
-	return boxes
+	return sh
 }
 
-// TextBox is a box of text on a slide.
-type TextBox struct {
+// Shapes returns the shapes of the slide, from back to front.
+func (s *Slide) Shapes() []*Shape {
+	shapes := make([]*Shape, len(s.model.Shapes))
+	for i, sh := range s.model.Shapes {
+		shapes[i] = &Shape{model: sh}
+	}
+	return shapes
+}
+
+// Shape is a shape of a slide: a text box, a rectangle, an ellipse or a
+// line. All but lines hold paragraphs of text.
+type Shape struct {
 	model *model.Shape
 }
 
-// Frame returns the position and the size of the text box.
-func (b *TextBox) Frame() Rect {
-	f := b.model.Frame
+func modelRect(r Rect) model.Rect {
+	return model.Rect{X: int64(r.X), Y: int64(r.Y), Width: max(0, int64(r.Width)), Height: max(0, int64(r.Height))}
+}
+
+// Kind returns the kind of the shape.
+func (sh *Shape) Kind() ShapeKind {
+	switch sh.model.Kind {
+	case model.RectangleShape:
+		return Rectangle
+	case model.EllipseShape:
+		return Ellipse
+	case model.LineShape:
+		return Line
+	}
+	return TextBox
+}
+
+// Frame returns the position and the size of the shape; for a line, the
+// rectangle its points span.
+func (sh *Shape) Frame() Rect {
+	f := sh.model.Frame
 	return Rect{X: Length(f.X), Y: Length(f.Y), Width: Length(f.Width), Height: Length(f.Height)}
 }
 
-// Text returns the text of the text box: its paragraphs, one per line.
-func (b *TextBox) Text() string {
-	lines := make([]string, len(b.model.Paragraphs))
-	for i, p := range b.model.Paragraphs {
+// SetFrame moves and sizes the shape to frame; a line then goes across
+// frame, in the direction it had. A negative width or height counts as
+// zero.
+func (sh *Shape) SetFrame(frame Rect) { sh.model.Frame = modelRect(frame) }
+
+// Endpoints returns the points a line goes from and to: the corners of its
+// frame it joins.
+func (sh *Shape) Endpoints() (start, end Point) {
+	f := sh.Frame()
+	start, end = Point{f.X, f.Y}, Point{f.X + f.Width, f.Y + f.Height}
+	if sh.model.FlipH {
+		start.X, end.X = end.X, start.X
+	}
+	if sh.model.FlipV {
+		start.Y, end.Y = end.Y, start.Y
+	}
+	return start, end
+}
+
+// SetEndpoints makes the shape go from start to end, as a line does: it
+// sets its frame to the rectangle they span, and its direction.
+func (sh *Shape) SetEndpoints(start, end Point) { sh.setEndpoints(start, end) }
+
+func (sh *Shape) setEndpoints(start, end Point) {
+	sh.model.Frame = model.Rect{
+		X: int64(min(start.X, end.X)), Y: int64(min(start.Y, end.Y)),
+		Width: int64(max(start.X, end.X) - min(start.X, end.X)), Height: int64(max(start.Y, end.Y) - min(start.Y, end.Y)),
+	}
+	sh.model.FlipH, sh.model.FlipV = end.X < start.X, end.Y < start.Y
+}
+
+// SetFillColor fills the shape with color c.
+func (sh *Shape) SetFillColor(c Color) { sh.model.Fill, sh.model.HasFill = model.Color(c.rgb()), true }
+
+// RemoveFill leaves the shape without fill: what is behind it shows.
+func (sh *Shape) RemoveFill() { sh.model.HasFill = false }
+
+// FillColor returns the color the shape is filled with, and false when it
+// has no fill.
+func (sh *Shape) FillColor() (Color, bool) {
+	return color(model.Opt[model.Color]{Value: sh.model.Fill, Set: sh.model.HasFill})
+}
+
+// SetOutline draws the outline of the shape, or a line, in color c and of
+// width, from above 0 to 1584 points.
+func (sh *Shape) SetOutline(c Color, width Length) error {
+	if width <= 0 || width > Pt(1584) {
+		return fmt.Errorf("kells: outline width %v out of the range above 0 to 1584 points", width)
+	}
+	sh.model.Line, sh.model.LineWidth, sh.model.HasLine = model.Color(c.rgb()), int64(width), true
+	return nil
+}
+
+// RemoveOutline leaves the shape without outline; a line then shows no
+// more.
+func (sh *Shape) RemoveOutline() { sh.model.HasLine = false }
+
+// Outline returns the color and the width of the outline of the shape, and
+// false when it has none.
+func (sh *Shape) Outline() (Color, Length, bool) {
+	c, ok := color(model.Opt[model.Color]{Value: sh.model.Line, Set: sh.model.HasLine})
+	if !ok {
+		return Color{}, 0, false
+	}
+	return c, Length(sh.model.LineWidth), true
+}
+
+// Arrowhead is the end a line has at one of its points.
+type Arrowhead int
+
+// The arrowheads.
+const (
+	ArrowNone     Arrowhead = iota
+	ArrowTriangle           // a filled triangle
+	ArrowStealth            // a filled triangle with a notch at its back
+	ArrowDiamond            // a filled diamond
+	ArrowOval               // a filled circle
+	ArrowOpen               // two strokes, an open V
+)
+
+// SetArrowheads sets the arrowheads of a line, at its start and at its
+// end: an arrow is a line with ArrowTriangle at its end. Shapes other than
+// lines do not show them.
+func (sh *Shape) SetArrowheads(start, end Arrowhead) error {
+	for _, a := range []Arrowhead{start, end} {
+		if a < ArrowNone || a > ArrowOpen {
+			return fmt.Errorf("kells: unknown arrowhead %d", a)
+		}
+	}
+	sh.model.HeadEnd, sh.model.TailEnd = model.Arrowhead(start), model.Arrowhead(end)
+	return nil
+}
+
+// Arrowheads returns the arrowheads of a line, at its start and at its end.
+func (sh *Shape) Arrowheads() (start, end Arrowhead) {
+	return Arrowhead(sh.model.HeadEnd), Arrowhead(sh.model.TailEnd)
+}
+
+// Text returns the text of the shape: its paragraphs, one per line.
+func (sh *Shape) Text() string {
+	lines := make([]string, len(sh.model.Paragraphs))
+	for i, p := range sh.model.Paragraphs {
 		lines[i] = p.Text()
 	}
 	return strings.Join(lines, "\n")
 }
 
-// AddParagraph adds a paragraph of text at the end of the text box. In
-// text, "\t" is a tab and "\n" a line break, within the paragraph.
-func (b *TextBox) AddParagraph(text string) *Paragraph {
+// AddParagraph adds a paragraph of text at the end of the shape. In text,
+// "\t" is a tab and "\n" a line break, within the paragraph. The text of a
+// rectangle or an ellipse is centered from top to bottom; a line shows
+// none.
+func (sh *Shape) AddParagraph(text string) *Paragraph {
 	p := newParagraph(text)
-	b.model.Paragraphs = append(b.model.Paragraphs, p)
+	sh.model.Paragraphs = append(sh.model.Paragraphs, p)
 	return wrapParagraph(p, nil)
 }
 
-// Paragraphs returns the paragraphs of the text box.
-func (b *TextBox) Paragraphs() []*Paragraph {
-	ps := make([]*Paragraph, len(b.model.Paragraphs))
-	for i, p := range b.model.Paragraphs {
+// Paragraphs returns the paragraphs of the shape.
+func (sh *Shape) Paragraphs() []*Paragraph {
+	ps := make([]*Paragraph, len(sh.model.Paragraphs))
+	for i, p := range sh.model.Paragraphs {
 		ps[i] = wrapParagraph(p, nil)
 	}
 	return ps

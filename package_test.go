@@ -88,6 +88,11 @@ func TestPackages(t *testing.T) {
 	for _, f := range files(t) {
 		check(t, f.SetCustomProperty("Client", "ACME"))
 		addContent(t, f)
+		if pres, ok := f.(*Presentation); ok {
+			s := pres.AddSlide()
+			s.AddShape(Ellipse, Rect{Width: Cm(4), Height: Cm(2)}).AddParagraph("shape")
+			check(t, s.AddLine(Point{Cm(5), Cm(5)}, Point{0, 0}).SetArrowheads(ArrowStealth, ArrowOpen))
+		}
 		if book, ok := f.(*Workbook); ok {
 			types, _ := book.AddSheet("Types")
 			check(t, types.SetCellBool("A1", true))

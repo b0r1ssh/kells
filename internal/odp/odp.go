@@ -17,9 +17,10 @@ const (
 
 // Write writes p to w as an odp file.
 func Write(w io.Writer, p *model.Presentation) error {
+	graphics := newGraphicStyles(p)
 	return odf.Write(w, odf.MediaPresentation, []odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p) })},
-		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p) })},
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics) })},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics) })},
 		odf.MetaPart(&p.Meta),
 	})
 }
@@ -27,13 +28,16 @@ func Write(w io.Writer, p *model.Presentation) error {
 // writeStyles writes styles.xml: the master page of every slide, whose
 // page layout gives the size of the slides. LibreOffice takes that size
 // only from a styles.xml that has office:styles, be it empty.
-func writeStyles(x *xmlx.Writer, p *model.Presentation) {
+func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles) {
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
 	x.Attr("xmlns:fo", nsFO)
+	x.Attr("xmlns:draw", odf.NSDraw)
+	x.Attr("xmlns:svg", nsSVG)
 	x.Attr("office:version", odf.Version)
 	x.Start("office:styles")
+	graphics.writeMarkers(x)
 	x.End()
 	x.Start("office:automatic-styles")
 	x.Start("style:page-layout")
@@ -63,14 +67,14 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation) {
 }
 
 // writeContent writes content.xml: the fonts and the automatic styles of
-// the text, the style of the text boxes, without line nor fill, which keep
-// their size, and the slides.
-func writeContent(x *xmlx.Writer, p *model.Presentation) {
+// the text, the graphic styles of the shapes, one per distinct look, and
+// the slides.
+func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles) {
 	styles := odf.NewStyles("")
 	for _, s := range p.Slides {
 		for _, sh := range s.Shapes {
 			for _, para := range sh.Paragraphs {
-				styles.Add(para)
+				styles.Add(shapeParagraph(sh, para))
 			}
 		}
 	}
@@ -86,16 +90,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation) {
 	x.Attr("office:version", odf.Version)
 	styles.WriteFontFaces(x)
 	x.Start("office:automatic-styles")
-	x.Start("style:style")
-	x.Attr("style:name", "gr1")
-	x.Attr("style:family", "graphic")
-	x.Start("style:graphic-properties")
-	x.Attr("draw:stroke", "none")
-	x.Attr("draw:fill", "none")
-	x.Attr("draw:auto-grow-height", "false")
-	x.Attr("draw:auto-grow-width", "false")
-	x.End()
-	x.End()
+	graphics.write(x)
 	styles.WriteStyles(x)
 	x.End()
 	x.Start("office:body")
@@ -105,7 +100,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation) {
 		x.Attr("draw:name", "page"+strconv.Itoa(i+1))
 		x.Attr("draw:master-page-name", "Default")
 		for _, sh := range s.Shapes {
-			writeTextBox(x, sh, styles)
+			writeShape(x, sh, styles, graphics)
 		}
 		x.End()
 	}
@@ -114,15 +109,43 @@ func writeContent(x *xmlx.Writer, p *model.Presentation) {
 	x.End()
 }
 
-func writeTextBox(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles) {
-	x.Start("draw:frame")
-	x.Attr("draw:style-name", "gr1")
-	x.Attr("svg:x", odf.Length(sh.Frame.X))
-	x.Attr("svg:y", odf.Length(sh.Frame.Y))
-	x.Attr("svg:width", odf.Length(sh.Frame.Width))
-	x.Attr("svg:height", odf.Length(sh.Frame.Height))
-	x.Start("draw:text-box")
+// writeShape writes sh: a text box as a draw:frame holding a
+// draw:text-box, a rectangle and an ellipse as draw:rect and
+// draw:ellipse holding their paragraphs, centered, a line as a draw:line
+// between its points.
+func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *graphicStyles) {
+	f := sh.Frame
+	if sh.Kind == model.LineShape {
+		x1, y1, x2, y2 := f.X, f.Y, f.X+f.Width, f.Y+f.Height
+		if sh.FlipH {
+			x1, x2 = x2, x1
+		}
+		if sh.FlipV {
+			y1, y2 = y2, y1
+		}
+		x.Start("draw:line")
+		x.Attr("draw:style-name", graphics.name(sh))
+		x.Attr("svg:x1", odf.Length(x1))
+		x.Attr("svg:y1", odf.Length(y1))
+		x.Attr("svg:x2", odf.Length(x2))
+		x.Attr("svg:y2", odf.Length(y2))
+		x.End()
+		return
+	}
+	element := map[model.ShapeKind]string{
+		model.TextBoxShape: "draw:frame", model.RectangleShape: "draw:rect", model.EllipseShape: "draw:ellipse",
+	}[sh.Kind]
+	x.Start(element)
+	x.Attr("draw:style-name", graphics.name(sh))
+	x.Attr("svg:x", odf.Length(f.X))
+	x.Attr("svg:y", odf.Length(f.Y))
+	x.Attr("svg:width", odf.Length(f.Width))
+	x.Attr("svg:height", odf.Length(f.Height))
+	if sh.Kind == model.TextBoxShape {
+		x.Start("draw:text-box")
+	}
 	for _, p := range sh.Paragraphs {
+		p = shapeParagraph(sh, p)
 		x.Start("text:p")
 		if name := styles.Paragraph(p); name != "" {
 			x.Attr("text:style-name", name)
@@ -130,6 +153,8 @@ func writeTextBox(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles) {
 		styles.WriteRuns(x, p.Runs)
 		x.End()
 	}
-	x.End()
+	if sh.Kind == model.TextBoxShape {
+		x.End()
+	}
 	x.End()
 }

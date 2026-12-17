@@ -77,10 +77,47 @@ type Slide struct {
 	Shapes []*Shape
 }
 
-// Shape is a shape of a slide: a text box.
+// ShapeKind is the kind of a shape.
+type ShapeKind int
+
+// The kinds of shapes.
+const (
+	TextBoxShape ShapeKind = iota
+	RectangleShape
+	EllipseShape
+	LineShape
+)
+
+// Arrowhead is the end a line has at one of its points.
+type Arrowhead int
+
+// The arrowheads, as DrawingML names them.
+const (
+	NoArrowhead Arrowhead = iota
+	TriangleArrowhead
+	StealthArrowhead // a triangle with a notch at its back
+	DiamondArrowhead
+	OvalArrowhead
+	OpenArrowhead // two strokes
+)
+
+// Shape is a shape of a slide: a text box, a rectangle, an ellipse or a
+// line, which may hold text, a line aside.
 type Shape struct {
-	Frame      Rect
-	Paragraphs []*Paragraph
+	Kind  ShapeKind
+	Frame Rect
+	// FlipH and FlipV mirror the shape: a line goes from the top left of
+	// its frame to its bottom right, or from another corner when flipped.
+	FlipH, FlipV bool
+	// The fill, and the outline of LineWidth, when HasFill and HasLine.
+	Fill      Color
+	HasFill   bool
+	Line      Color
+	LineWidth int64
+	HasLine   bool
+	// The arrowheads of a line, at its start and at its end.
+	HeadEnd, TailEnd Arrowhead
+	Paragraphs       []*Paragraph
 }
 
 // Rect is a position and a size, in EMU: 914400 to the inch, 360000 to
