@@ -167,9 +167,15 @@ func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string, picture
 	x.Start("p:cSld")
 	x.Raw(`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`)
 	for i, sh := range s.Shapes {
-		if sh.Kind == model.PictureShape {
+		switch sh.Kind {
+		case model.PictureShape:
 			if rel := pictures[sh]; rel != "" {
 				writePicture(x, sh, i+2, rel)
+			}
+			continue
+		case model.TableShape:
+			if sh.Table != nil {
+				writeTable(x, sh, i+2, links)
 			}
 			continue
 		}

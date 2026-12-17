@@ -266,7 +266,7 @@ func (l *List) Indent(level int) (indent, hanging Length) {
 func (p *Paragraph) SetList(list *List, level int) error {
 	switch {
 	case p.doc == nil:
-		return fmt.Errorf("kells: the paragraphs of text boxes are not list items")
+		return fmt.Errorf("kells: the paragraphs of slides are not list items")
 	case list == nil || list.doc != p.doc:
 		return fmt.Errorf("kells: a list of another document")
 	case level < 1 || level > model.ListLevels:

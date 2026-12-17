@@ -16,11 +16,12 @@ const (
 	maxColumnTotal  = Length(22 * 914400) // the widest page of Word, 22 inches
 )
 
-// Table is a table of a document: a grid of cells, which hold paragraphs.
-// Rows and columns count from 1.
+// Table is a table of a document or of a slide: a grid of cells, which
+// hold paragraphs. Rows and columns count from 1.
 type Table struct {
 	model *model.Table
-	doc   *model.Document
+	doc   *model.Document // nil for the table of a slide
+	shape *model.Shape    // the shape of the table of a slide
 }
 
 // TableCell is a cell of a table.
@@ -36,6 +37,17 @@ type TableCell struct {
 // columns alike, its cells with thin black borders. Columns go from 1 to
 // 63, rows from 1 to 32767.
 func (d *Document) AddTable(rows, columns int) (*Table, error) {
+	t, err := newTable(rows, columns)
+	if err != nil {
+		return nil, err
+	}
+	d.model.Body = append(d.model.Body, t)
+	return &Table{model: t, doc: &d.model}, nil
+}
+
+// newTable returns a table of rows by columns empty cells with thin black
+// borders.
+func newTable(rows, columns int) (*model.Table, error) {
 	if rows < 1 || rows > maxTableRows || columns < 1 || columns > maxTableColumns {
 		return nil, fmt.Errorf("kells: table of %d by %d cells, out of 1 to %d rows and 1 to %d columns", rows, columns, maxTableRows, maxTableColumns)
 	}
@@ -47,8 +59,30 @@ func (d *Document) AddTable(rows, columns int) (*Table, error) {
 			t.Cells[r][c] = model.TableCell{Top: grid, Bottom: grid, Left: grid, Right: grid}
 		}
 	}
-	d.model.Body = append(d.model.Body, t)
-	return &Table{model: t, doc: &d.model}, nil
+	return t, nil
+}
+
+// AddTable adds a table of rows by columns empty cells in frame, in front
+// of the other shapes: its columns alike and its rows alike across frame,
+// its cells with thin black borders, as for documents. Columns go from 1
+// to 63, rows from 1 to 32767. SetColumnWidths sets the width of the
+// frame to their sum.
+func (s *Slide) AddTable(frame Rect, rows, columns int) (*Table, error) {
+	t, err := newTable(rows, columns)
+	if err != nil {
+		return nil, err
+	}
+	sh := &model.Shape{Kind: model.TableShape, Frame: modelRect(frame), Table: t}
+	s.model.Shapes = append(s.model.Shapes, sh)
+	return &Table{model: t, shape: sh}, nil
+}
+
+// Table returns the table of a table shape, and false for other shapes.
+func (sh *Shape) Table() (*Table, bool) {
+	if sh.model.Table == nil {
+		return nil, false
+	}
+	return &Table{model: sh.model.Table, shape: sh.model}, true
 }
 
 // Tables returns the tables of the document, in order.
@@ -112,6 +146,9 @@ func (t *Table) SetColumnWidths(widths ...Length) error {
 	t.model.ColumnWidths = make([]int64, len(widths))
 	for i, w := range widths {
 		t.model.ColumnWidths[i] = int64(w)
+	}
+	if t.shape != nil {
+		t.shape.Frame.Width = int64(total)
 	}
 	return nil
 }

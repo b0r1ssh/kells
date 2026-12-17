@@ -101,6 +101,11 @@ func TestPackages(t *testing.T) {
 			pic.SetAltText("picture")
 			_, err = s.AddLinkedPicture(Rect{Width: Cm(2), Height: Cm(2)}, "linked.png")
 			check(t, err)
+			tb, err := s.AddTable(Rect{X: Cm(1), Y: Cm(1), Width: Cm(8), Height: Cm(3)}, 2, 2)
+			check(t, err)
+			check(t, tb.MergeCells(1, 1, 2, 1))
+			cell, _ := tb.Cell(1, 2)
+			cell.AddParagraph("").AddLink("table link", "https://example.com/table")
 		}
 		if doc, ok := f.(*Document); ok {
 			tb, err := doc.AddTable(2, 2)

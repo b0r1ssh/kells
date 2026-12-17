@@ -77,8 +77,18 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 			for _, para := range sh.Paragraphs {
 				styles.Add(shapeParagraph(sh, para))
 			}
+			if sh.Table != nil {
+				for _, row := range sh.Table.Cells {
+					for _, c := range row {
+						for _, para := range c.Paragraphs {
+							styles.Add(para)
+						}
+					}
+				}
+			}
 		}
 	}
+	tables := tableStylesOf(p)
 	x.Start("office:document-content")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
@@ -88,10 +98,15 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 	x.Attr("xmlns:presentation", odf.NSPresentation)
 	x.Attr("xmlns:fo", nsFO)
 	x.Attr("xmlns:xlink", odf.NSXLink)
+	if !tables.empty() {
+		x.Attr("xmlns:table", odf.NSTable)
+		x.Attr("xmlns:loext", nsLoext)
+	}
 	x.Attr("office:version", odf.Version)
 	styles.WriteFontFaces(x)
 	x.Start("office:automatic-styles")
 	graphics.write(x)
+	tables.write(x)
 	styles.WriteStyles(x)
 	x.End()
 	x.Start("office:body")
@@ -101,6 +116,12 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 		x.Attr("draw:name", "page"+strconv.Itoa(i+1))
 		x.Attr("draw:master-page-name", "Default")
 		for _, sh := range s.Shapes {
+			if sh.Kind == model.TableShape {
+				if sh.Table != nil {
+					tables.writeTable(x, sh, styles, graphics)
+				}
+				continue
+			}
 			writeShape(x, sh, styles, graphics, pics)
 		}
 		x.End()
