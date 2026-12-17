@@ -10,12 +10,12 @@ import (
 // The names PowerPoint gives the shapes it adds, before their number.
 var shapeNames = [...]string{
 	model.TextBoxShape: "TextBox", model.RectangleShape: "Rectangle",
-	model.EllipseShape: "Oval", model.LineShape: "Straight Connector",
+	model.EllipseShape: "Oval", model.LineShape: "Straight Connector", model.PictureShape: "Picture",
 }
 
 var geometries = [...]string{
 	model.TextBoxShape: "rect", model.RectangleShape: "rect",
-	model.EllipseShape: "ellipse", model.LineShape: "line",
+	model.EllipseShape: "ellipse", model.LineShape: "line", model.PictureShape: "rect",
 }
 
 var arrowheads = [...]string{
@@ -31,7 +31,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 	if sh.Kind == model.LineShape {
 		x.Start("p:cxnSp")
 		x.Start("p:nvCxnSpPr")
-		writeNonVisual(x, id, name)
+		writeNonVisual(x, id, name, sh.Alt)
 		x.Start("p:cNvCxnSpPr")
 		x.End()
 		x.Start("p:nvPr")
@@ -43,7 +43,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 	}
 	x.Start("p:sp")
 	x.Start("p:nvSpPr")
-	writeNonVisual(x, id, name)
+	writeNonVisual(x, id, name, sh.Alt)
 	x.Start("p:cNvSpPr")
 	if sh.Kind == model.TextBoxShape {
 		x.Attr("txBox", "1")
@@ -80,16 +80,22 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 	x.End()
 }
 
-func writeNonVisual(x *xmlx.Writer, id int, name string) {
+// writeNonVisual writes p:cNvPr: the ID and the name of a shape, and its
+// alternative text.
+func writeNonVisual(x *xmlx.Writer, id int, name, alt string) {
 	x.Start("p:cNvPr")
 	x.AttrInt("id", int64(id))
 	x.Attr("name", name)
+	if alt != "" {
+		x.Attr("descr", alt)
+	}
 	x.End()
 }
 
 // writeShapeProperties writes p:spPr: the frame, flipped as the shape is,
 // the geometry, the fill and the outline with the arrowheads of a line. A
-// text box without outline writes none, as PowerPoint does.
+// text box without outline writes none, and a picture neither fill nor
+// outline it lacks, as PowerPoint does.
 func writeShapeProperties(x *xmlx.Writer, sh *model.Shape) {
 	x.Start("p:spPr")
 	x.Start("a:xfrm")
@@ -112,14 +118,14 @@ func writeShapeProperties(x *xmlx.Writer, sh *model.Shape) {
 	x.Attr("prst", geometries[sh.Kind])
 	x.Raw(`<a:avLst/>`)
 	x.End()
-	if sh.Kind != model.LineShape {
+	if sh.Kind != model.LineShape && (sh.HasFill || sh.Kind != model.PictureShape) {
 		if sh.HasFill {
 			solidFill(x, "a:solidFill", sh.Fill)
 		} else {
 			x.Raw(`<a:noFill/>`)
 		}
 	}
-	if sh.HasLine || sh.Kind != model.TextBoxShape {
+	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
 		x.Start("a:ln")
 		if sh.HasLine {
 			x.AttrInt("w", sh.LineWidth)

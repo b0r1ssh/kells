@@ -92,17 +92,16 @@ func Write(w io.Writer, p *model.Presentation) error {
 		{Name: presentationName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writePresentation(x, p, slideIDs) })},
 		opc.RelsPart(presentationName, presRels),
 	}
+	var m media
 	for i, s := range p.Slides {
-		links, targets := slideLinks(s)
-		slideRels := []opc.Rel{{Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"}}
-		for _, t := range targets {
-			slideRels = append(slideRels, opc.Rel{Type: relHyperlink, Target: t, External: true})
-		}
+		links, pictures, rels := slideRels(s, &m)
+		rels = append([]opc.Rel{{ID: "rId1", Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"}}, rels...)
 		parts = append(parts,
-			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSlide(x, s, links) })},
-			opc.RelsPart(slideName(i), slideRels),
+			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSlide(x, s, links, pictures) })},
+			opc.RelsPart(slideName(i), rels),
 		)
 	}
+	parts = append(parts, m.parts()...)
 	parts = append(parts,
 		opc.Part{Name: masterName, ContentType: typeSlideMaster, Write: opc.Static(masterXML)},
 		opc.RelsPart(masterName, []opc.Rel{
@@ -160,7 +159,7 @@ func writePresentation(x *xmlx.Writer, p *model.Presentation, slideIDs []string)
 
 // writeSlide writes a slide: its shapes, in the tree that holds them,
 // whose own ID is 1.
-func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string) {
+func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string, pictures map[*model.Shape]string) {
 	x.Start("p:sld")
 	x.Attr("xmlns:a", nsA)
 	x.Attr("xmlns:r", opc.NSRelationship)
@@ -168,6 +167,12 @@ func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string) {
 	x.Start("p:cSld")
 	x.Raw(`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`)
 	for i, sh := range s.Shapes {
+		if sh.Kind == model.PictureShape {
+			if rel := pictures[sh]; rel != "" {
+				writePicture(x, sh, i+2, rel)
+			}
+			continue
+		}
 		writeShape(x, sh, i+2, links)
 	}
 	x.Raw(`</p:spTree>`)
