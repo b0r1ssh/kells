@@ -11,6 +11,7 @@ import (
 
 const (
 	nsConfig   = "urn:oasis:names:tc:opendocument:xmlns:config:1.0"
+	nsOOo      = "http://openoffice.org/2004/office"
 	nsTableOOo = "http://openoffice.org/2009/table" // the tab colors of LibreOffice
 )
 
@@ -256,7 +257,9 @@ func writeRow(x *xmlx.Writer, i int, sh *model.Sheet, styles *cellStyles, layout
 }
 
 // writeSettings writes settings.xml: the active sheet, and the frozen
-// panes of the sheets, where LibreOffice keeps them.
+// panes of the sheets, where LibreOffice keeps them. LibreOffice reads the
+// prefix of the name of the set of view settings, ooo:view-settings, as a
+// namespace, and skips the set when it is not declared.
 func writeSettings(x *xmlx.Writer, sheets []*model.Sheet, active int) {
 	item := func(name, typ, value string) {
 		x.Start("config:config-item")
@@ -268,6 +271,7 @@ func writeSettings(x *xmlx.Writer, sheets []*model.Sheet, active int) {
 	x.Start("office:document-settings")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:config", nsConfig)
+	x.Attr("xmlns:ooo", nsOOo)
 	x.Attr("office:version", odf.Version)
 	x.Start("office:settings")
 	x.Start("config:config-item-set")
