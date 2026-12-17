@@ -1,0 +1,60 @@
+package model
+
+// Table is a table of a document: a grid of cells, row by row, some of
+// which span others.
+type Table struct {
+	Cells [][]TableCell // by row, then column
+	// ColumnWidths are the widths of the columns, in EMU; nil spreads the
+	// table over the width of the text, its columns alike.
+	ColumnWidths []int64
+	// Merges are the merged ranges of cells, none overlapping another.
+	Merges []CellRange
+}
+
+func (*Table) block() {}
+
+// TableCell is a cell of a table: its paragraphs, its fill and its
+// borders.
+type TableCell struct {
+	Paragraphs               []*Paragraph
+	Fill                     Opt[Color]
+	Top, Bottom, Left, Right Border
+}
+
+// Columns returns the number of columns of t.
+func (t *Table) Columns() int {
+	if len(t.Cells) == 0 {
+		return 0
+	}
+	return len(t.Cells[0])
+}
+
+// Merge returns the merged range of t that holds the cell at row and col,
+// and whether one does.
+func (t *Table) Merge(row, col int) (CellRange, bool) {
+	for _, m := range t.Merges {
+		if m.Top <= row && row <= m.Bottom && m.Left <= col && col <= m.Right {
+			return m, true
+		}
+	}
+	return CellRange{}, false
+}
+
+// Paragraphs calls fn on each paragraph of d, in order: those of the body,
+// and those of the cells of its tables, row by row.
+func (d *Document) Paragraphs(fn func(p *Paragraph)) {
+	for _, b := range d.Body {
+		switch b := b.(type) {
+		case *Paragraph:
+			fn(b)
+		case *Table:
+			for _, row := range b.Cells {
+				for _, c := range row {
+					for _, p := range c.Paragraphs {
+						fn(p)
+					}
+				}
+			}
+		}
+	}
+}
