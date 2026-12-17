@@ -142,38 +142,39 @@ func (l *List) Bullet(level int) (string, bool) {
 }
 
 // SetPictureBullet labels the items of level with a picture, PNG, JPEG or
-// GIF, shown height high, from 1 to 72 points, its width in proportion.
+// GIF. Word and LibreOffice size picture bullets themselves, about as high
+// as the text: Word from the size of the text, LibreOffice 0.279 cm high.
 // Applications that cannot show it show a bullet.
-func (l *List) SetPictureBullet(level int, picture []byte, height Length) error {
+func (l *List) SetPictureBullet(level int, picture []byte) error {
 	lv, err := l.level(level)
 	if err != nil {
 		return err
-	}
-	if height < Pt(1) || height > Pt(72) {
-		return fmt.Errorf("kells: picture bullet height %v out of the range of 1 to 72 points", height)
 	}
 	cfg, kind, err := image.DecodeConfig(bytes.NewReader(picture))
 	if err != nil || cfg.Width == 0 || cfg.Height == 0 {
 		return fmt.Errorf("kells: picture bullet: not a PNG, JPEG or GIF picture")
 	}
 	types := map[string]model.PictureType{"png": model.PNG, "jpeg": model.JPEG, "gif": model.GIF}
-	width := int64(height) * int64(cfg.Width) / int64(cfg.Height)
 	if lv.Style != model.NumBullet || lv.Text == "" {
 		lv.Text = bullets[0]
 	}
 	lv.Style = model.NumBullet
-	lv.Picture = &model.Picture{Data: bytes.Clone(picture), Type: types[kind], Width: max(width, 1), Height: int64(height)}
+	lv.Picture = &model.Picture{Data: bytes.Clone(picture), Type: types[kind],
+		Width: int64(cfg.Width) * int64(pixel), Height: int64(cfg.Height) * int64(pixel)}
 	return nil
 }
 
-// PictureBullet returns the picture of the bullet of level and its height,
-// and whether it has one.
-func (l *List) PictureBullet(level int) ([]byte, Length, bool) {
+// pixel is the size Word gives a pixel of a picture: a point.
+const pixel = 12700
+
+// PictureBullet returns the picture of the bullet of level, and whether it
+// has one.
+func (l *List) PictureBullet(level int) ([]byte, bool) {
 	lv := l.at(level)
 	if lv.Picture == nil {
-		return nil, 0, false
+		return nil, false
 	}
-	return bytes.Clone(lv.Picture.Data), Length(lv.Picture.Height), true
+	return bytes.Clone(lv.Picture.Data), true
 }
 
 // SetNumbering numbers the items of level in style, their label made of

@@ -37,8 +37,10 @@ type List struct {
 	Levels [ListLevels]ListLevel
 }
 
-// Picture is a picture of a file: its bytes, its type, and its size as
-// shown, in EMU.
+// Picture is a picture of a file: its bytes, its type, and its size, in
+// EMU. The size of the picture of a bullet is its own, a point a pixel, as
+// Word writes it: Word sizes the bullet from the text, scaled by the ratio
+// of that size to the pixels of the picture.
 type Picture struct {
 	Data          []byte
 	Type          PictureType

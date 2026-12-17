@@ -55,18 +55,18 @@ func TestListLevels(t *testing.T) {
 	}
 
 	pic := testPNG(t, 20, 10)
-	check(t, l.SetPictureBullet(3, pic, Pt(8)))
-	if data, height, ok := l.PictureBullet(3); !ok || !bytes.Equal(data, pic) || height != Pt(8) {
-		t.Errorf("PictureBullet(3) = %d bytes, %v, %v", len(data), height, ok)
+	check(t, l.SetPictureBullet(3, pic))
+	if data, ok := l.PictureBullet(3); !ok || !bytes.Equal(data, pic) {
+		t.Errorf("PictureBullet(3) = %d bytes, %v", len(data), ok)
 	}
-	if w := l.model.Levels[2].Picture.Width; w != int64(Pt(16)) {
-		t.Errorf("picture width %d, want twice its height", w)
+	if p := l.model.Levels[2].Picture; p.Width != int64(Pt(20)) || p.Height != int64(Pt(10)) {
+		t.Errorf("picture of %d by %d EMU, want a point a pixel", p.Width, p.Height)
 	}
 	if _, ok := l.Bullet(3); ok {
 		t.Error("a picture bullet reads as a bullet")
 	}
 	check(t, l.SetBullet(3, "*"))
-	if _, _, ok := l.PictureBullet(3); ok {
+	if _, ok := l.PictureBullet(3); ok {
 		t.Error("SetBullet kept the picture")
 	}
 
@@ -83,8 +83,8 @@ func TestListLevels(t *testing.T) {
 		"start 0":                 l.SetStart(1, 0),
 		"negative indent":         l.SetIndent(1, -1, 0),
 		"wide indent":             l.SetIndent(1, Inch(23), 0),
-		"not a picture":           l.SetPictureBullet(1, []byte("GIF8"), Pt(8)),
-		"tiny picture":            l.SetPictureBullet(1, pic, Pt(0.5)),
+		"not a picture":           l.SetPictureBullet(1, []byte("GIF8")),
+		"picture level 0":         l.SetPictureBullet(0, pic),
 	} {
 		if err == nil {
 			t.Errorf("%s: no error", name)
@@ -156,8 +156,8 @@ func listDocument(t *testing.T, format Format) *Document {
 	n.AddItem("two", 1)
 	check(t, n.AddItem("three", 1).SetNumberingRestart(5))
 	b := doc.AddBulletList()
-	check(t, b.SetPictureBullet(1, testPNG(t, 8, 8), Pt(9)))
-	check(t, b.SetPictureBullet(2, testPNG(t, 8, 8), Pt(9)))
+	check(t, b.SetPictureBullet(1, testPNG(t, 16, 8)))
+	check(t, b.SetPictureBullet(2, testPNG(t, 16, 8)))
 	b.AddItem("deep", 3)
 	b.AddItem("top", 1)
 	return doc
@@ -168,7 +168,7 @@ func TestListsWritten(t *testing.T) {
 		Docx: {
 			"word/numbering.xml": {
 				`<w:numPicBullet w:numPicBulletId="0"><w:pict><v:shapetype id="_x0000_t75"`,
-				`<v:shape id="_x0000_i1025" type="#_x0000_t75" style="width:9pt;height:9pt" o:bullet="t"><v:imagedata r:id="rId1" o:title=""/></v:shape></w:pict></w:numPicBullet><w:abstractNum`,
+				`<v:shape id="_x0000_i1025" type="#_x0000_t75" style="width:16pt;height:8pt" o:bullet="t"><v:imagedata r:id="rId1" o:title=""/></v:shape></w:pict></w:numPicBullet><w:abstractNum`,
 				`<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="multilevel"/><w:lvl w:ilvl="0"><w:start w:val="3"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>`,
 				`<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="upperLetter"/><w:lvlText w:val="(%1.%2)"/>`,
 				`<w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlPicBulletId w:val="0"/>`,
@@ -189,7 +189,7 @@ func TestListsWritten(t *testing.T) {
 			"content.xml": {
 				`<text:list-level-style-number text:level="1" style:num-suffix="." style:num-format="1" text:start-value="3" loext:num-list-format="%1%.">`,
 				`<text:list-level-style-number text:level="2" style:num-prefix="(" style:num-suffix=")" style:num-format="A" text:display-levels="2" loext:num-list-format="(%1%.%2%)"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" text:list-tab-stop-position="2.54cm" fo:text-indent="-0.635cm" fo:margin-left="2.54cm"/>`,
-				`<text:list-level-style-image text:level="1" xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment" fo:width="0.3175cm" fo:height="0.3175cm" style:vertical-pos="middle" style:vertical-rel="line">`,
+				`<text:list-level-style-image text:level="1" xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment" fo:width="0.558cm" fo:height="0.279cm" style:vertical-pos="middle" style:vertical-rel="line">`,
 				`<text:list-level-style-image text:level="2" xlink:href="Pictures/image1.png"`,
 				`<text:list-level-style-bullet text:level="3" text:bullet-char="▪">`,
 				`<office:text><text:list xml:id="list1" text:style-name="L1"><text:list-item><text:p>one</text:p><text:list><text:list-item><text:p>sub</text:p></text:list-item></text:list></text:list-item></text:list><text:p>cut</text:p>` +

@@ -95,7 +95,7 @@ func TestPackages(t *testing.T) {
 		}
 		if doc, ok := f.(*Document); ok {
 			bullets := doc.AddBulletList()
-			check(t, bullets.SetPictureBullet(1, testPNG(t, 4, 4), Pt(8)))
+			check(t, bullets.SetPictureBullet(1, testPNG(t, 4, 4)))
 			bullets.AddItem("picture", 1)
 			bullets.AddItem("bullet", 2)
 			numbers := doc.AddNumberedList()

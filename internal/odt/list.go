@@ -13,6 +13,10 @@ import (
 
 const nsLoext = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 
+// bulletHeight is the height of picture bullets, 0.279 cm in EMU: the one
+// LibreOffice gives those of Word, which Word sizes from the text.
+const bulletHeight = 100440
+
 // lists names the list styles of the lists of a document, L1, L2..., and
 // the pictures of their bullets, Pictures/image1.png...
 type lists struct {
@@ -120,9 +124,9 @@ func (ls *lists) writeLevel(x *xmlx.Writer, level int, lv model.ListLevel) {
 	}
 	x.Start("style:list-level-properties")
 	x.Attr("text:list-level-position-and-space-mode", "label-alignment")
-	if lv.Picture != nil {
-		x.Attr("fo:width", odf.Length(lv.Picture.Width))
-		x.Attr("fo:height", odf.Length(lv.Picture.Height))
+	if pic := lv.Picture; pic != nil {
+		x.Attr("fo:width", odf.Length(bulletHeight*pic.Width/max(pic.Height, 1)))
+		x.Attr("fo:height", odf.Length(bulletHeight))
 		x.Attr("style:vertical-pos", "middle")
 		x.Attr("style:vertical-rel", "line")
 	}
