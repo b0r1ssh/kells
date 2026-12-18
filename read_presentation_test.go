@@ -95,7 +95,7 @@ func TestReadPresentationRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	parts := map[Format][]string{
-		Pptx: {"ppt/presentation.xml", "ppt/slides/slide1.xml", "ppt/slides/slide2.xml", "ppt/slides/slide3.xml", "ppt/slides/_rels/slide1.xml.rels"},
+		Pptx: {"ppt/slides/slide1.xml", "ppt/slides/slide2.xml", "ppt/slides/slide3.xml"},
 		Odp:  {"content.xml", "styles.xml"},
 	}
 	for format, names := range parts {
@@ -354,7 +354,7 @@ func TestReadSlidePicturesAndTables(t *testing.T) {
 		wantParts, names := readZip(t, first.Bytes())
 		gotParts, _ := readZip(t, again.Bytes())
 		for _, n := range names {
-			if !strings.HasPrefix(n, "docProps/") && n != "meta.xml" && !bytes.Equal(wantParts[n], gotParts[n]) {
+			if writtenFromModel(n) && !bytes.Equal(wantParts[n], gotParts[n]) {
 				t.Errorf("%v: %s written again differs", format, n)
 			}
 		}
@@ -424,6 +424,7 @@ func TestReadSlideLayouts(t *testing.T) {
 			w, g := *want[i], *got[i]
 			w.Shapes, g.Shapes = nil, nil
 			w.Notes, g.Notes = nil, nil
+			g.OriginalLayout = "" // the layout of the file read, which kells made
 			if !reflect.DeepEqual(w, g) {
 				t.Errorf("%v: slide %d read %+v, want %+v", format, i+1, g, w)
 			}
@@ -456,9 +457,18 @@ func TestReadSlideLayouts(t *testing.T) {
 		wantParts, names := readZip(t, first.Bytes())
 		gotParts, _ := readZip(t, again.Bytes())
 		for _, n := range names {
-			if !strings.HasPrefix(n, "docProps/") && n != "meta.xml" && !bytes.Equal(wantParts[n], gotParts[n]) {
+			if writtenFromModel(n) && !bytes.Equal(wantParts[n], gotParts[n]) {
 				t.Errorf("%v: %s written again differs", format, n)
 			}
 		}
 	}
+}
+
+// writtenFromModel reports whether the part called name of a presentation
+// is written from the model, the same whether it was read or made: its
+// slides and notes, its content in ODF. Those of a presentation read keep
+// the masters of its file, under other relationships.
+func writtenFromModel(name string) bool {
+	return strings.HasPrefix(name, "ppt/slides/slide") || strings.HasPrefix(name, "ppt/notesSlides/notesSlide") ||
+		strings.HasPrefix(name, "ppt/media/") || name == "content.xml" || name == "styles.xml" || strings.HasPrefix(name, "Pictures/")
 }

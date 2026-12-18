@@ -60,11 +60,11 @@ func hasNotes(p *model.Presentation) bool {
 }
 
 // notesParts returns the part of the notes of slide i, s, with its
-// relationships: to the notes master, to the slide, and to the targets of
-// its hyperlinks.
-func notesParts(s *model.Slide, i int) []opc.Part {
+// relationships: to the notes master at master, to the slide, and to the
+// targets of its hyperlinks.
+func notesParts(s *model.Slide, i int, master string) []opc.Part {
 	rels := []opc.Rel{
-		{ID: "rId1", Type: relNotesMaster, Target: "../notesMasters/notesMaster1.xml"},
+		{ID: "rId1", Type: relNotesMaster, Target: master},
 		{ID: "rId2", Type: relSlide, Target: "../slides/slide" + strconv.Itoa(i+1) + ".xml"},
 	}
 	links := map[string]string{}

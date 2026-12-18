@@ -10,6 +10,7 @@ import (
 // Slide is a slide of a presentation.
 type Slide struct {
 	model *model.Slide
+	pres  *model.Presentation
 }
 
 // ShapeKind is the kind of a shape.

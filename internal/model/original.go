@@ -9,6 +9,10 @@ type Original struct {
 	Format string // the format of the file, as the package that read it names it: "docx", "odt"
 	Main   string // in OOXML, the name of the main part, which parts kept may point to
 	Parts  []OriginalPart
+	// Fragments are elements of the main part kept as they are, by name,
+	// such as the default text style of a presentation, written with the
+	// prefixes of the writer.
+	Fragments map[string][]byte
 }
 
 // OriginalPart is a part of the package of a file, or, in ODF, a folder,
@@ -24,6 +28,9 @@ type OriginalPart struct {
 	// Rels are its relationships, in OOXML, their targets in the package
 	// given by name.
 	Rels []OriginalRel
+	// Kind and ID are what the writer needs to know of the part: the type
+	// of a layout of slides, and the ID the main part gives a master.
+	Kind, ID string
 }
 
 // OriginalRel is a relationship of a part kept.

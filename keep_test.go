@@ -2,6 +2,8 @@ package kells
 
 import (
 	"bytes"
+	"path"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -178,3 +180,136 @@ func TestKeepOdtFiles(t *testing.T) {
 		t.Errorf("docx parts %q", names)
 	}
 }
+
+func TestKeepPptxMasters(t *testing.T) {
+	t.Parallel()
+
+	pres := layoutPresentation(t, Pptx)
+	pres.Slides()[1].SetNotes("notes")
+	var b bytes.Buffer
+	check(t, pres.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	edit(t, parts, "ppt/slideMasters/slideMaster1.xml", "</p:spTree>",
+		`<p:sp><p:nvSpPr><p:cNvPr id="9" name="Mark"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>MASTER MARK</a:t></a:r></a:p></p:txBody></p:sp></p:spTree>`)
+	edit(t, parts, "ppt/presentation.xml", "</p:presentation>",
+		`<p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1234"/></a:lvl1pPr><x:ext xmlns:x="urn:other"/></p:defaultTextStyle></p:presentation>`)
+	src := rebuild(t, parts, names)
+
+	read, err := ReadPresentation(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	s, err := read.AddSlideWithLayout(TitleContentLayout)
+	check(t, err)
+	check(t, s.SetTitle("added"))
+	var out bytes.Buffer
+	check(t, read.Write(&out))
+	got, gotNames := readZip(t, out.Bytes())
+	masters := 0
+	for _, n := range gotNames {
+		if strings.HasPrefix(n, "ppt/slideMasters/") && strings.HasSuffix(n, ".xml") {
+			masters++
+			if !bytes.Contains(got[n], []byte("MASTER MARK")) {
+				t.Errorf("%s is not the master of the file", n)
+			}
+		}
+	}
+	if masters != 1 {
+		t.Errorf("%d masters in %q", masters, gotNames)
+	}
+	for name, wants := range map[string][]string{
+		"ppt/presentation.xml":             {`<p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1234"></a:defRPr></a:lvl1pPr></p:defaultTextStyle>`, `<p:notesMasterIdLst><p:notesMasterId r:id="rIdKept`},
+		"ppt/slides/_rels/slide1.xml.rels": {`Target="../slideLayouts/slideLayout2.xml"`},
+		"ppt/slides/_rels/slide3.xml.rels": {`Target="../slideLayouts/slideLayout3.xml"`}, // the title and content layout, by its type
+		"ppt/theme/theme1.xml":             {`<a:majorFont><a:latin typeface="Georgia"/>`, `<a:minorFont><a:latin typeface="Verdana"/>`},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(string(got[name]), want) {
+				t.Errorf("%s: no %s", name, want)
+			}
+		}
+	}
+	if strings.Count(string(got["[Content_Types].xml"]), `PartName="/ppt/viewProps.xml"`) != 1 {
+		t.Error("view properties written twice")
+	}
+
+	checkPackage(t, out.Bytes())
+
+	// Written again, the parts kept stay; the fonts set reach the theme.
+	again, err := ReadPresentation(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	check(t, err)
+	check(t, again.SetThemeFonts("Arial", "Tahoma"))
+	var out2 bytes.Buffer
+	check(t, again.Write(&out2))
+	got2, _ := readZip(t, out2.Bytes())
+	if !bytes.Equal(got2["ppt/slideMasters/slideMaster1.xml"], got["ppt/slideMasters/slideMaster1.xml"]) {
+		t.Error("the master changed written again")
+	}
+	if theme := string(got2["ppt/theme/theme1.xml"]); !strings.Contains(theme, `<a:majorFont><a:latin typeface="Arial"/>`) || !strings.Contains(theme, `<a:minorFont><a:latin typeface="Tahoma"/>`) {
+		t.Error("the fonts set did not reach the theme kept")
+	}
+	if h, b := again.ThemeFonts(); h != "Arial" || b != "Tahoma" {
+		t.Errorf("fonts %q %q", h, b)
+	}
+
+	// Converted, the presentation keeps none.
+	var odp bytes.Buffer
+	check(t, writePresentation(&odp, &read.model, Odp, ""))
+	if parts, _ := readZip(t, odp.Bytes()); bytes.Contains(parts["styles.xml"], []byte("MASTER MARK")) || bytes.Contains(parts["content.xml"], []byte("MASTER MARK")) {
+		t.Error("the master went to odp")
+	}
+}
+
+func TestKeepOdpFiles(t *testing.T) {
+	t.Parallel()
+
+	pres, _ := NewPresentation(Odp)
+	pres.AddSlide()
+	var b bytes.Buffer
+	check(t, pres.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	edit(t, parts, "META-INF/manifest.xml", "</manifest:manifest>",
+		`<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/></manifest:manifest>`)
+	settings := `<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`
+	src := rebuild(t, parts, names, "settings.xml", settings)
+	read, err := ReadPresentation(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	var out bytes.Buffer
+	check(t, read.Write(&out))
+	if got, _ := readZip(t, out.Bytes()); string(got["settings.xml"]) != settings || !bytes.Contains(got["META-INF/manifest.xml"], []byte(`"settings.xml"`)) {
+		t.Errorf("settings.xml not kept: %s", got["META-INF/manifest.xml"])
+	}
+	var pptx bytes.Buffer
+	check(t, writePresentation(&pptx, &read.model, Pptx, ""))
+	if got, _ := readZip(t, pptx.Bytes()); got["settings.xml"] != nil {
+		t.Error("settings.xml went to pptx")
+	}
+}
+
+// checkPackage checks that every relationship of the OOXML package data
+// points to a part it holds, as PowerPoint and Word want.
+func checkPackage(t *testing.T, data []byte) {
+	t.Helper()
+
+	parts, names := readZip(t, data)
+	for _, n := range names {
+		dir, file := path.Split(n)
+		if path.Base(strings.TrimSuffix(dir, "/")) != "_rels" || !strings.HasSuffix(file, ".rels") {
+			continue
+		}
+		source := path.Join(path.Dir(strings.TrimSuffix(dir, "/")), strings.TrimSuffix(file, ".rels"))
+		for _, m := range relRE.FindAllStringSubmatch(string(parts[n]), -1) {
+			target, external := m[1], strings.Contains(m[0], `TargetMode="External"`)
+			if external {
+				continue
+			}
+			name := strings.TrimPrefix(target, "/")
+			if !strings.HasPrefix(target, "/") {
+				name = path.Join(path.Dir(source), target)
+			}
+			if parts[name] == nil {
+				t.Errorf("%s: a relationship to %s, which is missing", n, name)
+			}
+		}
+	}
+}
+
+var relRE = regexp.MustCompile(`<Relationship [^>]*Target="([^"]*)"[^>]*/>`)

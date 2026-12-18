@@ -54,14 +54,14 @@ func (pres *Presentation) SlideSize() (width, height Length) {
 func (pres *Presentation) AddSlide() *Slide {
 	s := &model.Slide{}
 	pres.model.Slides = append(pres.model.Slides, s)
-	return &Slide{model: s}
+	return &Slide{model: s, pres: &pres.model}
 }
 
 // Slides returns the slides of the presentation, in order.
 func (pres *Presentation) Slides() []*Slide {
 	slides := make([]*Slide, len(pres.model.Slides))
 	for i, s := range pres.model.Slides {
-		slides[i] = &Slide{model: s}
+		slides[i] = &Slide{model: s, pres: &pres.model}
 	}
 	return slides
 }
