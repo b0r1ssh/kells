@@ -162,3 +162,28 @@ func TestTime(t *testing.T) {
 		}
 	}
 }
+
+func TestID(t *testing.T) {
+	for code, want := range map[string]int{"0": 1, "#,##0.00": 4, "d-mmm": 16, "@": 49, ShortDate: 14, ShortDateTime: 22, "#,##0 ;[Red](#,##0)": 38} {
+		if id, ok := ID(code); !ok || id != want || Builtin(id) != code {
+			t.Errorf("ID(%q) = %d, %v, want %d", code, id, ok, want)
+		}
+	}
+	// General has no code, and those of one language are no one else's.
+	for _, code := range []string{"General", "", "yyyy-mm-dd", `mm\-dd\-yy`, Builtin(44), Builtin(5)} {
+		if id, ok := ID(code); ok {
+			t.Errorf("ID(%q) = %d", code, id)
+		}
+	}
+	for code, want := range map[string]string{ShortDate: `mm\-dd\-yy`, ShortDateTime: `m\/d\/yy h:mm`, "0.0": "0.0"} {
+		if got := Literal(code); got != want {
+			t.Errorf("Literal(%q) = %q", code, got)
+		}
+		if got := Format(46374.5, want, false); want != "0.0" && got == Format(46374.5, code, false) {
+			t.Errorf("%q and %q are both shown as %s", code, want, got)
+		}
+	}
+	if got := Format(46374.5, ShortDateTime, false); got != "2026-12-18 12:00" {
+		t.Errorf("a short date and time shown as %s", got)
+	}
+}

@@ -3,6 +3,7 @@ package xlsx
 import (
 	"encoding/xml"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -259,10 +260,14 @@ var verticals = map[string]model.VAlign{
 	"justify": model.VAlignTop, "distributed": model.VAlignTop,
 }
 
+// rgbColorRE finds the colors of the palette a workbook states.
+var rgbColorRE = regexp.MustCompile(`<(?:[\w.-]+:)?rgbColor\s+rgb\s*=\s*["']([0-9A-Fa-f]+)["']`)
+
 // readStyles reads styles.xml: each cell format of cellXfs, with its font
 // as far as it differs from the default one, the first, its fill, its
 // borders, its alignment and its number format.
-func (r *reader) readStyles(x *xmlx.Reader) error {
+func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
+	r.styles = newFragments(root)
 	codes := map[int]string{}
 	var fonts []model.RunFormat
 	var fills []model.Opt[model.Color]
@@ -274,19 +279,16 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	var xfs []xf
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case name("dxfs"), name("tableStyles"), name("extLst"):
+			return r.styles.raw(x, se.Name.Local)
 		case name("colors"):
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name != name("indexedColors") {
-					return nil
-				}
-				return x.Children(func(se xml.StartElement) error {
-					if se.Name == name("rgbColor") {
-						c, _ := parseRGB(attr(se, "rgb"))
-						r.colors.palette = append(r.colors.palette, c)
-					}
-					return nil
-				})
-			})
+			if err := r.styles.raw(x, "colors"); err != nil {
+				return err
+			}
+			for _, m := range rgbColorRE.FindAllSubmatch(r.styles.m["colors"], -1) {
+				c, _ := parseRGB(string(m[1]))
+				r.colors.palette = append(r.colors.palette, c)
+			}
 		case name("numFmts"):
 			return x.Children(func(se xml.StartElement) error {
 				if id, ok := parseInt(attr(se, "numFmtId")); ok && se.Name == name("numFmt") {
@@ -356,12 +358,16 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	var def model.RunFormat
 	if len(fonts) > 0 {
 		def = fonts[0]
+		r.wb.SetFont(def)
 	}
+	r.numFmts = codes
 	r.xfs = make([]xfInfo, len(xfs))
 	for i, f := range xfs {
 		cf := f.align
 		code, ok := codes[f.numFmt]
-		if !ok {
+		if ok {
+			code = numfmt.Literal(code)
+		} else {
 			code = numfmt.Builtin(f.numFmt)
 		}
 		if !strings.EqualFold(code, "General") {
@@ -384,8 +390,23 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	return err
 }
 
-// differ returns what f sets that def does not set alike.
+// differ returns what f sets that def does not set alike, what def alone
+// sets turned off.
 func differ(f, def model.RunFormat) model.RunFormat {
+	off := func(o *model.Opt[bool], def model.Opt[bool]) {
+		if !o.Set && def.Value {
+			*o = model.Some(false)
+		}
+	}
+	off(&f.Bold, def.Bold)
+	off(&f.Italic, def.Italic)
+	off(&f.Strike, def.Strike)
+	if !f.Underline.Set && def.Underline.Value != model.UnderlineNone {
+		f.Underline = model.Some(model.UnderlineNone)
+	}
+	if !f.Color.Set && def.Color.Value != 0 {
+		f.Color = model.Some[model.Color](0)
+	}
 	if f.Font == def.Font {
 		f.Font = ""
 	}

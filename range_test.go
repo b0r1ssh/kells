@@ -234,12 +234,12 @@ func TestCellStylesWritten(t *testing.T) {
 	wants := map[Format]map[string][]string{
 		Xlsx: {
 			"xl/styles.xml": {
-				`<numFmts count="4"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="0.0%"/><numFmt numFmtId="166" formatCode="dd/mm/yyyy"/><numFmt numFmtId="167" formatCode="yyyy-mm-dd"/></numFmts>`,
+				`<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/><numFmt numFmtId="166" formatCode="yyyy-mm-dd"/></numFmts>`,
 				`<fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="12"/><color rgb="FFFFFFFF"/><name val="Arial"/><family val="2"/></font></fonts>`,
 				`<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF4472C4"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/>`,
 				`<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top style="thin"><color rgb="FF000000"/></top><bottom style="double"><color rgb="FFC00000"/></bottom><diagonal/></border></borders>`,
 				`<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>`,
-				`<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`,
+				`<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`,
 				`<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/>`,
 			},
 			"xl/worksheets/sheet1.xml": {
@@ -247,7 +247,7 @@ func TestCellStylesWritten(t *testing.T) {
 			},
 		},
 		Ods: {
-			"styles.xml": {`<style:default-style style:family="table-cell"><style:text-properties style:font-name="Calibri" fo:font-size="11pt"`},
+			"styles.xml": {`<style:default-style style:family="table-cell"><style:text-properties style:font-name="Calibri" style:font-name-asian="Calibri" style:font-name-complex="Calibri" fo:font-size="11pt" style:font-size-asian="11pt" style:font-size-complex="11pt"`},
 			"content.xml": {
 				`<office:font-face-decls><style:font-face style:name="Arial" svg:font-family="Arial"/></office:font-face-decls>`,
 				`<style:style style:name="ce1" style:family="table-cell"><style:table-cell-properties fo:background-color="#4472C4" fo:border-top="0.74pt solid #000000" fo:border-bottom="2.01pt double #C00000" style:border-line-width-bottom="0.03cm 0.03cm 0.03cm" fo:wrap-option="wrap" style:vertical-align="middle" style:text-align-source="fix"/><style:paragraph-properties fo:text-align="center"/><style:text-properties style:font-name="Arial" fo:font-size="12pt"`,

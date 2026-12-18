@@ -17,65 +17,116 @@ import (
 // writer writes again. A part that cannot be read, or that has no content
 // type, is left out, with the relationships to it.
 func Keep(zr *zipx.Reader, format, main string, rels []Rel, kept func(relType string) bool, skip func(contentType string) bool) *model.Original {
+	k := NewKeeper(zr, format, main, skip)
+	if k == nil {
+		return nil
+	}
+	k.Add(main, rels, kept)
+	if len(k.o.Parts) == 0 {
+		return nil
+	}
+	return k.o
+}
+
+// Keeper gathers the parts of a file its writer copies, as Keep does, from
+// several parts the writer writes again.
+type Keeper struct {
+	zr    *zipx.Reader
+	types func(name string) string
+	skip  func(contentType string) bool
+	o     *model.Original
+	kept  map[string]string // the name of each part kept, or tried, "" for one left out
+}
+
+// NewKeeper returns a Keeper of the parts of zr, as Keep takes them; nil
+// when the file has no content types.
+func NewKeeper(zr *zipx.Reader, format, main string, skip func(contentType string) bool) *Keeper {
 	types, err := readContentTypes(zr)
 	if err != nil {
 		return nil
 	}
-	o := &model.Original{Format: format, Main: main}
-	queued := map[string]bool{strings.ToLower(main): true}
-	type item struct{ name, relType string }
-	var queue []item
-	usable := func(name string) bool {
-		return zr.File(name) != nil && types(name) != "" && (skip == nil || !skip(types(name)))
-	}
+	return &Keeper{zr: zr, types: types, skip: skip, o: &model.Original{Format: format, Main: main}, kept: map[string]string{strings.ToLower(main): main}}
+}
+
+// Original returns the parts gathered, none when there are none.
+func (k *Keeper) Original() *model.Original { return k.o }
+
+// Add gathers the parts that source, a part the writer writes again, points
+// to by the relationships of rels whose type kept keeps, and those they
+// point to in turn. It returns these relationships, the external ones
+// included, their targets given by name. Those of the main part mark its
+// parts with their type and the ID of the relationship.
+func (k *Keeper) Add(source string, rels []Rel, kept func(relType string) bool) []model.OriginalRel {
+	var out []model.OriginalRel
+	from := len(k.o.Parts)
 	for _, rel := range rels {
-		name := Resolve(main, rel.Target)
-		if rel.External || !kept(rel.Type) || queued[strings.ToLower(name)] || !usable(name) {
+		if !kept(rel.Type) {
 			continue
 		}
-		queued[strings.ToLower(name)] = true
-		queue = append(queue, item{name, rel.Type})
+		r := model.OriginalRel{ID: rel.ID, Type: rel.Type, Target: rel.Target, External: rel.External}
+		if r.ToPart() {
+			n := len(k.o.Parts)
+			if r.Target = k.part(Resolve(source, rel.Target)); r.Target == "" || r.Target == k.o.Main {
+				continue
+			}
+			if source == k.o.Main && len(k.o.Parts) > n {
+				k.o.Parts[n].RelType, k.o.Parts[n].ID = rel.Type, rel.ID
+			}
+		}
+		out = append(out, r)
 	}
-	for len(queue) > 0 {
-		it := queue[0]
-		queue = queue[1:]
-		data, err := zr.ReadFile(it.name)
-		if err != nil {
-			continue
-		}
-		prs, err := ReadRels(zr, it.name)
-		if err != nil {
-			continue
-		}
-		part := model.OriginalPart{Name: zr.File(it.name).Name, Type: types(it.name), Data: data, RelType: it.relType}
-		part.Name = strings.TrimPrefix(part.Name, "/")
-		for _, pr := range prs {
-			r := model.OriginalRel{ID: pr.ID, Type: pr.Type, Target: pr.Target, External: pr.External}
-			if !pr.External {
-				r.Target = Resolve(it.name, pr.Target)
-				if !strings.EqualFold(r.Target, main) {
-					if !usable(r.Target) {
-						continue
-					}
-					if f := zr.File(r.Target); f != nil {
-						r.Target = strings.TrimPrefix(f.Name, "/")
-					}
-					if !queued[strings.ToLower(r.Target)] {
-						queued[strings.ToLower(r.Target)] = true
-						queue = append(queue, item{name: r.Target})
-					}
-				} else {
-					r.Target = main
+	// The parts those point to, and so on.
+	for i := from; i < len(k.o.Parts); i++ {
+		var follow []model.OriginalRel
+		for _, r := range k.o.Parts[i].Rels {
+			if r.ToPart() {
+				if r.Target = k.part(r.Target); r.Target == "" {
+					continue
 				}
 			}
-			part.Rels = append(part.Rels, r)
+			follow = append(follow, r)
 		}
-		o.Parts = append(o.Parts, part)
+		k.o.Parts[i].Rels = follow
 	}
-	if len(o.Parts) == 0 {
-		return nil
+	return out
+}
+
+// part keeps the part called name, unless it is already, and returns its
+// name in the package, "" for a part left out.
+func (k *Keeper) part(name string) string {
+	if _, ok := k.kept[strings.ToLower(name)]; !ok {
+		k.read(name)
 	}
-	return o
+	return k.kept[strings.ToLower(name)]
+}
+
+// read reads the part called name and its relationships, their targets by
+// name, not followed yet.
+func (k *Keeper) read(name string) {
+	key := strings.ToLower(name)
+	k.kept[key] = ""
+	f, typ := k.zr.File(name), k.types(name)
+	if f == nil || typ == "" || k.skip != nil && k.skip(typ) {
+		return
+	}
+	data, err := k.zr.ReadFile(name)
+	if err != nil {
+		return
+	}
+	rels, err := ReadRels(k.zr, name)
+	if err != nil {
+		return
+	}
+	part := model.OriginalPart{Name: strings.TrimPrefix(f.Name, "/"), Type: typ, Data: data}
+	for _, pr := range rels {
+		r := model.OriginalRel{ID: pr.ID, Type: pr.Type, Target: pr.Target, External: pr.External}
+		if r.ToPart() {
+			r.Target = Resolve(name, pr.Target)
+		}
+		part.Rels = append(part.Rels, r)
+	}
+	k.kept[key] = part.Name
+	k.o.Parts = append(k.o.Parts, part)
 }
 
 // Kept returns the parts of o, kept from a file of format, for the writer
@@ -110,7 +161,7 @@ func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, 
 			for j, r := range p.Rels {
 				rels[j] = Rel{ID: r.ID, Type: r.Type, Target: r.Target, External: r.External}
 				switch {
-				case r.External:
+				case !r.ToPart():
 				case r.Target == o.Main:
 					rels[j].Target = RelTarget(name, main)
 				default:

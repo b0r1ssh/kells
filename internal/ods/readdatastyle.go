@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/b0r1ssh/kells/internal/lcid"
+	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -158,10 +159,17 @@ func hasParts(el *node) bool {
 // section returns the format of one data style, without its conditions.
 func section(el *node) string {
 	if el.name.Local == "date-style" && el.value(nsNumber, "format-source") == "language" {
-		for _, c := range el.kids {
-			if c.is(nsNumber, "month") && c.value(nsNumber, "textual") == "true" {
-				return "[$-F800]dddd, mmmm dd, yyyy" // the long date of the reader's system
-			}
+		// A date of the language of the reader: the long one when the month is
+		// a name, or else the short one, with the time when it has hours.
+		m := el.child(nsNumber, "month")
+		switch {
+		case m == nil:
+		case m.value(nsNumber, "textual") == "true":
+			return "[$-F800]dddd, mmmm dd, yyyy"
+		case el.child(nsNumber, "hours") != nil:
+			return numfmt.ShortDateTime
+		default:
+			return numfmt.ShortDate
 		}
 	}
 	var b strings.Builder

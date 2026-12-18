@@ -89,6 +89,28 @@ func (wb *Workbook) SetDate1904(on bool) error {
 // Date1904 reports whether the workbook counts dates from 1904.
 func (wb *Workbook) Date1904() bool { return wb.model.Date1904 }
 
+// SetDefaultFont sets the font of the cells whose formats set none, and its
+// size, from 1 to 409 points: Calibri of 11 points in a new workbook.
+func (wb *Workbook) SetDefaultFont(name string, size Length) error {
+	if name == "" {
+		return fmt.Errorf("kells: a default font without name")
+	}
+	if size < Pt(1) || size > Pt(409) {
+		return fmt.Errorf("kells: font size %v out of the range of 1 to 409 points", size)
+	}
+	f := wb.model.Font
+	f.Font, f.Size = name, model.Some(int64(size))
+	wb.model.SetFont(f)
+	return nil
+}
+
+// DefaultFont returns the font of the cells whose formats set none, and its
+// size.
+func (wb *Workbook) DefaultFont() (name string, size Length) {
+	f := wb.model.CellText(model.RunFormat{})
+	return f.Font, Length(f.Size.Value)
+}
+
 // SetProperties replaces the properties of the workbook by p, after
 // checking them: a field left empty is cleared. To change one property,
 // read them with Properties, change it, then set them back.

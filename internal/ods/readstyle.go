@@ -83,8 +83,13 @@ type styles struct {
 	ids     map[string]uint32           // the id of each in the workbook
 }
 
+// libreOffice is the font LibreOffice gives cells when a file states none,
+// or no size.
+var libreOffice = props{f: model.CellFormat{Font: "Liberation Sans", Size: model.Some[int64](10 * 12700)}}
+
 func newStyles() *styles {
 	return &styles{
+		def:   libreOffice,
 		fonts: map[string]string{}, cells: map[string]*cellStyle{}, data: map[string]*node{},
 		full: map[string]*props{}, formats: map[string]model.CellFormat{}, ids: map[string]uint32{},
 	}
@@ -118,7 +123,7 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 			return err
 		case se.Name == name(odf.NSStyle, "default-style") && attr(se, odf.NSStyle, "family") == "table-cell":
 			p, err := r.readCellProps(x)
-			r.styles.def = p
+			r.styles.def = p.over(libreOffice)
 			return err
 		case se.Name != name(odf.NSStyle, "style"):
 			return nil

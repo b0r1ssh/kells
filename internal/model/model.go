@@ -382,8 +382,28 @@ type Workbook struct {
 	// cell is Formats[n-1]. FormatID adds them.
 	Formats   []CellFormat
 	formatIDs map[CellFormat]uint32
+	// Font is the text formatting of the cells, which their formats change:
+	// what it leaves unset is that of Calibri of 11 points, black.
+	Font RunFormat
 	// Active is the sheet shown when the workbook opens, from 0.
 	Active int
+	// Names are the names its formulas may refer to.
+	Names []Name
+	// Original holds the parts of the file read that kells does not model.
+	Original *Original
+}
+
+// Name is a name given to cells or to a formula.
+type Name struct {
+	Name string
+	// Sheet is the sheet whose formulas alone may use it, nil for a name of
+	// the whole workbook.
+	Sheet *Sheet
+	// Formula is in the syntax of Excel, without "=", its relative
+	// references seen from A1.
+	Formula string
+	Comment string
+	Hidden  bool
 }
 
 // Meta holds the properties of a file, the ones office suites show in

@@ -298,7 +298,7 @@ func checkPackage(t *testing.T, data []byte) {
 		source := path.Join(path.Dir(strings.TrimSuffix(dir, "/")), strings.TrimSuffix(file, ".rels"))
 		for _, m := range relRE.FindAllStringSubmatch(string(parts[n]), -1) {
 			target, external := m[1], strings.Contains(m[0], `TargetMode="External"`)
-			if external {
+			if external || strings.HasPrefix(target, "#") {
 				continue
 			}
 			name := strings.TrimPrefix(target, "/")

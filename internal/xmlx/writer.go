@@ -63,6 +63,18 @@ func (x *Writer) Attr(name, value string) {
 	x.byte('"')
 }
 
+// RawAttrs writes s, attributes already escaped, each after a space, on the
+// element just started.
+func (x *Writer) RawAttrs(s string) {
+	switch {
+	case x.err != nil || s == "":
+	case !x.open:
+		x.err = errors.New("xmlx: attributes outside a start tag")
+	default:
+		x.str(s)
+	}
+}
+
 // AttrInt adds an integer attribute to the element just started.
 func (x *Writer) AttrInt(name string, v int64) {
 	var b [20]byte

@@ -166,8 +166,7 @@ func spanned(se xml.StartElement, col int) (model.CellRange, bool) {
 // setFormula makes c, a cell that holds the value of the formula of se,
 // hold the formula, in the syntax of Excel, with the value as its result,
 // and returns the range of the results of an array formula, its top 0. It
-// leaves the value of a formula Excel cannot read, and that of an array
-// formula that refers to what kells does not write.
+// leaves the value of a formula Excel cannot read.
 func setFormula(c *model.Cell, se xml.StartElement, col int) (array model.CellRange, isArray bool) {
 	f := attr(se, odf.NSTable, "formula")
 	if f == "" || len(f) > maxFormula {
@@ -180,9 +179,6 @@ func setFormula(c *model.Cell, se xml.StartElement, col int) (array model.CellRa
 	_, across := xmlx.Attr(se, odf.NSTable, "number-matrix-columns-spanned")
 	_, down := xmlx.Attr(se, odf.NSTable, "number-matrix-rows-spanned")
 	isArray = across || down
-	if isArray && c.Type != model.NoValue && formula.Linked(text) {
-		return array, false
-	}
 	v := *c
 	*c = model.Cell{Type: model.FormulaCell, Text: text}
 	c.SetResult(v)
@@ -235,11 +231,20 @@ func (r *reader) readSettings(x *xmlx.Reader) error {
 }
 
 // readPanes reads the settings of the view of sh: its frozen panes, of
-// split mode 2, whose positions count columns and rows.
+// split mode 2, whose positions count columns and rows, and its zoom and
+// grid, kept when they are not the usual ones.
 func readPanes(x *xmlx.Reader, sh *model.Sheet) error {
 	items := map[string]int{}
+	var view strings.Builder
+	usual := true
 	err := x.Children(func(se xml.StartElement) error {
 		switch n := attr(se, nsConfig, "name"); n {
+		case "ZoomType", "ZoomValue", "PageViewZoomValue", "ShowGrid":
+			v, err := x.Text()
+			v = strings.TrimSpace(v)
+			usual = usual && (n != "ZoomValue" || v == "100") && (n != "ShowGrid" || v == "true")
+			view.WriteString(`<config:config-item config:name="` + n + `" config:type="` + xmlx.Escape(attr(se, nsConfig, "type")) + `">` + xmlx.Escape(v) + `</config:config-item>`)
+			return err
 		case "HorizontalSplitMode", "HorizontalSplitPosition", "VerticalSplitMode", "VerticalSplitPosition":
 			v, err := x.Text()
 			items[n], _ = strconv.Atoi(strings.TrimSpace(v)) // 0 for none
@@ -254,5 +259,8 @@ func readPanes(x *xmlx.Reader, sh *model.Sheet) error {
 		return 0
 	}
 	sh.FrozenCols, sh.FrozenRows = frozen("Horizontal", maxColumns), frozen("Vertical", maxRows)
+	if !usual {
+		sh.Original = &model.Original{Format: formatName, Fragments: map[string][]byte{viewKey: []byte(view.String())}}
+	}
 	return err
 }

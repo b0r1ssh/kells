@@ -198,6 +198,13 @@ func parseRef(s string) (ref, bool) {
 	return r, true
 }
 
+// Cell returns the row and the column, from 0, of a reference to a cell,
+// "$B$5", and whether it is one.
+func Cell(s string) (row, col int, ok bool) {
+	r, ok := parseRef(s)
+	return r.row, r.col, ok
+}
+
 // parseColPart parses the column of a reference and returns what follows.
 func parseColPart(s string, r *ref) (string, bool) {
 	if strings.HasPrefix(s, "$") {

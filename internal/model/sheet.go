@@ -26,6 +26,10 @@ type Sheet struct {
 	FrozenRows, FrozenCols int
 	TabColor               Opt[Color]
 	Hidden                 bool
+	// Original holds what the sheet keeps of its file: elements by name, and
+	// one part, the sheet itself, for its relationships to the parts the
+	// workbook keeps.
+	Original *Original
 }
 
 // Row is a row of a sheet that has cells, a height of its own, or is
@@ -272,12 +276,17 @@ func (sh *Sheet) ArrayAt(row, col int) (CellRange, bool) {
 // EachCell calls fn with each cell of sh in r that has a value or a format,
 // and its row.
 func (sh *Sheet) EachCell(r CellRange, fn func(row int, c *Cell)) {
+	sh.EachPlace(r, func(i, j int) { fn(sh.Rows[i].Index, &sh.Rows[i].Cells[j]) })
+}
+
+// EachPlace calls fn with the place of each such cell: sh.Rows[i].Cells[j].
+func (sh *Sheet) EachPlace(r CellRange, fn func(i, j int)) {
 	i := sort.Search(len(sh.Rows), func(i int) bool { return sh.Rows[i].Index >= r.Top })
 	for ; i < len(sh.Rows) && sh.Rows[i].Index <= r.Bottom; i++ {
 		cells := sh.Rows[i].Cells
 		j := sort.Search(len(cells), func(j int) bool { return cells[j].Col >= r.Left })
 		for ; j < len(cells) && cells[j].Col <= r.Right; j++ {
-			fn(sh.Rows[i].Index, &cells[j])
+			fn(i, j)
 		}
 	}
 }

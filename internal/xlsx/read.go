@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/b0r1ssh/kells/internal/errs"
-	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -36,6 +35,14 @@ type reader struct {
 	strings []string
 	xfs     []xfInfo
 	colors  colors
+	// keeper gathers the parts the workbook keeps, nil for none; pivots is
+	// set when it keeps the caches of pivot tables, and styles gathers the
+	// elements of styles.xml kept.
+	keeper  *opc.Keeper
+	pivots  bool
+	styles  *fragments
+	names   []bookName
+	numFmts map[int]string // the custom number formats, by id
 	// shared is how many more bytes of formulas the cells that share one
 	// may take, over the workbook.
 	shared int
@@ -75,9 +82,18 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 		return nil, err
 	}
 	var refs []sheetRef
-	err = opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
+	var book *fragments
+	err = opc.ReadRaw(zr, main, func(x *xmlx.Reader, root xml.StartElement) error {
+		book = newFragments(root)
 		return x.Children(func(se xml.StartElement) error {
+			if se.Name.Space == nsMain && keptOfBook[se.Name.Local] {
+				return book.raw(x, se.Name.Local)
+			}
 			switch se.Name {
+			case name("definedNames"):
+				return r.readNames(x)
+			case name("calcPr"):
+				book.attrs(se, calcPrKey, calcAttrs)
 			case name("workbookPr"):
 				r.wb.Date1904 = on(attr(se, "date1904"))
 			case name("bookViews"):
@@ -104,6 +120,12 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
+	if book.ok {
+		if r.keeper = opc.NewKeeper(zr, formatName, main, rewrittenType); r.keeper != nil {
+			book.settle(r.keeper.Add(main, rels, func(t string) bool { return !rewrittenRel(t) }))
+			r.pivots = book.m["pivotCaches"] != nil
+		}
+	}
 	byID := map[string]string{}
 	parts := map[string]string{} // the target of each kind of part, the first
 	for _, rel := range rels {
@@ -120,7 +142,7 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	// The theme first, whose colors the styles take.
 	for _, p := range []struct {
 		rel  string
-		read func(x *xmlx.Reader) error
+		read func(x *xmlx.Reader, root xml.StartElement) error
 	}{
 		{relTheme, nil}, {relStyles, r.readStyles}, {relSharedStrings, r.readSharedStrings},
 	} {
@@ -131,13 +153,14 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 			// A theme damaged leaves the colors of Office, as Excel does.
 			_ = r.colors.readTheme(r, target)
 		default:
-			if err := opc.ReadXML(zr, target, p.read); err != nil {
+			if err := opc.ReadRaw(zr, target, p.read); err != nil {
 				return nil, err
 			}
 		}
 	}
 	active := r.wb.Active
 	r.wb.Active = 0
+	sheets := make([]*model.Sheet, len(refs)) // nil for one not read
 	for i, ref := range refs {
 		target, ok := byID[ref.rel]
 		if !ok || zr.File(target) == nil {
@@ -151,6 +174,25 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 			r.wb.Active = len(r.wb.Sheets)
 		}
 		r.wb.Sheets = append(r.wb.Sheets, sh)
+		sheets[i] = sh
+	}
+	for _, n := range r.names {
+		if n.local {
+			if n.sheet < 0 || n.sheet >= len(sheets) || sheets[n.sheet] == nil {
+				continue
+			}
+			n.Sheet = sheets[n.sheet]
+		}
+		r.wb.Names = append(r.wb.Names, n.Name)
+	}
+	if r.keeper != nil {
+		r.wb.Original = r.keeper.Original()
+		r.wb.Original.Fragments, r.wb.Original.NumFmts = book.m, r.numFmts
+		if r.styles != nil {
+			for key, data := range r.styles.m {
+				book.m[stylesPrefix+key] = data
+			}
+		}
 	}
 	return r.wb, nil
 }
@@ -160,7 +202,7 @@ func on(v string) bool { return v == "1" || v == "true" || v == "on" }
 
 // readSharedStrings reads sharedStrings.xml: the text of each item, that
 // of its runs of rich text, their phonetic reading left out.
-func (r *reader) readSharedStrings(x *xmlx.Reader) error {
+func (r *reader) readSharedStrings(x *xmlx.Reader, _ xml.StartElement) error {
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != name("si") {
 			return nil
@@ -210,15 +252,23 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		}
 	}
 	sr := &sheetReader{reader: r, sh: sh}
-	err = opc.ReadXML(r.zr, part, func(x *xmlx.Reader) error {
+	err = opc.ReadRaw(r.zr, part, func(x *xmlx.Reader, root xml.StartElement) error {
+		sr.kept = newFragments(root)
 		return x.Children(func(se xml.StartElement) error {
-			switch se.Name {
-			case name("sheetPr"):
-				return sr.readTabColor(x)
-			case name("sheetViews"):
-				return sr.readPanes(x)
-			case name("sheetFormatPr"):
+			if se.Name == name("sheetFormatPr") {
 				sr.readDefaults(se)
+			}
+			if se.Name.Space == nsMain && keptOfSheet[se.Name.Local] {
+				return sr.kept.raw(x, se.Name.Local)
+			}
+			switch se.Name {
+			case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
+				return sr.kept.alternate(x)
+			case name("sheetPr"):
+				sr.kept.attrs(se, sheetPrAttrs, nil)
+				return sr.readProperties(x)
+			case name("sheetViews"):
+				return sr.readView(x)
 			case name("cols"):
 				return sr.readColumns(x)
 			case name("mergeCells"):
@@ -251,6 +301,9 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		})
 	})
 	sr.settle()
+	if err == nil {
+		r.keepSheet(sh, part, rels, sr.kept)
+	}
 	return err
 }
 
@@ -306,11 +359,10 @@ func (r *sheetReader) readCell(x *xmlx.Reader, se xml.StartElement, row, col int
 }
 
 // setFormula makes c, a cell of row that holds the value of the formula f,
-// hold f, with the value as its result. An array formula that refers to
-// what kells does not write leaves its cells their values.
+// hold f, with the value as its result.
 func (r *sheetReader) setFormula(c *model.Cell, f cellFormula, row int) {
 	text := r.formula(f, row, c.Col)
-	if text == "" || f.typ == "array" && c.Type != model.NoValue && formula.Linked(text) {
+	if text == "" {
 		return
 	}
 	if f.typ == "array" {
