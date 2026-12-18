@@ -19,26 +19,40 @@ const (
 func Write(w io.Writer, p *model.Presentation) error {
 	graphics := newGraphicStyles(p)
 	pics := picturesOf(p)
+	pages := pageStylesOf(p, pics)
 	return odf.Write(w, odf.MediaPresentation, append([]odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics) })},
-		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics) })},
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics, pages) })},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics, pages) })},
 		odf.MetaPart(&p.Meta),
 	}, pics.parts()...))
 }
 
-// writeStyles writes styles.xml: the master page of every slide, whose
-// page layout gives the size of the slides. LibreOffice takes that size
-// only from a styles.xml that has office:styles, be it empty.
-func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles) {
+// writeStyles writes styles.xml: the markers of the lines and the pictures
+// of the backgrounds, then the master page of every slide, whose page
+// layout gives the size of the slides, with its notes page. LibreOffice
+// takes that size only from a styles.xml that has office:styles, be it
+// empty.
+func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles, pages *pageStyles) {
+	notes := hasNotes(p)
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
 	x.Attr("xmlns:fo", nsFO)
 	x.Attr("xmlns:draw", odf.NSDraw)
 	x.Attr("xmlns:svg", nsSVG)
+	if len(pages.fills) > 0 {
+		x.Attr("xmlns:xlink", odf.NSXLink)
+	}
+	if notes {
+		x.Attr("xmlns:presentation", odf.NSPresentation)
+	}
 	x.Attr("office:version", odf.Version)
 	x.Start("office:styles")
 	graphics.writeMarkers(x)
+	pages.writeFills(x)
+	if notes {
+		writeNotesStyle(x)
+	}
 	x.End()
 	x.Start("office:automatic-styles")
 	x.Start("style:page-layout")
@@ -57,11 +71,17 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles)
 	}
 	x.End()
 	x.End()
+	if notes {
+		writeNotesPage(x)
+	}
 	x.End()
 	x.Start("office:master-styles")
 	x.Start("style:master-page")
 	x.Attr("style:name", "Default")
 	x.Attr("style:page-layout-name", "PM1")
+	if notes {
+		writeNotesMaster(x, p)
+	}
 	x.End()
 	x.End()
 	x.End()
@@ -70,9 +90,12 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles)
 // writeContent writes content.xml: the fonts and the automatic styles of
 // the text, the graphic styles of the shapes, one per distinct look, and
 // the slides.
-func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles, pics *pictures) {
+func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles, pics *pictures, pages *pageStyles) {
 	styles := odf.NewStyles("")
 	for _, s := range p.Slides {
+		for _, para := range s.Notes {
+			styles.Add(para)
+		}
 		for _, sh := range s.Shapes {
 			for _, para := range sh.Paragraphs {
 				styles.Add(shapeParagraph(sh, para))
@@ -107,6 +130,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 	x.Start("office:automatic-styles")
 	graphics.write(x)
 	tables.write(x)
+	pages.write(x)
 	styles.WriteStyles(x)
 	x.End()
 	x.Start("office:body")
@@ -114,6 +138,9 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 	for i, s := range p.Slides {
 		x.Start("draw:page")
 		x.Attr("draw:name", "page"+strconv.Itoa(i+1))
+		if l, ok := pages.looks[s]; ok {
+			x.Attr("draw:style-name", pages.names[l])
+		}
 		x.Attr("draw:master-page-name", "Default")
 		for _, sh := range s.Shapes {
 			if sh.Kind == model.TableShape {
@@ -123,6 +150,9 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 				continue
 			}
 			writeShape(x, sh, styles, graphics, pics)
+		}
+		if len(s.Notes) > 0 {
+			writeNotes(x, p, s, i+1, styles)
 		}
 		x.End()
 	}
