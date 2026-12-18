@@ -382,6 +382,9 @@ type Workbook struct {
 	// cell is Formats[n-1]. FormatID adds them.
 	Formats   []CellFormat
 	formatIDs map[CellFormat]uint32
+	// Font is the text formatting of the cells, which their formats change:
+	// what it leaves unset is that of Calibri of 11 points, black.
+	Font RunFormat
 	// Active is the sheet shown when the workbook opens, from 0.
 	Active int
 }

@@ -356,6 +356,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	var def model.RunFormat
 	if len(fonts) > 0 {
 		def = fonts[0]
+		r.wb.SetFont(def)
 	}
 	r.xfs = make([]xfInfo, len(xfs))
 	for i, f := range xfs {
@@ -386,8 +387,23 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	return err
 }
 
-// differ returns what f sets that def does not set alike.
+// differ returns what f sets that def does not set alike, what def alone
+// sets turned off.
 func differ(f, def model.RunFormat) model.RunFormat {
+	off := func(o *model.Opt[bool], def model.Opt[bool]) {
+		if !o.Set && def.Value {
+			*o = model.Some(false)
+		}
+	}
+	off(&f.Bold, def.Bold)
+	off(&f.Italic, def.Italic)
+	off(&f.Strike, def.Strike)
+	if !f.Underline.Set && def.Underline.Value != model.UnderlineNone {
+		f.Underline = model.Some(model.UnderlineNone)
+	}
+	if !f.Color.Set && def.Color.Value != 0 {
+		f.Color = model.Some[model.Color](0)
+	}
 	if f.Font == def.Font {
 		f.Font = ""
 	}

@@ -247,7 +247,7 @@ func TestCellStylesWritten(t *testing.T) {
 			},
 		},
 		Ods: {
-			"styles.xml": {`<style:default-style style:family="table-cell"><style:text-properties style:font-name="Calibri" fo:font-size="11pt"`},
+			"styles.xml": {`<style:default-style style:family="table-cell"><style:text-properties style:font-name="Calibri" style:font-name-asian="Calibri" style:font-name-complex="Calibri" fo:font-size="11pt" style:font-size-asian="11pt" style:font-size-complex="11pt"`},
 			"content.xml": {
 				`<office:font-face-decls><style:font-face style:name="Arial" svg:font-family="Arial"/></office:font-face-decls>`,
 				`<style:style style:name="ce1" style:family="table-cell"><style:table-cell-properties fo:background-color="#4472C4" fo:border-top="0.74pt solid #000000" fo:border-bottom="2.01pt double #C00000" style:border-line-width-bottom="0.03cm 0.03cm 0.03cm" fo:wrap-option="wrap" style:vertical-align="middle" style:text-align-source="fix"/><style:paragraph-properties fo:text-align="center"/><style:text-properties style:font-name="Arial" fo:font-size="12pt"`,

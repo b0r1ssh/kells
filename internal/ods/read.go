@@ -69,6 +69,8 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	if err := r.readXML("content.xml", r.readContent); err != nil {
 		return nil, err
 	}
+	base := r.styles.resolve("Default", 0)
+	r.wb.SetFont(base.f.Run())
 	if zr.File("settings.xml") != nil {
 		// Settings damaged keep the first sheet active, as office suites do.
 		_ = r.readXML("settings.xml", r.readSettings)

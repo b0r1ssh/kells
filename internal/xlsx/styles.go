@@ -142,7 +142,7 @@ func (t *styleTable) write(x *xmlx.Writer) {
 	x.Start("fonts")
 	x.AttrInt("count", int64(len(t.fontList)))
 	for _, f := range t.fontList {
-		writeFont(x, f)
+		writeFont(x, t.book.CellText(f))
 	}
 	x.End()
 	x.Start("fills")
@@ -181,8 +181,7 @@ func (t *styleTable) write(x *xmlx.Writer) {
 	x.End()
 }
 
-// writeFont writes a font of the table: what f sets over the default font,
-// Calibri of 11 points.
+// writeFont writes a font of the table, f, whole.
 func writeFont(x *xmlx.Writer, f model.RunFormat) {
 	x.Start("font")
 	for _, o := range []struct {
@@ -207,24 +206,16 @@ func writeFont(x *xmlx.Writer, f model.RunFormat) {
 		}
 		x.End()
 	}
-	size := int64(11 * 12700)
-	if f.Size.Set {
-		size = f.Size.Value
-	}
 	x.Start("sz")
-	x.Attr("val", strconv.FormatFloat(float64(size)/12700, 'f', -1, 64))
+	x.Attr("val", strconv.FormatFloat(float64(f.Size.Value)/12700, 'f', -1, 64))
 	x.End()
 	if f.Color.Set {
 		x.Start("color")
 		x.Attr("rgb", argb(f.Color.Value))
 		x.End()
 	}
-	name := f.Font
-	if name == "" {
-		name = "Calibri"
-	}
 	x.Start("name")
-	x.Attr("val", name)
+	x.Attr("val", f.Font)
 	x.End()
 	x.Raw(`<family val="2"/>`)
 	x.End()

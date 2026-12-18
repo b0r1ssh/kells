@@ -123,3 +123,69 @@ func (wb *Workbook) Shown(c *Cell) CellFormat {
 	}
 	return f
 }
+
+// The font of the cells of a workbook that sets none, that of Excel.
+const (
+	DefaultCellFont = "Calibri"
+	DefaultCellSize = 11 * 12700 // EMU
+)
+
+// SetFont makes f the text formatting of the cells of wb, leaving unset
+// what is that of a workbook that sets none.
+func (wb *Workbook) SetFont(f RunFormat) {
+	if f.Font == DefaultCellFont {
+		f.Font = ""
+	}
+	if f.Size.Value == DefaultCellSize {
+		f.Size = Opt[int64]{}
+	}
+	off := func(o *Opt[bool]) {
+		if !o.Value {
+			*o = Opt[bool]{}
+		}
+	}
+	off(&f.Bold)
+	off(&f.Italic)
+	off(&f.Strike)
+	if f.Underline.Value == UnderlineNone {
+		f.Underline = Opt[Underline]{}
+	}
+	if f.Color.Value == 0 {
+		f.Color = Opt[Color]{}
+	}
+	wb.Font = RunFormat{Font: f.Font, Size: f.Size, Bold: f.Bold, Italic: f.Italic, Strike: f.Strike, Underline: f.Underline, Color: f.Color}
+}
+
+// CellText returns the text formatting f of a cell over that of the cells
+// of wb: whole, its font and its size always set.
+func (wb *Workbook) CellText(f RunFormat) RunFormat {
+	d := wb.Font
+	if f.Font == "" {
+		f.Font = d.Font
+	}
+	if f.Font == "" {
+		f.Font = DefaultCellFont
+	}
+	if !f.Size.Set {
+		f.Size = d.Size
+	}
+	if !f.Size.Set {
+		f.Size = Some[int64](DefaultCellSize)
+	}
+	if !f.Bold.Set {
+		f.Bold = d.Bold
+	}
+	if !f.Italic.Set {
+		f.Italic = d.Italic
+	}
+	if !f.Strike.Set {
+		f.Strike = d.Strike
+	}
+	if !f.Underline.Set {
+		f.Underline = d.Underline
+	}
+	if !f.Color.Set {
+		f.Color = d.Color
+	}
+	return f
+}

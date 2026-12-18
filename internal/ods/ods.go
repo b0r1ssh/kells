@@ -26,7 +26,7 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	}
 	parts := []odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, sheets) })},
-		{Name: "styles.xml", Write: odf.XML(writeStyles)},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, wb) })},
 		odf.MetaPart(&wb.Meta),
 	}
 	if active := activeSheet(wb, sheets); needsSettings(sheets, active) {
@@ -189,20 +189,26 @@ func repeat(x *xmlx.Writer, attr string, n int) {
 	}
 }
 
-// writeStyles writes styles.xml: the default format of the cells,
-// Calibri of 11 points as in the xlsx files kells writes, which
+// writeStyles writes styles.xml: the default format of the cells, that of
+// wb, or Calibri of 11 points as in the xlsx files kells writes, which
 // LibreOffice shows with Carlito, of the same size.
-func writeStyles(x *xmlx.Writer) {
+func writeStyles(x *xmlx.Writer, wb *model.Workbook) {
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("office:version", odf.Version)
-	x.Raw(`<office:font-face-decls><style:font-face style:name="Calibri" svg:font-family="Calibri"/></office:font-face-decls>`)
+	f := wb.CellText(model.RunFormat{})
+	f.EastAsianFont, f.ComplexFont = f.Font, f.Font
+	var fonts odf.Fonts
+	fonts.Add(f)
+	fonts.Write(x)
 	x.Start("office:styles")
-	x.Raw(`<style:default-style style:family="table-cell"><style:text-properties style:font-name="Calibri" fo:font-size="11pt"` +
-		` style:font-name-asian="Calibri" style:font-size-asian="11pt" style:font-name-complex="Calibri" style:font-size-complex="11pt"/></style:default-style>`)
+	x.Start("style:default-style")
+	x.Attr("style:family", "table-cell")
+	odf.WriteTextProperties(x, f)
+	x.End()
 	x.End()
 	x.End()
 }
