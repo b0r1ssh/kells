@@ -243,11 +243,16 @@ func TestOpen(t *testing.T) {
 	}
 
 	pres, _ := NewPresentation(Pptx)
-	check(t, pres.Save(filepath.Join(dir, "slides.pptx")))
+	pres.AddSlide()
+	var pb bytes.Buffer
+	check(t, pres.Write(&pb))
+	check(t, os.WriteFile(filepath.Join(dir, "slides.odp"), pb.Bytes(), 0o600)) // a pptx named odp
+	book, _ := NewWorkbook(Xlsx)
+	check(t, book.Save(filepath.Join(dir, "book.xlsx")))
 	check(t, os.WriteFile(filepath.Join(dir, "text.txt"), []byte("not an office file"), 0o600))
 	for name, err := range map[string]error{
-		"presentation as a document": func() error { _, err := OpenDocument(filepath.Join(dir, "slides.pptx")); return err }(),
-		"presentation opened":        func() error { _, err := Open(filepath.Join(dir, "slides.pptx")); return err }(),
+		"presentation as a document": func() error { _, err := OpenDocument(filepath.Join(dir, "slides.odp")); return err }(),
+		"document as a presentation": func() error { _, err := OpenPresentation(path); return err }(),
 		"text file":                  func() error { _, err := Open(filepath.Join(dir, "text.txt")); return err }(),
 		"missing file":               func() error { _, err := OpenDocument(filepath.Join(dir, "none.docx")); return err }(),
 		"cut short":                  func() error { _, err := ReadDocument(bytes.NewReader(b.Bytes()[:100]), 100); return err }(),
@@ -256,8 +261,13 @@ func TestOpen(t *testing.T) {
 			t.Errorf("%s: no error", name)
 		}
 	}
-	if _, err := Open(filepath.Join(dir, "slides.pptx")); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("Open of a presentation: %v, want ErrUnsupported until presentations are read", err)
+	f, err = Open(filepath.Join(dir, "slides.odp"))
+	check(t, err)
+	if p, ok := f.(*Presentation); !ok || p.Format() != Pptx || len(p.Slides()) != 1 {
+		t.Errorf("Open of a presentation: %T %v", f, f.Format())
+	}
+	if _, err := Open(filepath.Join(dir, "book.xlsx")); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Open of a workbook: %v, want ErrUnsupported until workbooks are read", err)
 	}
 }
 

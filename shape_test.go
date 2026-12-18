@@ -161,12 +161,15 @@ func TestShapesWritten(t *testing.T) {
 		}},
 		Odp: {
 			"content.xml": {
-				`<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#2F528F" svg:stroke-width="0.0353cm" draw:fill="solid" draw:fill-color="#4472C4" draw:auto-grow-height="false" draw:textarea-vertical-align="middle"/><style:text-properties fo:color="#FFFFFF"/></style:style>`,
-				`<style:graphic-properties draw:stroke="none" draw:fill="none" draw:auto-grow-height="false" draw:textarea-vertical-align="middle"/>`,
+				`<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#2F528F" svg:stroke-width="0.0353cm" draw:fill="solid" draw:fill-color="#4472C4" draw:auto-grow-height="false" draw:textarea-vertical-align="middle" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"/></style:style>`,
+				`<style:graphic-properties draw:stroke="none" draw:fill="none" draw:auto-grow-height="false" draw:textarea-vertical-align="middle" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"/>`,
 				`<style:graphic-properties draw:stroke="solid" svg:stroke-color="#4472C4" svg:stroke-width="0.0265cm" draw:marker-start="Circle" draw:marker-start-width="0.2117cm" draw:marker-end="Arrow" draw:marker-end-width="0.2117cm"/>`,
 				`<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>`,
-				`<draw:rect draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><text:p text:style-name="P1">Rectangle</text:p></draw:rect>`,
-				`<draw:ellipse draw:style-name="gr2" svg:x="10cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><text:p text:style-name="P2">Left</text:p></draw:ellipse>`,
+				`<style:style style:name="T1" style:family="text"><style:text-properties fo:color="#FFFFFF"/></style:style>`,
+				`<draw:custom-shape draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><text:p text:style-name="P1"><text:span text:style-name="T1">Rectangle</text:span></text:p>` +
+					`<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 Z N"/></draw:custom-shape>`,
+				`<draw:custom-shape draw:style-name="gr2" svg:x="10cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><text:p text:style-name="P2"><text:span text:style-name="T1">Left</text:span></text:p>` +
+					`<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="ellipse" draw:text-areas="3163 3163 18437 18437" draw:enhanced-path="U 10800 10800 10800 10800 0 360 Z N"/></draw:custom-shape>`,
 				`<draw:line draw:style-name="gr4" svg:x1="14cm" svg:y1="9cm" svg:x2="2cm" svg:y2="7cm"/>`,
 				`<draw:frame draw:style-name="gr5" svg:x="1cm" svg:y="12cm" svg:width="10cm" svg:height="2cm"><draw:text-box><text:p>Box</text:p></draw:text-box></draw:frame>`,
 			},

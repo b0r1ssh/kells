@@ -1,11 +1,13 @@
 package xmlx
 
 import (
+	"bufio"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/b0r1ssh/kells/internal/errs"
 )
@@ -22,7 +24,47 @@ type Reader struct {
 }
 
 // NewReader returns a Reader of the document in r.
-func NewReader(r io.Reader) *Reader { return &Reader{d: xml.NewDecoder(r)} }
+func NewReader(r io.Reader) *Reader {
+	d := xml.NewDecoder(r)
+	d.CharsetReader = charsetReader
+	return &Reader{d: d}
+}
+
+// charsetReader returns a reader of input, in the encoding label names,
+// as UTF-8: ASCII as it is, ISO-8859-1 byte by byte, which some producers
+// declare.
+func charsetReader(label string, input io.Reader) (io.Reader, error) {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "us-ascii", "ascii", "utf8":
+		return input, nil
+	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
+		return &latin1{r: bufio.NewReader(input)}, nil
+	}
+	return nil, fmt.Errorf("%w: XML in the encoding %q", errs.ErrUnsupported, label)
+}
+
+// latin1 reads ISO-8859-1 text as UTF-8.
+type latin1 struct {
+	r       *bufio.Reader
+	pending []byte // the end of a character p had no room for
+}
+
+func (l *latin1) Read(p []byte) (int, error) {
+	n := copy(p, l.pending)
+	l.pending = l.pending[n:]
+	for n < len(p) {
+		c, err := l.r.ReadByte()
+		if err != nil {
+			return n, err
+		}
+		var b [2]byte
+		k := utf8.EncodeRune(b[:], rune(c))
+		m := copy(p[n:], b[:k])
+		n += m
+		l.pending = append(l.pending, b[m:k]...)
+	}
+	return n, nil
+}
 
 // Depth returns the number of elements open: 1 inside the root element.
 func (r *Reader) Depth() int { return r.depth }

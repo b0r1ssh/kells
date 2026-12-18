@@ -273,3 +273,28 @@ func TestMixed(t *testing.T) {
 		t.Error("a document cut short read without error")
 	}
 }
+
+func TestCharsets(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		doc  string
+		want string
+	}{
+		{"<?xml version=\"1.0\" encoding=\"us-ascii\"?><a>plain</a>", "plain"},
+		{"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>caf\xe9 \xe0 \xff</a>", "café à ÿ"},
+	} {
+		x := NewReader(strings.NewReader(c.doc))
+		if _, err := x.Root(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := x.Text()
+		if err != nil || got != c.want {
+			t.Errorf("%q: %q, %v", c.doc, got, err)
+		}
+	}
+	x := NewReader(strings.NewReader(`<?xml version="1.0" encoding="EBCDIC"?><a/>`))
+	if _, err := x.Root(); !errors.Is(err, errs.ErrUnsupported) {
+		t.Errorf("EBCDIC: %v", err)
+	}
+}
