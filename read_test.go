@@ -440,3 +440,37 @@ func TestReadPage(t *testing.T) {
 		}
 	}
 }
+
+const testTheme = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements><a:clrScheme name="C"/>` +
+	`<a:fontScheme name="F"><a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>` +
+	`<a:minorFont><a:latin typeface="Aptos"/><a:ea typeface=""/><a:cs typeface="Arial"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`
+
+// TestReadThemeFonts checks that the fonts runs and styles take from the
+// theme, as Word names them, read as those of the theme.
+func TestReadThemeFonts(t *testing.T) {
+	t.Parallel()
+
+	doc, _ := NewDocument(Docx)
+	doc.AddParagraph("text")
+	var b bytes.Buffer
+	check(t, doc.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	edit(t, parts, "word/_rels/document.xml.rels", "</Relationships>",
+		`<Relationship Id="rT" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/></Relationships>`)
+	edit(t, parts, "[Content_Types].xml", "</Types>",
+		`<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>`)
+	edit(t, parts, "word/styles.xml", `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>`,
+		`<w:rFonts w:ascii="Calibri" w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/>`)
+	edit(t, parts, "word/document.xml", "<w:t", `<w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="minorEastAsia" w:cs="Gautami"/></w:rPr><w:t`)
+	src := rebuild(t, parts, names, "word/theme/theme1.xml", testTheme)
+	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	run := read.model.Body[0].(*model.Paragraph).Runs[0].Format
+	if run.Font != "Aptos Display" || run.EastAsianFont != "" || run.ComplexFont != "Gautami" {
+		t.Errorf("run fonts %q, %q, %q", run.Font, run.EastAsianFont, run.ComplexFont)
+	}
+	if def := read.model.DefaultRun; def.Font != "Aptos" || def.ComplexFont != "Arial" || def.EastAsianFont != "" {
+		t.Errorf("default fonts %q, %q, %q", def.Font, def.EastAsianFont, def.ComplexFont)
+	}
+}

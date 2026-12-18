@@ -37,6 +37,9 @@ type reader struct {
 	titlePage, evenPages bool
 	field                field // the complex field of the paragraph read
 	watermarked          bool  // the paragraph read holds the watermark
+	// theme gives the fonts of the theme by the value of the w:*Theme
+	// attributes of w:rFonts.
+	theme map[string]string
 }
 
 // Read reads the document of zr, a docx file: its properties, its styles,
@@ -63,6 +66,15 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return nil, err
 	}
 	r.setRels(main, rels)
+	// The theme first, whose fonts the styles name.
+	for _, rel := range rels {
+		if name := opc.Resolve(main, rel.Target); rel.Type == relTheme && !rel.External && zr.File(name) != nil {
+			if err := r.readTheme(name); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	for _, rel := range rels {
 		if rel.External {
 			continue
@@ -606,12 +618,12 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 		case w("rStyle"):
 			style = attr(se, "val")
 		case w("rFonts"):
-			if v := attr(se, "ascii"); v != "" {
+			if v := r.themed(se, "asciiTheme", "ascii"); v != "" {
 				f.Font = v
-			} else if v := attr(se, "hAnsi"); v != "" {
-				f.Font = v
+			} else {
+				f.Font = r.themed(se, "hAnsiTheme", "hAnsi")
 			}
-			f.EastAsianFont, f.ComplexFont = attr(se, "eastAsia"), attr(se, "cs")
+			f.EastAsianFont, f.ComplexFont = r.themed(se, "eastAsiaTheme", "eastAsia"), r.themed(se, "cstheme", "cs")
 		case w("b"):
 			f.Bold = model.Some(on(se))
 		case w("i"):
