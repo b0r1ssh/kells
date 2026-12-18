@@ -130,8 +130,8 @@ func ReadParagraphProperties(se xml.StartElement, f *model.ParagraphFormat) {
 	}
 }
 
-// parseColor returns the color of #RRGGBB, and whether it is one.
-func parseColor(s string) (model.Color, bool) {
+// ParseColor returns the color of #RRGGBB, and whether it is one.
+func ParseColor(s string) (model.Color, bool) {
 	if len(s) != 7 || s[0] != '#' {
 		return 0, false
 	}
@@ -221,10 +221,10 @@ func ReadTextProperties(se xml.StartElement, fonts map[string]string, f *model.R
 		}
 		f.Underline = model.Some(u)
 	}
-	if c, ok := parseColor(attr(se, NSFO, "color")); ok {
+	if c, ok := ParseColor(attr(se, NSFO, "color")); ok {
 		f.Color = model.Some(c)
 	}
-	if c, ok := parseColor(attr(se, NSFO, "background-color")); ok {
+	if c, ok := ParseColor(attr(se, NSFO, "background-color")); ok {
 		f.Highlight = model.Some(c)
 	}
 	if p := attr(se, NSStyle, "text-position"); p != "" {
@@ -354,7 +354,7 @@ func ParseBorder(s string) (model.Border, bool) {
 	for _, f := range fields {
 		switch {
 		case strings.HasPrefix(f, "#"):
-			if c, ok := parseColor(f); ok {
+			if c, ok := ParseColor(f); ok {
 				b.Color = c
 			}
 		default:
