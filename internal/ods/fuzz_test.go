@@ -11,8 +11,8 @@ import (
 )
 
 // seedWorkbook returns a workbook of what the reader reads: text, numbers,
-// booleans, dates and links, of formats, over sheets, one hidden, the last
-// active.
+// booleans, dates, links, formulas and array formulas, of formats, over
+// sheets, one hidden, the last active, with sizes, merged cells and panes.
 func seedWorkbook() *model.Workbook {
 	wb := &model.Workbook{Active: 2}
 	thin := model.Border{Style: model.BorderThin, Color: 0xFF0000}
@@ -28,6 +28,15 @@ func seedWorkbook() *model.Workbook {
 	data.SetCell(1, model.Cell{Col: 0, Type: model.BoolCell, Bool: true})
 	data.SetCell(1, model.Cell{Col: 1, Type: model.DateCell, Time: time.Date(2026, 12, 18, 13, 45, 0, 0, time.UTC), Format: date})
 	data.SetCell(99, model.Cell{Col: 26, Type: model.TextCell, Text: "far"})
+	data.SetCell(2, model.Cell{Col: 0, Type: model.FormulaCell, Text: `IF(SUM(A1:$B$2)>1,"a",Hidden!C3)`, Format: date})
+	data.SetCell(3, model.Cell{Col: 0, Type: model.FormulaCell, Text: "A1:B1*{1,2}"})
+	data.Arrays = []model.CellRange{{Top: 3, Left: 0, Bottom: 3, Right: 1}}
+	data.Merges = []model.CellRange{{Top: 5, Left: 1, Bottom: 7, Right: 2}, {Top: 6, Left: 4, Bottom: 6, Right: 5}}
+	data.Columns = []model.Column{{Index: 0, Width: 1440000}, {Index: 3, Hidden: true}}
+	data.TouchRow(1).Height = 381000
+	data.TouchRow(8).Hidden = true
+	data.FrozenRows, data.FrozenCols = 1, 2
+	data.TabColor = model.Some[model.Color](0xC00000)
 	hidden := &model.Sheet{Name: "Hidden", Hidden: true}
 	hidden.SetCell(2, model.Cell{Col: 2, Type: model.NumberCell, Number: 7})
 	wb.Sheets = []*model.Sheet{data, hidden, {Name: "Last"}}
