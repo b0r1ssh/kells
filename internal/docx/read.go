@@ -1,0 +1,703 @@
+package docx
+
+import (
+	"encoding/xml"
+	"errors"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+	"github.com/b0r1ssh/kells/internal/zipx"
+)
+
+// reader reads the parts of a docx file into a document.
+type reader struct {
+	zr *zipx.Reader
+	d  *model.Document
+	// styles gives the name of each style by its w:styleId, and normal the
+	// ID of the default paragraph style.
+	styles map[string]string
+	normal string
+	// lists gives the list each w:num numbers, and restarts the level and
+	// number its w:lvlOverride restarts at; started tells the w:num whose
+	// first item was read.
+	lists    map[int]*model.List
+	restarts map[int][2]int
+	started  map[int]bool
+	links    map[string]string // the targets of the hyperlinks, by relationship
+}
+
+// Read reads the document of zr, a docx file: its properties, its styles,
+// its lists, and the paragraphs of its body.
+func Read(zr *zipx.Reader) (*model.Document, error) {
+	main, _, err := opc.MainPart(zr)
+	if err != nil {
+		return nil, err
+	}
+	rels, err := opc.ReadRels(zr, main)
+	if err != nil {
+		return nil, err
+	}
+	r := &reader{
+		zr: zr, d: &model.Document{},
+		styles: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
+		started: map[int]bool{}, links: map[string]string{},
+	}
+	// Properties damaged do not keep the document from being read, as
+	// office suites open it.
+	if m, err := opc.ReadProperties(zr); err == nil {
+		r.d.Meta = m
+	} else if !errors.Is(err, errs.ErrCorrupt) {
+		return nil, err
+	}
+	for _, rel := range rels {
+		if rel.External {
+			if rel.Type == relHyperlink {
+				r.links[rel.ID] = rel.Target
+			}
+			continue
+		}
+		name := opc.Resolve(main, rel.Target)
+		if zr.File(name) == nil {
+			continue
+		}
+		switch rel.Type {
+		case relStyles:
+			err = opc.ReadXML(zr, name, r.readStyles)
+		case relNumbering:
+			err = r.readNumbering(name)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
+		return x.Children(func(se xml.StartElement) error {
+			if se.Name == w("body") {
+				return r.readBlocks(x, &r.d.Body)
+			}
+			return nil
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return r.d, nil
+}
+
+// w returns the name of the element local of WordprocessingML.
+func w(local string) xml.Name { return xml.Name{Space: nsW, Local: local} }
+
+// attr returns the value of the attribute w:local of se.
+func attr(se xml.StartElement, local string) string {
+	v, _ := xmlx.Attr(se, nsW, local)
+	return v
+}
+
+// number returns the attribute w:local of se as an integer, and whether it
+// is one.
+func number(se xml.StartElement, local string) (int64, bool) {
+	v, err := strconv.ParseInt(strings.TrimSpace(attr(se, local)), 10, 64)
+	return v, err == nil
+}
+
+// on returns the value of the on-off property se: on unless its w:val
+// says otherwise.
+func on(se xml.StartElement) bool {
+	switch attr(se, "val") {
+	case "0", "false", "off", "none":
+		return false
+	}
+	return true
+}
+
+// parseHex returns the color of a hexadecimal RRGGBB, and whether it is
+// one: "auto" is none.
+func parseHex(s string) (model.Color, bool) {
+	if len(s) != 6 {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s, 16, 32)
+	return model.Color(v), err == nil
+}
+
+// The units of WordprocessingML lengths, in EMU.
+const (
+	emuPerTwip      = 635
+	emuPerHalfPoint = 6350
+)
+
+// readStyles reads styles.xml: the defaults of the document, then its
+// paragraph and character styles, but the default character style, which
+// sets nothing; styles name each other by their IDs, turned into names
+// once all are read.
+func (r *reader) readStyles(x *xmlx.Reader) error {
+	type raw struct {
+		style         *model.Style
+		basedOn, next string
+		defaultStyle  bool
+		character     bool
+	}
+	var all []raw
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case w("docDefaults"):
+			return x.Children(func(se xml.StartElement) error {
+				return x.Children(func(se xml.StartElement) error {
+					switch se.Name {
+					case w("rPr"):
+						f, _, err := r.readRunFormat(x)
+						r.d.DefaultRun = f
+						return err
+					case w("pPr"):
+						p, err := r.readParagraphFormat(x)
+						r.d.DefaultParagraph = p.format
+						return err
+					}
+					return nil
+				})
+			})
+		case w("style"):
+			typ := attr(se, "type")
+			if typ != "paragraph" && typ != "character" {
+				return nil
+			}
+			s := raw{style: &model.Style{Kind: model.ParagraphStyle}}
+			switch attr(se, "default") {
+			case "1", "true", "on":
+				s.defaultStyle = true
+			}
+			if typ == "character" {
+				s.style.Kind, s.character = model.CharacterStyle, true
+			}
+			id := attr(se, "styleId")
+			err := x.Children(func(se xml.StartElement) error {
+				switch se.Name {
+				case w("name"):
+					s.style.Name = attr(se, "val")
+				case w("basedOn"):
+					s.basedOn = attr(se, "val")
+				case w("next"):
+					s.next = attr(se, "val")
+				case w("pPr"):
+					p, err := r.readParagraphFormat(x)
+					s.style.Paragraph, s.style.Outline = p.format, p.outline
+					return err
+				case w("rPr"):
+					f, _, err := r.readRunFormat(x)
+					s.style.Run = f
+					return err
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			if s.character && s.defaultStyle {
+				return nil // Default Paragraph Font
+			}
+			if s.style.Name == "" {
+				s.style.Name = id
+			}
+			s.style.Name = canonicalName(s.style.Name)
+			if !s.character && s.defaultStyle {
+				r.normal, s.style.Name = id, model.NormalStyle
+			}
+			if s.character {
+				s.style.Paragraph, s.style.Outline = model.ParagraphFormat{}, 0
+			}
+			r.styles[id] = s.style.Name
+			all = append(all, s)
+		}
+		return nil
+	})
+	for _, s := range all {
+		s.style.BasedOn, s.style.Next = r.styles[s.basedOn], r.styles[s.next]
+		if s.style.Next == s.style.Name {
+			s.style.Next = "" // its own next, which "" says
+		}
+		r.d.Styles = append(r.d.Styles, s.style)
+	}
+	return err
+}
+
+// canonicalName returns the name kells gives the style Word calls name:
+// the built-in styles by their names in kells, Word writing some in lower
+// case, as "heading 1".
+func canonicalName(name string) string {
+	for _, s := range model.BuiltinStyles() {
+		if strings.EqualFold(name, s.Name) {
+			return s.Name
+		}
+	}
+	return name
+}
+
+// readNumbering reads numbering.xml, the part called name: its picture
+// bullets, then a list per w:abstractNum, then the w:num that number as
+// them, with the levels they restart.
+func (r *reader) readNumbering(name string) error {
+	rels, err := opc.ReadRels(r.zr, name)
+	if err != nil {
+		return err
+	}
+	targets := map[string]string{}
+	for _, rel := range rels {
+		if !rel.External {
+			targets[rel.ID] = opc.Resolve(name, rel.Target)
+		}
+	}
+	pictures := map[string]*model.Picture{}
+	abstracts := map[string]*model.List{}
+	return opc.ReadXML(r.zr, name, func(x *xmlx.Reader) error {
+		return x.Children(func(se xml.StartElement) error {
+			switch se.Name {
+			case w("numPicBullet"):
+				id := attr(se, "numPicBulletId")
+				pic, err := r.readBulletPicture(x, targets)
+				if pic != nil {
+					pictures[id] = pic
+				}
+				return err
+			case w("abstractNum"):
+				l := &model.List{}
+				abstracts[attr(se, "abstractNumId")] = l
+				r.d.Lists = append(r.d.Lists, l)
+				return x.Children(func(se xml.StartElement) error {
+					if se.Name != w("lvl") {
+						return nil
+					}
+					level, ok := number(se, "ilvl")
+					if !ok || level < 0 || level >= model.ListLevels {
+						return nil
+					}
+					return r.readLevel(x, &l.Levels[level], pictures)
+				})
+			case w("num"):
+				id, ok := number(se, "numId")
+				if !ok {
+					return nil
+				}
+				return x.Children(func(se xml.StartElement) error {
+					switch se.Name {
+					case w("abstractNumId"):
+						if l := abstracts[attr(se, "val")]; l != nil {
+							r.lists[int(id)] = l
+						}
+					case w("lvlOverride"):
+						level, _ := number(se, "ilvl")
+						return x.Children(func(se xml.StartElement) error {
+							if start, ok := number(se, "val"); ok && se.Name == w("startOverride") {
+								r.restarts[int(id)] = [2]int{int(level), int(start)}
+							}
+							return nil
+						})
+					}
+					return nil
+				})
+			}
+			return nil
+		})
+	})
+}
+
+// numFormats are the number styles of the values of w:numFmt.
+var numFormats = map[string]model.NumberStyle{
+	"bullet": model.NumBullet, "decimal": model.NumDecimal, "lowerLetter": model.NumLowerLetter,
+	"upperLetter": model.NumUpperLetter, "lowerRoman": model.NumLowerRoman, "upperRoman": model.NumUpperRoman,
+}
+
+// readLevel reads the w:lvl of a level of a list into lv: its first number,
+// its number style, its label and indents; a number style kells has not is
+// read as decimal.
+func (r *reader) readLevel(x *xmlx.Reader, lv *model.ListLevel, pictures map[string]*model.Picture) error {
+	lv.Start = 1
+	return x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case w("start"):
+			if v, ok := number(se, "val"); ok {
+				lv.Start = int(v)
+			}
+		case w("numFmt"):
+			style, ok := numFormats[attr(se, "val")]
+			if !ok {
+				style = model.NumDecimal
+			}
+			lv.Style = style
+		case w("lvlText"):
+			lv.Text = attr(se, "val")
+		case w("lvlPicBulletId"):
+			lv.Picture = pictures[attr(se, "val")]
+		case w("pPr"):
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name == w("ind") {
+					if v, ok := numberOf(se, "left", "start"); ok {
+						lv.Indent = v * emuPerTwip
+					}
+					if v, ok := number(se, "hanging"); ok {
+						lv.Hanging = v * emuPerTwip
+					}
+				}
+				return nil
+			})
+		}
+		return nil
+	})
+}
+
+// numberOf returns the first of the attributes names of se that is an
+// integer.
+func numberOf(se xml.StartElement, names ...string) (int64, bool) {
+	for _, n := range names {
+		if v, ok := number(se, n); ok {
+			return v, true
+		}
+	}
+	return 0, false
+}
+
+// readBulletPicture reads the picture of a w:numPicBullet, that of its VML
+// image data, of relationship among targets; nil when it is none kells
+// reads.
+func (r *reader) readBulletPicture(x *xmlx.Reader, targets map[string]string) (*model.Picture, error) {
+	var pic *model.Picture
+	err := walk(x, func(se xml.StartElement) error {
+		id, ok := xmlx.Attr(se, opc.NSRelationship, "id")
+		if !ok {
+			id, ok = xmlx.Attr(se, opc.NSRelationship, "embed")
+		}
+		if !ok || pic != nil || targets[id] == "" {
+			return nil
+		}
+		data, err := r.zr.ReadFile(targets[id])
+		if err != nil {
+			return err
+		}
+		pic, _ = model.DecodePicture(data)
+		return nil
+	})
+	return pic, err
+}
+
+// walk calls fn on each element under the one whose start was read last,
+// at any depth, in order.
+func walk(x *xmlx.Reader, fn func(se xml.StartElement) error) error {
+	return x.Children(func(se xml.StartElement) error {
+		if err := fn(se); err != nil {
+			return err
+		}
+		return walk(x, fn)
+	})
+}
+
+// readBlocks reads the paragraphs of a body, those of the containers that
+// hold them, into blocks; tables, and the section, come in later steps.
+func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block) error {
+	return x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case w("p"):
+			p, err := r.readParagraph(x)
+			if err != nil {
+				return err
+			}
+			*blocks = append(*blocks, p)
+		case w("sdt"), w("sdtContent"), w("customXml"), w("ins"), w("moveTo"):
+			return r.readBlocks(x, blocks)
+		}
+		return nil
+	})
+}
+
+// paragraphFormat is what w:pPr sets: the format, the style, the list and
+// the outline level of a style.
+type paragraphFormat struct {
+	format  model.ParagraphFormat
+	style   string
+	num     numPr
+	outline int
+}
+
+// alignments are the alignments of the values of w:jc.
+var alignments = map[string]model.Align{
+	"left": model.AlignLeft, "start": model.AlignLeft, "center": model.AlignCenter,
+	"right": model.AlignRight, "end": model.AlignRight, "both": model.AlignJustify, "distribute": model.AlignJustify,
+}
+
+// readParagraphFormat reads a w:pPr.
+func (r *reader) readParagraphFormat(x *xmlx.Reader) (paragraphFormat, error) {
+	var p paragraphFormat
+	f := &p.format
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case w("pStyle"):
+			p.style = attr(se, "val")
+		case w("keepNext"):
+			f.KeepWithNext = model.Some(on(se))
+		case w("keepLines"):
+			f.KeepTogether = model.Some(on(se))
+		case w("pageBreakBefore"):
+			if on(se) {
+				f.BreakBefore = model.Some(model.PageBreak)
+			} else {
+				f.BreakBefore = model.Some(model.NoBreak)
+			}
+		case w("numPr"):
+			return x.Children(func(se xml.StartElement) error {
+				v, _ := number(se, "val")
+				switch se.Name {
+				case w("ilvl"):
+					p.num.level = int(v)
+				case w("numId"):
+					p.num.id = int(v)
+				}
+				return nil
+			})
+		case w("bidi"):
+			f.RightToLeft = model.Some(on(se))
+		case w("spacing"):
+			if v, ok := number(se, "before"); ok {
+				f.SpaceBefore = model.Some(v * emuPerTwip)
+			}
+			if v, ok := number(se, "after"); ok {
+				f.SpaceAfter = model.Some(v * emuPerTwip)
+			}
+			if v, ok := number(se, "line"); ok {
+				switch attr(se, "lineRule") {
+				case "exact":
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: v * emuPerTwip})
+				case "atLeast":
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineAtLeast, Height: v * emuPerTwip})
+				default: // in 240ths of a line
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(v) / 240})
+				}
+			}
+		case w("ind"):
+			if v, ok := numberOf(se, "left", "start"); ok {
+				f.IndentLeft = model.Some(v * emuPerTwip)
+			}
+			if v, ok := numberOf(se, "right", "end"); ok {
+				f.IndentRight = model.Some(v * emuPerTwip)
+			}
+			if v, ok := number(se, "hanging"); ok {
+				f.FirstLine = model.Some(-v * emuPerTwip)
+			} else if v, ok := number(se, "firstLine"); ok {
+				f.FirstLine = model.Some(v * emuPerTwip)
+			}
+		case w("jc"):
+			if a, ok := alignments[attr(se, "val")]; ok {
+				f.Align = model.Some(a)
+			}
+		case w("outlineLvl"):
+			if v, ok := number(se, "val"); ok && v >= 0 && v < 9 {
+				p.outline = int(v) + 1
+			}
+		}
+		return nil
+	})
+	return p, err
+}
+
+// highlightColors are the colors of the values of w:highlight.
+var highlightColors = func() map[string]model.Color {
+	m := make(map[string]model.Color, len(highlights))
+	for c, name := range highlights {
+		m[name] = c
+	}
+	return m
+}()
+
+// underlineKinds are the underlines of the values of w:u: those kells has
+// not, as the nearest.
+var underlineKinds = map[string]model.Underline{
+	"none": model.UnderlineNone, "single": model.UnderlineSingle, "words": model.UnderlineSingle,
+	"double": model.UnderlineDouble, "thick": model.UnderlineThick,
+	"dotted": model.UnderlineDotted, "dottedHeavy": model.UnderlineDotted,
+	"dash": model.UnderlineDashed, "dashedHeavy": model.UnderlineDashed, "dashLong": model.UnderlineDashed,
+	"dashLongHeavy": model.UnderlineDashed, "dotDash": model.UnderlineDashed, "dashDotHeavy": model.UnderlineDashed,
+	"dotDotDash": model.UnderlineDotted, "dashDotDotHeavy": model.UnderlineDotted,
+	"wave": model.UnderlineWavy, "wavyHeavy": model.UnderlineWavy, "wavyDouble": model.UnderlineWavy,
+}
+
+var vertAlignKinds = map[string]model.VertAlign{"baseline": model.Baseline, "superscript": model.Superscript, "subscript": model.Subscript}
+
+// readRunFormat reads a w:rPr: the format and the ID of the character
+// style.
+func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) {
+	var f model.RunFormat
+	style := ""
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case w("rStyle"):
+			style = attr(se, "val")
+		case w("rFonts"):
+			if v := attr(se, "ascii"); v != "" {
+				f.Font = v
+			} else if v := attr(se, "hAnsi"); v != "" {
+				f.Font = v
+			}
+			f.EastAsianFont, f.ComplexFont = attr(se, "eastAsia"), attr(se, "cs")
+		case w("b"):
+			f.Bold = model.Some(on(se))
+		case w("i"):
+			f.Italic = model.Some(on(se))
+		case w("caps"):
+			f.Caps = model.Some(on(se))
+		case w("smallCaps"):
+			f.SmallCaps = model.Some(on(se))
+		case w("strike"), w("dstrike"):
+			if on(se) || !f.Strike.Set {
+				f.Strike = model.Some(on(se))
+			}
+		case w("color"):
+			if c, ok := parseHex(attr(se, "val")); ok {
+				f.Color = model.Some(c)
+			}
+		case w("spacing"):
+			if v, ok := number(se, "val"); ok {
+				f.LetterSpacing = model.Some(v * emuPerTwip)
+			}
+		case w("sz"):
+			if v, ok := number(se, "val"); ok && v > 0 {
+				f.Size = model.Some(v * emuPerHalfPoint)
+			}
+		case w("highlight"):
+			if c, ok := highlightColors[attr(se, "val")]; ok {
+				f.Highlight = model.Some(c)
+			}
+		case w("u"):
+			if u, ok := underlineKinds[attr(se, "val")]; ok {
+				f.Underline = model.Some(u)
+			}
+		case w("shd"):
+			if c, ok := parseHex(attr(se, "fill")); ok && !f.Highlight.Set {
+				f.Highlight = model.Some(c)
+			}
+		case w("vertAlign"):
+			if v, ok := vertAlignKinds[attr(se, "val")]; ok {
+				f.VertAlign = model.Some(v)
+			}
+		case w("lang"):
+			f.Language = attr(se, "val")
+		}
+		return nil
+	})
+	return f, style, err
+}
+
+// readParagraph reads a w:p: its format, its style, its list, and its runs,
+// those of hyperlinks, fields and the containers that hold runs included,
+// those deleted left out. A column break that starts it is its break.
+func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
+	p := &model.Paragraph{}
+	var read func(link string) error
+	read = func(link string) error {
+		return x.Children(func(se xml.StartElement) error {
+			switch se.Name {
+			case w("pPr"):
+				pf, err := r.readParagraphFormat(x)
+				if err != nil {
+					return err
+				}
+				p.Format, p.Style = pf.format, r.styleName(pf.style)
+				r.setList(p, pf.num)
+			case w("r"):
+				return r.readRun(x, p, link)
+			case w("hyperlink"):
+				target := r.links[attr(se, "id")]
+				if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok {
+					target = r.links[id]
+				}
+				if a := attr(se, "anchor"); target == "" && a != "" {
+					target = "#" + a
+				}
+				return read(target)
+			case w("fldSimple"), w("ins"), w("moveTo"), w("smartTag"), w("customXml"), w("sdt"), w("sdtContent"), w("bdo"), w("dir"):
+				return read(link)
+			}
+			return nil
+		})
+	}
+	return p, read("")
+}
+
+// styleName returns the name of the paragraph style of ID id, "" for the
+// default one.
+func (r *reader) styleName(id string) string {
+	if id == "" || id == r.normal {
+		return ""
+	}
+	if name, ok := r.styles[id]; ok && name != model.NormalStyle {
+		return name
+	}
+	return ""
+}
+
+// setList makes p an item of the list of num, restarting its numbering at
+// the first item of a w:num that restarts it.
+func (r *reader) setList(p *model.Paragraph, num numPr) {
+	l := r.lists[num.id]
+	if l == nil {
+		return
+	}
+	p.List, p.ListLevel = l, min(max(num.level, 0), model.ListLevels-1)
+	if rs, ok := r.restarts[num.id]; ok && !r.started[num.id] && rs[0] == p.ListLevel {
+		p.Restart = rs[1]
+	}
+	r.started[num.id] = true
+}
+
+// readRun reads a w:r of p, of hyperlink target link: its format, then its
+// text, tabs and line breaks as "\t" and "\n"; field codes and deleted text
+// left out. A run that holds a column break alone at the start of p is its
+// break.
+func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error {
+	run := model.Run{Link: link}
+	var text strings.Builder
+	columnBreak := false
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case w("rPr"):
+			f, style, err := r.readRunFormat(x)
+			run.Format, run.Style = f, r.styles[style]
+			return err
+		case w("t"):
+			t, err := x.Text()
+			text.WriteString(t)
+			return err
+		case w("tab"):
+			text.WriteByte('\t')
+		case w("br"):
+			switch attr(se, "type") {
+			case "", "textWrapping":
+				text.WriteByte('\n')
+			case "column":
+				columnBreak = true
+			}
+		case w("cr"):
+			text.WriteByte('\n')
+		case w("noBreakHyphen"):
+			text.WriteString("\u2011")
+		case w("softHyphen"):
+			text.WriteString("\u00ad")
+		case w("sym"):
+			if v, err := strconv.ParseUint(attr(se, "char"), 16, 32); err == nil && utf8.ValidRune(rune(v)) {
+				text.WriteRune(rune(v))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if columnBreak && text.Len() == 0 && len(p.Runs) == 0 && !p.Format.BreakBefore.Set {
+		p.Format.BreakBefore = model.Some(model.ColumnBreak)
+		return nil
+	}
+	if run.Text = text.String(); run.Text != "" {
+		p.Runs = append(p.Runs, run)
+	}
+	return nil
+}

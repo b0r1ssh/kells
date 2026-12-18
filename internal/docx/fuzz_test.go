@@ -1,0 +1,97 @@
+package docx
+
+import (
+	"bytes"
+	"io"
+	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/zipx"
+)
+
+// seedDocument returns a document of paragraphs, formats, styles and
+// lists, to seed the fuzzing of the reader.
+func seedDocument() *model.Document {
+	l := &model.List{}
+	for i := range l.Levels {
+		l.Levels[i] = model.ListLevel{Style: model.NumDecimal, Text: "%1.", Start: 1, Indent: 457200, Hanging: 228600}
+	}
+	return &model.Document{
+		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
+		Lists:  []*model.List{l},
+		Body: []model.Block{
+			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "Heading"}}},
+			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []model.Run{
+				{Text: "plain\ttab"}, {Text: "bold", Style: "Strong", Format: model.RunFormat{Size: model.Some[int64](152400)}},
+				{Text: "link", Link: "https://example.com"},
+			}},
+			&model.Paragraph{List: l, ListLevel: 1, Restart: 3, Runs: []model.Run{{Text: "item"}}},
+		},
+	}
+}
+
+// FuzzRead fuzzes the XML parts of a docx file that the reader reads, in
+// a package otherwise sound: reading them, then writing what is read, may
+// not panic or hang.
+func FuzzRead(f *testing.F) {
+	var b bytes.Buffer
+	if err := Write(&b, seedDocument(), ""); err != nil {
+		f.Fatal(err)
+	}
+	seed, err := zipx.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()), zipx.Limits{})
+	if err != nil {
+		f.Fatal(err)
+	}
+	partData := func(name string) []byte {
+		data, err := seed.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		return data
+	}
+	f.Add(partData(documentName), partData("word/styles.xml"), partData("word/numbering.xml"))
+	// The parts of the seed, read once: the runs only change some.
+	type part struct {
+		name string
+		data []byte
+	}
+	files := make([]part, 0, len(seed.Files()))
+	for _, file := range seed.Files() {
+		data, err := seed.ReadFile(file.Name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		files = append(files, part{file.Name, data})
+	}
+	f.Fuzz(func(t *testing.T, document, styles, numbering []byte) {
+		var pkg bytes.Buffer
+		w := zipx.NewWriter(&pkg)
+		for _, file := range files {
+			data := file.data
+			switch file.name {
+			case documentName:
+				data = document
+			case "word/styles.xml":
+				data = styles
+			case "word/numbering.xml":
+				data = numbering
+			}
+			// Stored: deflate is slow under the instrumentation of fuzzing.
+			if err := w.Stored(file.name, data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		zr, err := zipx.NewReader(bytes.NewReader(pkg.Bytes()), int64(pkg.Len()), zipx.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := Read(zr)
+		if err != nil {
+			return // errors are expected: only panics and hangs fail
+		}
+		_ = Write(io.Discard, d, "")
+	})
+}
