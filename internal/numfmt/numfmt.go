@@ -950,6 +950,25 @@ var palette = [56]uint32{
 	0x003366, 0x339966, 0x003300, 0x333300, 0x993300, 0x993366, 0x333399, 0x333333,
 }
 
+// Time returns the date and time of serial, as Excel counts dates: the
+// inverse of Serial, to the millisecond, which is as far as Excel keeps
+// times; ok is false for a serial out of the years 0001 to 9999.
+func Time(serial float64, date1904 bool) (t time.Time, ok bool) {
+	if math.IsNaN(serial) || serial < -693593 || serial > 2958466 {
+		return time.Time{}, false
+	}
+	epoch := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+	switch {
+	case date1904:
+		epoch = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
+	case serial < 61:
+		epoch = time.Date(1899, 12, 31, 0, 0, 0, 0, time.UTC)
+	}
+	days := math.Floor(serial)
+	ms := math.Round((serial - days) * 86400000)
+	return epoch.AddDate(0, 0, int(days)).Add(time.Duration(ms) * time.Millisecond), true
+}
+
 // Serial returns t as Excel counts dates: days, and fractions of a day,
 // since 1904-01-01, or since 1899-12-30 in the 1900 system, which holds a
 // 29 February 1900 that never was: the dates before it count from
