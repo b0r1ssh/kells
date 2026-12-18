@@ -159,9 +159,9 @@ func RelsPart(name string, rels []Rel) Part {
 	})}
 }
 
-// resolve returns the name of the part that target, a relationship target
+// Resolve returns the name of the part that target, a relationship target
 // of the part called source ("" for the package), points to.
-func resolve(source, target string) string {
+func Resolve(source, target string) string {
 	if strings.HasPrefix(target, "/") {
 		return strings.TrimPrefix(path.Clean(target), "/")
 	}
