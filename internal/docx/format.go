@@ -140,6 +140,9 @@ type numPr struct{ id, level int }
 // when not "", then the elements of f and the outline level, 1 to 9, of a
 // heading style, in the order of the schema.
 func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat, outline int, num numPr) {
+	if f.BreakBefore.Value == model.ColumnBreak {
+		f.BreakBefore = model.Opt[model.Break]{} // in a run
+	}
 	if style == "" && f == (model.ParagraphFormat{}) && outline == 0 && num.id == 0 {
 		return
 	}
@@ -149,6 +152,9 @@ func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat,
 	}
 	toggle(x, f.KeepWithNext, "w:keepNext", "")
 	toggle(x, f.KeepTogether, "w:keepLines", "")
+	// A column break goes in a run, which only a paragraph has: see
+	// writeParagraph. LibreOffice drops it beside w:pageBreakBefore off.
+	toggle(x, model.Opt[bool]{Value: f.BreakBefore.Value == model.PageBreak, Set: f.BreakBefore.Set}, "w:pageBreakBefore", "")
 	if num.id != 0 {
 		x.Start("w:numPr")
 		val(x, "w:ilvl", strconv.Itoa(num.level))

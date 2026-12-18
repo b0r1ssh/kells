@@ -1,0 +1,233 @@
+package docx
+
+import (
+	"math"
+	"strconv"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+)
+
+const (
+	nsW10 = "urn:schemas-microsoft-com:office:word"
+
+	typeHeader   = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"
+	typeFooter   = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"
+	typeSettings = "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"
+	relHeader    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"
+	relFooter    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"
+	relSettings  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"
+
+	// settingsXML gives the even pages headers and footers of their own.
+	settingsXML = xmlx.Declaration + `<w:settings xmlns:w="` + nsW + `"><w:evenAndOddHeaders/></w:settings>`
+
+	// watermarkType is the shape type of the text of a watermark, as Word
+	// writes it: WordArt of plain text, stretched over its shape.
+	watermarkType = `<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e">` +
+		`<v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/>` +
+		`<v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/>` +
+		`<v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas>` +
+		`<v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/>` +
+		`<v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles>` +
+		`<o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>`
+)
+
+// headerTypes are the values of w:type of the kinds of headers.
+var headerTypes = [...]string{model.AllPages: "default", model.FirstPage: "first", model.EvenPages: "even"}
+
+// headerFooter is a header or a footer part: word/header1.xml...
+type headerFooter struct {
+	kind      model.HeaderKind
+	footer    bool
+	blocks    []model.Block
+	name, id  string // its name in word/, and the ID of its relationship
+	links     links
+	watermark bool // it holds the watermark of the document
+}
+
+// headersFooters are the header and footer parts of a document.
+type headersFooters struct {
+	list        []*headerFooter
+	first, even bool // the first page, the even pages have their own
+}
+
+// headersFootersOf returns the header and footer parts of d, whose
+// drawings dr numbers. The watermark goes in each header, as Word puts it,
+// with a header made for it where the pages have none: on every page, and
+// on the first page or the even pages when they have their own.
+func headersFootersOf(d *model.Document, dr *drawings) *headersFooters {
+	h := &headersFooters{first: d.HasHeaders(model.FirstPage), even: d.HasHeaders(model.EvenPages)}
+	for _, footer := range []bool{false, true} {
+		hfs, base := d.Headers, "header"
+		if footer {
+			hfs, base = d.Footers, "footer"
+		}
+		n := 0
+		for kind, hf := range hfs {
+			k := model.HeaderKind(kind)
+			watermark := !footer && d.Watermark != "" && (k == model.AllPages || d.HasHeaders(k))
+			if hf == nil && !watermark {
+				continue
+			}
+			var blocks []model.Block
+			if hf != nil {
+				blocks = hf.Body
+			}
+			n++
+			h.list = append(h.list, &headerFooter{
+				kind: k, footer: footer, blocks: blocks, watermark: watermark,
+				name: base + strconv.Itoa(n) + ".xml", id: "rId" + base + strconv.Itoa(n),
+				links: linksOf(blocks, dr),
+			})
+		}
+	}
+	return h
+}
+
+// rels returns the relationships of the document to the header and footer
+// parts, and to the settings that give the even pages their own.
+func (h *headersFooters) rels() []opc.Rel {
+	rels := make([]opc.Rel, 0, len(h.list)+1)
+	for _, e := range h.list {
+		typ := relHeader
+		if e.footer {
+			typ = relFooter
+		}
+		rels = append(rels, opc.Rel{ID: e.id, Type: typ, Target: e.name})
+	}
+	if h.even {
+		rels = append(rels, opc.Rel{ID: "rIdSettings", Type: relSettings, Target: "settings.xml"})
+	}
+	return rels
+}
+
+// parts returns the header and footer parts with their relationships, and
+// the settings.
+func (h *headersFooters) parts(d *model.Document, ids map[string]string, num *numbering) []opc.Part {
+	parts := make([]opc.Part, 0, 2*len(h.list)+1)
+	for i, e := range h.list {
+		typ := typeHeader
+		if e.footer {
+			typ = typeFooter
+		}
+		name := "word/" + e.name
+		parts = append(parts, opc.Part{Name: name, ContentType: typ, Write: opc.XML(func(x *xmlx.Writer) { e.write(x, d, ids, num, i+1) })})
+		if len(e.links.rels) > 0 {
+			parts = append(parts, opc.RelsPart(name, e.links.rels))
+		}
+	}
+	if h.even {
+		parts = append(parts, opc.Part{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.Static(settingsXML)})
+	}
+	return parts
+}
+
+// write writes the header or footer: its blocks, the watermark, numbered n,
+// in its first paragraph, and a paragraph when it has none, which Word
+// wants.
+func (e *headerFooter) write(x *xmlx.Writer, d *model.Document, ids map[string]string, num *numbering, n int) {
+	if e.footer {
+		x.Start("w:ftr")
+	} else {
+		x.Start("w:hdr")
+	}
+	writeNamespaces(x, e.links)
+	if e.watermark {
+		x.Attr("xmlns:v", nsV)
+		x.Attr("xmlns:o", nsO)
+		x.Attr("xmlns:w10", nsW10)
+	}
+	// The watermark goes in the first paragraph, be it in a table, so as
+	// not to make the header higher.
+	var lead func()
+	if e.watermark {
+		lead = func() { writeWatermark(x, d, n) }
+	}
+	writeBlocks(x, e.blocks, func(p *model.Paragraph) {
+		writeParagraph(x, p, e.links, ids, numPr{id: num.items[p], level: p.ListLevel}, lead)
+		lead = nil
+	})
+	if lead != nil || len(e.blocks) == 0 {
+		x.Start("w:p")
+		if lead != nil {
+			lead()
+		}
+		x.End()
+	}
+	x.End()
+}
+
+// writeWatermark writes the watermark of d, the n-th shape of its kind, as
+// Word does: WordArt behind the text, turned 45 degrees up, in the middle
+// of the text area, in silver at half opacity.
+func writeWatermark(x *xmlx.Writer, d *model.Document, n int) {
+	w, h := d.WatermarkSize()
+	pt := func(emu int64) string {
+		return strconv.FormatFloat(math.Round(float64(emu)/127)/100, 'f', -1, 64) + "pt"
+	}
+	x.Raw(`<w:r><w:rPr><w:noProof/></w:rPr><w:pict>` + watermarkType)
+	x.Start("v:shape")
+	x.Attr("id", "PowerPlusWaterMarkObject"+strconv.Itoa(n))
+	x.Attr("o:spid", "_x0000_s"+strconv.Itoa(2048+n))
+	x.Attr("type", "#_x0000_t136")
+	x.Attr("style", "position:absolute;margin-left:0;margin-top:0;width:"+pt(w)+";height:"+pt(h)+
+		";rotation:315;z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;"+
+		"mso-position-vertical:center;mso-position-vertical-relative:margin")
+	x.Attr("o:allowincell", "f")
+	x.Attr("fillcolor", "silver")
+	x.Attr("stroked", "f")
+	x.Raw(`<v:fill opacity=".5"/>`)
+	x.Start("v:textpath")
+	x.Attr("style", `font-family:"Calibri";font-size:1pt`)
+	x.Attr("string", d.Watermark)
+	x.End()
+	x.Raw(`<w10:wrap anchorx="margin" anchory="margin"/>`)
+	x.End()
+	x.Raw(`</w:pict></w:r>`)
+}
+
+// writeSection writes w:sectPr, the page setup of d: its headers and
+// footers, the size and margins of its pages, its columns, and whether
+// its first page has its own headers.
+func writeSection(x *xmlx.Writer, d *model.Document, hfs *headersFooters) {
+	p := d.Page.Resolved()
+	m := p.Margins.Value
+	x.Start("w:sectPr")
+	for _, e := range hfs.list {
+		if e.footer {
+			x.Start("w:footerReference")
+		} else {
+			x.Start("w:headerReference")
+		}
+		x.Attr("w:type", headerTypes[e.kind])
+		x.Attr("r:id", e.id)
+		x.End()
+	}
+	x.Start("w:pgSz")
+	x.Attr("w:w", twips(p.Width))
+	x.Attr("w:h", twips(p.Height))
+	if p.Width > p.Height {
+		x.Attr("w:orient", "landscape")
+	}
+	x.End()
+	x.Start("w:pgMar")
+	x.Attr("w:top", twips(m.Top))
+	x.Attr("w:right", twips(m.Right))
+	x.Attr("w:bottom", twips(m.Bottom))
+	x.Attr("w:left", twips(m.Left))
+	x.Attr("w:header", twips(p.HeaderDistance.Value))
+	x.Attr("w:footer", twips(p.FooterDistance.Value))
+	x.Attr("w:gutter", "0")
+	x.End()
+	x.Start("w:cols")
+	x.Attr("w:space", twips(p.ColumnGap.Value))
+	if p.Columns > 1 {
+		x.Attr("w:num", strconv.Itoa(p.Columns))
+	}
+	x.End()
+	if hfs.first {
+		x.Raw(`<w:titlePg/>`)
+	}
+	x.End()
+}
