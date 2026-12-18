@@ -474,3 +474,59 @@ func TestReadThemeFonts(t *testing.T) {
 		t.Errorf("default fonts %q, %q, %q", def.Font, def.EastAsianFont, def.ComplexFont)
 	}
 }
+
+// TestReadRunBreaks checks that the page and column breaks of runs, which
+// Word writes in the text, read as paragraphs that start on a new page or
+// column, and positional tabs as tabs.
+func TestReadRunBreaks(t *testing.T) {
+	t.Parallel()
+
+	const (
+		page   = `<w:r><w:br w:type="page"/></w:r>`
+		column = `<w:r><w:br w:type="column"/></w:r>`
+	)
+	run := func(text string) string { return `<w:r><w:t xml:space="preserve">` + text + `</w:t></w:r>` }
+	p := func(runs ...string) string { return `<w:p>` + strings.Join(runs, "") + `</w:p>` }
+	body := p(run("end of page 1"), page) + p(run("page 2")) +
+		p(`<w:pPr><w:jc w:val="center"/></w:pPr>`, run("a"), column, run("b"), `<w:r><w:br w:type="page"/><w:t>c</w:t></w:r>`) +
+		p(page, run("x")) +
+		p(page) +
+		p(run("before table"), page) +
+		`<w:tbl><w:tr><w:tc>` + p(run("cell"), page) + `</w:tc></w:tr></w:tbl>` +
+		p(run("left"), `<w:r><w:ptab w:relativeTo="margin" w:alignment="center" w:leader="none"/><w:t>center</w:t></w:r>`) +
+		p(run("last"), page)
+	src := buildZip(t,
+		"[Content_Types].xml", `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>`+
+			`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`+
+			`<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+		"_rels/.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+
+			`<Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+		"word/document.xml", `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`+body+`</w:body></w:document>`)
+	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	type want struct {
+		text     string
+		brk      Break
+		centered bool
+	}
+	wants := []want{{"end of page 1", NoBreak, false}, {"page 2", PageBreak, false}, {"a", NoBreak, true}, {"b", ColumnBreak, true},
+		{"c", PageBreak, true}, {"x", PageBreak, false}, {"", PageBreak, false}, {"before table", NoBreak, false}, {"", PageBreak, false},
+		{"left\tcenter", NoBreak, false}, {"last", NoBreak, false}, {"", PageBreak, false}}
+	ps := read.Paragraphs()
+	if len(ps) != len(wants) {
+		t.Fatalf("%d paragraphs, want %d: %q", len(ps), len(wants), blockTexts(read.Blocks()))
+	}
+	for i, w := range wants {
+		b, _ := ps[i].BreakBefore()
+		a, _ := ps[i].Alignment()
+		if ps[i].Text() != w.text || b != w.brk || (a == AlignCenter) != w.centered {
+			t.Errorf("paragraph %d: %q, %v, %v; want %q, %v, centered %v", i, ps[i].Text(), b, a, w.text, w.brk, w.centered)
+		}
+	}
+	cell, _ := read.Tables()[0].Cell(1, 1)
+	if cps := cell.Paragraphs(); len(cps) != 2 || cps[0].Text() != "cell" {
+		t.Errorf("cell paragraphs %q", cell.Text())
+	} else if b, _ := cps[1].BreakBefore(); b != PageBreak {
+		t.Errorf("cell break %v", b)
+	}
+}

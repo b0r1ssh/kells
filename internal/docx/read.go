@@ -40,6 +40,12 @@ type reader struct {
 	// theme gives the fonts of the theme by the value of the w:*Theme
 	// attributes of w:rFonts.
 	theme map[string]string
+	// breaks are the page and column breaks of the runs of the paragraph
+	// read; pending is one that ended the last paragraph of pendingIn,
+	// for the paragraph after it.
+	breaks    []runBreak
+	pending   model.Break
+	pendingIn *[]model.Block
 }
 
 // Read reads the document of zr, a docx file: its properties, its styles,
@@ -99,6 +105,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("body") {
 				err := r.readBlocks(x, &r.d.Body)
+				r.endBreak(&r.d.Body)
 				r.d.Body = dropSeparators(r.d.Body)
 				return err
 			}
@@ -480,8 +487,9 @@ func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.
 		if r.watermarked && isEmpty(p) {
 			return nil // made to hold the watermark, which the writer adds back
 		}
-		*blocks = append(*blocks, p)
+		r.addParagraph(blocks, p)
 	case w("tbl"):
+		r.endBreak(blocks)
 		t, err := r.readTable(x)
 		if err != nil {
 			return err
@@ -678,7 +686,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 // those deleted left out. A column break that starts it is its break.
 func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 	p := &model.Paragraph{}
-	r.field = field{}
+	r.field, r.breaks = field{}, r.breaks[:0]
 	var read func(link string) error
 	read = func(link string) error {
 		return x.Children(func(se xml.StartElement) error {
@@ -757,12 +765,11 @@ func (r *reader) setList(p *model.Paragraph, num numPr) {
 
 // readRun reads a w:r of p, of hyperlink target link: its format, then its
 // text, tabs and line breaks as "\t" and "\n", and its pictures, each a run
-// of its own; field codes and deleted text left out. A run that holds a
-// column break alone at the start of p is its break.
+// of its own; field codes and deleted text left out. Its page and column
+// breaks go to r.breaks, for addParagraph.
 func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error {
 	run := model.Run{Link: link}
 	var text strings.Builder
-	columnBreak := false
 	// flush adds the text read so far as a run.
 	flush := func() {
 		if run.Text = text.String(); run.Text != "" {
@@ -820,14 +827,19 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 				text.WriteString(t)
 			}
 			return err
-		case w("tab"):
+		case w("tab"), w("ptab"):
 			text.WriteByte('\t')
 		case w("br"):
 			switch attr(se, "type") {
 			case "", "textWrapping":
 				text.WriteByte('\n')
-			case "column":
-				columnBreak = true
+			case "page", "column":
+				flush()
+				kind := model.PageBreak
+				if attr(se, "type") == "column" {
+					kind = model.ColumnBreak
+				}
+				r.breaks = append(r.breaks, runBreak{at: len(p.Runs), kind: kind})
 			}
 		case w("cr"):
 			text.WriteByte('\n')
@@ -844,10 +856,6 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 	})
 	if err != nil {
 		return err
-	}
-	if columnBreak && text.Len() == 0 && len(p.Runs) == 0 && !p.Format.BreakBefore.Set {
-		p.Format.BreakBefore = model.Some(model.ColumnBreak)
-		return nil
 	}
 	flush()
 	return nil

@@ -301,6 +301,7 @@ func (r *reader) readCell(x *xmlx.Reader) (tableCell, error) {
 		}
 		return nil
 	})
+	r.endBreak(&blocks)
 	model.BlockParagraphs(blocks, func(p *model.Paragraph) { tc.paragraphs = append(tc.paragraphs, p) })
 	// A cell holds a paragraph at least: an empty one alone is none.
 	if len(tc.paragraphs) == 1 && isEmpty(tc.paragraphs[0]) {
