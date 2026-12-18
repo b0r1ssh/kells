@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
@@ -24,8 +25,16 @@ func seedDocument() *model.Document {
 		Headers:   [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
 		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
 		Watermark: "DRAFT",
-		Styles:    append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
-		Lists:     []*model.List{l},
+		Original: &model.Original{Format: formatName, Main: documentName, Parts: []model.OriginalPart{
+			{Name: "word/theme/theme1.xml", Type: "application/vnd.openxmlformats-officedocument.theme+xml", RelType: relTheme, Data: []byte(`<a:theme xmlns:a="` + nsA +
+				`"><a:themeElements><a:fontScheme><a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/><a:cs typeface="Arial"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`)},
+			{Name: "customXml/item1.xml", Type: "application/xml", RelType: relCustomXML, Data: []byte("<item/>"), Rels: []model.OriginalRel{
+				{ID: "rId1", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps", Target: "customXml/itemProps1.xml"},
+				{ID: "rId2", Type: relHyperlink, Target: documentName}}},
+			{Name: "customXml/itemProps1.xml", Type: "application/vnd.openxmlformats-officedocument.customXmlProperties+xml", Data: []byte("<props/>")},
+		}},
+		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
+		Lists:  []*model.List{l},
 		Body: []model.Block{
 			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "Heading"}}},
 			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []model.Run{
@@ -69,8 +78,9 @@ func seedPicture() *model.Picture {
 	return pic
 }
 
-// FuzzRead fuzzes the XML parts of a docx file that the reader reads, in
-// a package otherwise sound: reading them, then writing what is read, may
+// FuzzRead fuzzes the XML parts of a docx file that the reader reads, the
+// relationships of the document, which name the parts kept, and the theme,
+// in a package otherwise sound: reading them, then writing what is read, may
 // not panic or hang.
 func FuzzRead(f *testing.F) {
 	var b bytes.Buffer
@@ -88,7 +98,8 @@ func FuzzRead(f *testing.F) {
 		}
 		return data
 	}
-	f.Add(partData(documentName), partData("word/styles.xml"), partData("word/numbering.xml"))
+	rels, theme := opc.RelsName(documentName), "word/theme/theme1.xml"
+	f.Add(partData(documentName), partData("word/styles.xml"), partData("word/numbering.xml"), partData(rels), partData(theme))
 	// The parts of the seed, read once: the runs only change some.
 	type part struct {
 		name string
@@ -102,7 +113,7 @@ func FuzzRead(f *testing.F) {
 		}
 		files = append(files, part{file.Name, data})
 	}
-	f.Fuzz(func(t *testing.T, document, styles, numbering []byte) {
+	f.Fuzz(func(t *testing.T, document, styles, numbering, docRels, themePart []byte) {
 		var pkg bytes.Buffer
 		w := zipx.NewWriter(&pkg)
 		for _, file := range files {
@@ -114,6 +125,10 @@ func FuzzRead(f *testing.F) {
 				data = styles
 			case "word/numbering.xml":
 				data = numbering
+			case rels:
+				data = docRels
+			case theme:
+				data = themePart
 			}
 			// Stored: deflate is slow under the instrumentation of fuzzing.
 			if err := w.Stored(file.name, data); err != nil {

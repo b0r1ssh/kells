@@ -90,32 +90,46 @@ func MainPart(zr *zipx.Reader) (name, contentType string, err error) {
 // ContentType returns the content type [Content_Types].xml gives the part
 // called name: its override, or the default of its extension.
 func ContentType(zr *zipx.Reader, name string) (string, error) {
-	ext := strings.TrimPrefix(path.Ext(name), ".")
-	var override, byExt string
+	types, err := readContentTypes(zr)
+	if err != nil {
+		return "", err
+	}
+	return types(name), nil
+}
+
+// readContentTypes reads [Content_Types].xml, and returns the function
+// that gives the content type of the part called name: its override, or
+// the default of its extension.
+func readContentTypes(zr *zipx.Reader) (func(name string) string, error) {
+	overrides, defaults := map[string]string{}, map[string]string{}
 	err := ReadXML(zr, "[Content_Types].xml", func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name.Space != NSContentTypes {
 				return nil
 			}
 			ct, _ := xmlx.Attr(se, "", "ContentType")
+			ct = strings.TrimSpace(ct)
 			switch se.Name.Local {
 			case "Override":
-				if pn, _ := xmlx.Attr(se, "", "PartName"); strings.EqualFold(strings.TrimPrefix(pn, "/"), name) {
-					override = ct
+				if pn, _ := xmlx.Attr(se, "", "PartName"); overrides[strings.ToLower(strings.TrimPrefix(pn, "/"))] == "" {
+					overrides[strings.ToLower(strings.TrimPrefix(pn, "/"))] = ct
 				}
 			case "Default":
-				if e, _ := xmlx.Attr(se, "", "Extension"); strings.EqualFold(e, ext) {
-					byExt = ct
+				if e, _ := xmlx.Attr(se, "", "Extension"); defaults[strings.ToLower(e)] == "" {
+					defaults[strings.ToLower(e)] = ct
 				}
 			}
 			return nil
 		})
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if override != "" {
-		return strings.TrimSpace(override), nil
-	}
-	return strings.TrimSpace(byExt), nil
+	return func(name string) string {
+		name = strings.ToLower(strings.TrimPrefix(name, "/"))
+		if ct := overrides[name]; ct != "" {
+			return ct
+		}
+		return defaults[strings.TrimPrefix(path.Ext(name), ".")]
+	}, nil
 }

@@ -24,8 +24,13 @@ func seedDocument() *model.Document {
 		Headers:   [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
 		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
 		Watermark: "DRAFT",
-		Styles:    append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
-		Lists:     []*model.List{l},
+		Original: &model.Original{Format: formatName, Parts: []model.OriginalPart{
+			{Name: "settings.xml", Type: "text/xml", Data: []byte(`<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`)},
+			{Name: "Configurations2/accelerator/current.xml", Data: []byte{}},
+			{Name: "Configurations2/", Type: "application/vnd.sun.xml.ui.configuration"},
+		}},
+		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
+		Lists:  []*model.List{l},
 		Body: []model.Block{
 			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "Heading"}}},
 			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []model.Run{
@@ -69,8 +74,8 @@ func seedPicture() *model.Picture {
 	return pic
 }
 
-// FuzzRead fuzzes the XML parts of an odt file that the reader reads, in a
-// package otherwise sound: reading them, then writing what is read, may
+// FuzzRead fuzzes the XML parts of an odt file that the reader reads, and
+// the manifest, which names the files kept, in a package otherwise sound: reading them, then writing what is read, may
 // not panic or hang.
 func FuzzRead(f *testing.F) {
 	var b bytes.Buffer
@@ -88,7 +93,7 @@ func FuzzRead(f *testing.F) {
 		}
 		return data
 	}
-	f.Add(partData("content.xml"), partData("styles.xml"))
+	f.Add(partData("content.xml"), partData("styles.xml"), partData("META-INF/manifest.xml"))
 	// The parts of the seed, read once: the runs only change some.
 	type part struct {
 		name string
@@ -102,7 +107,7 @@ func FuzzRead(f *testing.F) {
 		}
 		files = append(files, part{file.Name, data})
 	}
-	f.Fuzz(func(t *testing.T, content, styles []byte) {
+	f.Fuzz(func(t *testing.T, content, styles, manifest []byte) {
 		var pkg bytes.Buffer
 		w := zipx.NewWriter(&pkg)
 		for _, file := range files {
@@ -112,6 +117,8 @@ func FuzzRead(f *testing.F) {
 				data = content
 			case "styles.xml":
 				data = styles
+			case "META-INF/manifest.xml":
+				data = manifest
 			}
 			// Stored: deflate is slow under the instrumentation of fuzzing.
 			if err := w.Stored(file.name, data); err != nil {

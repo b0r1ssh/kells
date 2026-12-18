@@ -50,7 +50,8 @@ const (
 )
 
 // Part is a file of a package to write, other than its mimetype and its
-// manifest: its name and the function that writes its content.
+// manifest: its name and the function that writes its content; or a
+// folder, whose name ends with a slash, which the manifest lists.
 type Part struct {
 	Name  string
 	Write func(w io.Writer) error
@@ -70,6 +71,9 @@ func Write(w io.Writer, mime string, parts []Part) error {
 	listed := parts
 	parts = append(parts[:len(parts):len(parts)], Part{Name: "META-INF/manifest.xml", Write: XML(func(x *xmlx.Writer) { writeManifest(x, mime, listed) })})
 	for _, p := range parts {
+		if strings.HasSuffix(p.Name, "/") {
+			continue // a folder, which only the manifest lists
+		}
 		fw, err := zw.Create(p.Name)
 		if err != nil {
 			return err

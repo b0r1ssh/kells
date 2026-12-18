@@ -91,7 +91,12 @@ func (d *Document) Touch(by string) { touch(&d.model.Meta, by) }
 // extension names: .odt or .docx. When that format is not the format of
 // the document, Save converts the document; the document keeps its format.
 // In a docx file, linked pictures at a relative path point to the full path
-// from the folder of the file, as Word finds them only so.
+// from the folder of the file, as Word finds them only so. A document read
+// from a file, saved in the format of that file, keeps the parts of it
+// kells does not model and nothing in its text points to: the theme, the
+// font table, the web settings, the custom XML and the building blocks of
+// a docx file; the settings, the configuration of the user interface, the
+// macros and the RDF metadata of an odt file.
 func (d *Document) Save(path string) error {
 	f, err := saveFormat(path, document)
 	if err != nil {
@@ -104,9 +109,10 @@ func (d *Document) Save(path string) error {
 	return nil
 }
 
-// Write writes the document to w, in its format. Not knowing where the
-// file goes, it keeps relative links to pictures as they are, which Word
-// does not find: save the file with Save, or link to full paths or URLs.
+// Write writes the document to w, in its format, with the parts kept of
+// the file it was read from, as Save. Not knowing where the file goes, it
+// keeps relative links to pictures as they are, which Word does not find:
+// save the file with Save, or link to full paths or URLs.
 func (d *Document) Write(w io.Writer) error {
 	if err := writeDocument(w, &d.model, d.format, ""); err != nil {
 		return fmt.Errorf("kells: %w", err)
