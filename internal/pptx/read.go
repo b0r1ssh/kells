@@ -154,6 +154,17 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, t transform, s
 			*shapes = append(*shapes, sh)
 		}
 		return err
+	case pn("pic"), pn("graphicFrame"):
+		read := r.readPicture
+		if se.Name == pn("graphicFrame") {
+			read = r.readGraphicFrame
+		}
+		sh, err := read(x)
+		if sh != nil {
+			sh.Frame = t.apply(sh.Frame)
+			*shapes = append(*shapes, sh)
+		}
+		return err
 	case pn("grpSp"):
 		return r.readGroup(x, t, shapes)
 	case xml.Name{Space: nsMC, Local: "AlternateContent"}:
@@ -298,6 +309,21 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 	case textBox && (look.geometry == "" || look.geometry == "rect"):
 		sh.Kind = model.TextBoxShape
 	}
+	r.applyLook(sh, &look)
+	if sh.Kind == model.LineShape {
+		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
+	} else {
+		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
+	}
+	if len(sh.Paragraphs) == 1 && isEmpty(sh.Paragraphs[0]) {
+		sh.Paragraphs = nil // the paragraph a text body needs
+	}
+	return sh, nil
+}
+
+// applyLook gives sh the fill and the outline of the style of the theme
+// look names, where its own properties set none.
+func (r *reader) applyLook(sh *model.Shape, look *shapeLook) {
 	if !look.fillSet && look.styleFill > 0 {
 		sh.HasFill, sh.Fill = true, look.styleFillColor
 	}
@@ -318,15 +344,6 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 	case sh.LineWidth == 0:
 		sh.LineWidth = 9525 // the outline PowerPoint draws when it gives no width
 	}
-	if sh.Kind == model.LineShape {
-		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
-	} else {
-		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
-	}
-	if len(sh.Paragraphs) == 1 && isEmpty(sh.Paragraphs[0]) {
-		sh.Paragraphs = nil // the paragraph a text body needs
-	}
-	return sh, nil
 }
 
 // on reports whether the boolean attribute value v is true.

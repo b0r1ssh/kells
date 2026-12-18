@@ -2,6 +2,8 @@ package pptx
 
 import (
 	"bytes"
+	"image"
+	"image/png"
 	"io"
 	"testing"
 
@@ -27,8 +29,39 @@ func seedPresentation() *model.Presentation {
 			{Kind: model.EllipseShape, Frame: model.Rect{X: 2520000, Y: 1440000, Width: 900000, Height: 900000}},
 			{Kind: model.LineShape, Frame: model.Rect{X: 360000, Y: 2880000, Width: 1800000, Height: 360000}, FlipH: true,
 				HasLine: true, Line: 0x008000, LineWidth: 25400, HeadEnd: model.OvalArrowhead, TailEnd: model.TriangleArrowhead},
+			{Kind: model.PictureShape, Frame: model.Rect{X: 4320000, Y: 360000, Width: 360000, Height: 360000}, Picture: seedPicture(), Alt: "picture",
+				HasLine: true, Line: 0, LineWidth: 12700},
+			{Kind: model.PictureShape, Frame: model.Rect{X: 4320000, Y: 1080000, Width: 360000, Height: 360000}, PictureLink: "https://example.com/p.png"},
+			{Kind: model.TableShape, Frame: model.Rect{X: 360000, Y: 3600000, Width: 3600000, Height: 1080000}, Table: seedTable()},
 		}}},
 	}
+}
+
+// seedPicture returns a picture of 2 by 2 pixels.
+func seedPicture() *model.Picture {
+	var b bytes.Buffer
+	_ = png.Encode(&b, image.NewGray(image.Rect(0, 0, 2, 2)))
+	pic, _ := model.DecodePicture(b.Bytes())
+	return pic
+}
+
+// seedTable returns a table of 3 by 3 cells, merged across and down, with
+// fills, borders of several styles and widths of its own.
+func seedTable() *model.Table {
+	thin := model.Border{Style: model.BorderThin}
+	t := &model.Table{ColumnWidths: []int64{720000, 1080000, 1800000}, Merges: []model.CellRange{{Top: 0, Left: 0, Bottom: 0, Right: 1}, {Top: 1, Left: 2, Bottom: 2, Right: 2}}}
+	t.Cells = make([][]model.TableCell, 3)
+	for r := range t.Cells {
+		t.Cells[r] = make([]model.TableCell, 3)
+		for c := range t.Cells[r] {
+			t.Cells[r][c] = model.TableCell{Top: thin, Bottom: thin, Left: thin, Right: thin,
+				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "cell"}}}}}
+		}
+	}
+	t.Cells[0][0].Fill = model.Some[model.Color](0x4472C4)
+	t.Cells[2][1].Bottom = model.Border{Style: model.BorderDouble, Color: 0xC00000}
+	t.Cells[2][0].Right = model.Border{Style: model.BorderDashed, Color: 0x00C000}
+	return t
 }
 
 // FuzzRead fuzzes the presentation, its first slide, the master and the theme of a pptx file, in a package otherwise
