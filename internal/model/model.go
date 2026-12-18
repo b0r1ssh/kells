@@ -191,6 +191,15 @@ func (p *Presentation) SlideSize() (width, height int64) {
 // Slide is a slide of a presentation.
 type Slide struct {
 	Shapes []*Shape
+	// Notes are the notes of the speaker, shown with the slide to the one
+	// who presents, not on screen.
+	Notes []*Paragraph
+	// Hidden slides are skipped by the slide show.
+	Hidden bool
+	// BackgroundColor or BackgroundPicture, stretched over the slide, is
+	// the background of the slide in place of that of its master.
+	BackgroundColor   Opt[Color]
+	BackgroundPicture *Picture
 }
 
 // ShapeKind is the kind of a shape.
