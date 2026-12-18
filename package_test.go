@@ -139,6 +139,16 @@ func TestPackages(t *testing.T) {
 			hidden := pres.AddSlide()
 			hidden.SetHidden(true)
 			check(t, hidden.SetBackgroundPicture(testPNG(t, 8, 8)))
+			check(t, pres.SetThemeFonts("Georgia", "Trebuchet MS"))
+			title, err := pres.AddSlideWithLayout(TitleLayout)
+			check(t, err)
+			check(t, title.SetTitle("title"))
+			content, err := pres.AddSlideWithLayout(TitleContentLayout)
+			check(t, err)
+			check(t, content.SetTitle("content"))
+			item, err := content.AddContentParagraph("item ", 2)
+			check(t, err)
+			item.AddLink("link", "https://example.com/item")
 		}
 		if doc, ok := f.(*Document); ok {
 			tb, err := doc.AddTable(2, 2)
