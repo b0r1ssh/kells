@@ -28,7 +28,9 @@ type reader struct {
 	lists    map[int]*model.List
 	restarts map[int][2]int
 	started  map[int]bool
-	links    map[string]string // the targets of the hyperlinks, by relationship
+	// rels are the relationships of the part read, the targets in the
+	// package resolved: those of hyperlinks and pictures.
+	rels map[string]opc.Rel
 }
 
 // Read reads the document of zr, a docx file: its properties, its styles,
@@ -45,7 +47,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	r := &reader{
 		zr: zr, d: &model.Document{},
 		styles: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
-		started: map[int]bool{}, links: map[string]string{},
+		started: map[int]bool{}, rels: map[string]opc.Rel{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -54,11 +56,9 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	} else if !errors.Is(err, errs.ErrCorrupt) {
 		return nil, err
 	}
+	r.setRels(main, rels)
 	for _, rel := range rels {
 		if rel.External {
-			if rel.Type == relHyperlink {
-				r.links[rel.ID] = rel.Target
-			}
 			continue
 		}
 		name := opc.Resolve(main, rel.Target)
@@ -78,7 +78,9 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	if err := opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("body") {
-				return r.readBlocks(x, &r.d.Body)
+				err := r.readBlocks(x, &r.d.Body)
+				r.d.Body = dropSeparators(r.d.Body)
+				return err
 			}
 			return nil
 		})
@@ -86,6 +88,43 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return nil, err
 	}
 	return r.d, nil
+}
+
+// setRels sets the relationships of the part called name, which are rels.
+func (r *reader) setRels(name string, rels []opc.Rel) {
+	r.rels = make(map[string]opc.Rel, len(rels))
+	for _, rel := range rels {
+		if !rel.External {
+			rel.Target = opc.Resolve(name, rel.Target)
+		}
+		r.rels[rel.ID] = rel
+	}
+}
+
+// dropSeparators returns blocks without the empty paragraphs that Word
+// wants after a table that ends them or that another table follows, which
+// the writer adds back.
+func dropSeparators(blocks []model.Block) []model.Block {
+	out := blocks[:0]
+	for i, b := range blocks {
+		if p, ok := b.(*model.Paragraph); ok && i > 0 && isEmpty(p) {
+			if _, after := blocks[i-1].(*model.Table); after {
+				if i+1 == len(blocks) {
+					continue
+				}
+				if _, before := blocks[i+1].(*model.Table); before {
+					continue
+				}
+			}
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// isEmpty reports whether p is a paragraph without text nor anything set.
+func isEmpty(p *model.Paragraph) bool {
+	return len(p.Runs) == 0 && p.Style == "" && p.List == nil && p.Format == (model.ParagraphFormat{})
 }
 
 // w returns the name of the element local of WordprocessingML.
@@ -383,32 +422,49 @@ func (r *reader) readBulletPicture(x *xmlx.Reader, targets map[string]string) (*
 }
 
 // walk calls fn on each element under the one whose start was read last,
-// at any depth, in order.
+// at any depth, in order; not under one that fn reads to its end.
 func walk(x *xmlx.Reader, fn func(se xml.StartElement) error) error {
 	return x.Children(func(se xml.StartElement) error {
+		depth := x.Depth()
 		if err := fn(se); err != nil {
 			return err
+		}
+		if x.Depth() < depth {
+			return nil
 		}
 		return walk(x, fn)
 	})
 }
 
-// readBlocks reads the paragraphs of a body, those of the containers that
-// hold them, into blocks; tables, and the section, come in later steps.
+// readBlocks reads the paragraphs and tables of a body, those of the
+// containers that hold them, into blocks; the section comes in a later
+// step.
 func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block) error {
-	return x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case w("p"):
-			p, err := r.readParagraph(x)
-			if err != nil {
-				return err
-			}
-			*blocks = append(*blocks, p)
-		case w("sdt"), w("sdtContent"), w("customXml"), w("ins"), w("moveTo"):
-			return r.readBlocks(x, blocks)
+	return x.Children(func(se xml.StartElement) error { return r.readBlock(x, se, blocks) })
+}
+
+// readBlock reads the block se, a paragraph, a table, or a container of
+// them, into blocks.
+func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.Block) error {
+	switch se.Name {
+	case w("p"):
+		p, err := r.readParagraph(x)
+		if err != nil {
+			return err
 		}
-		return nil
-	})
+		*blocks = append(*blocks, p)
+	case w("tbl"):
+		t, err := r.readTable(x)
+		if err != nil {
+			return err
+		}
+		if t != nil {
+			*blocks = append(*blocks, t)
+		}
+	case w("sdt"), w("sdtContent"), w("customXml"), w("ins"), w("moveTo"):
+		return r.readBlocks(x, blocks)
+	}
+	return nil
 }
 
 // paragraphFormat is what w:pPr sets: the format, the style, the list and
@@ -606,9 +662,9 @@ func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 			case w("r"):
 				return r.readRun(x, p, link)
 			case w("hyperlink"):
-				target := r.links[attr(se, "id")]
-				if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok {
-					target = r.links[id]
+				target := ""
+				if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && r.rels[id].External {
+					target = r.rels[id].Target
 				}
 				if a := attr(se, "anchor"); target == "" && a != "" {
 					target = "#" + a
@@ -650,15 +706,51 @@ func (r *reader) setList(p *model.Paragraph, num numPr) {
 }
 
 // readRun reads a w:r of p, of hyperlink target link: its format, then its
-// text, tabs and line breaks as "\t" and "\n"; field codes and deleted text
-// left out. A run that holds a column break alone at the start of p is its
-// break.
+// text, tabs and line breaks as "\t" and "\n", and its pictures, each a run
+// of its own; field codes and deleted text left out. A run that holds a
+// column break alone at the start of p is its break.
 func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error {
 	run := model.Run{Link: link}
 	var text strings.Builder
 	columnBreak := false
+	// flush adds the text read so far as a run.
+	flush := func() {
+		if run.Text = text.String(); run.Text != "" {
+			p.Runs = append(p.Runs, run)
+		}
+		text.Reset()
+	}
+	shape := func(sh *model.Shape) {
+		if sh != nil {
+			flush()
+			p.Runs = append(p.Runs, model.Run{Shape: sh})
+		}
+	}
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case w("drawing"):
+			sh, err := r.readDrawing(x)
+			shape(sh)
+			return err
+		case w("pict"), xml.Name{Space: nsV, Local: "shape"}:
+			sh, err := r.readVMLPicture(x)
+			shape(sh)
+			return err
+		case xml.Name{Space: nsMC, Local: "AlternateContent"}:
+			// Its fallback, VML, holds what its choice holds.
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name != (xml.Name{Space: nsMC, Local: "Fallback"}) {
+					return nil
+				}
+				return x.Children(func(se xml.StartElement) error {
+					if se.Name == w("pict") {
+						sh, err := r.readVMLPicture(x)
+						shape(sh)
+						return err
+					}
+					return nil
+				})
+			})
 		case w("rPr"):
 			f, style, err := r.readRunFormat(x)
 			run.Format, run.Style = f, r.styles[style]
@@ -696,8 +788,6 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 		p.Format.BreakBefore = model.Some(model.ColumnBreak)
 		return nil
 	}
-	if run.Text = text.String(); run.Text != "" {
-		p.Runs = append(p.Runs, run)
-	}
+	flush()
 	return nil
 }
