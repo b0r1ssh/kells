@@ -354,3 +354,89 @@ func TestReadTablesAndPictures(t *testing.T) {
 		}
 	}
 }
+
+// readablePage returns a document of all D6 writes, as pageDocument, in
+// lengths both formats write exactly.
+func readablePage(t *testing.T, format Format) *Document {
+	t.Helper()
+
+	doc, _ := NewDocument(format)
+	check(t, doc.SetPageSize(Inch(11), Inch(8.5)))
+	check(t, doc.SetPageMargins(50*unit, 40*unit, 45*unit, 40*unit))
+	check(t, doc.SetHeaderDistance(20*unit))
+	check(t, doc.SetFooterDistance(25*unit))
+	check(t, doc.SetColumns(2, 20*unit))
+	check(t, doc.SetWatermark("CONFIDENTIAL"))
+	h, _ := doc.AddHeader(AllPages)
+	h.AddParagraph("all")
+	f, _ := doc.AddFooter(AllPages)
+	p := f.AddParagraph("page ")
+	p.AddPageNumber().SetBold(true)
+	p.AddText(" of ")
+	p.AddPageCount()
+	first, _ := doc.AddHeader(FirstPage)
+	_, err := first.AddTable(1, 1)
+	check(t, err)
+	even, _ := doc.AddFooter(EvenPages)
+	even.AddParagraph("even")
+	check(t, doc.AddParagraph("column").SetBreakBefore(ColumnBreak))
+	check(t, doc.AddParagraph("page").SetBreakBefore(PageBreak))
+	return doc
+}
+
+// TestReadPage checks that the page setup, headers, footers, fields and
+// watermark of a document read back as they were written: written again,
+// what is read writes the same parts.
+func TestReadPage(t *testing.T) {
+	t.Parallel()
+
+	parts := map[Format][]string{
+		Docx: {"word/document.xml", "word/header1.xml", "word/header2.xml", "word/header3.xml", "word/footer1.xml", "word/footer2.xml", "word/settings.xml"},
+		Odt:  {"content.xml", "styles.xml"},
+	}
+	for format, names := range parts {
+		written := readablePage(t, format)
+		var first bytes.Buffer
+		check(t, written.Write(&first))
+		read, err := ReadDocument(bytes.NewReader(first.Bytes()), int64(first.Len()))
+		check(t, err)
+		var again bytes.Buffer
+		check(t, read.Write(&again))
+		want, _ := readZip(t, first.Bytes())
+		got, _ := readZip(t, again.Bytes())
+		for _, n := range names {
+			if len(want[n]) == 0 {
+				t.Errorf("%v: no %s written", format, n)
+			}
+			if !bytes.Equal(want[n], got[n]) {
+				t.Errorf("%v: %s written again differs:\n got %s\nwant %s", format, n, got[n], want[n])
+			}
+		}
+		if pw, pg := written.model.Page.Resolved(), read.model.Page.Resolved(); pw != pg {
+			t.Errorf("%v: page %+v, want %+v", format, pg, pw)
+		}
+		if w, ok := read.Watermark(); !ok || w != "CONFIDENTIAL" {
+			t.Errorf("%v: watermark %q", format, w)
+		}
+		f, ok := read.Footer(AllPages)
+		if !ok || len(f.Paragraphs()) != 1 {
+			t.Fatalf("%v: no footer of all pages", format)
+		}
+		runs := f.Paragraphs()[0].Runs()
+		if len(runs) != 4 || runs[1].Field() != PageNumberField || runs[3].Field() != PageCountField || runs[2].Text() != " of " {
+			t.Errorf("%v: footer runs %d", format, len(runs))
+		}
+		if bold, _ := runs[1].Bold(); !bold {
+			t.Errorf("%v: the page number lost its formatting", format)
+		}
+		if _, ok := read.Header(FirstPage); !ok {
+			t.Errorf("%v: no header of the first page", format)
+		}
+		if h, _ := read.Header(AllPages); h == nil || h.Paragraphs()[0].Text() != "all" {
+			t.Errorf("%v: header of all pages", format)
+		}
+		if b, _ := read.Paragraphs()[0].BreakBefore(); b != ColumnBreak {
+			t.Errorf("%v: break %v", format, b)
+		}
+	}
+}

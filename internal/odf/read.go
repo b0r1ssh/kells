@@ -324,6 +324,10 @@ func (t *Text) Spaces(n int) {
 	t.afterSpace = true
 }
 
+// Field marks a field read, after which a space is kept, as WriteRuns
+// writes one after a field.
+func (t *Text) Field() { t.afterSpace = false }
+
 // Special adds a tab or a line break.
 func (t *Text) Special(c byte) {
 	t.b.WriteByte(c)

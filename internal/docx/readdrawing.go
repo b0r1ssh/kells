@@ -148,11 +148,19 @@ func (r *reader) setPicture(s *model.Shape, id string) bool {
 
 // readVMLPicture reads a w:pict, or a v:shape, of the documents of older
 // Word: a picture in the line of the text, of the size its style gives,
-// its picture that of its v:imagedata; nil for other shapes.
+// its picture that of its v:imagedata; nil for other shapes. The text of
+// WordArt is the watermark of the document, as Word writes watermarks.
 func (r *reader) readVMLPicture(x *xmlx.Reader) (*model.Shape, error) {
 	var sh *model.Shape
 	style := ""
 	err := walk(x, func(se xml.StartElement) error {
+		if text, ok := watermarkOf(se); ok {
+			if r.d.Watermark == "" {
+				r.d.Watermark = text
+			}
+			r.watermarked = true
+			return nil
+		}
 		switch {
 		case se.Name == xml.Name{Space: nsV, Local: "shape"}:
 			style, _ = xmlx.Attr(se, "", "style")
