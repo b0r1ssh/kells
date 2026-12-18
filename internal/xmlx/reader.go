@@ -22,6 +22,8 @@ const MaxDepth = 1000
 type Reader struct {
 	d     *xml.Decoder
 	depth int
+	start int64   // where the token read last starts
+	src   *source // what Raw gives back, nil for none
 }
 
 // NewReader returns a Reader of the document in r.
@@ -76,6 +78,10 @@ func (r *Reader) Depth() int { return r.depth }
 // is io.EOF.
 func (r *Reader) Next() (xml.Token, error) {
 	for {
+		r.start = r.d.InputOffset()
+		if r.src != nil {
+			r.src.keep(r.start)
+		}
 		tok, err := r.d.Token()
 		if err != nil {
 			var syntax *xml.SyntaxError

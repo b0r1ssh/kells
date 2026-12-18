@@ -3,6 +3,7 @@ package opc
 import (
 	"encoding/xml"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 
@@ -20,12 +21,22 @@ func ReadXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error 
 // ReadXMLRoot reads the XML part called name of zr: fn gets the reader
 // inside its root element, and that element.
 func ReadXMLRoot(zr *zipx.Reader, name string, fn func(x *xmlx.Reader, root xml.StartElement) error) error {
+	return readXML(zr, name, xmlx.NewReader, fn)
+}
+
+// ReadRaw is ReadXMLRoot with a reader that gives elements back as the part
+// writes them: see xmlx.Reader.Raw.
+func ReadRaw(zr *zipx.Reader, name string, fn func(x *xmlx.Reader, root xml.StartElement) error) error {
+	return readXML(zr, name, xmlx.NewRawReader, fn)
+}
+
+func readXML(zr *zipx.Reader, name string, newReader func(io.Reader) *xmlx.Reader, fn func(x *xmlx.Reader, root xml.StartElement) error) error {
 	rc, err := zr.Open(name)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
-	x := xmlx.NewReader(rc)
+	x := newReader(rc)
 	root, err := x.Root()
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)

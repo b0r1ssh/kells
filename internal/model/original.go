@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 // Original holds the parts of the file a document was read from that
 // kells does not model and nothing it models points to, such as the theme
 // of a docx file or the settings of an odt file: the writer of the format
@@ -13,6 +15,9 @@ type Original struct {
 	// such as the default text style of a presentation, written with the
 	// prefixes of the writer.
 	Fragments map[string][]byte
+	// NumFmts are the custom number formats of an xlsx file by their ids,
+	// which the parts and fragments kept refer to.
+	NumFmts map[int]string
 }
 
 // OriginalPart is a part of the package of a file, or, in ODF, a folder,
@@ -29,7 +34,8 @@ type OriginalPart struct {
 	// given by name.
 	Rels []OriginalRel
 	// Kind and ID are what the writer needs to know of the part: the type
-	// of a layout of slides, and the ID the main part gives a master.
+	// of a layout of slides, and the ID the main part gives a master, or
+	// that of its relationship to the part.
 	Kind, ID string
 }
 
@@ -37,7 +43,10 @@ type OriginalPart struct {
 type OriginalRel struct {
 	ID, Type string
 	// Target is the name of the part it points to in the package, or, for
-	// an external one, its URL.
+	// an external one, its URL, or a place in the document, after "#".
 	Target   string
 	External bool
 }
+
+// ToPart reports whether r points to a part of the package.
+func (r OriginalRel) ToPart() bool { return !r.External && !strings.HasPrefix(r.Target, "#") }
