@@ -9,8 +9,10 @@ import (
 	"github.com/b0r1ssh/kells/internal/docx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odp"
+	"github.com/b0r1ssh/kells/internal/ods"
 	"github.com/b0r1ssh/kells/internal/odt"
 	"github.com/b0r1ssh/kells/internal/pptx"
+	"github.com/b0r1ssh/kells/internal/xlsx"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
@@ -36,7 +38,7 @@ var (
 // Open reads the office file at path, whose kind is not known beforehand.
 // Its format is found from its content, not from its name: a docx file
 // named "report.odt" is read as docx. It reads documents, odt and docx,
-// and presentations, odp and pptx.
+// presentations, odp and pptx, and workbooks, ods and xlsx.
 func Open(path string) (File, error) {
 	var f File
 	err := readFile(path, func(r io.ReaderAt, size int64) error {
@@ -49,6 +51,8 @@ func Open(path string) (File, error) {
 			f, err = readDocument(zr, format)
 		case presentation:
 			f, err = readPresentation(zr, format)
+		case workbook:
+			f, err = readWorkbook(zr, format)
 		default:
 			err = fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
 		}
@@ -157,6 +161,57 @@ func readPresentation(zr *zipx.Reader, format Format) (*Presentation, error) {
 		return nil, err
 	}
 	return &Presentation{format: format, model: *m}, nil
+}
+
+// OpenWorkbook reads the workbook at path, ods or xlsx, found from its
+// content, not from its name.
+func OpenWorkbook(path string) (*Workbook, error) {
+	var book *Workbook
+	err := readFile(path, func(r io.ReaderAt, size int64) error {
+		var err error
+		book, err = readWorkbookFrom(r, size)
+		return err
+	})
+	return book, err
+}
+
+// ReadWorkbook reads the workbook of size bytes in r, ods or xlsx, found
+// from its content.
+func ReadWorkbook(r io.ReaderAt, size int64) (*Workbook, error) {
+	book, err := readWorkbookFrom(r, size)
+	if err != nil {
+		return nil, fmt.Errorf("kells: reading a workbook: %w", err)
+	}
+	return book, nil
+}
+
+func readWorkbookFrom(r io.ReaderAt, size int64) (*Workbook, error) {
+	zr, format, err := openPackage(r, size)
+	if err != nil {
+		return nil, err
+	}
+	if format.kind() != workbook {
+		return nil, fmt.Errorf("a %v file is a %v, not a workbook", format, format.kind())
+	}
+	return readWorkbook(zr, format)
+}
+
+// readWorkbook reads the workbook of zr, of format.
+func readWorkbook(zr *zipx.Reader, format Format) (*Workbook, error) {
+	var m *model.Workbook
+	var err error
+	switch format {
+	case Xlsx:
+		m, err = xlsx.Read(zr)
+	case Ods:
+		m, err = ods.Read(zr)
+	default:
+		return nil, fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Workbook{format: format, model: *m}, nil
 }
 
 // readFile opens the file at path and calls read with it.
