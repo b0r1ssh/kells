@@ -11,17 +11,27 @@ import (
 )
 
 // seedWorkbook returns a workbook of what the reader reads: text, numbers,
-// booleans, dates and links, over sheets, one hidden, the last active.
+// booleans, dates and links, of formats, over sheets, one hidden, the last
+// active.
 func seedWorkbook() *model.Workbook {
+	wb := &model.Workbook{Active: 2}
+	thin := model.Border{Style: model.BorderThin, Color: 0xFF0000}
+	bold := wb.FormatID(model.CellFormat{Font: "Arial", Size: model.Some[int64](14 * 12700), Bold: model.Some(true),
+		Color: model.Some[model.Color](0x336699), Fill: model.Some[model.Color](0xFFFF00), Top: thin, Bottom: thin,
+		Align: model.Some(model.AlignCenter), VAlign: model.Some(model.VAlignMiddle), Wrap: model.Some(true)})
+	percent := wb.FormatID(model.CellFormat{NumFmt: "0.0%;[Red]-0.0%"})
+	date := wb.FormatID(model.CellFormat{NumFmt: "dd/mm/yyyy hh:mm"})
 	data := &model.Sheet{Name: "Data"}
-	data.SetCell(0, model.Cell{Col: 0, Type: model.TextCell, Text: "text\nlines", Link: "https://example.com"})
-	data.SetCell(0, model.Cell{Col: 2, Type: model.NumberCell, Number: -3.25})
+	data.SetCell(0, model.Cell{Col: 0, Type: model.TextCell, Text: "text\nlines", Link: "https://example.com", Format: bold})
+	data.SetCell(0, model.Cell{Col: 2, Type: model.NumberCell, Number: -3.25, Format: percent})
+	data.SetCell(0, model.Cell{Col: 3, Format: bold})
 	data.SetCell(1, model.Cell{Col: 0, Type: model.BoolCell, Bool: true})
-	data.SetCell(1, model.Cell{Col: 1, Type: model.DateCell, Time: time.Date(2026, 12, 18, 13, 45, 0, 0, time.UTC)})
+	data.SetCell(1, model.Cell{Col: 1, Type: model.DateCell, Time: time.Date(2026, 12, 18, 13, 45, 0, 0, time.UTC), Format: date})
 	data.SetCell(99, model.Cell{Col: 26, Type: model.TextCell, Text: "far"})
 	hidden := &model.Sheet{Name: "Hidden", Hidden: true}
 	hidden.SetCell(2, model.Cell{Col: 2, Type: model.NumberCell, Number: 7})
-	return &model.Workbook{Sheets: []*model.Sheet{data, hidden, {Name: "Last"}}, Active: 2}
+	wb.Sheets = []*model.Sheet{data, hidden, {Name: "Last"}}
+	return wb
 }
 
 // FuzzRead fuzzes the workbook, its first sheet, the shared strings and the styles of an xlsx file, in a package otherwise

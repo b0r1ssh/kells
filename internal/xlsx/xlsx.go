@@ -20,6 +20,7 @@ const (
 	relWorksheet     = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
 	relStyles        = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
 	relSharedStrings = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
+	relTheme         = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"
 	relHyperlink     = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 
 	// ContentType is the content type of the main part of an xlsx file.

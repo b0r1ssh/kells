@@ -100,6 +100,11 @@ func TestReadWorkbookCells(t *testing.T) {
 	read, err := ReadWorkbook(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
 	got := read.model.Sheets[0].Rows
+	for _, r := range got {
+		for i := range r.Cells {
+			r.Cells[i].Format = 0 // TestReadWorkbookStyles checks them
+		}
+	}
 	want := []model.Row{
 		{Index: 0, Cells: []model.Cell{{Col: 0, Type: model.TextCell, Text: "rich text"}, {Col: 1, Type: model.TextCell, Text: "inline"},
 			{Col: 2, Type: model.TextCell, Text: "#DIV/0!"}, {Col: 4, Type: model.TextCell, Text: "result"}}},

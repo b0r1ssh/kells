@@ -25,10 +25,11 @@ const (
 type reader struct {
 	zr *zipx.Reader
 	wb *model.Workbook
-	// strings are the shared strings; numFmts the number format of each
-	// cell format of styles.xml, by its index.
+	// strings are the shared strings; xfs the cell formats of styles.xml,
+	// by their index, with the colors they use.
 	strings []string
-	numFmts []string
+	xfs     []xfInfo
+	colors  colors
 }
 
 func name(local string) xml.Name { return xml.Name{Space: nsMain, Local: local} }
@@ -56,7 +57,7 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, wb: &model.Workbook{}}
+	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -95,25 +96,34 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 		return nil, err
 	}
 	byID := map[string]string{}
+	parts := map[string]string{} // the target of each kind of part, the first
 	for _, rel := range rels {
-		if rel.External {
+		target := opc.Resolve(main, rel.Target)
+		if rel.External || zr.File(target) == nil {
 			continue
 		}
-		target := opc.Resolve(main, rel.Target)
-		switch rel.Type {
-		case relWorksheet:
+		if rel.Type == relWorksheet {
 			byID[rel.ID] = target
-		case relSharedStrings:
-			if zr.File(target) != nil {
-				if err := opc.ReadXML(zr, target, r.readSharedStrings); err != nil {
-					return nil, err
-				}
-			}
-		case relStyles:
-			if zr.File(target) != nil {
-				if err := opc.ReadXML(zr, target, r.readStyles); err != nil {
-					return nil, err
-				}
+		} else if _, ok := parts[rel.Type]; !ok {
+			parts[rel.Type] = target
+		}
+	}
+	// The theme first, whose colors the styles take.
+	for _, p := range []struct {
+		rel  string
+		read func(x *xmlx.Reader) error
+	}{
+		{relTheme, nil}, {relStyles, r.readStyles}, {relSharedStrings, r.readSharedStrings},
+	} {
+		target, ok := parts[p.rel]
+		switch {
+		case !ok:
+		case p.read == nil:
+			// A theme damaged leaves the colors of Office, as Excel does.
+			_ = r.colors.readTheme(r, target)
+		default:
+			if err := opc.ReadXML(zr, target, p.read); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -174,43 +184,6 @@ func readText(x *xmlx.Reader) (string, error) {
 		return nil
 	})
 	return b.String(), err
-}
-
-// readStyles reads styles.xml: the number format of each cell format,
-// which tells dates from numbers.
-func (r *reader) readStyles(x *xmlx.Reader) error {
-	custom := map[int]string{}
-	var ids []int
-	err := x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case name("numFmts"):
-			return x.Children(func(se xml.StartElement) error {
-				if id, err := strconv.Atoi(attr(se, "numFmtId")); err == nil && se.Name == name("numFmt") {
-					v, _ := xmlx.Attr(se, "", "formatCode")
-					custom[id] = v
-				}
-				return nil
-			})
-		case name("cellXfs"):
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name == name("xf") {
-					id, _ := strconv.Atoi(attr(se, "numFmtId"))
-					ids = append(ids, id)
-				}
-				return nil
-			})
-		}
-		return nil
-	})
-	r.numFmts = make([]string, len(ids))
-	for i, id := range ids {
-		if code, ok := custom[id]; ok {
-			r.numFmts[i] = code
-		} else {
-			r.numFmts[i] = numfmt.Builtin(id)
-		}
-	}
-	return err
 }
 
 // readSheet reads the worksheet part called name into sh: its cells, row
@@ -288,7 +261,7 @@ func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet) error {
 				return nil
 			}
 			cell, err := r.readCell(x, se, col)
-			if err == nil && cell.Type != model.NoValue {
+			if err == nil && (cell.Type != model.NoValue || cell.Format != 0) {
 				sh.SetCell(row, cell)
 			}
 			return err
@@ -297,11 +270,19 @@ func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet) error {
 }
 
 // readCell reads c, se, the cell of column col: its value, of its type,
-// or, for a formula, the value it had when saved.
+// or, for a formula, the value it had when saved, and its format.
 func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, col int) (model.Cell, error) {
+	c, err := r.readValue(x, se, col)
+	style, _ := parseInt(attr(se, "s"))
+	c.Format = r.format(style, &c)
+	return c, err
+}
+
+// readValue reads the value of c, se, the cell of column col.
+func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.Cell, error) {
 	c := model.Cell{Col: col}
 	typ := attr(se, "t")
-	style, _ := strconv.Atoi(attr(se, "s"))
+	style, _ := parseInt(attr(se, "s"))
 	var value string
 	hasValue := false
 	err := x.Children(func(se xml.StartElement) error {
@@ -339,7 +320,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, col int) (model.C
 			return c, nil // a value that is no number: no value
 		}
 		c.Type, c.Number = model.NumberCell, v
-		if style >= 0 && style < len(r.numFmts) && numfmt.IsDate(r.numFmts[style]) {
+		if style >= 0 && style < len(r.xfs) && numfmt.IsDate(r.xfs[style].format.NumFmt) {
 			if t, ok := numfmt.Time(v, r.wb.Date1904); ok {
 				c.Type, c.Number, c.Time = model.DateCell, 0, t
 			}
