@@ -10,15 +10,8 @@ import (
 	"testing"
 )
 
-// file is what the three kinds of file have in common.
-type file interface {
-	Format() Format
-	Save(path string) error
-	Write(w io.Writer) error
-}
-
 // newFile creates a file of kind k in format f.
-func newFile(k kind, f Format) (file, error) {
+func newFile(k kind, f Format) (File, error) {
 	switch k {
 	case document:
 		return NewDocument(f)
@@ -76,7 +69,7 @@ func TestSaveRefused(t *testing.T) {
 	pres, _ := NewPresentation(Odp)
 	book, _ := NewWorkbook(Xlsx)
 	tests := []struct {
-		f    file
+		f    File
 		path string
 		want error // nil: any error
 	}{
