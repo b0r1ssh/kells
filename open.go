@@ -8,7 +8,9 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/docx"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/odp"
 	"github.com/b0r1ssh/kells/internal/odt"
+	"github.com/b0r1ssh/kells/internal/pptx"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
@@ -33,7 +35,8 @@ var (
 
 // Open reads the office file at path, whose kind is not known beforehand.
 // Its format is found from its content, not from its name: a docx file
-// named "report.odt" is read as docx. It reads documents: odt and docx.
+// named "report.odt" is read as docx. It reads documents, odt and docx,
+// and presentations, odp and pptx.
 func Open(path string) (File, error) {
 	var f File
 	err := readFile(path, func(r io.ReaderAt, size int64) error {
@@ -41,10 +44,14 @@ func Open(path string) (File, error) {
 		if err != nil {
 			return err
 		}
-		if format.kind() != document {
-			return fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+		switch format.kind() {
+		case document:
+			f, err = readDocument(zr, format)
+		case presentation:
+			f, err = readPresentation(zr, format)
+		default:
+			err = fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
 		}
-		f, err = readDocument(zr, format)
 		return err
 	})
 	return f, err
@@ -99,6 +106,57 @@ func readDocument(zr *zipx.Reader, format Format) (*Document, error) {
 		return nil, err
 	}
 	return &Document{format: format, model: *m}, nil
+}
+
+// OpenPresentation reads the presentation at path, odp or pptx, found from
+// its content, not from its name.
+func OpenPresentation(path string) (*Presentation, error) {
+	var pres *Presentation
+	err := readFile(path, func(r io.ReaderAt, size int64) error {
+		var err error
+		pres, err = readPresentationFrom(r, size)
+		return err
+	})
+	return pres, err
+}
+
+// ReadPresentation reads the presentation of size bytes in r, odp or pptx,
+// found from its content.
+func ReadPresentation(r io.ReaderAt, size int64) (*Presentation, error) {
+	pres, err := readPresentationFrom(r, size)
+	if err != nil {
+		return nil, fmt.Errorf("kells: reading a presentation: %w", err)
+	}
+	return pres, nil
+}
+
+func readPresentationFrom(r io.ReaderAt, size int64) (*Presentation, error) {
+	zr, format, err := openPackage(r, size)
+	if err != nil {
+		return nil, err
+	}
+	if format.kind() != presentation {
+		return nil, fmt.Errorf("a %v file is a %v, not a presentation", format, format.kind())
+	}
+	return readPresentation(zr, format)
+}
+
+// readPresentation reads the presentation of zr, of format.
+func readPresentation(zr *zipx.Reader, format Format) (*Presentation, error) {
+	var m *model.Presentation
+	var err error
+	switch format {
+	case Pptx:
+		m, err = pptx.Read(zr)
+	case Odp:
+		m, err = odp.Read(zr)
+	default:
+		return nil, fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Presentation{format: format, model: *m}, nil
 }
 
 // readFile opens the file at path and calls read with it.
