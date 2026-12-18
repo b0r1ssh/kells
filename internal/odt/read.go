@@ -44,6 +44,9 @@ type reader struct {
 	columns     map[string]int64  // the width of each column style, 0 for a relative one
 	cells       map[string]*cellStyle
 	frames      map[string]*frameStyle
+	pageLayouts map[string]*pageLayout
+	inHeader    bool // the text read is that of a header or a footer
+	watermarked bool // the paragraph read holds the watermark
 }
 
 // cellStyle is what the style of a cell sets: its fill and borders, top,
@@ -68,7 +71,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		zr: zr, d: &model.Document{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},
 		outline: map[int]string{}, tableAligns: map[string]string{}, columns: map[string]int64{},
-		cells: map[string]*cellStyle{}, frames: map[string]*frameStyle{},
+		cells: map[string]*cellStyle{}, frames: map[string]*frameStyle{}, pageLayouts: map[string]*pageLayout{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -120,6 +123,10 @@ func (r *reader) readStylesPart(x *xmlx.Reader) error {
 			return odf.ReadFontFaces(x, r.fonts)
 		case name(odf.NSOffice, "styles"):
 			return r.readNamedStyles(x)
+		case name(odf.NSOffice, "automatic-styles"):
+			return r.readAutoStyles(x)
+		case name(odf.NSOffice, "master-styles"):
+			return r.readMasterStyles(x)
 		}
 		return nil
 	})
@@ -241,6 +248,8 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 			return nil
 		case name(odf.NSText, "list-style"):
 			return r.readListStyle(x, se)
+		case name(odf.NSStyle, "page-layout"):
+			return r.readPageLayout(x, se)
 		}
 		return nil
 	})
@@ -395,9 +404,13 @@ func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, list *model.L
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSText, "p"), name(odf.NSText, "h"):
+			r.watermarked = false
 			p, err := r.readParagraph(x, se)
 			if err != nil {
 				return err
+			}
+			if r.watermarked && isEmpty(p) {
+				return nil // made to hold the watermark, which the writer adds back
 			}
 			if list != nil {
 				p.List, p.ListLevel, p.Restart = list, level, restart
@@ -490,7 +503,7 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 		}
 		if n := len(p.Runs); n > 0 {
 			last := &p.Runs[n-1]
-			if last.Shape == nil && last.Format == cur.format && last.Style == cur.style && last.Link == cur.link {
+			if last.Shape == nil && last.Field == model.NoField && last.Format == cur.format && last.Style == cur.style && last.Link == cur.link {
 				last.Text += text
 				return
 			}
@@ -500,6 +513,9 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 	var read func(s span) error
 	read = func(s span) error {
 		return x.Mixed(func(se xml.StartElement) error {
+			if se.Name == name(odf.NSDraw, "custom-shape") && r.inHeader {
+				return r.readWatermark(x, se)
+			}
 			if se.Name == name(odf.NSDraw, "frame") {
 				sh, err := r.readFrame(x, se)
 				if sh != nil {
@@ -547,6 +563,15 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				flush()
 				cur = s
 				return err
+			case "page-number", "page-count":
+				flush()
+				f := model.PageNumber
+				if se.Name.Local == "page-count" {
+					f = model.PageCount
+				}
+				p.Runs = append(p.Runs, model.Run{Field: f, Format: s.format, Style: s.style})
+				t.Field()
+				return nil
 			case "note", "tracked-changes", "soft-page-break", "bookmark", "bookmark-start", "bookmark-end",
 				"reference-mark", "reference-mark-start", "reference-mark-end", "change", "change-start", "change-end",
 				"alphabetical-index-mark", "toc-mark", "user-index-mark":
