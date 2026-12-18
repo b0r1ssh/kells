@@ -105,7 +105,22 @@ func (r *Range) Clear() error {
 // their values.
 func (r *Range) ClearFormat() {
 	area := model.CellRange{Top: r.top, Left: r.left, Bottom: r.bottom, Right: r.right}
-	r.sheet.model.EachCell(area, func(_ int, c *model.Cell) { c.Format = 0 })
+	sh := r.sheet.model
+	// The cells that have the format of their row or of their column get one
+	// of their own.
+	var formatted []model.CellRange
+	for _, c := range sh.Columns {
+		if c.Format != 0 && c.Index >= r.left && c.Index <= r.right {
+			formatted = append(formatted, model.CellRange{Top: r.top, Left: c.Index, Bottom: r.bottom, Right: c.Index})
+		}
+	}
+	for _, row := range sh.Rows {
+		if row.Format != 0 && row.Index >= r.top && row.Index <= r.bottom {
+			formatted = append(formatted, model.CellRange{Top: row.Index, Left: r.left, Bottom: row.Index, Right: r.right})
+		}
+	}
+	sh.TouchCells(formatted)
+	sh.EachCell(area, func(_ int, c *model.Cell) { c.Format = 0 })
 }
 
 // RemoveColumnWidth gives columns, such as "B" or "B:D", the default width.
@@ -115,7 +130,7 @@ func (s *Sheet) RemoveColumnWidth(columns string) error {
 		return err
 	}
 	s.model.Columns = slices.DeleteFunc(s.model.Columns, func(c model.Column) bool {
-		return c.Index >= first && c.Index <= last && !c.Hidden
+		return c.Index >= first && c.Index <= last && !c.Hidden && c.Format == 0
 	})
 	for i := range s.model.Columns {
 		if c := &s.model.Columns[i]; c.Index >= first && c.Index <= last {

@@ -340,7 +340,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 	}
 	writeSheetView(x, sh, active)
 	raw("sheetFormatPr")
-	writeColumns(x, sh.Columns)
+	writeColumns(x, sh.Columns, styles)
 	x.Start("sheetData")
 	var ref []byte
 	for _, r := range sh.Rows {
@@ -353,6 +353,10 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 		}
 		if r.Hidden {
 			x.Attr("hidden", "1")
+		}
+		if r.Format != 0 {
+			x.AttrInt("s", int64(styles.cell(&model.Cell{Format: r.Format})))
+			x.Attr("customFormat", "1")
 		}
 		for i := range r.Cells {
 			c := &r.Cells[i]
@@ -566,11 +570,11 @@ func writeSheetView(x *xmlx.Writer, sh *model.Sheet, active bool) {
 	x.End()
 }
 
-// writeColumns writes the columns of a width of their own or hidden, those
-// that follow each other alike in one element. Excel measures widths in
+// writeColumns writes the columns of a width or a format of their own, or
+// hidden, those that follow each other alike in one element. Excel measures widths in
 // characters of the widest digit of the default font, 7 pixels of Calibri
 // 11, to the 256th.
-func writeColumns(x *xmlx.Writer, cols []model.Column) {
+func writeColumns(x *xmlx.Writer, cols []model.Column, styles *styleTable) {
 	if len(cols) == 0 {
 		return
 	}
@@ -578,7 +582,7 @@ func writeColumns(x *xmlx.Writer, cols []model.Column) {
 	for i := 0; i < len(cols); {
 		c := cols[i]
 		j := i + 1
-		for j < len(cols) && cols[j].Index == cols[j-1].Index+1 && cols[j].Width == c.Width && cols[j].Hidden == c.Hidden {
+		for j < len(cols) && cols[j].Index == cols[j-1].Index+1 && cols[j].Width == c.Width && cols[j].Hidden == c.Hidden && cols[j].Format == c.Format {
 			j++
 		}
 		x.Start("col")
@@ -588,6 +592,12 @@ func writeColumns(x *xmlx.Writer, cols []model.Column) {
 			chars := math.Trunc(float64(c.Width)/9525/7*256) / 256
 			x.Attr("width", strconv.FormatFloat(chars, 'f', -1, 64))
 			x.Attr("customWidth", "1")
+		}
+		if c.Format != 0 {
+			if c.Width == 0 {
+				x.Attr("width", "9.140625") // that of Excel, which a format needs
+			}
+			x.AttrInt("style", int64(styles.cell(&model.Cell{Format: c.Format})))
 		}
 		if c.Hidden {
 			x.Attr("hidden", "1")

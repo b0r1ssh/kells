@@ -136,9 +136,9 @@ func TestReadXlsxLayout(t *testing.T) {
 		`<sheetData><row r="1" ht="45"><c r="A1"><v>1</v></c></row><row r="2" ht="12.75" customHeight="1" hidden="1"/><row r="3"><c r="D3"><v>2</v></c></row></sheetData>`+
 		`<mergeCells count="4"><mergeCell ref="B5:C6"/><mergeCell ref="A5:B5"/><mergeCell ref="A1"/><mergeCell ref="B7:B7"/><mergeCell ref="C6:D7"/></mergeCells>`)).model
 	twenty := int64(20 * 7 * 9525)
-	columns := []model.Column{{Index: 0, Width: twenty}, {Index: 1, Width: twenty}, {Index: 2, Width: twenty, Hidden: true}, {Index: 3, Width: twenty},
+	columns := []model.Column{{Index: 0, Width: twenty}, {Index: 1, Width: twenty, Format: s.Columns[1].Format}, {Index: 2, Width: twenty, Hidden: true}, {Index: 3, Width: twenty},
 		{Index: 16382, Width: int64(maxColumnWidth)}, {Index: 16383, Width: int64(maxColumnWidth)}}
-	if !reflect.DeepEqual(s.Columns, columns) {
+	if !reflect.DeepEqual(s.Columns, columns) || columns[1].Format == 0 {
 		t.Errorf("columns %+v, want %+v", s.Columns, columns)
 	}
 	if len(s.Rows) != 3 || s.Rows[0].Height != 24*12700 || s.Rows[1].Height != 161925 || !s.Rows[1].Hidden || s.Rows[2].Height != 24*12700 {

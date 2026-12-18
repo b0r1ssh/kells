@@ -337,10 +337,18 @@ func TestReadWorkbookStyles(t *testing.T) {
 		{0, model.Cell{Col: 1, Type: model.NumberCell, Number: 2}, model.CellFormat{Bold: model.Some(true), Italic: model.Some(true),
 			Top: thin, Bottom: model.Border{Style: model.BorderThick, Color: 0xFF0000}, Left: thin, Right: thin, VAlign: model.Some(model.VAlignMiddle), NumFmt: "#,##0.00"}},
 		{0, model.Cell{Col: 2, Type: model.NumberCell, Number: 0.5}, model.CellFormat{Align: model.Some(model.AlignCenter), NumFmt: "0.0%"}},
-		{0, model.Cell{Col: 3}, boxed}, {0, model.Cell{Col: 4}, boxed},
+		// The rest of the row is boxed: its own format, not that of its cells.
 		{1, model.Cell{Col: 1}, boxed}, {2, model.Cell{Col: 1}, boxed}, {3, model.Cell{Col: 1023}, boxed},
 	}
 	if got := formattedCells(read)[0]; !reflect.DeepEqual(got, want) {
 		t.Errorf("ods formats:\n got %+v\nwant %+v", got, want)
+	}
+	sh := read.model.Sheets[0]
+	if f := read.model.Format(sh.Row(0).Format); f != boxed || sh.Row(1).Format != 0 {
+		t.Errorf("row 1 of format %+v, row 2 of %d", f, sh.Row(1).Format)
+	}
+	percent := model.CellFormat{Align: model.Some(model.AlignCenter), NumFmt: "0.0%"}
+	if len(sh.Columns) != 2 || sh.Columns[0].Index != 1 || read.model.Format(sh.Columns[0].Format) != percent || sh.Columns[1].Format != sh.Columns[0].Format {
+		t.Errorf("columns %+v", sh.Columns)
 	}
 }

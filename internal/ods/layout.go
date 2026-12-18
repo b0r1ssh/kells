@@ -115,10 +115,18 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 	if name := layout.tables[tableLook{sh.Hidden, sh.TabColor}]; name != "" {
 		x.Attr("table:style-name", name)
 	}
-	writeColumns(x, sh, layout)
+	writeColumns(x, sh, styles, layout)
 	rows, merges := sh.Rows, sh.Merges // those left to write
 	var across []model.CellRange       // the merged ranges that cross the next row, by column
 	next := 0                          // the next row to write
+	// LibreOffice gives the format of a column to the cells the file lists:
+	// rows then go up to the last column of a format, and to the last row.
+	columns := 0
+	for _, c := range sh.Columns {
+		if c.Format != 0 {
+			columns = c.Index + 1
+		}
+	}
 	for len(rows) > 0 || len(merges) > 0 || len(across) > 0 {
 		// The next row that holds something, or where a merged range starts.
 		at := math.MaxInt
@@ -135,7 +143,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			for _, m := range across {
 				end = min(end, m.Bottom+1)
 			}
-			writeRow(x, next, end-next, sh, nil, across, styles, layout, date1904)
+			writeRow(x, next, end-next, columns, sh, nil, across, styles, layout, date1904)
 			next = end
 		} else {
 			for len(merges) > 0 && merges[0].Top <= next {
@@ -147,22 +155,25 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			if len(rows) > 0 && rows[0].Index <= next {
 				row, rows = &rows[0], rows[1:]
 			}
-			writeRow(x, next, 1, sh, row, across, styles, layout, date1904)
+			writeRow(x, next, 1, columns, sh, row, across, styles, layout, date1904)
 			next++
 		}
 		across = slices.DeleteFunc(across, func(m model.CellRange) bool { return m.Bottom < next })
 	}
-	if next == 0 {
-		writeRow(x, 0, 1, sh, nil, nil, styles, layout, date1904)
+	switch {
+	case columns > 0 && next < maxRows:
+		writeRow(x, next, maxRows-next, columns, sh, nil, nil, styles, layout, date1904)
+	case next == 0:
+		writeRow(x, 0, 1, 0, sh, nil, nil, styles, layout, date1904)
 	}
 	names()
 	x.End()
 }
 
 // writeColumns writes the columns of sh up to the last one that holds a
-// cell, has a width of its own or is hidden, those that follow each other
-// alike in one element.
-func writeColumns(x *xmlx.Writer, sh *model.Sheet, layout *layoutStyles) {
+// cell, has a width or a format of its own, or is hidden, those that follow
+// each other alike in one element.
+func writeColumns(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles) {
 	n := 1
 	for _, r := range sh.Rows {
 		if k := len(r.Cells); k > 0 {
@@ -177,7 +188,7 @@ func writeColumns(x *xmlx.Writer, sh *model.Sheet, layout *layoutStyles) {
 	}
 	look := func(col int) model.Column {
 		if c := sh.Column(col); c != nil {
-			return model.Column{Width: c.Width, Hidden: c.Hidden}
+			return model.Column{Width: c.Width, Format: c.Format, Hidden: c.Hidden}
 		}
 		return model.Column{}
 	}
@@ -194,6 +205,9 @@ func writeColumns(x *xmlx.Writer, sh *model.Sheet, layout *layoutStyles) {
 		if c.Hidden {
 			x.Attr("table:visibility", "collapse")
 		}
+		if i := styles.add(&model.Cell{Format: c.Format}); i > 0 {
+			x.Attr("table:default-cell-style-name", styles.names[i-1])
+		}
 		repeat(x, "table:number-columns-repeated", end-col)
 		x.End()
 		col = end
@@ -201,9 +215,9 @@ func writeColumns(x *xmlx.Writer, sh *model.Sheet, layout *layoutStyles) {
 }
 
 // writeRow writes row i of sh, r, nil when it holds nothing, as n rows
-// alike: its cells, those of the merged ranges across it, by column,
-// spanning or covered.
-func writeRow(x *xmlx.Writer, i, n int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles, date1904 bool) {
+// alike of columns cells at least: its cells, those of the merged ranges
+// across it, by column, spanning or covered.
+func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles, date1904 bool) {
 	x.Start("table:table-row")
 	var cells []model.Cell
 	if r != nil {
@@ -216,22 +230,36 @@ func writeRow(x *xmlx.Writer, i, n int, sh *model.Sheet, r *model.Row, across []
 		}
 	}
 	repeat(x, "table:number-rows-repeated", n)
+	rowStyle := 0 // that of the cells the row does not hold, when it has one
+	if r != nil {
+		rowStyle = styles.add(&model.Cell{Format: r.Format})
+	}
 	next, k := 0, 0 // the next column to write, and the next cell
 	gap := func(element string, to int) {
 		if to > next {
 			x.Start(element)
+			if rowStyle > 0 {
+				x.Attr("table:style-name", styles.names[rowStyle-1])
+			}
 			repeat(x, "table:number-columns-repeated", to-next)
 			x.End()
 			next = to
 		}
 	}
+	// write writes c, of the style of place style, spanning m when it starts
+	// a merged range.
+	write := func(element string, c *model.Cell, style int, m *model.CellRange) {
+		if style == 0 && sh.Inherited(r, c.Col) != 0 {
+			style = reset
+		}
+		writeCell(x, element, c, style, styles, date1904, m, arrayAt(sh, i, c))
+		next = c.Col + 1
+	}
 	// cellsUpTo writes the cells before column to, covered or not.
 	cellsUpTo := func(to int, element string) {
 		for k < len(cells) && cells[k].Col < to {
 			gap(element, cells[k].Col)
-			c := &cells[k]
-			writeCell(x, element, c, styles.add(c), styles, date1904, nil, arrayAt(sh, i, c))
-			next = c.Col + 1
+			write(element, &cells[k], styles.add(&cells[k]), nil)
 			k++
 		}
 		gap(element, to)
@@ -243,18 +271,18 @@ func writeRow(x *xmlx.Writer, i, n int, sh *model.Sheet, r *model.Row, across []
 				k++
 			}
 			c := mergedCell(sh, m)
-			writeCell(x, "table:table-cell", c, styles.addMerged(sh, m, c), styles, date1904, &m, arrayAt(sh, i, c))
-			next = m.Left + 1
+			write("table:table-cell", c, styles.addMerged(sh, m, c), &m)
 		}
 		cellsUpTo(m.Right+1, "table:covered-table-cell")
 	}
-	cellsUpTo(0, "table:table-cell")
 	for ; k < len(cells); k++ {
-		c := &cells[k]
-		gap("table:table-cell", c.Col)
-		writeCell(x, "table:table-cell", c, styles.add(c), styles, date1904, nil, arrayAt(sh, i, c))
-		next = c.Col + 1
+		gap("table:table-cell", cells[k].Col)
+		write("table:table-cell", &cells[k], styles.add(&cells[k]), nil)
 	}
+	if rowStyle > 0 {
+		columns = maxColumns // LibreOffice formats rows so
+	}
+	gap("table:table-cell", columns)
 	if next == 0 {
 		x.Start("table:table-cell")
 		x.End()
