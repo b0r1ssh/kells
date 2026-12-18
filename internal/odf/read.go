@@ -336,3 +336,49 @@ func (t *Text) Take() string {
 	t.b.Reset()
 	return s
 }
+
+// ParseBorder returns the border of a fo:border, as "0.5pt solid #000000",
+// and whether it is one: a solid line thin up to 0.75 point, medium up to
+// 1.75, thick beyond, as the writers write them.
+func ParseBorder(s string) (model.Border, bool) {
+	fields := strings.Fields(s)
+	if len(fields) == 0 {
+		return model.Border{}, false
+	}
+	var b model.Border
+	width, style := int64(0), ""
+	for _, f := range fields {
+		switch {
+		case strings.HasPrefix(f, "#"):
+			if c, ok := parseColor(f); ok {
+				b.Color = c
+			}
+		default:
+			if v, ok := ParseLength(f); ok {
+				width = v
+			} else {
+				style = f
+			}
+		}
+	}
+	switch style {
+	case "none", "hidden":
+		return model.Border{}, true
+	case "double":
+		b.Style = model.BorderDouble
+	case "dashed", "long-dash", "dash-dot", "dash-dot-dot", "dot-dash":
+		b.Style = model.BorderDashed
+	case "dotted", "fine-dashed":
+		b.Style = model.BorderDotted
+	default:
+		switch {
+		case width <= 9525:
+			b.Style = model.BorderThin
+		case width <= 22225:
+			b.Style = model.BorderMedium
+		default:
+			b.Style = model.BorderThick
+		}
+	}
+	return b, true
+}
