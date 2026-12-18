@@ -26,6 +26,10 @@ const (
 // them.
 const maxShared = 1 << 28
 
+// maxColumnsOfBook is the most columns the reader writes out, over the
+// sheets of a workbook: one element may stand for all those of a sheet.
+const maxColumnsOfBook = 1 << 22
+
 // reader reads the parts of an xlsx file into a workbook.
 type reader struct {
 	zr *zipx.Reader
@@ -46,6 +50,9 @@ type reader struct {
 	// shared is how many more bytes of formulas the cells that share one
 	// may take, over the workbook.
 	shared int
+	// columns is how many more columns the sheets may hold, over the
+	// workbook.
+	columns int
 }
 
 func name(local string) xml.Name { return xml.Name{Space: nsMain, Local: local} }
@@ -73,7 +80,7 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}, shared: maxShared}
+	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}, shared: maxShared, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -338,7 +345,7 @@ func (r *sheetReader) readRows(x *xmlx.Reader) error {
 				return nil
 			}
 			cell, err := r.readCell(x, se, row, col)
-			if err == nil && (cell.Type != model.NoValue || cell.Format != 0) {
+			if err == nil && (cell.Type != model.NoValue || cell.Format != r.sh.FormatAt(row, col)) {
 				r.sh.SetCell(row, cell)
 			}
 			return err

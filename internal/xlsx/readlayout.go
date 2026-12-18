@@ -110,8 +110,9 @@ func (r *sheetReader) readDefaults(se xml.StartElement) {
 	}
 }
 
-// readColumns reads a cols: the widths of the columns, and which are
-// hidden. The width of a column that was never changed is that of Excel.
+// readColumns reads a cols: the widths and the formats of the columns, and
+// which are hidden. The width of a column that was never changed is that of
+// Excel.
 func (r *sheetReader) readColumns(x *xmlx.Reader) error {
 	next := 0 // the columns are in order, none twice
 	return x.Children(func(se xml.StartElement) error {
@@ -120,12 +121,14 @@ func (r *sheetReader) readColumns(x *xmlx.Reader) error {
 		if se.Name != name("col") || !ok1 || !ok2 {
 			return nil
 		}
-		c := model.Column{Width: width(attr(se, "width")), Hidden: on(attr(se, "hidden"))}
+		style, _ := parseInt(attr(se, "style"))
+		c := model.Column{Width: width(attr(se, "width")), Format: r.format(style, &model.Cell{}), Hidden: on(attr(se, "hidden"))}
 		if !on(attr(se, "customWidth")) && c.Width >= 62*9525 && c.Width <= 66*9525 {
 			c.Width = 0
 		}
 		for i := max(first-1, next); i < min(last, maxColumns); i++ {
-			if c.Width > 0 || c.Hidden {
+			if (c.Width > 0 || c.Hidden || c.Format != 0) && r.columns > 0 {
+				r.columns--
 				c.Index = i
 				r.sh.Columns = append(r.sh.Columns, c)
 			}
@@ -136,16 +139,22 @@ func (r *sheetReader) readColumns(x *xmlx.Reader) error {
 }
 
 // readRowLayout reads the attributes of a row, se: its height, when it is
-// its own rather than that of its content, and whether it is hidden.
+// its own rather than that of its content, its format, and whether it is
+// hidden.
 func (r *sheetReader) readRowLayout(se xml.StartElement, row int) {
 	h := r.height
 	if on(attr(se, "customHeight")) {
 		h = height(attr(se, "ht"))
 	}
 	hidden := on(attr(se, "hidden"))
-	if h > 0 || hidden {
+	format := uint32(0)
+	if on(attr(se, "customFormat")) {
+		style, _ := parseInt(attr(se, "s"))
+		format = r.format(style, &model.Cell{})
+	}
+	if h > 0 || hidden || format != 0 {
 		e := r.sh.TouchRow(row)
-		e.Height, e.Hidden = h, hidden
+		e.Height, e.Hidden, e.Format = h, hidden, format
 	}
 }
 
