@@ -39,6 +39,26 @@ type reader struct {
 	last       map[string]*model.List
 	// outline is the heading style of each outline level.
 	outline map[int]string
+	// The automatic styles of tables, columns, cells and frames.
+	tableAligns map[string]string // the table:align of each table style
+	columns     map[string]int64  // the width of each column style, 0 for a relative one
+	cells       map[string]*cellStyle
+	frames      map[string]*frameStyle
+}
+
+// cellStyle is what the style of a cell sets: its fill and borders, top,
+// left, bottom and right.
+type cellStyle struct {
+	fill    model.Opt[model.Color]
+	borders [4]model.Border
+}
+
+// frameStyle is what the style of a frame sets: its wrap and its border.
+type frameStyle struct {
+	wrap, runThrough string
+	border           model.Border
+	borderWidth      int64
+	hasBorder        bool
 }
 
 // Read reads the document of zr, an odt file: its properties, its styles,
@@ -47,7 +67,8 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	r := &reader{
 		zr: zr, d: &model.Document{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},
-		outline: map[int]string{},
+		outline: map[int]string{}, tableAligns: map[string]string{}, columns: map[string]int64{},
+		cells: map[string]*cellStyle{}, frames: map[string]*frameStyle{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -191,7 +212,9 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 		case name(odf.NSOffice, "body"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == name(odf.NSOffice, "text") {
-					return r.readBlocks(x, &r.d.Body, nil, 0, 0)
+					err := r.readBlocks(x, &r.d.Body, nil, 0, 0)
+					r.d.Body = dropSeparators(r.d.Body)
+					return err
 				}
 				return nil
 			})
@@ -200,24 +223,81 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 	})
 }
 
-// readAutoStyles reads the automatic styles of paragraphs and text, and
-// the list styles, of content.xml.
+// readAutoStyles reads the automatic styles of paragraphs and text, of
+// tables, columns, cells and frames, and the list styles, of content.xml.
 func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSStyle, "style"):
-			family := attr(se, odf.NSStyle, "family")
-			if family != "paragraph" && family != "text" {
-				return nil
+			n := attr(se, odf.NSStyle, "name")
+			switch family := attr(se, odf.NSStyle, "family"); family {
+			case "paragraph", "text":
+				a := &autoStyle{family: family, parent: attr(se, odf.NSStyle, "parent-style-name")}
+				r.auto[n] = a
+				return r.readProperties(x, &a.para, &a.text)
+			case "table", "table-column", "table-cell", "graphic":
+				return r.readObjectStyle(x, family, n)
 			}
-			a := &autoStyle{family: family, parent: attr(se, odf.NSStyle, "parent-style-name")}
-			r.auto[attr(se, odf.NSStyle, "name")] = a
-			return r.readProperties(x, &a.para, &a.text)
+			return nil
 		case name(odf.NSText, "list-style"):
 			return r.readListStyle(x, se)
 		}
 		return nil
 	})
+}
+
+// readObjectStyle reads the automatic style called n of family: of a
+// table, its alignment; of a column, its width; of a cell, its fill and
+// borders; of a frame, its wrap and border.
+func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
+	return x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case name(odf.NSStyle, "table-properties"):
+			r.tableAligns[n] = attr(se, odf.NSTable, "align")
+		case name(odf.NSStyle, "table-column-properties"):
+			w, _ := odf.ParseLength(attr(se, odf.NSStyle, "column-width"))
+			r.columns[n] = w
+		case name(odf.NSStyle, "table-cell-properties"):
+			c := &cellStyle{}
+			if col, ok := parseColor(attr(se, odf.NSFO, "background-color")); ok {
+				c.fill = model.Some(col)
+			}
+			all, _ := odf.ParseBorder(attr(se, odf.NSFO, "border"))
+			for i, side := range []string{"top", "left", "bottom", "right"} {
+				c.borders[i] = all
+				if b, ok := odf.ParseBorder(attr(se, odf.NSFO, "border-"+side)); ok {
+					c.borders[i] = b
+				}
+			}
+			r.cells[n] = c
+		case name(odf.NSStyle, "graphic-properties"):
+			if family != "graphic" {
+				return nil
+			}
+			f := &frameStyle{wrap: attr(se, odf.NSStyle, "wrap"), runThrough: attr(se, odf.NSStyle, "run-through")}
+			border := attr(se, odf.NSFO, "border")
+			if b, ok := odf.ParseBorder(border); ok && b.Style != model.NoBorder {
+				f.border, f.hasBorder = b, true
+				for _, field := range strings.Fields(border) {
+					if w, ok := odf.ParseLength(field); ok {
+						f.borderWidth = w
+						break
+					}
+				}
+			}
+			r.frames[n] = f
+		}
+		return nil
+	})
+}
+
+// parseColor returns the color of #RRGGBB, and whether it is one.
+func parseColor(s string) (model.Color, bool) {
+	if len(s) != 7 || s[0] != '#' {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s[1:], 16, 32)
+	return model.Color(v), err == nil
 }
 
 // numberFormats are the number styles of the values of style:num-format.
@@ -307,10 +387,10 @@ func numberText(se xml.StartElement, level int) string {
 	return b.String()
 }
 
-// readBlocks reads the paragraphs of a body or a list item into blocks,
-// those of sections and indexes included: as items of list at level, from
-// 0, when list is not nil, the first restarting the numbering at restart
-// when it is not 0. Tables come in a later step.
+// readBlocks reads the paragraphs and tables of a body or a list item into
+// blocks, those of sections and indexes included: as items of list at
+// level, from 0, when list is not nil, the first restarting the numbering
+// at restart when it is not 0.
 func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, list *model.List, level, restart int) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -326,6 +406,12 @@ func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, list *model.L
 			*blocks = append(*blocks, p)
 		case name(odf.NSText, "list"):
 			return r.readList(x, se, blocks, list, level)
+		case name(odf.NSTable, "table"):
+			t, err := r.readTable(x, se)
+			if t != nil {
+				*blocks = append(*blocks, t)
+			}
+			return err
 		case name(odf.NSText, "list-item"), name(odf.NSText, "list-header"):
 			start := 0
 			if v, err := strconv.Atoi(attr(se, odf.NSText, "start-value")); err == nil && v > 0 {
@@ -404,7 +490,7 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 		}
 		if n := len(p.Runs); n > 0 {
 			last := &p.Runs[n-1]
-			if last.Format == cur.format && last.Style == cur.style && last.Link == cur.link {
+			if last.Shape == nil && last.Format == cur.format && last.Style == cur.style && last.Link == cur.link {
 				last.Text += text
 				return
 			}
@@ -414,8 +500,16 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 	var read func(s span) error
 	read = func(s span) error {
 		return x.Mixed(func(se xml.StartElement) error {
+			if se.Name == name(odf.NSDraw, "frame") {
+				sh, err := r.readFrame(x, se)
+				if sh != nil {
+					flush()
+					p.Runs = append(p.Runs, model.Run{Shape: sh})
+				}
+				return err
+			}
 			if se.Name.Space != odf.NSText {
-				return nil // drawings come in a later step; annotations are not text
+				return nil // other drawings come in later steps; annotations are not text
 			}
 			switch se.Name.Local {
 			case "s":
