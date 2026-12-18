@@ -106,7 +106,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 
 // readStyleList reads the styles of an office:styles or an
 // office:automatic-styles: those of cells, the default one included, of
-// data, and of tables, which hide them or not.
+// data, and of tables, columns and rows.
 func (r *reader) readStyleList(x *xmlx.Reader) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch {
@@ -125,13 +125,8 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 		}
 		n := attr(se, odf.NSStyle, "name")
 		switch attr(se, odf.NSStyle, "family") {
-		case "table":
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name == name(odf.NSStyle, "table-properties") && attr(se, odf.NSTable, "display") == "false" {
-					r.hidden[n] = true
-				}
-				return nil
-			})
+		case "table", "table-column", "table-row":
+			return r.looks.read(x, n)
 		case "table-cell":
 			p, err := r.readCellProps(x)
 			p.data = attr(se, odf.NSStyle, "data-style-name")
@@ -288,11 +283,13 @@ func (s *styles) id(wb *model.Workbook, name string, c *model.Cell) uint32 {
 	return id
 }
 
-// span is a run of columns of a table and the default style of their
-// cells.
+// span is a run of columns of a table: the default style of their cells,
+// their width, 0 for the default one, and whether they are hidden.
 type span struct {
 	start, end int
 	style      string
+	width      int64
+	hidden     bool
 }
 
 // columnStyle returns the default style of the cells of column col among
@@ -305,26 +302,28 @@ func columnStyle(spans []span, col int) string {
 	return ""
 }
 
-// readColumns reads the columns of a table, or of a group of columns, into
-// spans, from column col on.
-func readColumns(x *xmlx.Reader, spans *[]span, col *int) error {
+// readColumns reads the columns of a group of columns into t, from column
+// col on.
+func (r *reader) readColumns(x *xmlx.Reader, t *table, col *int) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSTable, "table-column-group"), name(odf.NSTable, "table-columns"), name(odf.NSTable, "table-header-columns"):
-			return readColumns(x, spans, col)
+			return r.readColumns(x, t, col)
 		case name(odf.NSTable, "table-column"):
-			return readColumn(se, spans, col)
+			r.readColumn(se, t, col)
 		}
 		return nil
 	})
 }
 
-// readColumn reads a table-column, se, into spans at column col.
-func readColumn(se xml.StartElement, spans *[]span, col *int) error {
-	n := min(repeated(se, "number-columns-repeated"), maxColumns)
-	if st := attr(se, odf.NSTable, "default-cell-style-name"); st != "" && *col < maxColumns {
-		*spans = append(*spans, span{*col, *col + n, st})
+// readColumn reads a table-column, se, into t at column col.
+func (r *reader) readColumn(se xml.StartElement, t *table, col *int) {
+	n := repeated(se, "number-columns-repeated")
+	if *col < maxColumns {
+		t.columns = append(t.columns, span{
+			start: *col, end: *col + n, style: attr(se, odf.NSTable, "default-cell-style-name"),
+			width: r.looks.widths[attr(se, odf.NSTable, "style-name")], hidden: hides(se),
+		})
 	}
-	*col += n
-	return nil
+	*col = min(*col+n, maxColumns)
 }

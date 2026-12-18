@@ -41,7 +41,35 @@ func (cs *cellStyles) add(c *model.Cell) int {
 	if i, ok := cs.cells[k]; ok {
 		return i
 	}
+	i := cs.place(cs.book.Shown(c))
+	cs.cells[k] = i
+	return i
+}
+
+// addMerged is add for c, the cell the merged range m of sh starts with.
+// LibreOffice draws the borders of the range from that cell alone, Excel,
+// as the model has them, from the cells at its edges: the style takes the
+// right border of the last column and the bottom one of the last row.
+func (cs *cellStyles) addMerged(sh *model.Sheet, m model.CellRange, c *model.Cell) int {
 	f := cs.book.Shown(c)
+	edge := func(row, col int) model.CellFormat {
+		if e := sh.Cell(row, col); e != nil {
+			return cs.book.Format(e.Format)
+		}
+		return model.CellFormat{}
+	}
+	if m.Right > m.Left {
+		f.Right = edge(m.Top, m.Right).Right
+	}
+	if m.Bottom > m.Top {
+		f.Bottom = edge(m.Bottom, m.Left).Bottom
+	}
+	return cs.place(f)
+}
+
+// place returns the place, from 1, of the style of format f, naming it the
+// first time; 0 for the default format.
+func (cs *cellStyles) place(f model.CellFormat) int {
 	i := cs.ids[f]
 	if i == 0 && f != (model.CellFormat{}) {
 		cs.order = append(cs.order, f)
@@ -51,7 +79,6 @@ func (cs *cellStyles) add(c *model.Cell) int {
 		cs.data.name(f.NumFmt)
 		cs.fonts.Add(f.Run())
 	}
-	cs.cells[k] = i
 	return i
 }
 

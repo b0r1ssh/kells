@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -21,6 +22,11 @@ const (
 	maxColumns = 1 << 14
 )
 
+// maxShared is the most bytes of formulas the reader writes out for cells
+// that share one: a small file may share a long formula among a million of
+// them.
+const maxShared = 1 << 28
+
 // reader reads the parts of an xlsx file into a workbook.
 type reader struct {
 	zr *zipx.Reader
@@ -30,6 +36,9 @@ type reader struct {
 	strings []string
 	xfs     []xfInfo
 	colors  colors
+	// shared is how many more bytes of formulas the cells that share one
+	// may take, over the workbook.
+	shared int
 }
 
 func name(local string) xml.Name { return xml.Name{Space: nsMain, Local: local} }
@@ -57,7 +66,7 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}}
+	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}, shared: maxShared}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -186,7 +195,8 @@ func readText(x *xmlx.Reader) (string, error) {
 	return b.String(), err
 }
 
-// readSheet reads the worksheet part called name into sh: its cells, row
+// readSheet reads the worksheet part called name into sh: the color of its
+// tab, its panes, its columns, its merged cells, and its cells, row
 // by row, and their hyperlinks.
 func (r *reader) readSheet(part string, sh *model.Sheet) error {
 	rels, err := opc.ReadRels(r.zr, part)
@@ -199,11 +209,22 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 			links[rel.ID] = rel.Target
 		}
 	}
-	return opc.ReadXML(r.zr, part, func(x *xmlx.Reader) error {
+	sr := &sheetReader{reader: r, sh: sh}
+	err = opc.ReadXML(r.zr, part, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			switch se.Name {
+			case name("sheetPr"):
+				return sr.readTabColor(x)
+			case name("sheetViews"):
+				return sr.readPanes(x)
+			case name("sheetFormatPr"):
+				sr.readDefaults(se)
+			case name("cols"):
+				return sr.readColumns(x)
+			case name("mergeCells"):
+				return sr.readMerges(x)
 			case name("sheetData"):
-				return r.readRows(x, sh)
+				return sr.readRows(x)
 			case name("hyperlinks"):
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name != name("hyperlink") {
@@ -229,11 +250,13 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 			return nil
 		})
 	})
+	sr.settle()
+	return err
 }
 
 // readRows reads sheetData: its rows and their cells, in order. A row or
 // a cell without a reference follows the one before it.
-func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet) error {
+func (r *sheetReader) readRows(x *xmlx.Reader) error {
 	row := -1
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != name("row") {
@@ -247,6 +270,7 @@ func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet) error {
 		if row >= maxRows {
 			return nil
 		}
+		r.readRowLayout(se, row)
 		col := -1
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name != name("c") {
@@ -260,33 +284,62 @@ func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet) error {
 			if col >= maxColumns {
 				return nil
 			}
-			cell, err := r.readCell(x, se, col)
+			cell, err := r.readCell(x, se, row, col)
 			if err == nil && (cell.Type != model.NoValue || cell.Format != 0) {
-				sh.SetCell(row, cell)
+				r.sh.SetCell(row, cell)
 			}
 			return err
 		})
 	})
 }
 
-// readCell reads c, se, the cell of column col: its value, of its type,
-// or, for a formula, the value it had when saved, and its format.
-func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, col int) (model.Cell, error) {
-	c, err := r.readValue(x, se, col)
+// readCell reads c, se, the cell at row and col: its value, of its type,
+// or its formula with the value it had when saved, and its format.
+func (r *sheetReader) readCell(x *xmlx.Reader, se xml.StartElement, row, col int) (model.Cell, error) {
+	c, f, err := r.readValue(x, se, col)
+	if f != nil {
+		r.setFormula(&c, *f, row)
+	}
 	style, _ := parseInt(attr(se, "s"))
 	c.Format = r.format(style, &c)
 	return c, err
 }
 
-// readValue reads the value of c, se, the cell of column col.
-func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.Cell, error) {
+// setFormula makes c, a cell of row that holds the value of the formula f,
+// hold f, with the value as its result. An array formula that refers to
+// what kells does not write leaves its cells their values.
+func (r *sheetReader) setFormula(c *model.Cell, f cellFormula, row int) {
+	text := r.formula(f, row, c.Col)
+	if text == "" || f.typ == "array" && c.Type != model.NoValue && formula.Linked(text) {
+		return
+	}
+	if f.typ == "array" {
+		a, ok := parseRange(f.ref)
+		if !ok || a.Top != row || a.Left != c.Col {
+			a = model.CellRange{Top: row, Left: c.Col, Bottom: row, Right: c.Col}
+		}
+		r.sh.Arrays = append(r.sh.Arrays, a)
+	}
+	v := *c
+	*c = model.Cell{Col: c.Col, Type: model.FormulaCell, Text: text}
+	c.SetResult(v)
+}
+
+// readValue reads the value of c, se, the cell of column col, and its
+// formula, nil for none.
+func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.Cell, *cellFormula, error) {
 	c := model.Cell{Col: col}
+	var f *cellFormula
 	typ := attr(se, "t")
 	style, _ := parseInt(attr(se, "s"))
 	var value string
 	hasValue := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case name("f"):
+			t, err := x.Text()
+			f = &cellFormula{text: t, typ: attr(se, "t"), index: attr(se, "si"), ref: attr(se, "ref")}
+			return err
 		case name("v"):
 			v, err := x.Text()
 			value, hasValue = v, true
@@ -299,7 +352,7 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.
 		return nil
 	})
 	if err != nil || !hasValue {
-		return c, err
+		return c, f, err
 	}
 	switch typ {
 	case "s":
@@ -317,7 +370,7 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.
 	default:
 		v, ok := parseFloat(value)
 		if !ok {
-			return c, nil // a value that is no number: no value
+			return c, f, nil // a value that is no number: no value
 		}
 		c.Type, c.Number = model.NumberCell, v
 		if style >= 0 && style < len(r.xfs) && numfmt.IsDate(r.xfs[style].format.NumFmt) {
@@ -326,7 +379,7 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.
 			}
 		}
 	}
-	return c, nil
+	return c, f, nil
 }
 
 // parseInt returns the integer of v, and whether it is one.

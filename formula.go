@@ -2,60 +2,21 @@ package kells
 
 import (
 	"fmt"
-	"strings"
+	"slices"
+	"sort"
 
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// maxFormula is the longest formula of Excel, in characters.
-const maxFormula = 8192
-
 // checkFormula returns formula without the "=" it may start with, after
-// checking that it is one Excel can read: not empty, of 8192 characters
-// at most, its strings, quoted sheet names and brackets closed, and its
-// parentheses and braces balanced.
-func checkFormula(formula string) (string, error) {
-	f := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(formula), "="))
-	bad := func(why string) (string, error) { return "", fmt.Errorf("kells: formula %q: %s", formula, why) }
-	switch {
-	case f == "":
-		return bad("empty")
-	case utf16Len(f) > maxFormula:
-		return bad(fmt.Sprintf("over the %d characters of Excel", maxFormula))
+// checking that it is one Excel can read: see formula.Check.
+func checkFormula(f string) (string, error) {
+	checked, err := formula.Check(f)
+	if err != nil {
+		return "", fmt.Errorf("kells: formula %q: %w", f, err)
 	}
-	var open []byte // the parentheses, braces and brackets open
-	for i := 0; i < len(f); i++ {
-		switch c := f[i]; c {
-		case '"', '\'':
-			// A string, or a quoted sheet name: a doubled quote is one.
-			j := i + 1
-			for ; j < len(f); j++ {
-				if f[j] == c {
-					if j+1 < len(f) && f[j+1] == c {
-						j++
-						continue
-					}
-					break
-				}
-			}
-			if j == len(f) {
-				return bad("a quote left open")
-			}
-			i = j
-		case '(', '{', '[':
-			open = append(open, c)
-		case ')', '}', ']':
-			pair := map[byte]byte{')': '(', '}': '{', ']': '['}[c]
-			if len(open) == 0 || open[len(open)-1] != pair {
-				return bad(fmt.Sprintf("%c without its %c", c, pair))
-			}
-			open = open[:len(open)-1]
-		}
-	}
-	if len(open) > 0 {
-		return bad(fmt.Sprintf("%c left open", open[len(open)-1]))
-	}
-	return f, nil
+	return checked, nil
 }
 
 // SetCellFormula sets the cell at ref, such as "A4", to formula, in the
@@ -119,7 +80,8 @@ func (s *Sheet) SetArrayFormula(ref, formula string) error {
 		}
 	}
 	s.model.SetCell(a.Top, model.Cell{Col: a.Left, Type: model.FormulaCell, Text: f, Format: s.formatOf(a.Top, a.Left)})
-	s.model.Arrays = append(s.model.Arrays, a)
+	i := sort.Search(len(s.model.Arrays), func(i int) bool { return a.Before(s.model.Arrays[i]) })
+	s.model.Arrays = slices.Insert(s.model.Arrays, i, a)
 	return nil
 }
 
@@ -158,9 +120,11 @@ func (s *Sheet) removeArray(a model.CellRange) {
 		}
 	}
 	s.model.Arrays = arrays
-	if c := s.model.Cell(a.Top, a.Left); c != nil && c.Type == model.FormulaCell {
-		*c = model.Cell{Col: a.Left, Format: c.Format}
-	}
+	s.model.EachCell(a, func(_ int, c *model.Cell) {
+		if c.Type == model.FormulaCell || c.Type == model.NoValue {
+			*c = model.Cell{Col: c.Col, Format: c.Format}
+		}
+	})
 }
 
 // rangeRef returns the reference of a, such as "C1:C3", or "C1" for one

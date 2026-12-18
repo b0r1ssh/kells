@@ -1,6 +1,8 @@
 package model
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"time"
 )
@@ -12,10 +14,12 @@ type Sheet struct {
 	Rows []Row
 	// Columns are the columns of a width of their own or hidden, in order.
 	Columns []Column
-	// Merges are the merged ranges of cells, none overlapping another.
+	// Merges are the merged ranges of cells, in order, from top to bottom
+	// then left to right, none overlapping another.
 	Merges []CellRange
-	// Arrays are the ranges of array formulas, none overlapping another:
-	// the first cell of each holds the formula, the others its results.
+	// Arrays are the ranges of array formulas, in the same order, none
+	// overlapping another: the first cell of each holds the formula, the
+	// others, of NoValue, its results.
 	Arrays []CellRange
 	// FrozenRows and FrozenCols are the rows at the top and the columns at
 	// the left that stay in view when the rest scrolls.
@@ -51,6 +55,12 @@ func (r CellRange) Overlaps(o CellRange) bool {
 	return r.Top <= o.Bottom && o.Top <= r.Bottom && r.Left <= o.Right && o.Left <= r.Right
 }
 
+// Before reports whether r comes before o in a sheet: from top to bottom,
+// then left to right.
+func (r CellRange) Before(o CellRange) bool {
+	return r.Top < o.Top || r.Top == o.Top && r.Left < o.Left
+}
+
 // CellType is the type of the value of a cell.
 type CellType uint8
 
@@ -76,6 +86,29 @@ type Cell struct {
 	Format uint32    // see Workbook.Format, 0 for the default format
 	Type   CellType
 	Bool   bool
+	// Result is the type of the value that the formula of a FormulaCell, or
+	// the array formula whose results a cell of NoValue shows, gave when its
+	// file was saved, NoValue when unknown: see SetResult. The writers leave
+	// it out, as office suites compute the formulas again.
+	Result CellType
+}
+
+// SetResult makes the value of v the result of c, a formula or a cell an
+// array formula shows its results in. c holds it in its own fields, the
+// text in Link, which only a TextCell uses, as Text holds the formula: a
+// cell stays small.
+func (c *Cell) SetResult(v Cell) {
+	c.Result, c.Link, c.Number, c.Bool, c.Time = v.Type, v.Text, v.Number, v.Bool, v.Time
+}
+
+// ResultValue returns the result of c, a formula or a cell an array
+// formula shows its results in, as a cell of that value: of NoValue when
+// unknown.
+func (c *Cell) ResultValue() Cell {
+	if c.Result == NoValue {
+		return Cell{Col: c.Col, Format: c.Format}
+	}
+	return Cell{Col: c.Col, Format: c.Format, Type: c.Result, Text: c.Link, Number: c.Number, Bool: c.Bool, Time: c.Time}
 }
 
 // Cell returns the cell of sh at row and col, nil when it has neither
@@ -101,6 +134,50 @@ func (sh *Sheet) Touch(row, col int) *Cell {
 	}
 	sh.SetCell(row, Cell{Col: col})
 	return sh.Cell(row, col)
+}
+
+// TouchCells adds a cell of NoValue to each place of ranges that has none.
+// It goes through the rows of sh once, however many cells it adds.
+func (sh *Sheet) TouchCells(ranges []CellRange) {
+	type place struct{ row, col int }
+	var places []place
+	for _, r := range ranges {
+		for row := r.Top; row <= r.Bottom; row++ {
+			for col := r.Left; col <= r.Right; col++ {
+				if sh.Cell(row, col) == nil {
+					places = append(places, place{row, col})
+				}
+			}
+		}
+	}
+	if len(places) == 0 {
+		return
+	}
+	slices.SortFunc(places, func(a, b place) int { return cmp.Or(cmp.Compare(a.row, b.row), cmp.Compare(a.col, b.col)) })
+	places = slices.Compact(places)
+	old := sh.Rows
+	sh.Rows = make([]Row, 0, len(old)+len(places))
+	for len(places) > 0 {
+		row := places[0].row
+		n := sort.Search(len(old), func(i int) bool { return old[i].Index >= row })
+		sh.Rows, old = append(sh.Rows, old[:n]...), old[n:]
+		r := Row{Index: row}
+		if len(old) > 0 && old[0].Index == row {
+			r, old = old[0], old[1:]
+		}
+		k := 1
+		for k < len(places) && places[k].row == row {
+			k++
+		}
+		cells, from := make([]Cell, 0, len(r.Cells)+k), r.Cells
+		for _, p := range places[:k] {
+			n := sort.Search(len(from), func(i int) bool { return from[i].Col > p.col })
+			cells, from = append(append(cells, from[:n]...), Cell{Col: p.col}), from[n:]
+		}
+		r.Cells, places = append(cells, from...), places[k:]
+		sh.Rows = append(sh.Rows, r)
+	}
+	sh.Rows = append(sh.Rows, old...)
 }
 
 // Row returns row of sh, nil when it has no entry.
@@ -179,4 +256,72 @@ func (sh *Sheet) Array(row, col int) (CellRange, bool) {
 		}
 	}
 	return CellRange{}, false
+}
+
+// ArrayAt returns the range of the array formula that the cell at row and
+// col holds, and whether it holds one.
+func (sh *Sheet) ArrayAt(row, col int) (CellRange, bool) {
+	at := CellRange{Top: row, Left: col}
+	i := sort.Search(len(sh.Arrays), func(i int) bool { return !sh.Arrays[i].Before(at) })
+	if i < len(sh.Arrays) && sh.Arrays[i].Top == row && sh.Arrays[i].Left == col {
+		return sh.Arrays[i], true
+	}
+	return CellRange{}, false
+}
+
+// EachCell calls fn with each cell of sh in r that has a value or a format,
+// and its row.
+func (sh *Sheet) EachCell(r CellRange, fn func(row int, c *Cell)) {
+	i := sort.Search(len(sh.Rows), func(i int) bool { return sh.Rows[i].Index >= r.Top })
+	for ; i < len(sh.Rows) && sh.Rows[i].Index <= r.Bottom; i++ {
+		cells := sh.Rows[i].Cells
+		j := sort.Search(len(cells), func(j int) bool { return cells[j].Col >= r.Left })
+		for ; j < len(cells) && cells[j].Col <= r.Right; j++ {
+			fn(sh.Rows[i].Index, &cells[j])
+		}
+	}
+}
+
+// Settle puts what a reader gathered in sh in the order of the model: its
+// merged ranges and array formulas sorted, those that overlap one before
+// them left out, and the cells an array formula shows its results in
+// without value, but for the results.
+func (sh *Sheet) Settle() {
+	sh.Merges, sh.Arrays = disjoint(sh.Merges), disjoint(sh.Arrays)
+	for _, a := range sh.Arrays {
+		sh.EachCell(a, func(row int, c *Cell) {
+			if row == a.Top && c.Col == a.Left || c.Type == NoValue {
+				return
+			}
+			v := *c
+			if c.Type == FormulaCell {
+				v = c.ResultValue()
+			}
+			*c = Cell{Col: c.Col, Format: c.Format}
+			c.SetResult(v)
+		})
+	}
+}
+
+// disjoint sorts ranges and leaves out those that overlap one before them.
+func disjoint(ranges []CellRange) []CellRange {
+	sort.SliceStable(ranges, func(i, j int) bool { return ranges[i].Before(ranges[j]) })
+	out := ranges[:0]
+	// The ranges kept that reach the row of the next one, by column: no two
+	// of them share one.
+	var across []CellRange
+	row := -1
+	for _, r := range ranges {
+		if r.Top != row {
+			row = r.Top
+			across = slices.DeleteFunc(across, func(o CellRange) bool { return o.Bottom < row })
+		}
+		i := sort.Search(len(across), func(i int) bool { return across[i].Right >= r.Left })
+		if i < len(across) && across[i].Left <= r.Right {
+			continue
+		}
+		across = slices.Insert(across, i, r)
+		out = append(out, r)
+	}
+	return out
 }

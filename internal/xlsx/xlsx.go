@@ -96,7 +96,7 @@ func hasText(sheets []*model.Sheet) bool {
 	for _, sh := range sheets {
 		for _, r := range sh.Rows {
 			for _, c := range r.Cells {
-				if c.Type == model.TextCell {
+				if formula.Stated(&c).Type == model.TextCell {
 					return true
 				}
 			}
@@ -193,7 +193,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 			if s := styles.cell(c); s != 0 {
 				x.AttrInt("s", int64(s))
 			}
-			switch c.Type {
+			switch c := formula.Stated(c); c.Type {
 			case model.TextCell:
 				x.Attr("t", "s")
 				x.Leaf("v", strconv.Itoa(sst.add(c.Text)))
@@ -211,7 +211,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 			case model.FormulaCell:
 				// No value: Excel computes it when it opens the file.
 				x.Start("f")
-				if a, ok := sh.Array(r.Index, c.Col); ok && a.Top == r.Index && a.Left == c.Col {
+				if a, ok := sh.ArrayAt(r.Index, c.Col); ok {
 					x.Attr("t", "array")
 					x.Attr("ref", string(appendRef(appendRef(nil, a.Top, a.Left), a.Bottom, a.Right)))
 				}
@@ -257,7 +257,7 @@ func sheetLinks(sh *model.Sheet) []link {
 	var links []link
 	for _, r := range sh.Rows {
 		for _, c := range r.Cells {
-			if c.Link == "" {
+			if c.Type != model.TextCell || c.Link == "" {
 				continue
 			}
 			ref := string(appendColumn(nil, c.Col)) + strconv.Itoa(r.Index+1)
