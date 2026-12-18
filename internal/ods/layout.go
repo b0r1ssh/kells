@@ -1,6 +1,8 @@
 package ods
 
 import (
+	"math"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -114,37 +116,44 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 		x.Attr("table:style-name", name)
 	}
 	writeColumns(x, sh, layout)
-	// The rows to write: those of the model, and those of merged cells.
-	indexes := make([]int, 0, len(sh.Rows))
-	for _, r := range sh.Rows {
-		indexes = append(indexes, r.Index)
-	}
-	for _, m := range sh.Merges {
-		for i := m.Top; i <= m.Bottom; i++ {
-			indexes = append(indexes, i)
+	rows, merges := sh.Rows, sh.Merges // those left to write
+	var across []model.CellRange       // the merged ranges that cross the next row, by column
+	next := 0                          // the next row to write
+	for len(rows) > 0 || len(merges) > 0 || len(across) > 0 {
+		// The next row that holds something, or where a merged range starts.
+		at := math.MaxInt
+		if len(rows) > 0 {
+			at = rows[0].Index
 		}
-	}
-	sort.Ints(indexes)
-	next := 0 // the next row to write
-	for k, i := range indexes {
-		if k > 0 && i == indexes[k-1] {
-			continue
+		if len(merges) > 0 {
+			at = min(at, merges[0].Top)
 		}
-		if i > next {
-			x.Start("table:table-row")
-			repeat(x, "table:number-rows-repeated", i-next)
-			x.Start("table:table-cell")
-			x.End()
-			x.End()
+		if at > next {
+			// The rows between, alike: empty, or covered by ranges up to the
+			// end of the first.
+			end := at
+			for _, m := range across {
+				end = min(end, m.Bottom+1)
+			}
+			writeRow(x, next, end-next, sh, nil, across, styles, layout, date1904)
+			next = end
+		} else {
+			for len(merges) > 0 && merges[0].Top <= next {
+				i := sort.Search(len(across), func(i int) bool { return across[i].Left > merges[0].Left })
+				across = slices.Insert(across, i, merges[0])
+				merges = merges[1:]
+			}
+			var row *model.Row
+			if len(rows) > 0 && rows[0].Index <= next {
+				row, rows = &rows[0], rows[1:]
+			}
+			writeRow(x, next, 1, sh, row, across, styles, layout, date1904)
+			next++
 		}
-		writeRow(x, i, sh, styles, layout, date1904)
-		next = i + 1
+		across = slices.DeleteFunc(across, func(m model.CellRange) bool { return m.Bottom < next })
 	}
 	if next == 0 {
-		x.Start("table:table-row")
-		x.Start("table:table-cell")
-		x.End()
-		x.End()
+		writeRow(x, 0, 1, sh, nil, nil, styles, layout, date1904)
 	}
 	x.End()
 }
@@ -190,12 +199,13 @@ func writeColumns(x *xmlx.Writer, sh *model.Sheet, layout *layoutStyles) {
 	}
 }
 
-// writeRow writes row i of sh: its cells, those of the merged ranges that
-// cross it spanning or covered.
-func writeRow(x *xmlx.Writer, i int, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool) {
+// writeRow writes row i of sh, r, nil when it holds nothing, as n rows
+// alike: its cells, those of the merged ranges across it, by column,
+// spanning or covered.
+func writeRow(x *xmlx.Writer, i, n int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles, date1904 bool) {
 	x.Start("table:table-row")
 	var cells []model.Cell
-	if r := sh.Row(i); r != nil {
+	if r != nil {
 		cells = r.Cells
 		if r.Height > 0 {
 			x.Attr("table:style-name", layout.rows[r.Height])
@@ -204,6 +214,7 @@ func writeRow(x *xmlx.Writer, i int, sh *model.Sheet, styles *cellStyles, layout
 			x.Attr("table:visibility", "collapse")
 		}
 	}
+	repeat(x, "table:number-rows-repeated", n)
 	next, k := 0, 0 // the next column to write, and the next cell
 	gap := func(element string, to int) {
 		if to > next {
@@ -223,13 +234,6 @@ func writeRow(x *xmlx.Writer, i int, sh *model.Sheet, styles *cellStyles, layout
 		}
 		gap(element, to)
 	}
-	var across []model.CellRange // the merged ranges that cross the row
-	for _, m := range sh.Merges {
-		if m.Top <= i && i <= m.Bottom {
-			across = append(across, m)
-		}
-	}
-	sort.Slice(across, func(a, b int) bool { return across[a].Left < across[b].Left })
 	for _, m := range across {
 		cellsUpTo(m.Left, "table:table-cell")
 		if i == m.Top {
@@ -355,7 +359,7 @@ func arrayAt(sh *model.Sheet, i int, c *model.Cell) *model.CellRange {
 	if c.Type != model.FormulaCell {
 		return nil
 	}
-	if a, ok := sh.Array(i, c.Col); ok && a.Top == i && a.Left == c.Col {
+	if a, ok := sh.ArrayAt(i, c.Col); ok {
 		return &a
 	}
 	return nil
