@@ -206,10 +206,10 @@ func TestReadWorkbookCells(t *testing.T) {
 	}
 	want := []model.Row{
 		{Index: 0, Cells: []model.Cell{{Col: 0, Type: model.TextCell, Text: "rich text"}, {Col: 1, Type: model.TextCell, Text: "inline"},
-			{Col: 2, Type: model.TextCell, Text: "#DIV/0!"}, {Col: 4, Type: model.TextCell, Text: "result"}}},
+			{Col: 2, Type: model.TextCell, Text: "#DIV/0!"}, {Col: 4, Type: model.FormulaCell, Text: "A1", Result: model.TextCell, Link: "result"}}},
 		{Index: 1, Cells: []model.Cell{{Col: 0, Type: model.DateCell, Time: time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)},
 			{Col: 1, Type: model.DateCell, Time: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)}, {Col: 2, Type: model.NumberCell, Number: 0.25},
-			{Col: 3, Type: model.NumberCell, Number: 2}}},
+			{Col: 3, Type: model.FormulaCell, Text: "1+1", Result: model.NumberCell, Number: 2}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("xlsx cells:\n got %+v\nwant %+v", got, want)
