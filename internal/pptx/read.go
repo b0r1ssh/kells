@@ -50,6 +50,8 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 		return nil, err
 	}
 	var slides []string
+	masterIDs := map[string]string{} // the ID of each master, by its relationship
+	fragments := map[string][]byte{}
 	err = opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			switch se.Name {
@@ -66,6 +68,19 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 					}
 					return nil
 				})
+			case pn("sldMasterIdLst"):
+				return x.Children(func(se xml.StartElement) error {
+					if rid, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && se.Name == pn("sldMasterId") {
+						masterIDs[strings.TrimSpace(rid)] = attr(se, "id")
+					}
+					return nil
+				})
+			case pn("defaultTextStyle"):
+				b, err := x.Capture(se, prefixes)
+				if len(b) > 0 {
+					fragments["defaultTextStyle"] = b
+				}
+				return err
 			}
 			return nil
 		})
@@ -93,6 +108,7 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 		r.p.Slides = append(r.p.Slides, s)
 	}
 	r.readThemeFonts(main, rels)
+	r.p.Original = r.keep(main, rels, masterIDs, fragments)
 	return r.p, nil
 }
 
@@ -128,6 +144,9 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 	r.theme = r.themeOf(master)
 	r.placeholders = map[*model.Shape]phRef{}
 	s := &model.Slide{}
+	if f := r.zr.File(layout); f != nil {
+		s.OriginalLayout = strings.TrimPrefix(f.Name, "/")
+	}
 	err = opc.ReadXMLRoot(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
 		if v := attr(root, "show"); v != "" && !on(v) {
 			s.Hidden = true

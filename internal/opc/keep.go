@@ -13,9 +13,10 @@ import (
 // Keep returns the parts of zr the writer of format copies when it writes
 // again what it read: those that main, the main part, points to by the
 // relationships of rels whose type kept keeps, and those they point to in
-// turn, but main. A part that cannot be read, or that has no content
+// turn, but main and the parts of a content type skip skips, which the
+// writer writes again. A part that cannot be read, or that has no content
 // type, is left out, with the relationships to it.
-func Keep(zr *zipx.Reader, format, main string, rels []Rel, kept func(relType string) bool) *model.Original {
+func Keep(zr *zipx.Reader, format, main string, rels []Rel, kept func(relType string) bool, skip func(contentType string) bool) *model.Original {
 	types, err := readContentTypes(zr)
 	if err != nil {
 		return nil
@@ -24,7 +25,9 @@ func Keep(zr *zipx.Reader, format, main string, rels []Rel, kept func(relType st
 	queued := map[string]bool{strings.ToLower(main): true}
 	type item struct{ name, relType string }
 	var queue []item
-	usable := func(name string) bool { return zr.File(name) != nil && types(name) != "" }
+	usable := func(name string) bool {
+		return zr.File(name) != nil && types(name) != "" && (skip == nil || !skip(types(name)))
+	}
 	for _, rel := range rels {
 		name := Resolve(main, rel.Target)
 		if rel.External || !kept(rel.Type) || queued[strings.ToLower(name)] || !usable(name) {
@@ -76,12 +79,12 @@ func Keep(zr *zipx.Reader, format, main string, rels []Rel, kept func(relType st
 }
 
 // Kept returns the parts of o, kept from a file of format, for the writer
-// of that format, which writes parts, main among them, and the
-// relationships main gets to them; nothing for o kept from another format.
-// A part kept named as one of parts takes another name.
-func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel) {
+// of that format, which writes parts, main among them, the relationships
+// main gets to them, and the names they take; nothing for o kept from
+// another format. A part kept named as one of parts takes another name.
+func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, map[string]string) {
 	if o == nil || o.Format != format {
-		return nil, nil
+		return nil, nil, nil
 	}
 	taken := map[string]bool{"[content_types].xml": true, strings.ToLower(RelsName(main)): true}
 	for _, p := range parts {
@@ -120,7 +123,7 @@ func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel) 
 			mainRels = append(mainRels, Rel{ID: "rIdKept" + strconv.Itoa(i+1), Type: p.RelType, Target: RelTarget(main, name)})
 		}
 	}
-	return kept, mainRels
+	return kept, mainRels, names
 }
 
 // RelTarget returns the target of a relationship of the part called from

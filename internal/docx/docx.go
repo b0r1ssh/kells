@@ -48,7 +48,7 @@ func Write(w io.Writer, d *model.Document, dir string) error {
 	parts = append(parts, hfs.parts(d, ids, num)...)
 	parts = append(parts, dr.parts...)
 	parts = append(parts, props...)
-	kept, keptRels := opc.Kept(d.Original, formatName, documentName, parts)
+	kept, keptRels, _ := opc.Kept(d.Original, formatName, documentName, parts)
 	parts[2] = opc.RelsPart(documentName, append(docRels, keptRels...))
 	return opc.Write(w, append(parts, kept...))
 }

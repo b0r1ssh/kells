@@ -178,6 +178,9 @@ type Presentation struct {
 	// HeadingFont and BodyFont are the fonts of the theme, of the titles
 	// and of the other text; "" for those of PowerPoint.
 	HeadingFont, BodyFont string
+	// Original holds what a presentation read from a file keeps of it,
+	// nil for one made by kells.
+	Original *Original
 }
 
 // The fonts of the theme of a presentation that sets none, those of the
@@ -283,6 +286,9 @@ type Slide struct {
 	// the background of the slide in place of that of its master.
 	BackgroundColor   Opt[Color]
 	BackgroundPicture *Picture
+	// OriginalLayout is the name of the part of the layout of the slide in
+	// the parts its presentation keeps of its file, "" for none.
+	OriginalLayout string
 }
 
 // ShapeKind is the kind of a shape.
