@@ -260,3 +260,97 @@ func TestOpen(t *testing.T) {
 		t.Errorf("Open of a presentation: %v, want ErrUnsupported until presentations are read", err)
 	}
 }
+
+// objectsDocument returns a document of the tables of D4 and the pictures
+// of D5: merged cells, borders, fills, fixed and spread widths; pictures in
+// the line, anchored with each wrap, outlined, described and linked.
+func objectsDocument(t *testing.T, format Format) *Document {
+	t.Helper()
+
+	doc, _ := NewDocument(format)
+	doc.AddParagraph("before the tables")
+	spread, err := doc.AddTable(3, 3)
+	check(t, err)
+	check(t, spread.MergeCells(1, 1, 2, 2))
+	c, _ := spread.Cell(1, 1)
+	c.AddParagraph("merged ").AddText("bold").SetBold(true)
+	c.SetFillColor(RGB(0xDD, 0xEB, 0xF7))
+	c, _ = spread.Cell(3, 3)
+	check(t, c.SetBorder(BorderBottom, BorderDouble, RGB(0xC0, 0, 0)))
+	check(t, c.SetBorder(BorderRight, BorderThick, RGB(0, 0, 0xC0)))
+	c, _ = spread.Cell(3, 1)
+	check(t, c.SetBorder(BorderLeft, BorderDashed, RGB(0, 0x80, 0)))
+	c.AddParagraph("two")
+	c.AddParagraph("paragraphs")
+	fixed, err := doc.AddTable(2, 2) // right after the other
+	check(t, err)
+	check(t, fixed.SetColumnWidths(Cm(3), Cm(2)))
+	check(t, fixed.MergeCells(1, 2, 2, 1))
+	c, _ = fixed.Cell(1, 1)
+	check(t, c.SetBorder(BorderTop, BorderDotted, RGB(0x80, 0x80, 0x80)))
+	c.AddParagraph("").AddLink("link", "https://example.com/cell")
+
+	p := doc.AddParagraph("pictures ")
+	inline, err := p.AddPicture(Rect{}, testPNG(t, 20, 10))
+	check(t, err)
+	inline.SetAltText("inline")
+	p.AddText(" between ")
+	for i, wrap := range []Wrap{WrapSquare, WrapTopBottom, WrapInFront, WrapBehind} {
+		pic, err := p.AddPicture(Rect{X: Cm(1 + float64(i)), Y: Cm(0.5), Width: Cm(2), Height: Cm(1)}, testPNG(t, 4, 2))
+		check(t, err)
+		check(t, pic.SetWrap(wrap))
+		if wrap == WrapSquare {
+			check(t, pic.SetOutline(RGB(0x12, 0x34, 0x56), Pt(1.5)))
+		}
+	}
+	_, err = doc.AddParagraph("linked ").AddLinkedPicture(Rect{Width: Cm(2), Height: Cm(1)}, "https://example.com/photo.png")
+	check(t, err)
+	last, err := doc.AddTable(1, 1) // ends the body
+	check(t, err)
+	c, _ = last.Cell(1, 1)
+	c.AddParagraph("last")
+	return doc
+}
+
+// TestReadTablesAndPictures checks that the tables and pictures of a
+// document read back as they were written: written again, what is read
+// writes the same XML.
+func TestReadTablesAndPictures(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Docx, Odt} {
+		part := map[Format]string{Docx: "word/document.xml", Odt: "content.xml"}[format]
+		var first bytes.Buffer
+		check(t, objectsDocument(t, format).Write(&first))
+		read, err := ReadDocument(bytes.NewReader(first.Bytes()), int64(first.Len()))
+		check(t, err)
+		var again bytes.Buffer
+		check(t, read.Write(&again))
+		want, _ := readZip(t, first.Bytes())
+		got, _ := readZip(t, again.Bytes())
+		if !bytes.Equal(want[part], got[part]) {
+			t.Errorf("%v: %s written again differs:\n got %s\nwant %s", format, part, got[part], want[part])
+		}
+		tables := read.Tables()
+		if len(tables) != 3 || len(read.Paragraphs()) != 3 {
+			t.Fatalf("%v: %d tables, %d paragraphs", format, len(tables), len(read.Paragraphs()))
+		}
+		c, _ := tables[0].Cell(1, 1)
+		if fill, _ := c.FillColor(); fill != RGB(0xDD, 0xEB, 0xF7) || c.Paragraphs()[0].Text() != "merged bold" {
+			t.Errorf("%v: merged cell %v %q", format, fill, c.Paragraphs()[0].Text())
+		}
+		shapes := read.Paragraphs()[1].Shapes()
+		if len(shapes) != 5 || shapes[0].AltText() != "inline" || shapes[0].Wrap() != WrapInline || shapes[4].Wrap() != WrapBehind {
+			t.Fatalf("%v: %d pictures", format, len(shapes))
+		}
+		if data, ok := shapes[0].Picture(); !ok || !bytes.Equal(data, testPNG(t, 20, 10)) {
+			t.Errorf("%v: the picture read differs", format)
+		}
+		if color, width, ok := shapes[1].Outline(); !ok || color != RGB(0x12, 0x34, 0x56) || width != Pt(1.5) {
+			t.Errorf("%v: outline %v %v %v", format, color, width, ok)
+		}
+		if link, ok := read.Paragraphs()[2].Shapes()[0].PictureLink(); !ok || link != "https://example.com/photo.png" {
+			t.Errorf("%v: link %q", format, link)
+		}
+	}
+}
