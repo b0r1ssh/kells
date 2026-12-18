@@ -83,6 +83,23 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 	var tblInside [2]model.Border
 	var tblSet [6]bool
 	var rows [][]tableCell
+	// readRows reads a w:tr, or the rows of a content control or custom
+	// XML around rows.
+	var readRows func(se xml.StartElement) error
+	readRows = func(se xml.StartElement) error {
+		if se.Name == w("tr") {
+			row, err := r.readRow(x)
+			rows = append(rows, row)
+			return err
+		}
+		return x.Children(func(se xml.StartElement) error {
+			switch se.Name {
+			case w("tr"), w("sdt"), w("sdtContent"), w("customXml"):
+				return readRows(se)
+			}
+			return nil
+		})
+	}
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case w("tblPr"):
@@ -107,10 +124,8 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 				}
 				return nil
 			})
-		case w("tr"):
-			row, err := r.readRow(x)
-			rows = append(rows, row)
-			return err
+		case w("tr"), w("sdt"), w("customXml"):
+			return readRows(se)
 		}
 		return nil
 	})

@@ -46,6 +46,11 @@ type reader struct {
 	breaks    []runBreak
 	pending   model.Break
 	pendingIn *[]model.Block
+	// styleLists gives the list and level of the paragraph styles that
+	// number their paragraphs, by ID; basedOn the style each style is
+	// based on.
+	styleLists map[string]numPr
+	basedOn    map[string]string
 }
 
 // Read reads the document of zr, a docx file: its properties, its styles,
@@ -63,6 +68,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		zr: zr, d: &model.Document{},
 		styles: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
 		started: map[int]bool{}, rels: map[string]opc.Rel{},
+		styleLists: map[string]numPr{}, basedOn: map[string]string{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -250,11 +256,15 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 					s.style.Name = attr(se, "val")
 				case w("basedOn"):
 					s.basedOn = attr(se, "val")
+					r.basedOn[id] = s.basedOn
 				case w("next"):
 					s.next = attr(se, "val")
 				case w("pPr"):
 					p, err := r.readParagraphFormat(x)
 					s.style.Paragraph, s.style.Outline = p.format, p.outline
+					if p.numID {
+						r.styleLists[id] = p.num
+					}
 					return err
 				case w("rPr"):
 					f, _, err := r.readRunFormat(x)
@@ -512,6 +522,9 @@ type paragraphFormat struct {
 	style   string
 	num     numPr
 	outline int
+	// numID and numLevel tell whether w:numPr gives a list, which 0
+	// removes, and a level.
+	numID, numLevel bool
 }
 
 // alignments are the alignments of the values of w:jc.
@@ -543,9 +556,9 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader) (paragraphFormat, error) {
 				v, _ := number(se, "val")
 				switch se.Name {
 				case w("ilvl"):
-					p.num.level = int(v)
+					p.num.level, p.numLevel = int(v), true
 				case w("numId"):
-					p.num.id = int(v)
+					p.num.id, p.numID = int(v), true
 				}
 				return nil
 			})
@@ -697,7 +710,7 @@ func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 					return err
 				}
 				p.Format, p.Style = pf.format, r.styleName(pf.style)
-				r.setList(p, pf.num)
+				r.setList(p, r.listOf(pf))
 			case w("r"):
 				return r.readRun(x, p, link)
 			case w("hyperlink"):
@@ -747,6 +760,31 @@ func (r *reader) styleName(id string) string {
 		return name
 	}
 	return ""
+}
+
+// listOf returns the list and level of a paragraph of format pf: those of
+// its w:numPr, or else those of its style or the styles it is based on,
+// at the level its w:numPr gives when it gives one.
+func (r *reader) listOf(pf paragraphFormat) numPr {
+	if pf.numID {
+		return pf.num
+	}
+	id := pf.style
+	if id == "" {
+		id = r.normal
+	}
+	for range 16 {
+		if num, ok := r.styleLists[id]; ok {
+			if pf.numLevel {
+				num.level = pf.num.level
+			}
+			return num
+		}
+		if id = r.basedOn[id]; id == "" {
+			break
+		}
+	}
+	return numPr{}
 }
 
 // setList makes p an item of the list of num, restarting its numbering at

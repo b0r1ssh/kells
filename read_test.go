@@ -530,3 +530,78 @@ func TestReadRunBreaks(t *testing.T) {
 		t.Errorf("cell break %v", b)
 	}
 }
+
+// minimalDocx returns a docx file of body, the styles and the numbering
+// given, each left out when empty.
+func minimalDocx(t *testing.T, body, styles, numbering string) []byte {
+	t.Helper()
+
+	const (
+		ns  = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`
+		rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+		ct  = "application/vnd.openxmlformats-officedocument.wordprocessingml."
+	)
+	types := `<Override PartName="/word/document.xml" ContentType="` + ct + `document.main+xml"/>`
+	rels := ""
+	files := []string{"word/document.xml", `<w:document ` + ns + `><w:body>` + body + `</w:body></w:document>`}
+	if styles != "" {
+		types += `<Override PartName="/word/styles.xml" ContentType="` + ct + `styles+xml"/>`
+		rels += `<Relationship Id="s" Type="` + rel + `styles" Target="styles.xml"/>`
+		files = append(files, "word/styles.xml", `<w:styles `+ns+`>`+styles+`</w:styles>`)
+	}
+	if numbering != "" {
+		types += `<Override PartName="/word/numbering.xml" ContentType="` + ct + `numbering+xml"/>`
+		rels += `<Relationship Id="n" Type="` + rel + `numbering" Target="numbering.xml"/>`
+		files = append(files, "word/numbering.xml", `<w:numbering `+ns+`>`+numbering+`</w:numbering>`)
+	}
+	return buildZip(t, append([]string{
+		"[Content_Types].xml", `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>` +
+			`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` + types + `</Types>`,
+		"_rels/.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+			`<Relationship Id="r" Type="` + rel + `officeDocument" Target="word/document.xml"/></Relationships>`,
+		"word/_rels/document.xml.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + rels + `</Relationships>`,
+	}, files...)...)
+}
+
+// TestReadStyleListsAndControls checks that paragraphs numbered by their
+// style read as items of its list, and that the rows and cells content
+// controls hold read.
+func TestReadStyleListsAndControls(t *testing.T) {
+	t.Parallel()
+
+	styles := `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>` +
+		`<w:style w:type="paragraph" w:styleId="Numbered"><w:name w:val="Numbered"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>` +
+		`<w:style w:type="paragraph" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Numbered"/></w:style>`
+	numbering := `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>` +
+		`<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2."/></w:lvl></w:abstractNum>` +
+		`<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`
+	p := func(pPr, text string) string {
+		return `<w:p><w:pPr>` + pPr + `</w:pPr><w:r><w:t>` + text + `</w:t></w:r></w:p>`
+	}
+	cell := func(text string) string { return `<w:tc>` + p("", text) + `</w:tc>` }
+	control := func(inner string) string {
+		return `<w:sdt><w:sdtPr><w:id w:val="1"/></w:sdtPr><w:sdtContent>` + inner + `</w:sdtContent></w:sdt>`
+	}
+	body := p(`<w:pStyle w:val="Numbered"/>`, "one") +
+		p(`<w:pStyle w:val="Child"/><w:numPr><w:ilvl w:val="1"/></w:numPr>`, "one a") +
+		p(`<w:pStyle w:val="Child"/>`, "two") +
+		p(`<w:pStyle w:val="Numbered"/><w:numPr><w:numId w:val="0"/></w:numPr>`, "none") +
+		`<w:tbl><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
+		control(`<w:tr>`+cell("a")+control(cell("b"))+`</w:tr>`) + control(control(`<w:tr>`+cell("c")+cell("d")+`</w:tr>`)) + `</w:tbl>`
+	src := minimalDocx(t, body, styles, numbering)
+	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	ps := read.Paragraphs()
+	for i, want := range []int{1, 2, 1, 0} {
+		_, level, ok := ps[i].List()
+		if !ok {
+			level = 0
+		}
+		if level != want {
+			t.Errorf("%q: level %d, want %d", ps[i].Text(), level, want)
+		}
+	}
+	if got := blockTexts(read.Blocks()); len(got) != 5 || got[4] != "[a|b|c|d]" {
+		t.Errorf("blocks %q", got)
+	}
+}
