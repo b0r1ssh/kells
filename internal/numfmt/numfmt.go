@@ -17,10 +17,54 @@ import (
 	"time"
 )
 
+// ShortDate and ShortDateTime are the formats of the short date of the
+// language of the reader, without and with the time: built-in formats 14
+// and 22, by the codes [ECMA-376] gives them. Office suites show each in
+// their language; kells renders them the ISO way.
+const (
+	ShortDate     = "mm-dd-yy"
+	ShortDateTime = "m/d/yy h:mm"
+)
+
+// Literal returns the code of a format that a file states itself: one that
+// reads as ShortDate or ShortDateTime, but means no other order, with its
+// separators as literals.
+func Literal(code string) string {
+	switch code {
+	case ShortDate:
+		return `mm\-dd\-yy`
+	case ShortDateTime:
+		return `m\/d\/yy h:mm`
+	}
+	return code
+}
+
+// ID returns the id of the built-in format of code, the same in every
+// file, and whether there is one.
+func ID(code string) (int, bool) {
+	id, ok := ids[code]
+	return id, ok
+}
+
+// ids are the ids of the built-in formats, by code: those the files of all
+// languages share.
+var ids = func() map[string]int {
+	m := map[string]int{}
+	for id, code := range builtin {
+		if id == 0 || id >= 5 && id <= 8 || id >= 27 && id <= 36 || id >= 41 && id <= 44 || id >= 50 {
+			continue
+		}
+		if old, ok := m[code]; !ok || id < old {
+			m[code] = id
+		}
+	}
+	return m
+}()
+
 // builtin holds the number formats of SpreadsheetML that a file names by
-// id only. Locale-dependent dates are rendered the ISO way; so are the
-// dates of East Asian languages (27 to 31, 36, 50 to 58), whose times (32
-// to 35) take hours and minutes, and seconds.
+// id only. The dates of East Asian languages (27 to 31, 36, 50 to 58) are
+// rendered the ISO way; their times (32 to 35) take hours and minutes, and
+// seconds. The currencies are those of the United States.
 var builtin = map[int]string{
 	27: "yyyy-mm-dd", 28: "yyyy-mm-dd", 29: "yyyy-mm-dd", 30: "yyyy-mm-dd", 31: "yyyy-mm-dd",
 	32: "h:mm", 33: "h:mm:ss", 34: "h:mm", 35: "h:mm:ss", 36: "yyyy-mm-dd",
@@ -28,9 +72,12 @@ var builtin = map[int]string{
 	55: "yyyy-mm-dd", 56: "yyyy-mm-dd", 57: "yyyy-mm-dd", 58: "yyyy-mm-dd",
 	0: "General", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00",
 	9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 13: "# ??/??",
-	14: "yyyy-mm-dd", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy",
-	18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss", 22: "yyyy-mm-dd h:mm",
-	37: "#,##0 ;(#,##0)", 38: "#,##0 ;(#,##0)", 39: "#,##0.00;(#,##0.00)", 40: "#,##0.00;(#,##0.00)",
+	14: ShortDate, 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy",
+	18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss", 22: ShortDateTime,
+	5: `"$"#,##0_);\("$"#,##0\)`, 6: `"$"#,##0_);[Red]\("$"#,##0\)`, 7: `"$"#,##0.00_);\("$"#,##0.00\)`, 8: `"$"#,##0.00_);[Red]\("$"#,##0.00\)`,
+	41: `_(* #,##0_);_(* \(#,##0\);_(* "-"_);_(@_)`, 42: `_("$"* #,##0_);_("$"* \(#,##0\);_("$"* "-"_);_(@_)`,
+	43: `_(* #,##0.00_);_(* \(#,##0.00\);_(* "-"??_);_(@_)`, 44: `_("$"* #,##0.00_);_("$"* \(#,##0.00\);_("$"* "-"??_);_(@_)`,
+	37: "#,##0 ;(#,##0)", 38: "#,##0 ;[Red](#,##0)", 39: "#,##0.00;(#,##0.00)", 40: "#,##0.00;[Red](#,##0.00)",
 	45: "mm:ss", 46: "[h]:mm:ss", 47: "mm:ss.0", 48: "##0.0E+0", 49: "@",
 }
 
@@ -49,6 +96,12 @@ func IsDate(code string) bool { return isDate(tokenize(split(code)[0])) }
 // Format renders v in the number format code. Dates count days from 1900,
 // or from 1904 when date1904 is set, as in the workbook.
 func Format(v float64, code string, date1904 bool) string {
+	switch code {
+	case ShortDate:
+		code = "yyyy-mm-dd"
+	case ShortDateTime:
+		code = "yyyy-mm-dd h:mm"
+	}
 	if math.IsNaN(v) || math.IsInf(v, 0) || code == "General" || code == "" {
 		return General(v)
 	}

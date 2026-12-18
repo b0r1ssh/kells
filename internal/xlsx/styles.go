@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -64,8 +65,12 @@ func (t *styleTable) index(f model.CellFormat) int {
 	}
 	if f.NumFmt != "" {
 		if _, ok := t.numFmts[f.NumFmt]; !ok {
-			t.numFmts[f.NumFmt] = 164 + len(t.numList) // the first id of custom formats
-			t.numList = append(t.numList, f.NumFmt)
+			if id, ok := numfmt.ID(f.NumFmt); ok {
+				t.numFmts[f.NumFmt] = id
+			} else {
+				t.numFmts[f.NumFmt] = 164 + len(t.numList) // the first id of custom formats
+				t.numList = append(t.numList, f.NumFmt)
+			}
 		}
 	}
 	if run := f.Run(); run != (model.RunFormat{}) {

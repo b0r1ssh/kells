@@ -268,7 +268,9 @@ func (r *Range) SetWrapText(on bool) {
 
 // SetNumberFormat shows the numbers and dates of the cells in code, a
 // number format of Excel such as "#,##0.00", "0.0%" or "dd/mm/yyyy", which
-// ods files get translated; "" or "General" for the general format. A code
+// ods files get translated; "" or "General" for the general format. Two
+// codes stand for the short date of the language of whoever opens the file,
+// as Excel names them: "mm-dd-yy", and "m/d/yy h:mm" with the time. A code
 // holds 255 characters at most.
 func (r *Range) SetNumberFormat(code string) error {
 	if n := utf8.RuneCountInString(code); n > 255 {

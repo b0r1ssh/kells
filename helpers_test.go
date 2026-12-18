@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"strings"
 	"testing"
 )
 
@@ -60,4 +61,62 @@ func edit(t *testing.T, parts map[string][]byte, name, old, new string) {
 		t.Fatalf("no %q in %s", old, name)
 	}
 	parts[name] = bytes.Replace(parts[name], []byte(old), []byte(new), 1)
+}
+
+// openBook returns the workbook src.
+func openBook(t *testing.T, src []byte) *Workbook {
+	t.Helper()
+	wb, err := ReadWorkbook(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	return wb
+}
+
+// written returns the parts of f once written, whose relationships it
+// checks.
+func written(t *testing.T, f File) map[string][]byte {
+	t.Helper()
+	var b bytes.Buffer
+	check(t, f.Write(&b))
+	parts, _ := readZip(t, b.Bytes())
+	if parts["xl/workbook.xml"] != nil {
+		checkPackage(t, b.Bytes())
+	}
+	return parts
+}
+
+// wantIn checks that the part called name holds each of wants, in order.
+func wantIn(t *testing.T, parts map[string][]byte, name string, wants ...string) {
+	t.Helper()
+	rest := string(parts[name])
+	for _, w := range wants {
+		i := strings.Index(rest, w)
+		if i < 0 {
+			t.Errorf("%s lacks, or has out of order,\n%s\nin\n%s", name, w, parts[name])
+			return
+		}
+		rest = rest[i+len(w):]
+	}
+}
+
+// wantNone checks that the part called name holds none of not.
+func wantNone(t *testing.T, parts map[string][]byte, name string, not ...string) {
+	t.Helper()
+	for _, n := range not {
+		if strings.Contains(string(parts[name]), n) {
+			t.Errorf("%s holds %s:\n%s", name, n, parts[name])
+		}
+	}
+}
+
+// sheetNames returns the names of the sheets of wb, the active one after
+// "*".
+func sheetNames(wb *Workbook) []string {
+	names := make([]string, len(wb.model.Sheets))
+	for i, s := range wb.model.Sheets {
+		names[i] = s.Name
+		if i == wb.model.Active {
+			names[i] = "*" + s.Name
+		}
+	}
+	return names
 }

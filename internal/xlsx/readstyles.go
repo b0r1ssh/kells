@@ -361,7 +361,9 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	for i, f := range xfs {
 		cf := f.align
 		code, ok := codes[f.numFmt]
-		if !ok {
+		if ok {
+			code = numfmt.Literal(code)
+		} else {
 			code = numfmt.Builtin(f.numFmt)
 		}
 		if !strings.EqualFold(code, "General") {

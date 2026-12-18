@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/lcid"
+	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -323,6 +324,17 @@ func (d *dataStyles) write(name, code string) {
 		d.b.WriteString(`<number:date-style style:name="` + name + `" number:format-source="language"><number:day-of-week number:style="long"/>` +
 			`<number:text>, </number:text><number:month number:style="long" number:textual="true"/><number:text> </number:text>` +
 			`<number:day number:style="long"/><number:text>, </number:text><number:year number:style="long"/></number:date-style>`)
+		return
+	}
+	if code == numfmt.ShortDate || code == numfmt.ShortDateTime {
+		// The short date of the language of the reader, which orders its
+		// parts.
+		d.b.WriteString(`<number:date-style style:name="` + name + `" number:automatic-order="true" number:format-source="language"><number:month/>` +
+			`<number:text>/</number:text><number:day/><number:text>/</number:text><number:year/>`)
+		if code == numfmt.ShortDateTime {
+			d.b.WriteString(`<number:text> </number:text><number:hours/><number:text>:</number:text><number:minutes number:style="long"/>`)
+		}
+		d.b.WriteString(`</number:date-style>`)
 		return
 	}
 	parsed := make([]nfSection, len(secs))
