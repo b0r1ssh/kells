@@ -15,14 +15,16 @@ import (
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
-// The most rows and columns a sheet holds, and the most rows or columns
-// of a value a repeated element stands for that the reader writes out:
+// The most rows and columns a sheet holds; the most rows or columns of a
+// value a repeated element stands for that the reader writes out, as
 // office suites repeat empty rows and cells to the end of the sheet,
-// which take no room.
+// which take no room; the most cells of a format alone it writes out in
+// a sheet.
 const (
-	maxRows     = 1 << 20
-	maxColumns  = 1 << 14
-	maxRepeated = 1 << 12
+	maxRows      = 1 << 20
+	maxColumns   = 1 << 14
+	maxRepeated  = 1 << 12
+	maxFormatted = 1 << 17
 )
 
 // reader reads the parts of an ods file into a workbook.
@@ -30,6 +32,15 @@ type reader struct {
 	zr     *zipx.Reader
 	wb     *model.Workbook
 	hidden map[string]bool // the styles of tables that hide them
+	styles *styles
+}
+
+// table is what the reader knows of the table it reads: the default
+// style of the cells of its columns, and how many more cells of a format
+// alone it may write out.
+type table struct {
+	columns []span
+	budget  int
 }
 
 func name(space, local string) xml.Name { return xml.Name{Space: space, Local: local} }
@@ -42,13 +53,18 @@ func attr(se xml.StartElement, space, local string) string {
 // Read reads the workbook of zr, an ods file: its properties, its date
 // system, its sheets in order with their cells, and the sheet shown first.
 func Read(zr *zipx.Reader) (*model.Workbook, error) {
-	r := &reader{zr: zr, wb: &model.Workbook{}, hidden: map[string]bool{}}
+	r := &reader{zr: zr, wb: &model.Workbook{}, hidden: map[string]bool{}, styles: newStyles()}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {
 		r.wb.Meta = m
 	} else if !errors.Is(err, errs.ErrCorrupt) {
 		return nil, err
+	}
+	if zr.File("styles.xml") != nil {
+		// Styles damaged leave the cells their values, as office suites
+		// open them.
+		_ = r.readXML("styles.xml", r.readStyles)
 	}
 	if err := r.readXML("content.xml", r.readContent); err != nil {
 		return nil, err
@@ -77,24 +93,15 @@ func (r *reader) readXML(part string, fn func(x *xmlx.Reader) error) error {
 	return nil
 }
 
-// readContent reads content.xml: the styles that hide sheets, then the
-// date system and the sheets.
+// readContent reads content.xml: its font faces and automatic styles,
+// then the date system and the sheets.
 func (r *reader) readContent(x *xmlx.Reader) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case name(odf.NSOffice, "font-face-decls"):
+			return odf.ReadFontFaces(x, r.styles.fonts)
 		case name(odf.NSOffice, "automatic-styles"):
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name != name(odf.NSStyle, "style") || attr(se, odf.NSStyle, "family") != "table" {
-					return nil
-				}
-				n := attr(se, odf.NSStyle, "name")
-				return x.Children(func(se xml.StartElement) error {
-					if se.Name == name(odf.NSStyle, "table-properties") && attr(se, odf.NSTable, "display") == "false" {
-						r.hidden[n] = true
-					}
-					return nil
-				})
-			})
+			return r.readStyleList(x)
 		case name(odf.NSOffice, "body"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name != name(odf.NSOffice, "spreadsheet") {
@@ -112,8 +119,22 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 					case name(odf.NSTable, "table"):
 						sh := &model.Sheet{Name: attr(se, odf.NSTable, "name"), Hidden: r.hidden[attr(se, odf.NSTable, "style-name")]}
 						r.wb.Sheets = append(r.wb.Sheets, sh)
-						row := 0
-						return r.readRows(x, sh, &row)
+						t := &table{budget: maxFormatted}
+						row, col := 0, 0
+						return x.Children(func(se xml.StartElement) error {
+							switch se.Name {
+							case name(odf.NSTable, "table-column-group"), name(odf.NSTable, "table-columns"), name(odf.NSTable, "table-header-columns"):
+								return readColumns(x, &t.columns, &col)
+							case name(odf.NSTable, "table-column"):
+								// A column alone, read as a group of one.
+								return readColumn(se, &t.columns, &col)
+							case name(odf.NSTable, "table-row-group"), name(odf.NSTable, "table-rows"), name(odf.NSTable, "table-header-rows"):
+								return r.readRows(x, sh, t, &row)
+							case name(odf.NSTable, "table-row"):
+								return r.readRow(x, se, sh, t, &row)
+							}
+							return nil
+						})
 					}
 					return nil
 				})
@@ -123,33 +144,73 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 	})
 }
 
-// readRows reads the rows of a table, or of a group of rows, into sh, from
-// row on.
-func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet, row *int) error {
+// readRows reads the rows of a group of rows into sh, from row on.
+func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet, t *table, row *int) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSTable, "table-row-group"), name(odf.NSTable, "table-rows"), name(odf.NSTable, "table-header-rows"):
-			return r.readRows(x, sh, row)
+			return r.readRows(x, sh, t, row)
 		case name(odf.NSTable, "table-row"):
-			n := repeated(se, "number-rows-repeated")
-			if *row >= maxRows {
-				return nil
-			}
-			cells, err := r.readCells(x)
-			if err != nil {
-				return err
-			}
-			if len(cells) > 0 {
-				for i := range min(n, maxRepeated, maxRows-*row) {
-					for _, c := range cells {
-						sh.SetCell(*row+i, c)
-					}
-				}
-			}
-			*row += n
+			return r.readRow(x, se, sh, t, row)
 		}
 		return nil
 	})
+}
+
+// readRow reads a table-row, se, into sh at row, as many times as it
+// stands for: rows of cells of a format alone repeated up to the end of
+// the sheet format the whole sheet, which the model does not hold.
+func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t *table, row *int) error {
+	n := repeated(se, "number-rows-repeated")
+	if *row >= maxRows {
+		return nil
+	}
+	cells, values, err := r.readCells(x, t, attr(se, odf.NSTable, "default-cell-style-name"))
+	if err != nil {
+		return err
+	}
+	times := min(n, maxRepeated, maxRows-*row)
+	if !values && n > 1 && sheetEnd(*row+n, 1<<16, maxRows) {
+		times = 0
+	}
+	// The cells of a format alone, as many as the sheet may hold yet.
+	formatted := 0
+	for _, c := range cells {
+		if c.Type == model.NoValue {
+			formatted++
+		}
+	}
+	if formatted*times > t.budget {
+		if !values {
+			times = 0
+		}
+		kept := cells[:0]
+		for _, c := range cells {
+			if c.Type != model.NoValue {
+				kept = append(kept, c)
+			}
+		}
+		cells, formatted = kept, 0
+	}
+	t.budget -= formatted * times
+	for i := range times {
+		for _, c := range cells {
+			sh.SetCell(*row+i, c)
+		}
+	}
+	*row += n
+	return nil
+}
+
+// sheetEnd reports whether a run of rows or columns that ends before end
+// reaches the end of a sheet, of one of the sizes limits.
+func sheetEnd(end int, limits ...int) bool {
+	for _, l := range limits {
+		if end == l {
+			return true
+		}
+	}
+	return end >= limits[len(limits)-1]
 }
 
 // repeated returns how many rows or columns se stands for, by its attribute
@@ -162,11 +223,15 @@ func repeated(se xml.StartElement, local string) int {
 	return min(n, maxRows)
 }
 
-// readCells reads the cells of a table-row: those of a value, in order.
-func (r *reader) readCells(x *xmlx.Reader) ([]model.Cell, error) {
-	var cells []model.Cell
+// readCells reads the cells of a table-row, of the default style
+// rowStyle: those of a value, with the format of their style, of the row
+// or of their column, and those of a style of their own alone, in order.
+// A cell of a style alone repeated up to the end of the row formats the
+// whole row, which the model does not hold. values tells whether a cell
+// holds a value.
+func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string) (cells []model.Cell, values bool, err error) {
 	col := 0
-	err := x.Children(func(se xml.StartElement) error {
+	err = x.Children(func(se xml.StartElement) error {
 		if se.Name != name(odf.NSTable, "table-cell") && se.Name != name(odf.NSTable, "covered-table-cell") {
 			return nil
 		}
@@ -178,16 +243,34 @@ func (r *reader) readCells(x *xmlx.Reader) ([]model.Cell, error) {
 		if err != nil {
 			return err
 		}
-		if c.Type != model.NoValue {
-			for i := range min(n, maxRepeated, maxColumns-col) {
+		own, count := attr(se, odf.NSTable, "style-name"), min(n, maxRepeated, maxColumns-col)
+		switch {
+		case c.Type != model.NoValue:
+			values = true
+			for i := range count {
 				c.Col = col + i
+				style := own
+				if style == "" {
+					style = rowStyle
+				}
+				if style == "" {
+					style = columnStyle(t.columns, c.Col)
+				}
+				c.Format = r.styles.id(r.wb, style, &c)
 				cells = append(cells, c)
+			}
+		case own != "" && (n == 1 || !sheetEnd(col+n, 1<<10, maxColumns)):
+			if c.Format = r.styles.id(r.wb, own, &c); c.Format != 0 {
+				for i := range min(count, t.budget) {
+					c.Col = col + i
+					cells = append(cells, c)
+				}
 			}
 		}
 		col += n
 		return nil
 	})
-	return cells, err
+	return cells, values, err
 }
 
 // readCell reads a table-cell, se: its value, of its type, and its text,
