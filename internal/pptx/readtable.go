@@ -26,8 +26,11 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 		switch se.Name {
 		case pn("nvPicPr"):
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name == pn("cNvPr") {
+				switch se.Name {
+				case pn("cNvPr"):
 					sh.Alt = attr(se, "descr")
+				case pn("nvPr"):
+					return r.readPlaceholderRef(x, sh)
 				}
 				return nil
 			})
@@ -62,7 +65,12 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 		sh.PictureLink = rel.Target
 	}
 	if sh.Picture == nil && sh.PictureLink == "" {
+		delete(r.placeholders, sh)
 		return nil, nil
+	}
+	if ph, ok := r.placeholders[sh]; ok {
+		ph.framed = look.framed
+		r.placeholders[sh] = ph
 	}
 	r.applyLook(sh, &look)
 	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
@@ -73,16 +81,21 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 // frame; kells reads no other graphic frames yet, such as charts.
 func (r *reader) readGraphicFrame(x *xmlx.Reader) (*model.Shape, error) {
 	sh := &model.Shape{Kind: model.TableShape}
+	framed := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case pn("nvGraphicFramePr"):
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name == pn("cNvPr") {
+				switch se.Name {
+				case pn("cNvPr"):
 					sh.Alt = attr(se, "descr")
+				case pn("nvPr"):
+					return r.readPlaceholderRef(x, sh)
 				}
 				return nil
 			})
 		case pn("xfrm"):
+			framed = true
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case an("off"):
@@ -113,7 +126,12 @@ func (r *reader) readGraphicFrame(x *xmlx.Reader) (*model.Shape, error) {
 		return nil
 	})
 	if err != nil || sh.Table == nil {
+		delete(r.placeholders, sh)
 		return nil, err
+	}
+	if ph, ok := r.placeholders[sh]; ok {
+		ph.framed = framed
+		r.placeholders[sh] = ph
 	}
 	return sh, nil
 }

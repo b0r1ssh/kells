@@ -14,16 +14,23 @@ import (
 // ReadXML reads the XML part called name of zr: fn gets the reader inside
 // its root element.
 func ReadXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error {
+	return ReadXMLRoot(zr, name, func(x *xmlx.Reader, _ xml.StartElement) error { return fn(x) })
+}
+
+// ReadXMLRoot reads the XML part called name of zr: fn gets the reader
+// inside its root element, and that element.
+func ReadXMLRoot(zr *zipx.Reader, name string, fn func(x *xmlx.Reader, root xml.StartElement) error) error {
 	rc, err := zr.Open(name)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
 	x := xmlx.NewReader(rc)
-	if _, err := x.Root(); err != nil {
+	root, err := x.Root()
+	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	if err := fn(x); err != nil {
+	if err := fn(x, root); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
