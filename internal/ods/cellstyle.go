@@ -67,6 +67,10 @@ func (cs *cellStyles) addMerged(sh *model.Sheet, m model.CellRange, c *model.Cel
 	return cs.place(f)
 }
 
+// reset is the place of the style Default, which a cell of the default
+// format states in a row or a column of another.
+const reset = -1
+
 // place returns the place, from 1, of the style of format f, naming it the
 // first time; 0 for the default format.
 func (cs *cellStyles) place(f model.CellFormat) int {

@@ -59,6 +59,12 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 				styles.add(&r.Cells[i])
 			}
 		}
+		for _, r := range sh.Rows {
+			styles.add(&model.Cell{Format: r.Format})
+		}
+		for _, c := range sh.Columns {
+			styles.add(&model.Cell{Format: c.Format})
+		}
 		for _, m := range sh.Merges {
 			styles.addMerged(sh, m, mergedCell(sh, m))
 		}
@@ -108,11 +114,12 @@ func mergedCell(sh *model.Sheet, m model.CellRange) *model.Cell {
 	if c := sh.Cell(m.Top, m.Left); c != nil {
 		return c
 	}
-	return &model.Cell{Col: m.Left}
+	return &model.Cell{Col: m.Left, Format: sh.FormatAt(m.Top, m.Left)}
 }
 
 // writeCell writes a cell as element, a table:table-cell or a
-// table:covered-table-cell: its style, by its place, the cells it spans when it starts
+// table:covered-table-cell: its style, by its place, 0 for none, the cells
+// it spans when it starts
 // the merged range m, its type, its value, and its text as its number
 // format shows it, a paragraph per line, in a hyperlink when the cell has
 // one.
@@ -123,9 +130,12 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		x.AttrInt("table:number-rows-spanned", int64(m.Bottom-m.Top+1))
 	}
 	var f model.CellFormat
-	if style != 0 {
+	switch {
+	case style > 0:
 		f = styles.order[style-1]
 		x.Attr("table:style-name", styles.names[style-1])
+	case style == reset:
+		x.Attr("table:style-name", "Default")
 	}
 	text := c.Text
 	switch c.Type {

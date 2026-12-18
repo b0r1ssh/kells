@@ -25,6 +25,9 @@ const (
 	maxColumns   = 1 << 14
 	maxRepeated  = 1 << 12
 	maxFormatted = 1 << 17
+	// maxColumnsOfBook is the most columns of the sheets of a workbook: one
+	// element may stand for all those of a sheet.
+	maxColumnsOfBook = 1 << 22
 )
 
 // reader reads the parts of an ods file into a workbook.
@@ -33,6 +36,9 @@ type reader struct {
 	wb     *model.Workbook
 	looks  looks // the styles of tables, columns and rows
 	styles *styles
+	// columns is how many more columns the sheets may hold, over the
+	// workbook.
+	columns int
 }
 
 // table is what the reader knows of the table it reads: its columns, and
@@ -41,6 +47,8 @@ type reader struct {
 type table struct {
 	columns []span
 	budget  int
+	// entries is how many more columns the sheets of the workbook may hold.
+	entries *int
 }
 
 func name(space, local string) xml.Name { return xml.Name{Space: space, Local: local} }
@@ -53,7 +61,7 @@ func attr(se xml.StartElement, space, local string) string {
 // Read reads the workbook of zr, an ods file: its properties, its date
 // system, its sheets in order with their cells, and the sheet shown first.
 func Read(zr *zipx.Reader) (*model.Workbook, error) {
-	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles()}
+	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {
@@ -131,7 +139,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 							sh.TabColor = model.Some(c)
 						}
 						r.wb.Sheets = append(r.wb.Sheets, sh)
-						t := &table{budget: maxFormatted}
+						t := &table{budget: maxFormatted, entries: &r.columns}
 						row, col := 0, 0
 						err := x.Children(func(se xml.StartElement) error {
 							switch se.Name {
@@ -148,7 +156,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 							}
 							return nil
 						})
-						t.settle(r.wb, sh)
+						t.settle(r, sh)
 						return err
 					}
 					return nil
@@ -173,7 +181,7 @@ func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet, t *table, row *int) e
 }
 
 // readRow reads a table-row, se, into sh at row, as many times as it
-// stands for: its cells, its height and whether it is hidden. Rows without
+// stands for: its cells, its height, its format and whether it is hidden. Rows without
 // value repeated up to the end of the sheet format, size or hide the whole
 // sheet, which the model does not hold.
 func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t *table, row *int) error {
@@ -181,7 +189,7 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 	if *row >= maxRows {
 		return nil
 	}
-	cells, merges, arrays, values, err := r.readCells(x, t, attr(se, odf.NSTable, "default-cell-style-name"))
+	cells, merges, arrays, values, format, err := r.readCells(x, t, attr(se, odf.NSTable, "default-cell-style-name"))
 	if err != nil {
 		return err
 	}
@@ -207,16 +215,16 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 				kept = append(kept, c)
 			}
 		}
-		cells, formatted = kept, 0
+		cells, formatted, format = kept, 0, 0
 	}
 	t.budget -= formatted * times
 	for i := range times {
 		for _, c := range cells {
 			sh.SetCell(*row+i, c)
 		}
-		if height > 0 || hidden {
+		if height > 0 || hidden || format != 0 {
 			e := sh.TouchRow(*row + i)
-			e.Height, e.Hidden = height, hidden
+			e.Height, e.Hidden, e.Format = height, hidden, format
 		}
 		for _, m := range merges {
 			if i > 0 && m.Bottom > 0 || t.budget == 0 {
@@ -257,14 +265,21 @@ func repeated(se xml.StartElement, local string) int {
 	return min(n, maxRows)
 }
 
-// readCells reads the cells of a table-row, of the default style
-// rowStyle: those of a value, with the format of their style, of the row
-// or of their column, and those of a style of their own alone, in order.
-// A cell of a style alone repeated up to the end of the row formats the
-// whole row, which the model does not hold. merges and arrays are the
-// merged ranges and array formulas that start in the row, their top 0, and
-// values tells whether a cell holds a value or a formula.
-func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string) (cells []model.Cell, merges, arrays []model.CellRange, values bool, err error) {
+// readCells reads the cells of a table-row, of the default style rowStyle:
+// those of a value, with the format of their style, of the row or of their
+// column, and those of a style of their own alone, in order. A style
+// repeated up to the end of the row is the format of the row. merges and
+// arrays are the merged ranges and array formulas that start in the row,
+// their top 0, and values tells whether a cell holds a value or a formula.
+func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string) (cells []model.Cell, merges, arrays []model.CellRange, values bool, format uint32, err error) {
+	// The runs of cells without value, whose formats depend on that of the
+	// row, which the last one may give.
+	type run struct {
+		at, from, to int // before cells[at], the columns from to to
+		style        string
+	}
+	var empty []run
+	format = r.styles.id(r.wb, rowStyle, &model.Cell{})
 	col := 0
 	err = x.Children(func(se xml.StartElement) error {
 		if se.Name != name(odf.NSTable, "table-cell") && se.Name != name(odf.NSTable, "covered-table-cell") {
@@ -284,34 +299,60 @@ func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string) (cells []m
 		if m, ok := spanned(se, col); ok && se.Name.Local == "table-cell" {
 			merges = append(merges, m)
 		}
-		own, count := attr(se, odf.NSTable, "style-name"), min(n, maxRepeated, maxColumns-col)
+		style := attr(se, odf.NSTable, "style-name")
+		if style == "" {
+			style = rowStyle
+		}
 		switch {
 		case c.Type != model.NoValue:
 			values = true
-			for i := range count {
+			for i := range min(n, maxRepeated, maxColumns-col) {
 				c.Col = col + i
-				style := own
-				if style == "" {
-					style = rowStyle
+				own := style
+				if own == "" {
+					own = columnStyle(t.columns, c.Col)
 				}
-				if style == "" {
-					style = columnStyle(t.columns, c.Col)
-				}
-				c.Format = r.styles.id(r.wb, style, &c)
+				c.Format = r.styles.id(r.wb, own, &c)
 				cells = append(cells, c)
 			}
-		case own != "" && (n == 1 || !sheetEnd(col+n, 1<<10, maxColumns)):
-			if c.Format = r.styles.id(r.wb, own, &c); c.Format != 0 {
-				for i := range min(count, t.budget) {
-					c.Col = col + i
-					cells = append(cells, c)
-				}
+		case n > 1 && sheetEnd(col+n, 1<<10, maxColumns):
+			if style != "" {
+				format = r.styles.id(r.wb, style, &c)
 			}
+		default:
+			empty = append(empty, run{len(cells), col, min(col+n, maxColumns), style})
 		}
 		col += n
 		return nil
 	})
-	return cells, merges, arrays, values, err
+	if len(empty) == 0 || err != nil {
+		return cells, merges, arrays, values, format, err
+	}
+	// The empty cells of another format than the one they would take.
+	var all []model.Cell
+	added, done := 0, 0
+	for _, e := range empty {
+		all, done = append(all, cells[done:e.at]...), e.at
+		if e.style == "" && format == 0 {
+			continue // all of the format of their column
+		}
+		for c := e.from; c < e.to; c++ {
+			inherited := format
+			column := columnStyle(t.columns, c)
+			if inherited == 0 {
+				inherited = r.styles.id(r.wb, column, &model.Cell{})
+			}
+			own := e.style
+			if own == "" {
+				own = column
+			}
+			if id := r.styles.id(r.wb, own, &model.Cell{}); id != inherited && added < t.budget {
+				all = append(all, model.Cell{Col: c, Format: id})
+				added++
+			}
+		}
+	}
+	return append(all, cells[done:]...), merges, arrays, values, format, nil
 }
 
 // readCell reads a table-cell, se: its value, of its type, and its text,

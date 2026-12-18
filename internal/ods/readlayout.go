@@ -79,13 +79,12 @@ func hides(se xml.StartElement) bool {
 // columns no one changed, 1280 twips, 2.258 cm, as its versions round it.
 func libreOfficeWidth(w int64) bool { return w >= 810000 && w <= 818000 }
 
-// settle ends the reading of the table t: the ranges of sh in order, the
-// borders of its merged ranges, and its columns. LibreOffice gives a width to every column of a sheet: of a
-// run of its own width up to the end of the sheet, those past the last
-// cell are left out.
-func (t *table) settle(wb *model.Workbook, sh *model.Sheet) {
+// settle ends the reading of the table t: the ranges of sh in order, its
+// columns, and the borders of its merged ranges. LibreOffice gives a width
+// to every column of a sheet: of a run of its own width and of no format up
+// to the end of the sheet, those past the last cell are left out.
+func (t *table) settle(r *reader, sh *model.Sheet) {
 	sh.Settle()
-	t.spreadBorders(wb, sh)
 	used := 0
 	for _, r := range sh.Rows {
 		if n := len(r.Cells); n > 0 {
@@ -96,17 +95,20 @@ func (t *table) settle(wb *model.Workbook, sh *model.Sheet) {
 		used = max(used, m.Right+1)
 	}
 	for _, s := range t.columns {
-		if s.width == 0 && !s.hidden {
+		c := model.Column{Width: s.width, Hidden: s.hidden, Format: r.styles.id(r.wb, s.style, &model.Cell{})}
+		if c == (model.Column{}) {
 			continue
 		}
 		end := min(s.end, maxColumns)
-		if !s.hidden && libreOfficeWidth(s.width) && sheetEnd(s.end, 1<<10, maxColumns) {
+		if !c.Hidden && c.Format == 0 && libreOfficeWidth(s.width) && sheetEnd(s.end, 1<<10, maxColumns) {
 			end = min(end, used)
 		}
-		for i := s.start; i < end; i++ {
-			sh.Columns = append(sh.Columns, model.Column{Index: i, Width: s.width, Hidden: s.hidden})
+		for c.Index = s.start; c.Index < end && *t.entries > 0; c.Index++ {
+			*t.entries--
+			sh.Columns = append(sh.Columns, c)
 		}
 	}
+	t.spreadBorders(r.wb, sh)
 }
 
 // spreadBorders gives the borders of the merged ranges of sh to the cells

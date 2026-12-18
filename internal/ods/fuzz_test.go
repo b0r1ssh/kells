@@ -32,9 +32,10 @@ func seedWorkbook() *model.Workbook {
 	data.SetCell(3, model.Cell{Col: 0, Type: model.FormulaCell, Text: "A1:B1*{1,2}"})
 	data.Arrays = []model.CellRange{{Top: 3, Left: 0, Bottom: 3, Right: 1}}
 	data.Merges = []model.CellRange{{Top: 5, Left: 1, Bottom: 7, Right: 2}, {Top: 6, Left: 4, Bottom: 6, Right: 5}}
-	data.Columns = []model.Column{{Index: 0, Width: 1440000}, {Index: 3, Hidden: true}}
+	data.Columns = []model.Column{{Index: 0, Width: 1440000}, {Index: 3, Hidden: true}, {Index: 4, Format: bold}}
 	data.TouchRow(1).Height = 381000
 	data.TouchRow(8).Hidden = true
+	data.TouchRow(9).Format = percent
 	data.FrozenRows, data.FrozenCols = 1, 2
 	data.TabColor = model.Some[model.Color](0xC00000)
 	hidden := &model.Sheet{Name: "Hidden", Hidden: true}
