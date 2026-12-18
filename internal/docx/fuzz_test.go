@@ -18,9 +18,14 @@ func seedDocument() *model.Document {
 	for i := range l.Levels {
 		l.Levels[i] = model.ListLevel{Style: model.NumDecimal, Text: "%1.", Start: 1, Indent: 457200, Hanging: 228600}
 	}
+	footer := &model.HeaderFooter{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "page "}, {Field: model.PageNumber}, {Text: " of "}, {Field: model.PageCount}}}}}
 	return &model.Document{
-		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
-		Lists:  []*model.List{l},
+		Page:      model.PageSetup{Width: 7560000, Height: 10692000, Columns: 2, ColumnGap: model.Some[int64](360000)},
+		Headers:   [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
+		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
+		Watermark: "DRAFT",
+		Styles:    append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
+		Lists:     []*model.List{l},
 		Body: []model.Block{
 			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "Heading"}}},
 			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []model.Run{

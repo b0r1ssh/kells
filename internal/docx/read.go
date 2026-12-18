@@ -31,6 +31,12 @@ type reader struct {
 	// rels are the relationships of the part read, the targets in the
 	// package resolved: those of hyperlinks and pictures.
 	rels map[string]opc.Rel
+	// refs are the headers and footers of the section, titlePage and
+	// evenPages whether the first page and the even pages have their own.
+	refs                 []headerRef
+	titlePage, evenPages bool
+	field                field // the complex field of the paragraph read
+	watermarked          bool  // the paragraph read holds the watermark
 }
 
 // Read reads the document of zr, a docx file: its properties, its styles,
@@ -70,6 +76,8 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 			err = opc.ReadXML(zr, name, r.readStyles)
 		case relNumbering:
 			err = r.readNumbering(name)
+		case relSettings:
+			err = r.readSettings(name)
 		}
 		if err != nil {
 			return nil, err
@@ -85,6 +93,9 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 			return nil
 		})
 	}); err != nil {
+		return nil, err
+	}
+	if err := r.readHeadersFooters(); err != nil {
 		return nil, err
 	}
 	return r.d, nil
@@ -448,9 +459,13 @@ func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block) error {
 func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.Block) error {
 	switch se.Name {
 	case w("p"):
+		r.watermarked = false
 		p, err := r.readParagraph(x)
 		if err != nil {
 			return err
+		}
+		if r.watermarked && isEmpty(p) {
+			return nil // made to hold the watermark, which the writer adds back
 		}
 		*blocks = append(*blocks, p)
 	case w("tbl"):
@@ -463,6 +478,8 @@ func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.
 		}
 	case w("sdt"), w("sdtContent"), w("customXml"), w("ins"), w("moveTo"):
 		return r.readBlocks(x, blocks)
+	case w("sectPr"):
+		return r.readSection(x)
 	}
 	return nil
 }
@@ -648,6 +665,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 // those deleted left out. A column break that starts it is its break.
 func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 	p := &model.Paragraph{}
+	r.field = field{}
 	var read func(link string) error
 	read = func(link string) error {
 		return x.Children(func(se xml.StartElement) error {
@@ -670,7 +688,26 @@ func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 					target = "#" + a
 				}
 				return read(target)
-			case w("fldSimple"), w("ins"), w("moveTo"), w("smartTag"), w("customXml"), w("sdt"), w("sdtContent"), w("bdo"), w("dir"):
+			case w("fldSimple"):
+				kind := fieldKind(attr(se, "instr"))
+				if kind == model.NoField {
+					return read(link) // its result, as text
+				}
+				// The field, of the format of the run of its result.
+				var result model.Paragraph
+				err := x.Children(func(se xml.StartElement) error {
+					if se.Name == w("r") {
+						return r.readRun(x, &result, "")
+					}
+					return nil
+				})
+				run := model.Run{Field: kind}
+				if len(result.Runs) > 0 {
+					run.Format, run.Style = result.Runs[0].Format, result.Runs[0].Style
+				}
+				p.Runs = append(p.Runs, run)
+				return err
+			case w("ins"), w("moveTo"), w("smartTag"), w("customXml"), w("sdt"), w("sdtContent"), w("bdo"), w("dir"):
 				return read(link)
 			}
 			return nil
@@ -736,6 +773,15 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 			sh, err := r.readVMLPicture(x)
 			shape(sh)
 			return err
+		case w("fldChar"):
+			flush()
+			r.fieldChar(se, p, run.Format, run.Style)
+		case w("instrText"):
+			code, err := x.Text()
+			if r.field.depth == 1 && !r.field.result {
+				r.field.code.WriteString(code)
+			}
+			return err
 		case xml.Name{Space: nsMC, Local: "AlternateContent"}:
 			// Its fallback, VML, holds what its choice holds.
 			return x.Children(func(se xml.StartElement) error {
@@ -757,7 +803,9 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 			return err
 		case w("t"):
 			t, err := x.Text()
-			text.WriteString(t)
+			if !r.skipping() {
+				text.WriteString(t)
+			}
 			return err
 		case w("tab"):
 			text.WriteByte('\t')
