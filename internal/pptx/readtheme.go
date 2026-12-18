@@ -44,24 +44,33 @@ func number(se xml.StartElement, local string) (int64, bool) {
 	return v, err == nil
 }
 
-// master returns the theme of the slide whose relationships are rels: that
-// of its layout's master, read once.
-func (r *reader) master(rels map[string]opc.Rel) *themeInfo {
-	layout := ""
+// layoutOf returns the layout of the slide whose relationships are rels,
+// and the master of that layout.
+func (r *reader) layoutOf(rels map[string]opc.Rel) (layout, master string) {
 	for _, rel := range rels {
 		if rel.Type == relSlideLayout && !rel.External {
 			layout = rel.Target
 		}
 	}
-	master := ""
-	if layout != "" {
-		lrels, _ := opc.ReadRels(r.zr, layout)
-		for _, rel := range lrels {
-			if rel.Type == relSlideMaster && !rel.External {
-				master = opc.Resolve(layout, rel.Target)
-			}
+	if layout == "" {
+		return "", ""
+	}
+	if m, ok := r.masters[layout]; ok {
+		return layout, m
+	}
+	lrels, _ := opc.ReadRels(r.zr, layout)
+	for _, rel := range lrels {
+		if rel.Type == relSlideMaster && !rel.External {
+			master = opc.Resolve(layout, rel.Target)
 		}
 	}
+	r.masters[layout] = master
+	return layout, master
+}
+
+// themeOf returns the theme of master, read once: the colors of its theme
+// through its color map, the fonts and the widths of lines of its theme.
+func (r *reader) themeOf(master string) *themeInfo {
 	if t, ok := r.themes[master]; ok {
 		return t
 	}

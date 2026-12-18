@@ -360,3 +360,105 @@ func TestReadSlidePicturesAndTables(t *testing.T) {
 		}
 	}
 }
+
+// layoutsPresentation returns a presentation of what P5 and P6 write:
+// slides of the title, title and content, and blank layouts, with their
+// placeholders, one filled and outlined; notes, hidden slides, backgrounds
+// of a color and of a picture; fonts of the theme.
+func layoutsPresentation(t *testing.T, format Format) *Presentation {
+	t.Helper()
+
+	pres := layoutPresentation(t, format)
+	title, _ := pres.Slides()[0].Placeholder(TitlePlaceholder)
+	title.SetFillColor(RGB(0xFF, 0xF2, 0xCC))
+	check(t, title.SetOutline(RGB(0xBF, 0x90, 0), Pt(1.5)))
+	check(t, pres.Slides()[0].SetSubtitle("Sub\ntitle"))
+	pres.Slides()[1].SetNotes("notes of the content")
+	notes := notesPresentation(t, format)
+	pres.model.Slides = append(pres.model.Slides, notes.model.Slides...)
+	pres.AddSlide().AddTextBox(Rect{X: Cm(1), Y: Cm(1), Width: Cm(5), Height: Cm(2)}, "blank")
+	return pres
+}
+
+// normalizeLayouts returns the slides of p as a format writes, then reads
+// them: in ODF, the title of a title slide centered and of 60 points where
+// it sets neither, as the writer writes it for Impress.
+func normalizeLayouts(p *model.Presentation, format Format) {
+	for _, s := range p.Slides {
+		for _, sh := range s.Shapes {
+			if format != Odp || s.Layout != model.TitleLayout || sh.Placeholder != model.TitlePlaceholder {
+				continue
+			}
+			for _, para := range sh.Paragraphs {
+				if !para.Format.Align.Set {
+					para.Format.Align = model.Some(model.AlignCenter)
+				}
+				for i := range para.Runs {
+					if !para.Runs[i].Format.Size.Set {
+						para.Runs[i].Format.Size = model.Some[int64](762000)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestReadSlideLayouts(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Pptx, Odp} {
+		written := layoutsPresentation(t, format)
+		var first bytes.Buffer
+		check(t, written.Write(&first))
+		read, err := ReadPresentation(bytes.NewReader(first.Bytes()), int64(first.Len()))
+		check(t, err)
+		normalizeLayouts(&written.model, format)
+		want, got := normalizeSlides(&written.model, format), read.model.Slides
+		if h, b := read.ThemeFonts(); h != "Georgia" || b != "Verdana" {
+			t.Errorf("%v: theme fonts %q and %q", format, h, b)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%v: %d slides, want %d", format, len(got), len(want))
+		}
+		for i := range want {
+			w, g := *want[i], *got[i]
+			w.Shapes, g.Shapes = nil, nil
+			w.Notes, g.Notes = nil, nil
+			if !reflect.DeepEqual(w, g) {
+				t.Errorf("%v: slide %d read %+v, want %+v", format, i+1, g, w)
+			}
+			if !reflect.DeepEqual(want[i].Notes, got[i].Notes) {
+				t.Errorf("%v: notes of slide %d read %s, want %s", format, i+1, dumpShape(&model.Shape{Paragraphs: got[i].Notes}), dumpShape(&model.Shape{Paragraphs: want[i].Notes}))
+			}
+			for j := range max(len(want[i].Shapes), len(got[i].Shapes)) {
+				var ws, gs *model.Shape
+				if j < len(want[i].Shapes) {
+					ws = want[i].Shapes[j]
+				}
+				if j < len(got[i].Shapes) {
+					gs = got[i].Shapes[j]
+				}
+				if !reflect.DeepEqual(ws, gs) {
+					t.Errorf("%v: slide %d, shape %d read differs:\n got %s\nwant %s", format, i+1, j+1, dumpShape(gs), dumpShape(ws))
+				}
+			}
+		}
+
+		var again bytes.Buffer
+		check(t, read.Write(&again))
+		if format == Odp {
+			first = again
+			read, err = ReadPresentation(bytes.NewReader(first.Bytes()), int64(first.Len()))
+			check(t, err)
+			again = bytes.Buffer{}
+			check(t, read.Write(&again))
+		}
+		wantParts, names := readZip(t, first.Bytes())
+		gotParts, _ := readZip(t, again.Bytes())
+		for _, n := range names {
+			if !strings.HasPrefix(n, "docProps/") && n != "meta.xml" && !bytes.Equal(wantParts[n], gotParts[n]) {
+				t.Errorf("%v: %s written again differs", format, n)
+			}
+		}
+	}
+}

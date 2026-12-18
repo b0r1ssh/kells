@@ -17,10 +17,16 @@ type reader struct {
 	zr     *zipx.Reader
 	p      *model.Presentation
 	themes map[string]*themeInfo // by the name of the master
+	// masters gives the master of each layout, frames the placeholders of
+	// each layout and master, and layoutTypes the type of each layout.
+	masters     map[string]string
+	frames      map[string][]phFrame
+	layoutTypes map[string]string
 	// The slide read: its relationships, the targets in the package
-	// resolved, and its theme.
-	rels  map[string]opc.Rel
-	theme *themeInfo
+	// resolved, its theme, and the placeholders among its shapes.
+	rels         map[string]opc.Rel
+	theme        *themeInfo
+	placeholders map[*model.Shape]phRef
 }
 
 // Read reads the presentation of zr, a pptx file: its properties, the size
@@ -34,7 +40,8 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, p: &model.Presentation{}, themes: map[string]*themeInfo{}}
+	r := &reader{zr: zr, p: &model.Presentation{}, themes: map[string]*themeInfo{},
+		masters: map[string]string{}, frames: map[string][]phFrame{}, layoutTypes: map[string]string{}}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -85,38 +92,92 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 		}
 		r.p.Slides = append(r.p.Slides, s)
 	}
+	r.readThemeFonts(main, rels)
 	return r.p, nil
 }
 
-// readSlide reads the slide part called name.
+// readThemeFonts reads the fonts of the theme of the presentation, of the
+// headings and of the body: those of its first master, none when they are
+// those of PowerPoint.
+func (r *reader) readThemeFonts(main string, rels []opc.Rel) {
+	for _, rel := range rels {
+		if rel.Type != relSlideMaster || rel.External {
+			continue
+		}
+		t := r.themeOf(opc.Resolve(main, rel.Target))
+		if t.major[0] != model.DefaultHeadingFont {
+			r.p.HeadingFont = t.major[0]
+		}
+		if t.minor[0] != model.DefaultBodyFont {
+			r.p.BodyFont = t.minor[0]
+		}
+		return
+	}
+}
+
+// readSlide reads the slide part called name: whether the slide show
+// skips it, its background, its shapes, its placeholders and its layout,
+// and its notes.
 func (r *reader) readSlide(name string) (*model.Slide, error) {
 	rels, err := opc.ReadRels(r.zr, name)
 	if err != nil {
 		return nil, err
 	}
-	r.rels = make(map[string]opc.Rel, len(rels))
-	for _, rel := range rels {
-		if !rel.External {
-			rel.Target = opc.Resolve(name, rel.Target)
-		}
-		r.rels[rel.ID] = rel
-	}
-	r.theme = r.master(r.rels)
+	r.rels = resolveRels(name, rels)
+	layout, master := r.layoutOf(r.rels)
+	r.theme = r.themeOf(master)
+	r.placeholders = map[*model.Shape]phRef{}
 	s := &model.Slide{}
-	err = opc.ReadXML(r.zr, name, func(x *xmlx.Reader) error {
+	err = opc.ReadXMLRoot(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
+		if v := attr(root, "show"); v != "" && !on(v) {
+			s.Hidden = true
+		}
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name != pn("cSld") {
 				return nil
 			}
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name == pn("spTree") {
+				switch se.Name {
+				case pn("bg"):
+					return r.readBackground(x, s)
+				case pn("spTree"):
 					return r.readShapes(x, identity, &s.Shapes)
 				}
 				return nil
 			})
 		})
 	})
-	return s, err
+	if err != nil {
+		return nil, err
+	}
+	r.resolvePlaceholders(s, layout, master)
+	if !s.BackgroundColor.Set && s.BackgroundPicture == nil {
+		r.inheritBackground(s, layout, master)
+	}
+	for _, rel := range rels {
+		if rel.Type == relNotesSlide && !rel.External {
+			if notes := opc.Resolve(name, rel.Target); r.zr.File(notes) != nil {
+				if s.Notes, err = r.readNotes(notes); err != nil {
+					return nil, err
+				}
+			}
+			break
+		}
+	}
+	return s, nil
+}
+
+// resolveRels returns rels, of the part called name, by ID, the targets in
+// the package resolved.
+func resolveRels(name string, rels []opc.Rel) map[string]opc.Rel {
+	byID := make(map[string]opc.Rel, len(rels))
+	for _, rel := range rels {
+		if !rel.External {
+			rel.Target = opc.Resolve(name, rel.Target)
+		}
+		byID[rel.ID] = rel
+	}
+	return byID
 }
 
 // transform maps the frames of the shapes of a group, in its own space, to
@@ -234,6 +295,7 @@ func (r *reader) readGroup(x *xmlx.Reader, outer transform, shapes *[]*model.Sha
 
 // shapeLook is what p:spPr and p:style give a shape.
 type shapeLook struct {
+	framed            bool // whether p:spPr gives a frame
 	geometry          string
 	fillSet, lineFill bool // whether p:spPr sets its fill, and the fill of its outline
 	lineSet           bool // whether it has an outline element
@@ -273,12 +335,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 				case pn("cNvSpPr"):
 					textBox = on(attr(se, "txBox"))
 				case pn("nvPr"):
-					return x.Children(func(se xml.StartElement) error {
-						if se.Name == pn("ph") {
-							textBox = true // a placeholder of text
-						}
-						return nil
-					})
+					return r.readPlaceholderRef(x, sh)
 				}
 				return nil
 			})
@@ -287,19 +344,18 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 		case pn("style"):
 			return r.readStyle(x, &look)
 		case pn("txBody"):
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name != an("p") {
-					return nil
-				}
-				para, err := r.readParagraph(x)
-				sh.Paragraphs = append(sh.Paragraphs, para)
-				return err
-			})
+			return r.readTextBody(x, &sh.Paragraphs)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	ph, placeholder := r.placeholders[sh]
+	if placeholder {
+		textBox = true // a placeholder of text
+		ph.framed = look.framed
+		r.placeholders[sh] = ph
 	}
 	switch kind, ok := geometryKinds[look.geometry]; {
 	case connector:
@@ -355,6 +411,7 @@ func (r *reader) readShapeProperties(x *xmlx.Reader, sh *model.Shape, look *shap
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("xfrm"):
+			look.framed = true
 			sh.FlipH, sh.FlipV = on(attr(se, "flipH")), on(attr(se, "flipV"))
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
@@ -420,6 +477,55 @@ func (r *reader) readStyle(x *xmlx.Reader, look *shapeLook) error {
 			return nil
 		})
 	})
+}
+
+// readTextBody reads p:txBody into ps: its paragraphs, shrunk as the
+// a:normAutofit of its body properties shrinks them to fit their shape, a
+// fit the model has not: the sizes their runs set scaled down by its font
+// scale, their line spacing narrowed by its reduction.
+func (r *reader) readTextBody(x *xmlx.Reader, ps *[]*model.Paragraph) error {
+	scale, reduction := int64(100000), int64(0)
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case an("bodyPr"):
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name == an("normAutofit") {
+					if v, ok := number(se, "fontScale"); ok && v > 0 && v < 100000 {
+						scale = v
+					}
+					if v, ok := number(se, "lnSpcReduction"); ok && v > 0 && v < 100000 {
+						reduction = v
+					}
+				}
+				return nil
+			})
+		case an("p"):
+			para, err := r.readParagraph(x)
+			*ps = append(*ps, para)
+			return err
+		}
+		return nil
+	})
+	if scale == 100000 && reduction == 0 {
+		return err
+	}
+	for _, p := range *ps {
+		for i := range p.Runs {
+			if s := &p.Runs[i].Format.Size; s.Set {
+				s.Value = s.Value * scale / 100000 / 127 * 127 // whole hundredths of a point
+			}
+		}
+		if reduction > 0 {
+			ls := &p.Format.LineSpacing
+			switch {
+			case !ls.Set:
+				*ls = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: 1 - float64(reduction)/100000})
+			case ls.Value.Rule == model.LineMultiple:
+				ls.Value.Multiple = max(ls.Value.Multiple-float64(reduction)/100000, 0.1)
+			}
+		}
+	}
+	return err
 }
 
 // isEmpty reports whether p is a paragraph without text nor formatting.

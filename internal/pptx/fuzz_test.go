@@ -20,8 +20,16 @@ func seedPresentation() *model.Presentation {
 		return []*model.Paragraph{{Runs: runs, Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter), LineSpacing: model.Some(model.LineSpacing{Multiple: 1.5})}}}
 	}
 	return &model.Presentation{
-		SlideWidth: 9144000, SlideHeight: 6858000,
-		Slides: []*model.Slide{{Shapes: []*model.Shape{
+		SlideWidth: 9144000, SlideHeight: 6858000, HeadingFont: "Georgia", BodyFont: "Verdana",
+		Slides: []*model.Slide{{Layout: model.TitleLayout, Notes: text(model.Run{Text: "notes", Link: "https://example.com/n"}),
+			BackgroundPicture: seedPicture(), Shapes: []*model.Shape{
+				{Kind: model.TextBoxShape, Placeholder: model.TitlePlaceholder, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000},
+					HasFill: true, Fill: 0xFFF2CC, Paragraphs: text(model.Run{Text: "Title"})},
+				{Kind: model.TextBoxShape, Placeholder: model.SubtitlePlaceholder, Frame: model.Rect{X: 360000, Y: 1440000, Width: 3600000, Height: 720000}},
+			}}, {Layout: model.TitleContentLayout, Hidden: true, BackgroundColor: model.Some[model.Color](0xDDEBF7), Shapes: []*model.Shape{
+			{Kind: model.TextBoxShape, Placeholder: model.ContentPlaceholder, Frame: model.Rect{X: 360000, Y: 1440000, Width: 3600000, Height: 2160000},
+				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "one"}}}, {ListLevel: 1, Runs: []model.Run{{Text: "two"}}}}},
+		}}, {Shapes: []*model.Shape{
 			{Kind: model.TextBoxShape, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000},
 				Paragraphs: text(model.Run{Text: "Sales "}, model.Run{Text: "up\t12%", Format: bold}, model.Run{Text: " here", Link: "https://example.com"})},
 			{Kind: model.RectangleShape, Frame: model.Rect{X: 360000, Y: 1440000, Width: 1800000, Height: 900000},
@@ -64,7 +72,8 @@ func seedTable() *model.Table {
 	return t
 }
 
-// FuzzRead fuzzes the presentation, its first slide, the master and the theme of a pptx file, in a package otherwise
+// FuzzRead fuzzes the presentation, two of its slides, the master, a
+// layout, the theme and a notes page of a pptx file, in a package otherwise
 // sound: reading them, then writing what is read, may not panic or hang.
 func FuzzRead(f *testing.F) {
 	var b bytes.Buffer
@@ -75,7 +84,8 @@ func FuzzRead(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	names := []string{"ppt/presentation.xml", "ppt/slides/slide1.xml", "ppt/slideMasters/slideMaster1.xml", "ppt/theme/theme1.xml"}
+	names := []string{"ppt/presentation.xml", "ppt/slides/slide1.xml", "ppt/slides/slide3.xml", "ppt/slideMasters/slideMaster1.xml",
+		"ppt/slideLayouts/slideLayout2.xml", "ppt/theme/theme1.xml", "ppt/notesSlides/notesSlide1.xml"}
 	seeds := make([][]byte, 0, len(names))
 	for _, n := range names {
 		data, err := seed.ReadFile(n)
@@ -84,7 +94,7 @@ func FuzzRead(f *testing.F) {
 		}
 		seeds = append(seeds, data)
 	}
-	f.Add(seeds[0], seeds[1], seeds[2], seeds[3])
+	f.Add(seeds[0], seeds[1], seeds[2], seeds[3], seeds[4], seeds[5], seeds[6])
 	// The parts of the seed, read once: the runs only change some.
 	type part struct {
 		name string
@@ -98,9 +108,9 @@ func FuzzRead(f *testing.F) {
 		}
 		files = append(files, part{file.Name, data})
 	}
-	f.Fuzz(func(t *testing.T, presentation, slide, master, themePart []byte) {
+	f.Fuzz(func(t *testing.T, presentation, slide, shapes, master, layout, themePart, notes []byte) {
 		fuzzed := map[string][]byte{}
-		for i, data := range [][]byte{presentation, slide, master, themePart} {
+		for i, data := range [][]byte{presentation, slide, shapes, master, layout, themePart, notes} {
 			fuzzed[names[i]] = data
 		}
 		var pkg bytes.Buffer

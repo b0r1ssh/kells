@@ -45,10 +45,36 @@ type reader struct {
 	layouts map[string][2]int64
 	masters map[string]string
 	master  string
+	// pageMaster is the master page of the slide read.
+	pageMaster string
 	// columns gives the width of each style of table columns, cells the
 	// look of each style of table cells.
 	columns map[string]int64
 	cells   map[string]*cellLook
+	// pages gives the look of each style of slides; fillImages the
+	// picture of each fill image, gradients the first color of each
+	// gradient; pageLayouts the classes of the placeholders of each
+	// presentation page layout; masterFrames the frames of the
+	// placeholders of each master page by class; fonts of styles the font
+	// of each presentation style.
+	pages        map[string]*pageStyle
+	fillImages   map[string]string
+	gradients    map[string]model.Color
+	pageLayouts  map[string][]string
+	masterFrames map[string]map[string]model.Rect
+	styleFonts   map[string]string
+	// masterStyles gives the style of each master page, which holds its
+	// background.
+	masterStyles map[string]string
+}
+
+// pageStyle is what the style of a slide sets: whether the slide show
+// skips it, and its background.
+type pageStyle struct {
+	hidden          bool
+	fill            string
+	color           model.Opt[model.Color]
+	image, gradient string
 }
 
 // Read reads the presentation of zr, an odp file: its properties, the size
@@ -58,6 +84,9 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		graphics: map[string]*graphicStyle{}, layouts: map[string][2]int64{}, masters: map[string]string{},
 		columns: map[string]int64{}, cells: map[string]*cellLook{},
+		pages: map[string]*pageStyle{}, fillImages: map[string]string{}, gradients: map[string]model.Color{},
+		pageLayouts: map[string][]string{}, masterFrames: map[string]map[string]model.Rect{}, styleFonts: map[string]string{},
+		masterStyles: map[string]string{},
 	}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
@@ -85,6 +114,14 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 	if size, ok := r.layouts[r.masters[master]]; ok && size[0] > 0 && size[1] > 0 &&
 		(size[0] != model.DefaultSlideWidth || size[1] != model.DefaultSlideHeight) {
 		r.p.SlideWidth, r.p.SlideHeight = size[0], size[1]
+	}
+	// The fonts of the theme, of the titles and of the content of the
+	// master, as the writer writes them.
+	if f := r.styleFonts[master+"-title"]; f != model.DefaultHeadingFont {
+		r.p.HeadingFont = f
+	}
+	if f := r.styleFonts[master+"-outline1"]; f != model.DefaultBodyFont {
+		r.p.BodyFont = f
 	}
 	return r.p, nil
 }
@@ -129,10 +166,21 @@ func (r *reader) readStylesPart(x *xmlx.Reader) error {
 			return r.readStyles(x)
 		case name(odf.NSOffice, "master-styles"):
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name == name(odf.NSStyle, "master-page") {
-					r.masters[attr(se, odf.NSStyle, "name")] = attr(se, odf.NSStyle, "page-layout-name")
+				if se.Name != name(odf.NSStyle, "master-page") {
+					return nil
 				}
-				return nil
+				n := attr(se, odf.NSStyle, "name")
+				r.masters[n] = attr(se, odf.NSStyle, "page-layout-name")
+				r.masterStyles[n] = attr(se, odf.NSDraw, "style-name")
+				frames := map[string]model.Rect{}
+				r.masterFrames[n] = frames
+				return x.Children(func(se xml.StartElement) error {
+					if class := attr(se, odf.NSPresentation, "class"); se.Name == name(odf.NSDraw, "frame") && class != "" {
+						frames[class] = model.Rect{X: length(se, nsSVG, "x"), Y: length(se, nsSVG, "y"),
+							Width: max(length(se, nsSVG, "width"), 0), Height: max(length(se, nsSVG, "height"), 0)}
+					}
+					return nil
+				})
 			})
 		}
 		return nil
@@ -148,15 +196,44 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 			if attr(se, odf.NSStyle, "family") == "graphic" {
 				g := &graphicStyle{}
 				r.defaults = g
-				return r.readGraphicProperties(x, g)
+				return r.readGraphicProperties(x, g, "")
 			}
+		case name(odf.NSDraw, "fill-image"):
+			r.fillImages[attr(se, odf.NSDraw, "name")] = attr(se, odf.NSXLink, "href")
+		case name(odf.NSDraw, "gradient"):
+			if c, ok := odf.ParseColor(attr(se, odf.NSDraw, "start-color")); ok {
+				r.gradients[attr(se, odf.NSDraw, "name")] = c
+			}
+		case name(odf.NSStyle, "presentation-page-layout"):
+			n := attr(se, odf.NSStyle, "name")
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name == name(odf.NSPresentation, "placeholder") {
+					r.pageLayouts[n] = append(r.pageLayouts[n], attr(se, odf.NSPresentation, "object"))
+				}
+				return nil
+			})
 		case name(odf.NSStyle, "style"):
 			n := attr(se, odf.NSStyle, "name")
 			switch attr(se, odf.NSStyle, "family") {
 			case "graphic", "presentation":
 				g := &graphicStyle{parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics[n] = g
-				return r.readGraphicProperties(x, g)
+				return r.readGraphicProperties(x, g, n)
+			case "drawing-page":
+				ps := &pageStyle{}
+				r.pages[n] = ps
+				return x.Children(func(se xml.StartElement) error {
+					if se.Name != name(odf.NSStyle, "drawing-page-properties") {
+						return nil
+					}
+					ps.hidden = attr(se, odf.NSPresentation, "visibility") == "hidden"
+					ps.fill = attr(se, odf.NSDraw, "fill")
+					if c, ok := odf.ParseColor(attr(se, odf.NSDraw, "fill-color")); ok {
+						ps.color = model.Some(c)
+					}
+					ps.image, ps.gradient = attr(se, odf.NSDraw, "fill-image-name"), attr(se, odf.NSDraw, "fill-gradient-name")
+					return nil
+				})
 			case "table-column":
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name == name(odf.NSStyle, "table-column-properties") {
@@ -195,9 +272,17 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 }
 
 // readGraphicProperties reads the style:graphic-properties of a graphic
-// style into g.
-func (r *reader) readGraphicProperties(x *xmlx.Reader, g *graphicStyle) error {
+// or presentation style, called n, into g, and the font of its text.
+func (r *reader) readGraphicProperties(x *xmlx.Reader, g *graphicStyle, n string) error {
 	return x.Children(func(se xml.StartElement) error {
+		if se.Name == name(odf.NSStyle, "text-properties") {
+			var f model.RunFormat
+			odf.ReadTextProperties(se, r.fonts, &f)
+			if f.Font != "" {
+				r.styleFonts[n] = f.Font
+			}
+			return nil
+		}
 		if se.Name != name(odf.NSStyle, "graphic-properties") {
 			return nil
 		}
@@ -309,7 +394,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 					}
 					s := &model.Slide{}
 					r.p.Slides = append(r.p.Slides, s)
-					return r.readShapes(x, &s.Shapes)
+					return r.readPage(x, se, s)
 				})
 			})
 		}
@@ -363,6 +448,10 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 		style = attr(se, odf.NSPresentation, "style-name")
 	}
 	look := r.look(style)
+	class := attr(se, odf.NSPresentation, "class")
+	if sh.Frame.Width == 0 && sh.Frame.Height == 0 && class != "" {
+		sh.Frame = r.masterFrames[r.pageMaster][class] // a placeholder where its master has it
+	}
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -419,6 +508,28 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	if kind == model.TextBoxShape && !textBox && sh.Kind == model.TextBoxShape {
 		return nil, nil // an object or a picture kells does not take
 	}
+	if sh.Kind == model.TextBoxShape && kind == model.TextBoxShape {
+		switch class {
+		case "", "text":
+		case "title":
+			sh.Placeholder = model.TitlePlaceholder
+		case "subtitle":
+			sh.Placeholder = model.SubtitlePlaceholder
+		case "outline":
+			sh.Placeholder = model.ContentPlaceholder
+		case "header", "footer", "date-time", "page-number":
+			if len(sh.Paragraphs) == 0 {
+				return nil, nil // a placeholder its master fills
+			}
+		default:
+			return nil, nil // the notes, or an object to insert
+		}
+	}
+	if sh.Placeholder != model.ContentPlaceholder {
+		for _, p := range sh.Paragraphs {
+			p.ListLevel = 0 // the level of content only
+		}
+	}
 	if sh.Kind == model.PictureShape || sh.Kind == model.TableShape {
 		sh.Paragraphs = nil
 	}
@@ -438,16 +549,26 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 }
 
 // readParagraphs reads the paragraphs of a text box or a list into ps,
-// those of its lists among them.
+// those of its lists among them, at the level of their list, from 0.
 func (r *reader) readParagraphs(x *xmlx.Reader, ps *[]*model.Paragraph) error {
+	return r.readLevel(x, ps, -1)
+}
+
+func (r *reader) readLevel(x *xmlx.Reader, ps *[]*model.Paragraph, level int) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSText, "p"), name(odf.NSText, "h"):
 			p, err := r.readParagraph(x, se)
+			if err != nil {
+				return err
+			}
+			p.ListLevel = min(max(level, 0), model.ListLevels-1)
 			*ps = append(*ps, p)
-			return err
-		case name(odf.NSText, "list"), name(odf.NSText, "list-item"), name(odf.NSText, "list-header"):
-			return r.readParagraphs(x, ps)
+			return nil
+		case name(odf.NSText, "list"):
+			return r.readLevel(x, ps, level+1)
+		case name(odf.NSText, "list-item"), name(odf.NSText, "list-header"):
+			return r.readLevel(x, ps, level)
 		}
 		return nil
 	})
