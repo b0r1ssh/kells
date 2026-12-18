@@ -203,7 +203,9 @@ func repeat(x *xmlx.Writer, attr string, n int) {
 
 // writeStyles writes styles.xml: the default format of the cells, that of
 // wb, or Calibri of 11 points as in the xlsx files kells writes, which
-// LibreOffice shows with Carlito, of the same size.
+// LibreOffice shows with Carlito, of the same size. It is written as the
+// style Default too, as LibreOffice takes but the font and the size of the
+// default style of a family.
 func writeStyles(x *xmlx.Writer, wb *model.Workbook) {
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
@@ -218,6 +220,11 @@ func writeStyles(x *xmlx.Writer, wb *model.Workbook) {
 	fonts.Write(x)
 	x.Start("office:styles")
 	x.Start("style:default-style")
+	x.Attr("style:family", "table-cell")
+	odf.WriteTextProperties(x, f)
+	x.End()
+	x.Start("style:style")
+	x.Attr("style:name", "Default")
 	x.Attr("style:family", "table-cell")
 	odf.WriteTextProperties(x, f)
 	x.End()

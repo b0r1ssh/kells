@@ -28,6 +28,9 @@ func TestDefaultFont(t *testing.T) {
 		check(t, s.SetCellText("A3", "italic"))
 		i, _ := s.Range("A3")
 		i.SetItalic(true)
+		if format == Ods {
+			wantIn(t, written(t, wb), "styles.xml", `<style:default-style style:family="table-cell">`, `fo:color="#336699"`, `<style:style style:name="Default" style:family="table-cell">`, `fo:color="#336699"`)
+		}
 		read := resaved(t, wb)
 		if read.model.Font != wb.model.Font {
 			t.Errorf("%v: default font %+v, want %+v", format, read.model.Font, wb.model.Font)
