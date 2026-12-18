@@ -133,6 +133,12 @@ func TestPackages(t *testing.T) {
 			check(t, tb.MergeCells(1, 1, 2, 1))
 			cell, _ := tb.Cell(1, 2)
 			cell.AddParagraph("").AddLink("table link", "https://example.com/table")
+			s.SetNotes("notes")
+			s.AddNotesParagraph("").AddLink("notes link", "https://example.com/notes")
+			s.SetBackgroundColor(RGB(0xDD, 0xEB, 0xF7))
+			hidden := pres.AddSlide()
+			hidden.SetHidden(true)
+			check(t, hidden.SetBackgroundPicture(testPNG(t, 8, 8)))
 		}
 		if doc, ok := f.(*Document); ok {
 			tb, err := doc.AddTable(2, 2)
