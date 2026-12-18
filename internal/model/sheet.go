@@ -12,7 +12,8 @@ import (
 type Sheet struct {
 	Name string
 	Rows []Row
-	// Columns are the columns of a width of their own or hidden, in order.
+	// Columns are the columns of a width or a format of their own, or hidden,
+	// in order.
 	Columns []Column
 	// Merges are the merged ranges of cells, in order, from top to bottom
 	// then left to right, none overlapping another.
@@ -32,19 +33,22 @@ type Sheet struct {
 	Original *Original
 }
 
-// Row is a row of a sheet that has cells, a height of its own, or is
-// hidden.
+// Row is a row of a sheet that has cells, a height or a format of its own,
+// or is hidden.
 type Row struct {
 	Index  int // from 0
 	Cells  []Cell
-	Height int64 // in EMU, 0 for the default height
+	Height int64  // in EMU, 0 for the default height
+	Format uint32 // of the cells it does not hold, 0 for that of their column
 	Hidden bool
 }
 
-// Column is a column of a sheet of a width of its own, or hidden.
+// Column is a column of a sheet of a width or a format of its own, or
+// hidden.
 type Column struct {
-	Index  int   // from 0
-	Width  int64 // in EMU, 0 for the default width
+	Index  int    // from 0
+	Width  int64  // in EMU, 0 for the default width
+	Format uint32 // of the cells its sheet does not hold, 0 for the default one
 	Hidden bool
 }
 
@@ -80,7 +84,8 @@ const (
 
 // Cell is a cell of a row that has a value, a format, or both. It holds
 // the place of its format in the formats of its workbook, which keeps
-// each once, so that a sheet of many cells stays small.
+// each once, so that a sheet of many cells stays small. Its format is its
+// own: the default one, 0, stands in a row or a column of another.
 type Cell struct {
 	Col    int // from 0
 	Text   string
@@ -130,17 +135,39 @@ func (sh *Sheet) Cell(row, col int) *Cell {
 	return &cells[j]
 }
 
-// Touch returns the cell of sh at row and col, adding a cell of NoValue
-// when it has none.
+// FormatAt returns the format of the cell of sh at row and col: its own, or,
+// for one sh does not hold, that of its row, or else of its column.
+func (sh *Sheet) FormatAt(row, col int) uint32 {
+	if c := sh.Cell(row, col); c != nil {
+		return c.Format
+	}
+	return sh.Inherited(sh.Row(row), col)
+}
+
+// Inherited returns the format a cell that sh does not hold takes in r, nil
+// for a row without entry, at col: that of the row, or else of the column.
+func (sh *Sheet) Inherited(r *Row, col int) uint32 {
+	if r != nil && r.Format != 0 {
+		return r.Format
+	}
+	if c := sh.Column(col); c != nil {
+		return c.Format
+	}
+	return 0
+}
+
+// Touch returns the cell of sh at row and col, adding a cell of NoValue, of
+// the format it has there, when it has none.
 func (sh *Sheet) Touch(row, col int) *Cell {
 	if c := sh.Cell(row, col); c != nil {
 		return c
 	}
-	sh.SetCell(row, Cell{Col: col})
+	sh.SetCell(row, Cell{Col: col, Format: sh.FormatAt(row, col)})
 	return sh.Cell(row, col)
 }
 
-// TouchCells adds a cell of NoValue to each place of ranges that has none.
+// TouchCells adds a cell, as Touch does, to each place of ranges that has
+// none.
 // It goes through the rows of sh once, however many cells it adds.
 func (sh *Sheet) TouchCells(ranges []CellRange) {
 	type place struct{ row, col int }
@@ -176,7 +203,7 @@ func (sh *Sheet) TouchCells(ranges []CellRange) {
 		cells, from := make([]Cell, 0, len(r.Cells)+k), r.Cells
 		for _, p := range places[:k] {
 			n := sort.Search(len(from), func(i int) bool { return from[i].Col > p.col })
-			cells, from = append(append(cells, from[:n]...), Cell{Col: p.col}), from[n:]
+			cells, from = append(append(cells, from[:n]...), Cell{Col: p.col, Format: sh.Inherited(&r, p.col)}), from[n:]
 		}
 		r.Cells, places = append(cells, from...), places[k:]
 		sh.Rows = append(sh.Rows, r)

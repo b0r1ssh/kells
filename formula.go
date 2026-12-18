@@ -79,18 +79,10 @@ func (s *Sheet) SetArrayFormula(ref, formula string) error {
 			}
 		}
 	}
-	s.model.SetCell(a.Top, model.Cell{Col: a.Left, Type: model.FormulaCell, Text: f, Format: s.formatOf(a.Top, a.Left)})
+	s.model.SetCell(a.Top, model.Cell{Col: a.Left, Type: model.FormulaCell, Text: f, Format: s.model.FormatAt(a.Top, a.Left)})
 	i := sort.Search(len(s.model.Arrays), func(i int) bool { return a.Before(s.model.Arrays[i]) })
 	s.model.Arrays = slices.Insert(s.model.Arrays, i, a)
 	return nil
-}
-
-// formatOf returns the format of the cell at row and col.
-func (s *Sheet) formatOf(row, col int) uint32 {
-	if c := s.model.Cell(row, col); c != nil {
-		return c.Format
-	}
-	return 0
 }
 
 // ArrayFormula returns the range, such as "C1:C3", and the formula of the

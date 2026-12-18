@@ -111,10 +111,7 @@ func (r *Range) each(fn func(f *model.CellFormat, e edges)) {
 
 // first returns the format of the first cell of the range.
 func (r *Range) first() model.CellFormat {
-	if c := r.sheet.model.Cell(r.top, r.left); c != nil {
-		return r.sheet.book.Format(c.Format)
-	}
-	return model.CellFormat{}
+	return r.sheet.book.Format(r.sheet.model.FormatAt(r.top, r.left))
 }
 
 // SetFont sets the font of the text of the cells, such as "Arial".

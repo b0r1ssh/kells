@@ -226,7 +226,7 @@ func formatDate(t time.Time) string {
 }
 
 // set sets the cell at row and column c.Col to the value of c, keeping the
-// format the cell has.
+// format the cell has, that of its row or of its column included.
 func (s *Sheet) set(row int, c model.Cell) error {
 	if a, ok := s.model.Array(row, c.Col); ok {
 		if a.Top != row || a.Left != c.Col {
@@ -234,9 +234,7 @@ func (s *Sheet) set(row int, c model.Cell) error {
 		}
 		s.removeArray(a) // a value in the place of the formula
 	}
-	if old := s.model.Cell(row, c.Col); old != nil {
-		c.Format = old.Format
-	}
+	c.Format = s.model.FormatAt(row, c.Col)
 	s.model.SetCell(row, c)
 	return nil
 }
