@@ -45,6 +45,10 @@ type reader struct {
 	layouts map[string][2]int64
 	masters map[string]string
 	master  string
+	// columns gives the width of each style of table columns, cells the
+	// look of each style of table cells.
+	columns map[string]int64
+	cells   map[string]*cellLook
 }
 
 // Read reads the presentation of zr, an odp file: its properties, the size
@@ -53,6 +57,7 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 	r := &reader{
 		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		graphics: map[string]*graphicStyle{}, layouts: map[string][2]int64{}, masters: map[string]string{},
+		columns: map[string]int64{}, cells: map[string]*cellLook{},
 	}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
@@ -152,6 +157,17 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 				g := &graphicStyle{parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics[n] = g
 				return r.readGraphicProperties(x, g)
+			case "table-column":
+				return x.Children(func(se xml.StartElement) error {
+					if se.Name == name(odf.NSStyle, "table-column-properties") {
+						r.columns[n] = max(length(se, odf.NSStyle, "column-width"), 0)
+					}
+					return nil
+				})
+			case "table-cell":
+				l := &cellLook{}
+				r.cells[n] = l
+				return r.readCellStyle(x, l)
 			case "paragraph", "text":
 				a := &autoStyle{family: attr(se, odf.NSStyle, "family")}
 				r.auto[n] = a
@@ -350,6 +366,18 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case name(odf.NSDraw, "image"):
+			if kind == model.TextBoxShape && sh.Picture == nil && sh.PictureLink == "" {
+				return r.readImage(se, sh)
+			}
+		case name(odf.NSTable, "table"):
+			if kind == model.TextBoxShape && sh.Table == nil {
+				t, err := r.readTable(x, sh.Frame.Width)
+				if t != nil {
+					sh.Kind, sh.Table = model.TableShape, t
+				}
+				return err
+			}
 		case name(nsSVG, "desc"):
 			t, err := x.Text()
 			sh.Alt = strings.TrimSpace(t)
@@ -388,8 +416,11 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	if err != nil {
 		return nil, err
 	}
-	if kind == model.TextBoxShape && !textBox {
-		return nil, nil // a picture, a table or an object, which later steps read
+	if kind == model.TextBoxShape && !textBox && sh.Kind == model.TextBoxShape {
+		return nil, nil // an object or a picture kells does not take
+	}
+	if sh.Kind == model.PictureShape || sh.Kind == model.TableShape {
+		sh.Paragraphs = nil
 	}
 	if len(sh.Paragraphs) == 1 && len(sh.Paragraphs[0].Runs) == 0 && sh.Paragraphs[0].Format == (model.ParagraphFormat{}) {
 		sh.Paragraphs = nil // the empty paragraph of a shape without text

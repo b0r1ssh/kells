@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -240,6 +241,122 @@ func TestReadGroups(t *testing.T) {
 		}
 		if c, ok := sh.FillColor(); !ok || c != RGB(0, 0xB0, 0x50) || sh.Kind() != Rectangle {
 			t.Errorf("%q: kind %v, fill %v", sh.Text(), sh.Kind(), c)
+		}
+	}
+}
+
+// objectsPresentation returns a presentation of what P3 and P4 write:
+// pictures held in the file or linked to, with alternative text and
+// outlines; tables of merged cells, fills, borders of every style, links
+// and widths of their own.
+func objectsPresentation(t *testing.T, format Format) *Presentation {
+	t.Helper()
+
+	pres := picturesPresentation(t, format)
+	tables := slideTablesPresentation(t, format)
+	pres.model.Slides = append(pres.model.Slides, tables.model.Slides...)
+	s := pres.AddSlide()
+	tb, err := s.AddTable(Rect{X: Cm(2), Y: Cm(3), Width: Cm(9), Height: Cm(6)}, 3, 3)
+	check(t, err)
+	check(t, tb.SetColumnWidths(Cm(2), Cm(3), Cm(4)))
+	check(t, tb.MergeCells(1, 3, 3, 1))
+	styles := []BorderStyle{BorderThin, BorderMedium, BorderThick, BorderDouble, BorderDotted, BorderDashed}
+	for i, st := range styles {
+		c, _ := tb.Cell(i/2+1, i%2+1)
+		check(t, c.SetBorder(BorderAll, st, RGB(uint8(40*i), 0, 0)))
+		c.AddParagraph("style " + strconv.Itoa(int(st))).Runs()[0].SetBold(i%2 == 0)
+	}
+	c, _ := tb.Cell(1, 3)
+	c.AddParagraph("merged")
+	c.AddParagraph("down")
+	return pres
+}
+
+// normalizeTables returns the tables of the slides of p as a format writes,
+// then reads them: their widths, the cells merges cover, and their cells'
+// paragraphs as normalizeSlides gives those of shapes.
+func normalizeTables(p *model.Presentation, format Format) {
+	q := func(v int64) int64 { return int64(math.Round(float64(v)/36)) * 36 }
+	for _, s := range p.Slides {
+		for _, sh := range s.Shapes {
+			if sh.Table == nil {
+				continue
+			}
+			if format == Odp {
+				for i, w := range sh.Table.ColumnWidths {
+					sh.Table.ColumnWidths[i] = q(w)
+				}
+				// The cells a merge covers, which ODF writes without
+				// style, as office suites do not show them.
+				for _, m := range sh.Table.Merges {
+					for r := m.Top; r <= m.Bottom; r++ {
+						for c := m.Left; c <= m.Right; c++ {
+							if r != m.Top || c != m.Left {
+								sh.Table.Cells[r][c] = model.TableCell{}
+							}
+						}
+					}
+				}
+			}
+			for r := range sh.Table.Cells {
+				for c := range sh.Table.Cells[r] {
+					cell := &sh.Table.Cells[r][c]
+					tmp := &model.Presentation{Slides: []*model.Slide{{Shapes: []*model.Shape{{Kind: model.TextBoxShape, Paragraphs: cell.Paragraphs}}}}}
+					normalizeSlides(tmp, format)
+				}
+			}
+		}
+	}
+}
+
+func TestReadSlidePicturesAndTables(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Pptx, Odp} {
+		written := objectsPresentation(t, format)
+		var first bytes.Buffer
+		check(t, written.Write(&first))
+		read, err := ReadPresentation(bytes.NewReader(first.Bytes()), int64(first.Len()))
+		check(t, err)
+		normalizeTables(&written.model, format)
+		want, got := normalizeSlides(&written.model, format), read.model.Slides
+		if len(got) != len(want) {
+			t.Fatalf("%v: %d slides, want %d", format, len(got), len(want))
+		}
+		for i := range want {
+			for j := range max(len(want[i].Shapes), len(got[i].Shapes)) {
+				var w, g *model.Shape
+				if j < len(want[i].Shapes) {
+					w = want[i].Shapes[j]
+				}
+				if j < len(got[i].Shapes) {
+					g = got[i].Shapes[j]
+				}
+				if !reflect.DeepEqual(w, g) {
+					t.Errorf("%v: slide %d, shape %d read differs:\n got %s\nwant %s", format, i+1, j+1, dumpShape(g), dumpShape(w))
+					if w != nil && g != nil && w.Table != nil && g.Table != nil {
+						t.Logf("table got %+v\n     want %+v", *g.Table, *w.Table)
+					}
+				}
+			}
+		}
+
+		// Written again, what is read writes the same slides.
+		var again bytes.Buffer
+		check(t, read.Write(&again))
+		if format == Odp {
+			first = again
+			read, err = ReadPresentation(bytes.NewReader(first.Bytes()), int64(first.Len()))
+			check(t, err)
+			again = bytes.Buffer{}
+			check(t, read.Write(&again))
+		}
+		wantParts, names := readZip(t, first.Bytes())
+		gotParts, _ := readZip(t, again.Bytes())
+		for _, n := range names {
+			if !strings.HasPrefix(n, "docProps/") && n != "meta.xml" && !bytes.Equal(wantParts[n], gotParts[n]) {
+				t.Errorf("%v: %s written again differs", format, n)
+			}
 		}
 	}
 }
