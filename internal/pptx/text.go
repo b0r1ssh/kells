@@ -40,7 +40,7 @@ const maxMargin = 51206400
 // breaks. links gives the relationship of each hyperlink target.
 func writeParagraph(x *xmlx.Writer, p *model.Paragraph, links map[string]string) {
 	x.Start("a:p")
-	writeParagraphFormat(x, p.Format)
+	writeParagraphFormat(x, p.Format, p.ListLevel)
 	for _, r := range p.Runs {
 		for i, line := range strings.Split(r.Text, "\n") {
 			if i > 0 {
@@ -63,11 +63,14 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, links map[string]string)
 // writeParagraphFormat writes a:pPr. DrawingML has no line spacing of a
 // minimum height: such a spacing is written as an exact one. Its margins
 // are not negative.
-func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat) {
-	if f == (model.ParagraphFormat{}) {
+func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
+	if f == (model.ParagraphFormat{}) && level == 0 {
 		return
 	}
 	x.Start("a:pPr")
+	if level > 0 {
+		x.AttrInt("lvl", int64(level))
+	}
 	if f.IndentLeft.Set {
 		x.AttrInt("marL", min(max(f.IndentLeft.Value, 0), maxMargin))
 	}

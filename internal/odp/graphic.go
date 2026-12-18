@@ -53,6 +53,9 @@ func newGraphicStyles(p *model.Presentation) *graphicStyles {
 	g := &graphicStyles{names: map[look]string{}, markers: map[model.Arrowhead]bool{}}
 	for _, s := range p.Slides {
 		for _, sh := range s.Shapes {
+			if sh.Placeholder != model.NoPlaceholder {
+				continue // a presentation style
+			}
 			l := lookOf(sh)
 			if g.names[l] == "" {
 				g.names[l] = "gr" + strconv.Itoa(len(g.order)+1)

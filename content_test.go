@@ -225,7 +225,7 @@ var contentWant = map[Format]map[string][]string{
 			`svg:x="2cm" svg:y="1.5cm" svg:width="20cm" svg:height="3cm"><draw:text-box><text:p>Title</text:p><text:p>second<text:s text:c="2"/>line</text:p></draw:text-box>`,
 			`svg:width="2.54cm" svg:height="2.54cm"><draw:text-box><text:p/></draw:text-box>`,
 		},
-		"styles.xml": {`<office:styles/><office:automatic-styles>`, `fo:page-width="33.8667cm" fo:page-height="19.05cm"`, `<style:master-page style:name="Default" style:page-layout-name="PM1"/>`},
+		"styles.xml": {`<office:styles><style:default-style style:family="graphic"><style:text-properties fo:font-family="Calibri"`, `fo:page-width="33.8667cm" fo:page-height="19.05cm"`, `<style:master-page style:name="Default" style:page-layout-name="PM1"/>`},
 	},
 	Xlsx: {
 		"xl/workbook.xml":      {`<sheet name="Data" sheetId="1" r:id="rId1"/><sheet name="Empty" sheetId="2" r:id="rId2"/>`},

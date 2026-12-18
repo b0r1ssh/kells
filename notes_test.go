@@ -128,7 +128,7 @@ func TestNotesWritten(t *testing.T) {
 			},
 			"styles.xml": {
 				`<office:styles><draw:fill-image draw:name="Background1" xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>` +
-					`<style:style style:name="Default-notes" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/><style:text-properties fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style></office:styles>`,
+					`<style:style style:name="Default-notes" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/><style:text-properties fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style><style:default-style`,
 				`<style:page-layout style:name="PM2"><style:page-layout-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm" fo:page-width="19.05cm" fo:page-height="25.4cm" style:print-orientation="portrait"/></style:page-layout>`,
 				`<style:master-page style:name="Default" style:page-layout-name="PM1"><presentation:notes style:page-layout-name="PM2"><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" presentation:class="page"/>` +
 					`<draw:frame presentation:style-name="Default-notes" draw:layer="layout" svg:width="15.24cm" svg:height="10.0013cm" svg:x="1.905cm" svg:y="12.2238cm" presentation:class="notes" presentation:placeholder="true"><draw:text-box/></draw:frame></presentation:notes></style:master-page>`,
