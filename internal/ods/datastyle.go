@@ -451,8 +451,10 @@ func (d *dataStyles) body(s nfSection) {
 				b.WriteString("<number:text-content/>")
 			case t.kind == 'f':
 				b.WriteString("<number:fill-character>" + xmlx.Escape(t.text) + "</number:fill-character>")
-			case t.kind == 'c':
-			default:
+			case t.kind == 'b':
+				b.WriteString(`<number:text loext:blank-width-char="` + xmlx.Escape(t.text) + `"> </number:text>`)
+			case t.kind == 'c' && t.text == "general":
+			default: // a code character of numbers is a literal among text: "/@"
 				text(t.text)
 			}
 		}

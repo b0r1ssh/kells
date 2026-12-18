@@ -192,9 +192,12 @@ func writeFont(x *xmlx.Writer, f model.RunFormat) {
 			x.End()
 		}
 	}
-	if f.Underline.Set && f.Underline.Value != model.UnderlineNone {
+	if f.Underline.Set {
 		x.Start("u")
-		if f.Underline.Value == model.UnderlineDouble {
+		switch f.Underline.Value {
+		case model.UnderlineNone:
+			x.Attr("val", "none")
+		case model.UnderlineDouble:
 			x.Attr("val", "double")
 		}
 		x.End()
@@ -254,8 +257,12 @@ func (t *styleTable) writeXf(x *xmlx.Writer, f model.CellFormat) {
 		if f.VAlign.Set {
 			x.Attr("vertical", vertical[f.VAlign.Value])
 		}
-		if f.Wrap.Set && f.Wrap.Value {
-			x.Attr("wrapText", "1")
+		if f.Wrap.Set {
+			wrap := "0"
+			if f.Wrap.Value {
+				wrap = "1"
+			}
+			x.Attr("wrapText", wrap)
 		}
 		x.End()
 	}
