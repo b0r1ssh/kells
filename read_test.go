@@ -1,0 +1,262 @@
+package kells
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
+)
+
+// unit is a length that docx, in twips, and odt, in centimeters to four
+// decimals, both write exactly: 0.0635 cm, 36 twips.
+const unit = Length(22860)
+
+// readableDocument returns a document of all that the steps D1 to D3 write,
+// and the breaks of D6, in lengths both formats write exactly.
+func readableDocument(t *testing.T, format Format) *Document {
+	t.Helper()
+
+	doc, _ := NewDocument(format)
+	quote, err := doc.AddParagraphStyle("Quote Block")
+	check(t, err)
+	check(t, quote.SetBasedOn("Normal"))
+	check(t, quote.SetNextStyle("Normal"))
+	quote.SetItalic(true)
+	check(t, quote.SetSpacing(10*unit, 20*unit))
+	emphasis, err := doc.AddCharacterStyle("Strong Emphasis")
+	check(t, err)
+	emphasis.SetBold(true)
+	emphasis.SetColor(RGB(0xC0, 0, 0))
+
+	doc.AddHeading("Heading", 1)
+	p := doc.AddParagraph("plain ")
+	r := p.AddText("formatted")
+	r.SetFont("Georgia")
+	r.SetEastAsianFont("MS Mincho")
+	r.SetComplexScriptFont("Arial")
+	check(t, r.SetSize(Pt(13)))
+	r.SetBold(true)
+	r.SetItalic(true)
+	r.SetStrikethrough(true)
+	r.SetSmallCaps(true)
+	check(t, r.SetUnderline(UnderlineDouble))
+	r.SetColor(RGB(0x12, 0x34, 0x56))
+	r.SetHighlight(RGB(0xFF, 0xFF, 0))
+	check(t, r.SetLetterSpacing(2*unit))
+	check(t, r.SetLanguage("fr-FR"))
+	p.AddText(" ").SetSuperscript(true)
+	check(t, p.AddText("styled").SetStyle("Strong Emphasis"))
+	p.AddLink(" link", "https://example.com/a?b=c")
+	p.AddText(" caps").SetAllCaps(true)
+	check(t, p.SetAlignment(AlignJustify))
+	p.SetIndentation(20*unit, 10*unit, -5*unit)
+	check(t, p.SetLineSpacingMultiple(1.15))
+	p.SetKeepWithNext(true)
+	p.SetKeepLinesTogether(false)
+	p.SetRightToLeft(false)
+
+	q := doc.AddParagraph("  two spaces, a tab\tand a\nline break  ")
+	check(t, q.SetStyle("Quote Block"))
+	check(t, q.SetLineSpacingExact(30*unit))
+	check(t, doc.AddParagraph("at least").SetLineSpacingAtLeast(15*unit))
+	check(t, doc.AddParagraph("new page").SetBreakBefore(PageBreak))
+	check(t, doc.AddParagraph("new column").SetBreakBefore(ColumnBreak))
+
+	bullets := doc.AddBulletList()
+	check(t, bullets.SetPictureBullet(1, testPNG(t, 4, 4)))
+	bullets.AddItem("picture bullet", 1)
+	bullets.AddItem("second level", 2)
+	numbers := doc.AddNumberedList()
+	check(t, numbers.SetNumbering(2, NumberLowerRoman, "%1.%2)"))
+	numbers.AddItem("one", 1)
+	numbers.AddItem("one.i", 2)
+	check(t, numbers.AddItem("restarted", 1).SetNumberingRestart(4))
+	doc.AddParagraph("after the lists")
+	bullets.AddItem("the bullets go on", 1)
+	return doc
+}
+
+// mergeRuns returns the runs of ps with those of the same formatting,
+// style and target that follow each other merged, as odt writes them.
+func mergeRuns(blocks []model.Block) {
+	model.BlockParagraphs(blocks, func(p *model.Paragraph) {
+		var runs []model.Run
+		for _, r := range p.Runs {
+			if n := len(runs); n > 0 && runs[n-1].Format == r.Format && runs[n-1].Style == r.Style && runs[n-1].Link == r.Link && r.Shape == nil && runs[n-1].Shape == nil {
+				runs[n-1].Text += r.Text
+				continue
+			}
+			runs = append(runs, r)
+		}
+		p.Runs = runs
+	})
+}
+
+// quantize rounds the lengths of d that odt writes in centimeters, to the
+// micrometre, as odt keeps them: to 36 EMU.
+func quantize(d *model.Document) {
+	q := func(o *model.Opt[int64]) {
+		if o.Set {
+			o.Value = int64(math.Round(float64(o.Value)/36)) * 36
+		}
+	}
+	para := func(f *model.ParagraphFormat) {
+		for _, o := range []*model.Opt[int64]{&f.IndentLeft, &f.IndentRight, &f.FirstLine, &f.SpaceBefore, &f.SpaceAfter} {
+			q(o)
+		}
+		if ls := &f.LineSpacing; ls.Set && ls.Value.Rule != model.LineMultiple {
+			h := model.Some(ls.Value.Height)
+			q(&h)
+			ls.Value.Height = h.Value
+		}
+	}
+	para(&d.DefaultParagraph)
+	q(&d.DefaultRun.LetterSpacing)
+	for _, s := range d.Styles {
+		para(&s.Paragraph)
+		q(&s.Run.LetterSpacing)
+	}
+	for _, l := range d.Lists {
+		for i := range l.Levels {
+			for _, v := range []*int64{&l.Levels[i].Indent, &l.Levels[i].Hanging} {
+				o := model.Some(*v)
+				q(&o)
+				*v = o.Value
+			}
+		}
+	}
+	model.BlockParagraphs(d.Body, func(p *model.Paragraph) {
+		para(&p.Format)
+		for i := range p.Runs {
+			q(&p.Runs[i].Format.LetterSpacing)
+		}
+	})
+}
+
+func TestReadDocumentRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Docx, Odt} {
+		written := readableDocument(t, format)
+		var b bytes.Buffer
+		check(t, written.Write(&b))
+		read, err := ReadDocument(bytes.NewReader(b.Bytes()), int64(b.Len()))
+		check(t, err)
+		if read.Format() != format {
+			t.Errorf("%v: read as %v", format, read.Format())
+		}
+		want, got := written.model, read.model
+		mergeRuns(want.Body)
+		mergeRuns(got.Body)
+		if format == Odt {
+			quantize(&want)
+		}
+		for _, c := range []struct {
+			name      string
+			want, got any
+		}{
+			{"default run", want.DefaultRun, got.DefaultRun},
+			{"default paragraph", want.DefaultParagraph, got.DefaultParagraph},
+			{"styles", want.Styles, got.Styles},
+			{"lists", want.Lists, got.Lists},
+			{"body", want.Body, got.Body},
+		} {
+			if !reflect.DeepEqual(c.want, c.got) {
+				t.Errorf("%v: the %s read differ:\n got %s\nwant %s", format, c.name, dump(c.got), dump(c.want))
+			}
+		}
+		if got.Meta.Title != want.Meta.Title || !got.Meta.Created.Equal(want.Meta.Created) {
+			t.Errorf("%v: properties %+v, want %+v", format, got.Meta, want.Meta)
+		}
+	}
+}
+
+// dump returns v as text, paragraphs and styles one a line.
+func dump(v any) string {
+	var b strings.Builder
+	switch v := v.(type) {
+	case []model.Block:
+		for _, blk := range v {
+			if p, ok := blk.(*model.Paragraph); ok {
+				b.WriteString("\n  " + strings.ReplaceAll(strings.ReplaceAll(dumpOne(*p), "\n", "\\n"), "\t", "\\t"))
+				if p.List != nil {
+					b.WriteString(" [list]")
+				}
+			}
+		}
+	case []*model.Style:
+		for _, s := range v {
+			b.WriteString("\n  " + dumpOne(*s))
+		}
+	case []*model.List:
+		for _, l := range v {
+			b.WriteString("\n  " + dumpOne(*l))
+		}
+	default:
+		return dumpOne(v)
+	}
+	return b.String()
+}
+
+func dumpOne(v any) string { return strings.ReplaceAll(fmt.Sprintf("%+v", v), "\n", "\\n") }
+
+func TestOpen(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	doc := readableDocument(t, Docx)
+	check(t, doc.SetProperties(Properties{Title: "Opened"}))
+	path := filepath.Join(dir, "report.odt") // a docx named odt
+	var b bytes.Buffer
+	check(t, doc.Write(&b))
+	check(t, os.WriteFile(path, b.Bytes(), 0o600))
+
+	f, err := Open(path)
+	check(t, err)
+	d, ok := f.(*Document)
+	if !ok || f.Format() != Docx || d.Properties().Title != "Opened" {
+		t.Fatalf("Open() = %T %v", f, f.Format())
+	}
+	if got := d.Paragraphs()[0].Text(); got != "Heading" {
+		t.Errorf("first paragraph %q", got)
+	}
+	d2, err := OpenDocument(path)
+	check(t, err)
+	if len(d2.Paragraphs()) != len(d.Paragraphs()) {
+		t.Error("OpenDocument read other paragraphs than Open")
+	}
+	// What is read saves again, in either format.
+	for _, ext := range []string{"docx", "odt"} {
+		check(t, d.Save(filepath.Join(dir, "again."+ext)))
+		again, err := OpenDocument(filepath.Join(dir, "again."+ext))
+		check(t, err)
+		if len(again.Paragraphs()) != len(d.Paragraphs()) || again.Paragraphs()[1].Text() != d.Paragraphs()[1].Text() {
+			t.Errorf("%s: saved again, read back other paragraphs", ext)
+		}
+	}
+
+	pres, _ := NewPresentation(Pptx)
+	check(t, pres.Save(filepath.Join(dir, "slides.pptx")))
+	check(t, os.WriteFile(filepath.Join(dir, "text.txt"), []byte("not an office file"), 0o600))
+	for name, err := range map[string]error{
+		"presentation as a document": func() error { _, err := OpenDocument(filepath.Join(dir, "slides.pptx")); return err }(),
+		"presentation opened":        func() error { _, err := Open(filepath.Join(dir, "slides.pptx")); return err }(),
+		"text file":                  func() error { _, err := Open(filepath.Join(dir, "text.txt")); return err }(),
+		"missing file":               func() error { _, err := OpenDocument(filepath.Join(dir, "none.docx")); return err }(),
+		"cut short":                  func() error { _, err := ReadDocument(bytes.NewReader(b.Bytes()[:100]), 100); return err }(),
+	} {
+		if err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if _, err := Open(filepath.Join(dir, "slides.pptx")); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Open of a presentation: %v, want ErrUnsupported until presentations are read", err)
+	}
+}

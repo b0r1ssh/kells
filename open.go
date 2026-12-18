@@ -1,0 +1,141 @@
+package kells
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/b0r1ssh/kells/internal/docx"
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/odt"
+	"github.com/b0r1ssh/kells/internal/zipx"
+)
+
+// File is an office file kells opened, whatever its kind: a *Document, a
+// *Presentation or a *Workbook, which a type switch tells apart to reach
+// the methods of each kind.
+type File interface {
+	// Format returns the format of the file.
+	Format() Format
+	// Save writes the file to the file at path, in the format its
+	// extension names.
+	Save(path string) error
+	// Write writes the file to w, in its format.
+	Write(w io.Writer) error
+}
+
+var (
+	_ File = (*Document)(nil)
+	_ File = (*Presentation)(nil)
+	_ File = (*Workbook)(nil)
+)
+
+// Open reads the office file at path, whose kind is not known beforehand.
+// Its format is found from its content, not from its name: a docx file
+// named "report.odt" is read as docx. It reads documents: odt and docx.
+func Open(path string) (File, error) {
+	var f File
+	err := readFile(path, func(r io.ReaderAt, size int64) error {
+		zr, format, err := openPackage(r, size)
+		if err != nil {
+			return err
+		}
+		if format.kind() != document {
+			return fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+		}
+		f, err = readDocument(zr, format)
+		return err
+	})
+	return f, err
+}
+
+// OpenDocument reads the document at path, odt or docx, found from its
+// content, not from its name.
+func OpenDocument(path string) (*Document, error) {
+	var d *Document
+	err := readFile(path, func(r io.ReaderAt, size int64) error {
+		var err error
+		d, err = readDocumentFrom(r, size)
+		return err
+	})
+	return d, err
+}
+
+// ReadDocument reads the document of size bytes in r, odt or docx, found
+// from its content.
+func ReadDocument(r io.ReaderAt, size int64) (*Document, error) {
+	d, err := readDocumentFrom(r, size)
+	if err != nil {
+		return nil, fmt.Errorf("kells: reading a document: %w", err)
+	}
+	return d, nil
+}
+
+func readDocumentFrom(r io.ReaderAt, size int64) (*Document, error) {
+	zr, format, err := openPackage(r, size)
+	if err != nil {
+		return nil, err
+	}
+	if format.kind() != document {
+		return nil, fmt.Errorf("a %v file is a %v, not a document", format, format.kind())
+	}
+	return readDocument(zr, format)
+}
+
+// readDocument reads the document of zr, of format.
+func readDocument(zr *zipx.Reader, format Format) (*Document, error) {
+	var m *model.Document
+	var err error
+	switch format {
+	case Docx:
+		m, err = docx.Read(zr)
+	case Odt:
+		m, err = odt.Read(zr)
+	default:
+		return nil, fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Document{format: format, model: *m}, nil
+}
+
+// readFile opens the file at path and calls read with it.
+func readFile(path string, read func(r io.ReaderAt, size int64) error) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("kells: %w", err)
+	}
+	defer func() { _ = f.Close() }() // read only: nothing to report on close
+	fi, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("kells: %w", err)
+	}
+	if err := read(f, fi.Size()); err != nil {
+		return fmt.Errorf("kells: reading %s: %w", path, err)
+	}
+	return nil
+}
+
+// openPackage opens the ZIP package of an office file of size bytes in r,
+// and finds its format from its content.
+func openPackage(r io.ReaderAt, size int64) (*zipx.Reader, Format, error) {
+	var head [8]byte
+	n, _ := r.ReadAt(head[:], 0)
+	switch {
+	case bytes.Equal(head[:n], compoundSignature):
+		return nil, 0, fmt.Errorf("legacy binary and password-protected files are not read yet: %w", ErrUnsupported)
+	case !bytes.HasPrefix(head[:n], zipSignature):
+		return nil, 0, fmt.Errorf("not an office file: %w", ErrUnsupported)
+	}
+	zr, err := zipx.NewReader(r, size, zipx.Limits{})
+	if err != nil {
+		return nil, 0, err
+	}
+	format, _, err := detect(zr)
+	if err != nil {
+		return nil, 0, err
+	}
+	return zr, format, nil
+}

@@ -99,6 +99,36 @@ func (r *Reader) Children(fn func(xml.StartElement) error) error {
 	return nil
 }
 
+// Mixed reads the mixed content of the element whose start was read last,
+// up to its end, in order: text gets the character data directly inside
+// it, elem the start of each child element. What elem leaves unread of a
+// child is skipped.
+func (r *Reader) Mixed(elem func(xml.StartElement) error, text func(string)) error {
+	base := r.depth
+	for r.depth >= base {
+		tok, err := r.Next()
+		if err != nil {
+			return unexpectedEOF(err)
+		}
+		switch t := tok.(type) {
+		case xml.CharData:
+			if r.depth == base {
+				text(string(t))
+			}
+		case xml.StartElement:
+			if err := elem(t); err != nil {
+				return err
+			}
+			for r.depth > base {
+				if _, err := r.Next(); err != nil {
+					return unexpectedEOF(err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // Text returns the character data of the element whose start was read
 // last, up to its end, that of its child elements included.
 func (r *Reader) Text() (string, error) {

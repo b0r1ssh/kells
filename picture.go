@@ -3,32 +3,20 @@ package kells
 import (
 	"bytes"
 	"fmt"
-	"image"
-	_ "image/gif"  // the pictures kells reads the size of
-	_ "image/jpeg" // the pictures kells reads the size of
-	_ "image/png"  // the pictures kells reads the size of
 	"strings"
 	"unicode"
 
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// pictureTypes are the picture formats kells takes, by the name package
-// image gives them.
-var pictureTypes = map[string]model.PictureType{"png": model.PNG, "jpeg": model.JPEG, "gif": model.GIF}
-
 // decodePicture returns a copy of picture, PNG, JPEG or GIF, with its type
 // and its size in pixels.
 func decodePicture(picture []byte) (*model.Picture, error) {
-	cfg, kind, err := image.DecodeConfig(bytes.NewReader(picture))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-		return nil, fmt.Errorf("kells: not a PNG, JPEG or GIF picture")
+	pic, err := model.DecodePicture(picture)
+	if err != nil {
+		return nil, fmt.Errorf("kells: %w", err)
 	}
-	t, ok := pictureTypes[kind]
-	if !ok {
-		return nil, fmt.Errorf("kells: a %s picture, not PNG, JPEG nor GIF", kind)
-	}
-	return &model.Picture{Data: bytes.Clone(picture), Type: t, PixelWidth: cfg.Width, PixelHeight: cfg.Height}, nil
+	return pic, nil
 }
 
 // pixelSize is the size of a pixel of a picture shown at its own size, as

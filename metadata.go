@@ -1,7 +1,6 @@
 package kells
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -51,24 +50,12 @@ var (
 )
 
 func readMetadata(r io.ReaderAt, size int64) (FileMetadata, error) {
-	var head [8]byte
-	n, _ := r.ReadAt(head[:], 0)
-	switch {
-	case bytes.Equal(head[:n], compoundSignature):
-		return FileMetadata{}, fmt.Errorf("legacy binary and password-protected files are not read yet: %w", ErrUnsupported)
-	case !bytes.HasPrefix(head[:n], zipSignature):
-		return FileMetadata{}, fmt.Errorf("not an office file: %w", ErrUnsupported)
-	}
-	zr, err := zipx.NewReader(r, size, zipx.Limits{})
-	if err != nil {
-		return FileMetadata{}, err
-	}
-	format, mime, err := detect(zr)
+	zr, format, err := openPackage(r, size)
 	if err != nil {
 		return FileMetadata{}, err
 	}
 	var m model.Meta
-	if mime != "" {
+	if isODF(format) {
 		m, err = odf.ReadMeta(zr)
 	} else {
 		m, err = opc.ReadProperties(zr)

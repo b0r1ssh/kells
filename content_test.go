@@ -163,7 +163,7 @@ func TestCells(t *testing.T) {
 
 // addContent fills f with content of its kind, for the tests of what the
 // writers write.
-func addContent(t *testing.T, f file) {
+func addContent(t *testing.T, f File) {
 	t.Helper()
 	switch f := f.(type) {
 	case *Document:

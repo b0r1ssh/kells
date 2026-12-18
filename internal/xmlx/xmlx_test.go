@@ -238,3 +238,38 @@ func TestReaderErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestMixed(t *testing.T) {
+	t.Parallel()
+
+	x := NewReader(strings.NewReader(`<p>a <b>bold <i>x</i></b> c<s/><u>skipped</u>d</p>`))
+	if _, err := x.Root(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	err := x.Mixed(func(se xml.StartElement) error {
+		got = append(got, "<"+se.Name.Local+">")
+		if se.Name.Local == "b" {
+			text, err := x.Text()
+			got = append(got, text)
+			return err
+		}
+		return nil
+	}, func(s string) { got = append(got, s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a ", "<b>", "bold x", " c", "<s>", "<u>", "d"}; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("Mixed read %q, want %q", got, want)
+	}
+	if _, err := NewReader(strings.NewReader(`<p>a<b>`)).Root(); err != nil {
+		t.Fatal(err)
+	}
+	cut := NewReader(strings.NewReader(`<p>a<b>`))
+	if _, err := cut.Root(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cut.Mixed(func(xml.StartElement) error { return nil }, func(string) {}); err == nil {
+		t.Error("a document cut short read without error")
+	}
+}

@@ -11,9 +11,9 @@ import (
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
-// readXML reads the XML part called name of zr: fn gets the reader inside
+// ReadXML reads the XML part called name of zr: fn gets the reader inside
 // its root element.
-func readXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error {
+func ReadXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error {
 	rc, err := zr.Open(name)
 	if err != nil {
 		return err
@@ -30,22 +30,22 @@ func readXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error 
 }
 
 // ReadRels reads the relationships of the part called name, "" standing
-// for the package. A part without relationships has none.
+// for the package, those to targets out of the package marked External. A
+// part without relationships has none.
 func ReadRels(zr *zipx.Reader, name string) ([]Rel, error) {
 	relsName := RelsName(name)
 	if zr.File(relsName) == nil {
 		return nil, nil
 	}
 	var rels []Rel
-	err := readXML(zr, relsName, func(x *xmlx.Reader) error {
+	err := ReadXML(zr, relsName, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name != (xml.Name{Space: NSRelationships, Local: "Relationship"}) {
 				return nil
 			}
-			if mode, _ := xmlx.Attr(se, "", "TargetMode"); mode == "External" {
-				return nil
-			}
 			var r Rel
+			mode, _ := xmlx.Attr(se, "", "TargetMode")
+			r.External = mode == "External"
 			r.ID, _ = xmlx.Attr(se, "", "Id")
 			r.Type, _ = xmlx.Attr(se, "", "Type")
 			r.Target, _ = xmlx.Attr(se, "", "Target")
@@ -59,6 +59,10 @@ func ReadRels(zr *zipx.Reader, name string) ([]Rel, error) {
 	return rels, err
 }
 
+// relStrictOfficeDocument is the type of the relationship to the main part
+// of a file of strict Office Open XML.
+const relStrictOfficeDocument = "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
+
 // MainPart returns the name of the main part of the package, the target of
 // its officeDocument relationship, and the content type that
 // [Content_Types].xml gives it.
@@ -68,9 +72,12 @@ func MainPart(zr *zipx.Reader) (name, contentType string, err error) {
 		return "", "", err
 	}
 	for _, r := range rels {
-		if r.Type == RelOfficeDocument {
-			name = resolve("", r.Target)
+		if r.Type == RelOfficeDocument && !r.External {
+			name = Resolve("", r.Target)
 			break
+		}
+		if r.Type == relStrictOfficeDocument {
+			return "", "", fmt.Errorf("strict Office Open XML: %w", errs.ErrUnsupported)
 		}
 	}
 	if name == "" {
@@ -85,7 +92,7 @@ func MainPart(zr *zipx.Reader) (name, contentType string, err error) {
 func ContentType(zr *zipx.Reader, name string) (string, error) {
 	ext := strings.TrimPrefix(path.Ext(name), ".")
 	var override, byExt string
-	err := readXML(zr, "[Content_Types].xml", func(x *xmlx.Reader) error {
+	err := ReadXML(zr, "[Content_Types].xml", func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name.Space != NSContentTypes {
 				return nil

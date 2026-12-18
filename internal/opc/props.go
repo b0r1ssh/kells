@@ -133,17 +133,20 @@ func ReadProperties(zr *zipx.Reader) (model.Meta, error) {
 		return m, err
 	}
 	for _, r := range rels {
-		name := resolve("", r.Target)
+		if r.External {
+			continue
+		}
+		name := Resolve("", r.Target)
 		if zr.File(name) == nil {
 			continue
 		}
 		switch r.Type {
 		case RelCore, RelCoreOld:
-			err = readXML(zr, name, func(x *xmlx.Reader) error { return readCore(x, &m) })
+			err = ReadXML(zr, name, func(x *xmlx.Reader) error { return readCore(x, &m) })
 		case RelExtended:
-			err = readXML(zr, name, func(x *xmlx.Reader) error { return readExtended(x, &m) })
+			err = ReadXML(zr, name, func(x *xmlx.Reader) error { return readExtended(x, &m) })
 		case RelCustom:
-			err = readXML(zr, name, func(x *xmlx.Reader) error { return readCustom(x, &m) })
+			err = ReadXML(zr, name, func(x *xmlx.Reader) error { return readCustom(x, &m) })
 		}
 		if err != nil {
 			return m, err

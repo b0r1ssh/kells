@@ -10,7 +10,7 @@ import (
 // propertied is what the three kinds of file have in common for their
 // properties.
 type propertied interface {
-	file
+	File
 	SetProperties(p Properties) error
 	Properties() Properties
 	SetCustomProperty(name string, value any) error
