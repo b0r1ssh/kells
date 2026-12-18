@@ -15,16 +15,21 @@ const (
 	nsSVG = odf.NSSVG
 )
 
-// Write writes p to w as an odp file.
+// formatName names odp in the parts a presentation keeps of its file.
+const formatName = "odp"
+
+// Write writes p to w as an odp file, with the files p keeps of the odp
+// file it was read from.
 func Write(w io.Writer, p *model.Presentation) error {
 	graphics := newGraphicStyles(p)
 	pics := picturesOf(p)
 	pages := pageStylesOf(p, pics)
-	return odf.Write(w, odf.MediaPresentation, append([]odf.Part{
+	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics, pages) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics, pages) })},
 		odf.MetaPart(&p.Meta),
-	}, pics.parts()...))
+	}, pics.parts()...)
+	return odf.Write(w, odf.MediaPresentation, append(parts, odf.Kept(p.Original, formatName, parts)...))
 }
 
 // writeStyles writes styles.xml: the markers of the lines and the pictures

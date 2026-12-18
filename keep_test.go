@@ -258,6 +258,32 @@ func TestKeepPptxMasters(t *testing.T) {
 	}
 }
 
+func TestKeepOdpFiles(t *testing.T) {
+	t.Parallel()
+
+	pres, _ := NewPresentation(Odp)
+	pres.AddSlide()
+	var b bytes.Buffer
+	check(t, pres.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	edit(t, parts, "META-INF/manifest.xml", "</manifest:manifest>",
+		`<manifest:file-entry manifest:full-path="settings.xml" manifest:media-type="text/xml"/></manifest:manifest>`)
+	settings := `<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`
+	src := rebuild(t, parts, names, "settings.xml", settings)
+	read, err := ReadPresentation(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	var out bytes.Buffer
+	check(t, read.Write(&out))
+	if got, _ := readZip(t, out.Bytes()); string(got["settings.xml"]) != settings || !bytes.Contains(got["META-INF/manifest.xml"], []byte(`"settings.xml"`)) {
+		t.Errorf("settings.xml not kept: %s", got["META-INF/manifest.xml"])
+	}
+	var pptx bytes.Buffer
+	check(t, writePresentation(&pptx, &read.model, Pptx, ""))
+	if got, _ := readZip(t, pptx.Bytes()); got["settings.xml"] != nil {
+		t.Error("settings.xml went to pptx")
+	}
+}
+
 // checkPackage checks that every relationship of the OOXML package data
 // points to a part it holds, as PowerPoint and Word want.
 func checkPackage(t *testing.T, data []byte) {

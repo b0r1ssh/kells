@@ -123,6 +123,7 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 	if f := r.styleFonts[master+"-outline1"]; f != model.DefaultBodyFont {
 		r.p.BodyFont = f
 	}
+	r.p.Original = odf.Keep(zr, formatName)
 	return r.p, nil
 }
 
