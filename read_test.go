@@ -2,7 +2,6 @@ package kells
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -266,8 +265,13 @@ func TestOpen(t *testing.T) {
 	if p, ok := f.(*Presentation); !ok || p.Format() != Pptx || len(p.Slides()) != 1 {
 		t.Errorf("Open of a presentation: %T %v", f, f.Format())
 	}
-	if _, err := Open(filepath.Join(dir, "book.xlsx")); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("Open of a workbook: %v, want ErrUnsupported until workbooks are read", err)
+	f, err = Open(filepath.Join(dir, "book.xlsx"))
+	check(t, err)
+	if b, ok := f.(*Workbook); !ok || b.Format() != Xlsx {
+		t.Errorf("Open of a workbook: %T %v", f, f.Format())
+	}
+	if _, err := OpenWorkbook(path); err == nil {
+		t.Error("a document opened as a workbook")
 	}
 }
 

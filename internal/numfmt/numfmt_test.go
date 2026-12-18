@@ -3,6 +3,7 @@ package numfmt
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 func TestFormat(t *testing.T) {
@@ -133,4 +134,31 @@ func FuzzFormat(f *testing.F) {
 		Format(v, code, date1904)
 		IsDate(code)
 	})
+}
+
+func TestTime(t *testing.T) {
+	t.Parallel()
+
+	for _, date1904 := range []bool{false, true} {
+		for _, want := range []time.Time{
+			time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 18, 13, 45, 30, 0, time.UTC),
+			time.Date(1905, 3, 1, 23, 59, 59, 500000000, time.UTC), time.Date(9999, 12, 31, 12, 0, 0, 0, time.UTC),
+		} {
+			got, ok := Time(Serial(want, date1904), date1904)
+			if !ok || !got.Equal(want) {
+				t.Errorf("1904 %v: %v gave %v", date1904, want, got)
+			}
+		}
+	}
+	if got, _ := Time(1, false); !got.Equal(time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("serial 1: %v", got)
+	}
+	if got, _ := Time(0.5, false); !got.Equal(time.Date(1899, 12, 31, 12, 0, 0, 0, time.UTC)) {
+		t.Errorf("serial 0.5: %v", got)
+	}
+	for _, v := range []float64{math.NaN(), 1e10, -1e10} {
+		if _, ok := Time(v, false); ok {
+			t.Errorf("%v: a date", v)
+		}
+	}
 }
