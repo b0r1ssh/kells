@@ -113,6 +113,7 @@ func (r *reader) readHeadersFooters() error {
 		if err := opc.ReadXML(r.zr, rel.Target, func(x *xmlx.Reader) error { return r.readBlocks(x, &hf.Body) }); err != nil {
 			return err
 		}
+		r.endBreak(&hf.Body)
 		hf.Body = trimHeaderFooter(dropSeparators(hf.Body))
 		if ref.footer {
 			r.d.Footers[ref.kind] = hf

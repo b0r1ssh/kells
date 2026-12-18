@@ -41,13 +41,16 @@ func Write(w io.Writer, d *model.Document, dir string) error {
 	parts = append(parts,
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
 		opc.Part{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, body, ids, num, hfs) })},
-		opc.RelsPart(documentName, docRels),
+		opc.Part{}, // the relationships of the document, below, to the parts kept too
 		opc.Part{Name: stylesName, ContentType: typeStyles, Write: opc.XML(func(x *xmlx.Writer) { writeStyles(x, d, ids) })},
 	)
 	parts = append(parts, numParts...)
 	parts = append(parts, hfs.parts(d, ids, num)...)
 	parts = append(parts, dr.parts...)
-	return opc.Write(w, append(parts, props...))
+	parts = append(parts, props...)
+	kept, keptRels := opc.Kept(d.Original, formatName, documentName, parts)
+	parts[2] = opc.RelsPart(documentName, append(docRels, keptRels...))
+	return opc.Write(w, append(parts, kept...))
 }
 
 // links gives the hyperlinks of a part of text, the body, a header or a

@@ -9,7 +9,9 @@ import (
 // Run is a piece of the text of a paragraph, of one formatting: it has the
 // setters and getters of text formatting (SetBold, Bold, SetSize...). The
 // formatting a run does not set comes from its character style, then its
-// paragraph style, then the defaults of the document.
+// paragraph style, then the defaults of the document. A Run is taken by
+// its place in the paragraph: once runs are inserted or removed before it,
+// take the runs again with Paragraph.Runs.
 type Run struct {
 	runFormatting
 	paragraph *model.Paragraph

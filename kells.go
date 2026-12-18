@@ -13,6 +13,22 @@
 //
 // Save picks the format from the extension of the file: saving a document
 // created as Docx to "report.odt" converts it.
+//
+// A file is opened, edited and saved again the same way:
+//
+//	doc, err := kells.OpenDocument("report.docx")
+//	if err != nil {
+//		return err
+//	}
+//	first := doc.Paragraphs()[0]
+//	if _, err := doc.InsertParagraphAfter(first, "Sales rose by 12%."); err != nil {
+//		return err
+//	}
+//	err = doc.Save("report.docx")
+//
+// Saved in the format it was read from, a file keeps the parts kells does
+// not model, such as the theme of a docx file or the settings of an odt
+// file.
 package kells
 
 import (

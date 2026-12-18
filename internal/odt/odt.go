@@ -10,16 +10,21 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// Write writes d to w as an odt file.
+// formatName names odt in the parts a document keeps of its file.
+const formatName = "odt"
+
+// Write writes d to w as an odt file, with the files d keeps of the odt
+// file it was read from.
 func Write(w io.Writer, d *model.Document) error {
 	sh := newShared()
 	body := newText(d, d.Body, false, sh)
 	heads := newText(d, headerBlocks(d), true, sh)
-	return odf.Write(w, odf.MediaText, append([]odf.Part{
+	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d, body) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d, heads) })},
 		odf.MetaPart(&d.Meta),
-	}, sh.parts()...))
+	}, sh.parts()...)
+	return odf.Write(w, odf.MediaText, append(parts, odf.Kept(d.Original, formatName, parts)...))
 }
 
 // text is what writing the blocks of one file needs, content.xml for the

@@ -28,6 +28,9 @@ type Document struct {
 	// Watermark is a text written across every page, behind the text; ""
 	// for none.
 	Watermark string
+	// Original holds what a document read from a file keeps of it, nil
+	// for one made by kells.
+	Original *Original
 }
 
 // HeaderKind is the kind of pages a header or a footer goes on.

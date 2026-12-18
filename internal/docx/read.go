@@ -37,6 +37,20 @@ type reader struct {
 	titlePage, evenPages bool
 	field                field // the complex field of the paragraph read
 	watermarked          bool  // the paragraph read holds the watermark
+	// theme gives the fonts of the theme by the value of the w:*Theme
+	// attributes of w:rFonts.
+	theme map[string]string
+	// breaks are the page and column breaks of the runs of the paragraph
+	// read; pending is one that ended the last paragraph of pendingIn,
+	// for the paragraph after it.
+	breaks    []runBreak
+	pending   model.Break
+	pendingIn *[]model.Block
+	// styleLists gives the list and level of the paragraph styles that
+	// number their paragraphs, by ID; basedOn the style each style is
+	// based on.
+	styleLists map[string]numPr
+	basedOn    map[string]string
 }
 
 // Read reads the document of zr, a docx file: its properties, its styles,
@@ -54,6 +68,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		zr: zr, d: &model.Document{},
 		styles: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
 		started: map[int]bool{}, rels: map[string]opc.Rel{},
+		styleLists: map[string]numPr{}, basedOn: map[string]string{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -63,6 +78,15 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return nil, err
 	}
 	r.setRels(main, rels)
+	// The theme first, whose fonts the styles name.
+	for _, rel := range rels {
+		if name := opc.Resolve(main, rel.Target); rel.Type == relTheme && !rel.External && zr.File(name) != nil {
+			if err := r.readTheme(name); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	for _, rel := range rels {
 		if rel.External {
 			continue
@@ -87,6 +111,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("body") {
 				err := r.readBlocks(x, &r.d.Body)
+				r.endBreak(&r.d.Body)
 				r.d.Body = dropSeparators(r.d.Body)
 				return err
 			}
@@ -98,6 +123,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	if err := r.readHeadersFooters(); err != nil {
 		return nil, err
 	}
+	r.d.Original = keep(zr, main, rels)
 	return r.d, nil
 }
 
@@ -230,11 +256,15 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 					s.style.Name = attr(se, "val")
 				case w("basedOn"):
 					s.basedOn = attr(se, "val")
+					r.basedOn[id] = s.basedOn
 				case w("next"):
 					s.next = attr(se, "val")
 				case w("pPr"):
 					p, err := r.readParagraphFormat(x)
 					s.style.Paragraph, s.style.Outline = p.format, p.outline
+					if p.numID {
+						r.styleLists[id] = p.num
+					}
 					return err
 				case w("rPr"):
 					f, _, err := r.readRunFormat(x)
@@ -467,8 +497,9 @@ func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.
 		if r.watermarked && isEmpty(p) {
 			return nil // made to hold the watermark, which the writer adds back
 		}
-		*blocks = append(*blocks, p)
+		r.addParagraph(blocks, p)
 	case w("tbl"):
+		r.endBreak(blocks)
 		t, err := r.readTable(x)
 		if err != nil {
 			return err
@@ -491,6 +522,9 @@ type paragraphFormat struct {
 	style   string
 	num     numPr
 	outline int
+	// numID and numLevel tell whether w:numPr gives a list, which 0
+	// removes, and a level.
+	numID, numLevel bool
 }
 
 // alignments are the alignments of the values of w:jc.
@@ -522,9 +556,9 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader) (paragraphFormat, error) {
 				v, _ := number(se, "val")
 				switch se.Name {
 				case w("ilvl"):
-					p.num.level = int(v)
+					p.num.level, p.numLevel = int(v), true
 				case w("numId"):
-					p.num.id = int(v)
+					p.num.id, p.numID = int(v), true
 				}
 				return nil
 			})
@@ -606,12 +640,12 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 		case w("rStyle"):
 			style = attr(se, "val")
 		case w("rFonts"):
-			if v := attr(se, "ascii"); v != "" {
+			if v := r.themed(se, "asciiTheme", "ascii"); v != "" {
 				f.Font = v
-			} else if v := attr(se, "hAnsi"); v != "" {
-				f.Font = v
+			} else {
+				f.Font = r.themed(se, "hAnsiTheme", "hAnsi")
 			}
-			f.EastAsianFont, f.ComplexFont = attr(se, "eastAsia"), attr(se, "cs")
+			f.EastAsianFont, f.ComplexFont = r.themed(se, "eastAsiaTheme", "eastAsia"), r.themed(se, "cstheme", "cs")
 		case w("b"):
 			f.Bold = model.Some(on(se))
 		case w("i"):
@@ -665,7 +699,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 // those deleted left out. A column break that starts it is its break.
 func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 	p := &model.Paragraph{}
-	r.field = field{}
+	r.field, r.breaks = field{}, r.breaks[:0]
 	var read func(link string) error
 	read = func(link string) error {
 		return x.Children(func(se xml.StartElement) error {
@@ -676,7 +710,7 @@ func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 					return err
 				}
 				p.Format, p.Style = pf.format, r.styleName(pf.style)
-				r.setList(p, pf.num)
+				r.setList(p, r.listOf(pf))
 			case w("r"):
 				return r.readRun(x, p, link)
 			case w("hyperlink"):
@@ -728,6 +762,31 @@ func (r *reader) styleName(id string) string {
 	return ""
 }
 
+// listOf returns the list and level of a paragraph of format pf: those of
+// its w:numPr, or else those of its style or the styles it is based on,
+// at the level its w:numPr gives when it gives one.
+func (r *reader) listOf(pf paragraphFormat) numPr {
+	if pf.numID {
+		return pf.num
+	}
+	id := pf.style
+	if id == "" {
+		id = r.normal
+	}
+	for range 16 {
+		if num, ok := r.styleLists[id]; ok {
+			if pf.numLevel {
+				num.level = pf.num.level
+			}
+			return num
+		}
+		if id = r.basedOn[id]; id == "" {
+			break
+		}
+	}
+	return numPr{}
+}
+
 // setList makes p an item of the list of num, restarting its numbering at
 // the first item of a w:num that restarts it.
 func (r *reader) setList(p *model.Paragraph, num numPr) {
@@ -744,12 +803,11 @@ func (r *reader) setList(p *model.Paragraph, num numPr) {
 
 // readRun reads a w:r of p, of hyperlink target link: its format, then its
 // text, tabs and line breaks as "\t" and "\n", and its pictures, each a run
-// of its own; field codes and deleted text left out. A run that holds a
-// column break alone at the start of p is its break.
+// of its own; field codes and deleted text left out. Its page and column
+// breaks go to r.breaks, for addParagraph.
 func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error {
 	run := model.Run{Link: link}
 	var text strings.Builder
-	columnBreak := false
 	// flush adds the text read so far as a run.
 	flush := func() {
 		if run.Text = text.String(); run.Text != "" {
@@ -807,14 +865,19 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 				text.WriteString(t)
 			}
 			return err
-		case w("tab"):
+		case w("tab"), w("ptab"):
 			text.WriteByte('\t')
 		case w("br"):
 			switch attr(se, "type") {
 			case "", "textWrapping":
 				text.WriteByte('\n')
-			case "column":
-				columnBreak = true
+			case "page", "column":
+				flush()
+				kind := model.PageBreak
+				if attr(se, "type") == "column" {
+					kind = model.ColumnBreak
+				}
+				r.breaks = append(r.breaks, runBreak{at: len(p.Runs), kind: kind})
 			}
 		case w("cr"):
 			text.WriteByte('\n')
@@ -831,10 +894,6 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 	})
 	if err != nil {
 		return err
-	}
-	if columnBreak && text.Len() == 0 && len(p.Runs) == 0 && !p.Format.BreakBefore.Set {
-		p.Format.BreakBefore = model.Some(model.ColumnBreak)
-		return nil
 	}
 	flush()
 	return nil

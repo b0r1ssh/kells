@@ -440,3 +440,168 @@ func TestReadPage(t *testing.T) {
 		}
 	}
 }
+
+const testTheme = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements><a:clrScheme name="C"/>` +
+	`<a:fontScheme name="F"><a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>` +
+	`<a:minorFont><a:latin typeface="Aptos"/><a:ea typeface=""/><a:cs typeface="Arial"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`
+
+// TestReadThemeFonts checks that the fonts runs and styles take from the
+// theme, as Word names them, read as those of the theme.
+func TestReadThemeFonts(t *testing.T) {
+	t.Parallel()
+
+	doc, _ := NewDocument(Docx)
+	doc.AddParagraph("text")
+	var b bytes.Buffer
+	check(t, doc.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	edit(t, parts, "word/_rels/document.xml.rels", "</Relationships>",
+		`<Relationship Id="rT" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/></Relationships>`)
+	edit(t, parts, "[Content_Types].xml", "</Types>",
+		`<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>`)
+	edit(t, parts, "word/styles.xml", `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>`,
+		`<w:rFonts w:ascii="Calibri" w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/>`)
+	edit(t, parts, "word/document.xml", "<w:t", `<w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="minorEastAsia" w:cs="Gautami"/></w:rPr><w:t`)
+	src := rebuild(t, parts, names, "word/theme/theme1.xml", testTheme)
+	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	run := read.model.Body[0].(*model.Paragraph).Runs[0].Format
+	if run.Font != "Aptos Display" || run.EastAsianFont != "" || run.ComplexFont != "Gautami" {
+		t.Errorf("run fonts %q, %q, %q", run.Font, run.EastAsianFont, run.ComplexFont)
+	}
+	if def := read.model.DefaultRun; def.Font != "Aptos" || def.ComplexFont != "Arial" || def.EastAsianFont != "" {
+		t.Errorf("default fonts %q, %q, %q", def.Font, def.EastAsianFont, def.ComplexFont)
+	}
+}
+
+// TestReadRunBreaks checks that the page and column breaks of runs, which
+// Word writes in the text, read as paragraphs that start on a new page or
+// column, and positional tabs as tabs.
+func TestReadRunBreaks(t *testing.T) {
+	t.Parallel()
+
+	const (
+		page   = `<w:r><w:br w:type="page"/></w:r>`
+		column = `<w:r><w:br w:type="column"/></w:r>`
+	)
+	run := func(text string) string { return `<w:r><w:t xml:space="preserve">` + text + `</w:t></w:r>` }
+	p := func(runs ...string) string { return `<w:p>` + strings.Join(runs, "") + `</w:p>` }
+	body := p(run("end of page 1"), page) + p(run("page 2")) +
+		p(`<w:pPr><w:jc w:val="center"/></w:pPr>`, run("a"), column, run("b"), `<w:r><w:br w:type="page"/><w:t>c</w:t></w:r>`) +
+		p(page, run("x")) +
+		p(page) +
+		p(run("before table"), page) +
+		`<w:tbl><w:tr><w:tc>` + p(run("cell"), page) + `</w:tc></w:tr></w:tbl>` +
+		p(run("left"), `<w:r><w:ptab w:relativeTo="margin" w:alignment="center" w:leader="none"/><w:t>center</w:t></w:r>`) +
+		p(run("last"), page)
+	src := buildZip(t,
+		"[Content_Types].xml", `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>`+
+			`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`+
+			`<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+		"_rels/.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+
+			`<Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+		"word/document.xml", `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`+body+`</w:body></w:document>`)
+	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	type want struct {
+		text     string
+		brk      Break
+		centered bool
+	}
+	wants := []want{{"end of page 1", NoBreak, false}, {"page 2", PageBreak, false}, {"a", NoBreak, true}, {"b", ColumnBreak, true},
+		{"c", PageBreak, true}, {"x", PageBreak, false}, {"", PageBreak, false}, {"before table", NoBreak, false}, {"", PageBreak, false},
+		{"left\tcenter", NoBreak, false}, {"last", NoBreak, false}, {"", PageBreak, false}}
+	ps := read.Paragraphs()
+	if len(ps) != len(wants) {
+		t.Fatalf("%d paragraphs, want %d: %q", len(ps), len(wants), blockTexts(read.Blocks()))
+	}
+	for i, w := range wants {
+		b, _ := ps[i].BreakBefore()
+		a, _ := ps[i].Alignment()
+		if ps[i].Text() != w.text || b != w.brk || (a == AlignCenter) != w.centered {
+			t.Errorf("paragraph %d: %q, %v, %v; want %q, %v, centered %v", i, ps[i].Text(), b, a, w.text, w.brk, w.centered)
+		}
+	}
+	cell, _ := read.Tables()[0].Cell(1, 1)
+	if cps := cell.Paragraphs(); len(cps) != 2 || cps[0].Text() != "cell" {
+		t.Errorf("cell paragraphs %q", cell.Text())
+	} else if b, _ := cps[1].BreakBefore(); b != PageBreak {
+		t.Errorf("cell break %v", b)
+	}
+}
+
+// minimalDocx returns a docx file of body, the styles and the numbering
+// given, each left out when empty.
+func minimalDocx(t *testing.T, body, styles, numbering string) []byte {
+	t.Helper()
+
+	const (
+		ns  = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"`
+		rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+		ct  = "application/vnd.openxmlformats-officedocument.wordprocessingml."
+	)
+	types := `<Override PartName="/word/document.xml" ContentType="` + ct + `document.main+xml"/>`
+	rels := ""
+	files := []string{"word/document.xml", `<w:document ` + ns + `><w:body>` + body + `</w:body></w:document>`}
+	if styles != "" {
+		types += `<Override PartName="/word/styles.xml" ContentType="` + ct + `styles+xml"/>`
+		rels += `<Relationship Id="s" Type="` + rel + `styles" Target="styles.xml"/>`
+		files = append(files, "word/styles.xml", `<w:styles `+ns+`>`+styles+`</w:styles>`)
+	}
+	if numbering != "" {
+		types += `<Override PartName="/word/numbering.xml" ContentType="` + ct + `numbering+xml"/>`
+		rels += `<Relationship Id="n" Type="` + rel + `numbering" Target="numbering.xml"/>`
+		files = append(files, "word/numbering.xml", `<w:numbering `+ns+`>`+numbering+`</w:numbering>`)
+	}
+	return buildZip(t, append([]string{
+		"[Content_Types].xml", `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>` +
+			`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` + types + `</Types>`,
+		"_rels/.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+			`<Relationship Id="r" Type="` + rel + `officeDocument" Target="word/document.xml"/></Relationships>`,
+		"word/_rels/document.xml.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + rels + `</Relationships>`,
+	}, files...)...)
+}
+
+// TestReadStyleListsAndControls checks that paragraphs numbered by their
+// style read as items of its list, and that the rows and cells content
+// controls hold read.
+func TestReadStyleListsAndControls(t *testing.T) {
+	t.Parallel()
+
+	styles := `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>` +
+		`<w:style w:type="paragraph" w:styleId="Numbered"><w:name w:val="Numbered"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>` +
+		`<w:style w:type="paragraph" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Numbered"/></w:style>`
+	numbering := `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>` +
+		`<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2."/></w:lvl></w:abstractNum>` +
+		`<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`
+	p := func(pPr, text string) string {
+		return `<w:p><w:pPr>` + pPr + `</w:pPr><w:r><w:t>` + text + `</w:t></w:r></w:p>`
+	}
+	cell := func(text string) string { return `<w:tc>` + p("", text) + `</w:tc>` }
+	control := func(inner string) string {
+		return `<w:sdt><w:sdtPr><w:id w:val="1"/></w:sdtPr><w:sdtContent>` + inner + `</w:sdtContent></w:sdt>`
+	}
+	body := p(`<w:pStyle w:val="Numbered"/>`, "one") +
+		p(`<w:pStyle w:val="Child"/><w:numPr><w:ilvl w:val="1"/></w:numPr>`, "one a") +
+		p(`<w:pStyle w:val="Child"/>`, "two") +
+		p(`<w:pStyle w:val="Numbered"/><w:numPr><w:numId w:val="0"/></w:numPr>`, "none") +
+		`<w:tbl><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
+		control(`<w:tr>`+cell("a")+control(cell("b"))+`</w:tr>`) + control(control(`<w:tr>`+cell("c")+cell("d")+`</w:tr>`)) + `</w:tbl>`
+	src := minimalDocx(t, body, styles, numbering)
+	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	ps := read.Paragraphs()
+	for i, want := range []int{1, 2, 1, 0} {
+		_, level, ok := ps[i].List()
+		if !ok {
+			level = 0
+		}
+		if level != want {
+			t.Errorf("%q: level %d, want %d", ps[i].Text(), level, want)
+		}
+	}
+	if got := blockTexts(read.Blocks()); len(got) != 5 || got[4] != "[a|b|c|d]" {
+		t.Errorf("blocks %q", got)
+	}
+}
