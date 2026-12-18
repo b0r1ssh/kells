@@ -179,8 +179,9 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 
 // writeShape writes sh: a text box as a draw:frame holding a
 // draw:text-box, a picture as a draw:frame holding a draw:image, a
-// rectangle and an ellipse as draw:rect and draw:ellipse holding their
-// paragraphs, centered, a line as a draw:line between its points; each
+// rectangle and an ellipse as draw:custom-shape holding their
+// paragraphs, centered and white, as LibreOffice writes them, which wraps
+// their text, a line as a draw:line between its points; each
 // with its alternative text where ODF puts it.
 func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *graphicStyles, pics *pictures) {
 	f := sh.Frame
@@ -209,7 +210,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *g
 		}
 	}
 	element := map[model.ShapeKind]string{
-		model.TextBoxShape: "draw:frame", model.RectangleShape: "draw:rect", model.EllipseShape: "draw:ellipse",
+		model.TextBoxShape: "draw:frame", model.RectangleShape: "draw:custom-shape", model.EllipseShape: "draw:custom-shape",
 		model.PictureShape: "draw:frame",
 	}[sh.Kind]
 	x.Start(element)
@@ -243,9 +244,20 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *g
 		styles.WriteRuns(x, p.Runs)
 		x.End()
 	}
-	if sh.Kind == model.TextBoxShape {
+	switch sh.Kind {
+	case model.TextBoxShape:
 		x.End()
 		writeDesc(x, sh)
+	case model.RectangleShape, model.EllipseShape:
+		x.Raw(geometries[sh.Kind])
 	}
 	x.End()
+}
+
+// geometries are the enhanced geometries of the custom shapes of
+// rectangles and ellipses, as LibreOffice writes them.
+var geometries = map[model.ShapeKind]string{
+	model.RectangleShape: `<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 Z N"/>`,
+	model.EllipseShape: `<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="ellipse" draw:text-areas="3163 3163 18437 18437" ` +
+		`draw:enhanced-path="U 10800 10800 10800 10800 0 360 Z N"/>`,
 }

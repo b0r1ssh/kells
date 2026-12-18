@@ -174,7 +174,7 @@ func TestPicturesWritten(t *testing.T) {
 				`<draw:image xlink:href="../linked.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`,
 				`<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#000000" svg:stroke-width="0.0706cm" draw:fill="none"/></style:style>`,
 				`</draw:text-box><svg:desc>box</svg:desc></draw:frame>`,
-				`svg:height="2cm"><svg:desc>rectangle</svg:desc></draw:rect>`,
+				`svg:height="2cm"><svg:desc>rectangle</svg:desc><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 Z N"/></draw:custom-shape>`,
 				`svg:y2="1cm"><svg:desc>line</svg:desc></draw:line>`,
 			},
 			"META-INF/manifest.xml": {`<manifest:file-entry manifest:full-path="Pictures/image1.png" manifest:media-type="image/png"/>`},

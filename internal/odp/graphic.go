@@ -84,8 +84,9 @@ func hexColor(c model.Color) string {
 }
 
 // write writes the graphic styles. Text boxes keep their size; the text
-// of rectangles and ellipses is white and centered both ways; pictures
-// have neither fill nor outline unless set.
+// of rectangles and ellipses is centered vertically, shapeParagraph making
+// it white and centered across; pictures have neither fill nor outline
+// unless set.
 func (g *graphicStyles) write(x *xmlx.Writer) {
 	for _, l := range g.order {
 		x.Start("style:style")
@@ -122,19 +123,25 @@ func (g *graphicStyles) write(x *xmlx.Writer) {
 		case model.TextBoxShape:
 			x.Attr("draw:auto-grow-height", "false")
 			x.Attr("draw:auto-grow-width", "false")
+			writePadding(x)
 		case model.RectangleShape:
 			x.Attr("draw:auto-grow-height", "false")
 			x.Attr("draw:textarea-vertical-align", "middle")
+			writePadding(x)
 		}
 		x.End()
-		if l.kind == model.RectangleShape {
-			// As PowerPoint makes shapes: their text white, which the runs
-			// may change. LibreOffice takes no alignment from a graphic
-			// style: shapeParagraph centers the paragraphs.
-			x.Raw(`<style:text-properties fo:color="#FFFFFF"/>`)
-		}
 		x.End()
 	}
+}
+
+// writePadding writes the space between the edges of a shape and its
+// text, that of PowerPoint: 0.1 inch at the sides, 0.05 inch above and
+// below. PowerPoint sets none of its own on a shape of an odp file.
+func writePadding(x *xmlx.Writer) {
+	x.Attr("fo:padding-top", "0.127cm")
+	x.Attr("fo:padding-bottom", "0.127cm")
+	x.Attr("fo:padding-left", "0.254cm")
+	x.Attr("fo:padding-right", "0.254cm")
 }
 
 // markers are the arrowheads, under the names LibreOffice gives them, each
@@ -169,13 +176,24 @@ func (g *graphicStyles) writeMarkers(x *xmlx.Writer) {
 }
 
 // shapeParagraph returns p as a paragraph of sh shows it: in a rectangle or
-// an ellipse, centered unless it sets its own alignment, as PowerPoint
-// makes shapes.
+// an ellipse, centered unless it sets its own alignment, and white where
+// it sets no color, as PowerPoint makes shapes. LibreOffice takes neither
+// from a graphic style, but the color of the window, black or white for
+// the fill.
 func shapeParagraph(sh *model.Shape, p *model.Paragraph) *model.Paragraph {
-	if sh.Kind != model.RectangleShape && sh.Kind != model.EllipseShape || p.Format.Align.Set {
+	if sh.Kind != model.RectangleShape && sh.Kind != model.EllipseShape {
 		return p
 	}
 	q := *p
-	q.Format.Align = model.Some(model.AlignCenter)
+	if !q.Format.Align.Set {
+		q.Format.Align = model.Some(model.AlignCenter)
+	}
+	q.Runs = make([]model.Run, len(p.Runs))
+	for i, r := range p.Runs {
+		if !r.Format.Color.Set {
+			r.Format.Color = model.Some[model.Color](0xFFFFFF)
+		}
+		q.Runs[i] = r
+	}
 	return &q
 }
