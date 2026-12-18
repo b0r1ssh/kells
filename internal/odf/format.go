@@ -27,6 +27,8 @@ type Styles struct {
 	tOrder     []textKey
 	normal     string // the parent of the paragraphs without a style
 	fonts      Fonts
+	prefix     string // of the names of the styles
+	fields     bool   // the runs may be fields
 }
 
 // An automatic style sets a format over the named style it inherits from.
@@ -74,6 +76,21 @@ func StyleName(name string) string {
 	return b.String()
 }
 
+// ForHeaders makes s name the styles of the headers and footers of a
+// document, in its styles.xml: MP1, MT1..., as LibreOffice names them,
+// apart from those of content.xml; and write the fields of their runs.
+func (s *Styles) ForHeaders() *Styles {
+	s.prefix = "M"
+	return s.WithFields()
+}
+
+// WithFields makes s write the fields of runs, page numbers, which the
+// text of documents holds and that of slides does not.
+func (s *Styles) WithFields() *Styles {
+	s.fields = true
+	return s
+}
+
 func (s *Styles) parent(style string) string {
 	if style == "" {
 		return s.normal
@@ -86,7 +103,7 @@ func (s *Styles) Add(p *model.Paragraph) {
 	if f := p.Format; f != (model.ParagraphFormat{}) {
 		k := paragraphKey{s.parent(p.Style), f}
 		if s.paragraphs[k] == "" {
-			s.paragraphs[k] = "P" + strconv.Itoa(len(s.pOrder)+1)
+			s.paragraphs[k] = s.prefix + "P" + strconv.Itoa(len(s.pOrder)+1)
 			s.pOrder = append(s.pOrder, k)
 		}
 	}
@@ -101,7 +118,7 @@ func (s *Styles) Add(p *model.Paragraph) {
 		if s.texts[k] != "" {
 			continue
 		}
-		s.texts[k] = "T" + strconv.Itoa(len(s.tOrder)+1)
+		s.texts[k] = s.prefix + "T" + strconv.Itoa(len(s.tOrder)+1)
 		s.tOrder = append(s.tOrder, k)
 		s.fonts.Add(r.Format)
 	}
@@ -204,11 +221,32 @@ func (s *Styles) run(r *model.Run) string {
 // WriteRuns writes the runs of a paragraph: each formatted one in a
 // text:span of its style, and inside it, for a hyperlink, a text:a.
 // LibreOffice Impress drops the text of a text:a that holds a text:span,
-// which Writer reads: this order suits both.
+// which Writer reads: this order suits both. Fields show 1 until the
+// office suite fills them in.
 func (s *Styles) WriteRuns(x *xmlx.Writer, runs []model.Run) {
 	afterSpace := true
 	for i := range runs {
 		r := &runs[i]
+		if r.Field != model.NoField && s.fields {
+			style := s.run(r)
+			if style != "" {
+				x.Start("text:span")
+				x.Attr("text:style-name", style)
+			}
+			if r.Field == model.PageNumber {
+				x.Start("text:page-number")
+				x.Attr("text:select-page", "current")
+			} else {
+				x.Start("text:page-count")
+			}
+			x.Text("1")
+			x.End()
+			if style != "" {
+				x.End()
+			}
+			afterSpace = false
+			continue
+		}
 		if r.Text == "" {
 			continue
 		}
@@ -395,5 +433,10 @@ func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
 	}
 	onOff(x, f.KeepWithNext, "always", "auto", "fo:keep-with-next")
 	onOff(x, f.KeepTogether, "always", "auto", "fo:keep-together")
+	if f.BreakBefore.Set {
+		x.Attr("fo:break-before", breaks[f.BreakBefore.Value])
+	}
 	x.End()
 }
+
+var breaks = [...]string{model.NoBreak: "auto", model.PageBreak: "page", model.ColumnBreak: "column"}

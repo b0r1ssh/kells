@@ -1,8 +1,6 @@
 package odt
 
 import (
-	"bytes"
-	"io"
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -10,14 +8,14 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// drawings names the frames of the drawings of a document, their styles,
-// fr1..., one per look, and their pictures, Pictures/picture1.png..., each
-// once.
+// drawings names the frames of the drawings of the body, or of the headers
+// and footers, of a document, and their styles, fr1... or Mfr1..., one per
+// look; their pictures are named in shared.
 type drawings struct {
-	ids      map[*model.Shape]int
-	styles   map[frameLook]string
-	order    []frameLook
-	pictures []*model.Picture
+	ids    map[*model.Shape]int
+	styles map[frameLook]string
+	order  []frameLook
+	pics   *pictureSet
 }
 
 // frameLook is what the style of a frame sets: its wrap and its outline.
@@ -36,47 +34,22 @@ func lookOfFrame(sh *model.Shape) frameLook {
 	return l
 }
 
-func drawingsOf(d *model.Document) *drawings {
-	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}}
-	d.Drawings(func(sh *model.Shape) {
-		dr.ids[sh] = len(dr.ids) + 1
-		if l := lookOfFrame(sh); dr.styles[l] == "" {
+// drawingsOf names the drawings of blocks, with prefix before the names
+// of their styles.
+func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
+	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings}
+	model.Drawings(blocks, func(s *model.Shape) {
+		sh.frames++
+		dr.ids[s] = sh.frames
+		if l := lookOfFrame(s); dr.styles[l] == "" {
 			dr.order = append(dr.order, l)
-			dr.styles[l] = "fr" + strconv.Itoa(len(dr.order))
+			dr.styles[l] = prefix + "fr" + strconv.Itoa(len(dr.order))
 		}
-		if sh.Picture != nil {
-			dr.picture(sh.Picture)
+		if s.Picture != nil {
+			dr.pics.name(s.Picture)
 		}
 	})
 	return dr
-}
-
-// picture returns the path of pic in the package, adding it the first
-// time.
-func (dr *drawings) picture(pic *model.Picture) string {
-	i := 0
-	for ; i < len(dr.pictures); i++ {
-		if p := dr.pictures[i]; p == pic || bytes.Equal(p.Data, pic.Data) {
-			break
-		}
-	}
-	if i == len(dr.pictures) {
-		dr.pictures = append(dr.pictures, pic)
-	}
-	return "Pictures/picture" + strconv.Itoa(i+1) + "." + dr.pictures[i].Type.Extension()
-}
-
-// parts returns the files of the pictures.
-func (dr *drawings) parts() []odf.Part {
-	parts := make([]odf.Part, len(dr.pictures))
-	for i, p := range dr.pictures {
-		data := p.Data
-		parts[i] = odf.Part{Name: dr.picture(p), MediaType: p.Type.MediaType(), Write: func(w io.Writer) error {
-			_, err := w.Write(data)
-			return err
-		}}
-	}
-	return parts
 }
 
 // write writes the styles of the frames: one in the line of the text sits
@@ -132,7 +105,7 @@ func (dr *drawings) write(x *xmlx.Writer) {
 func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape) {
 	href := odf.Href(sh.PictureLink)
 	if sh.Picture != nil {
-		href = dr.picture(sh.Picture)
+		href = dr.pics.name(sh.Picture)
 	}
 	if href == "" {
 		return

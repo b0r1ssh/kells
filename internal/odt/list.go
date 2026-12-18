@@ -1,8 +1,6 @@
 package odt
 
 import (
-	"bytes"
-	"io"
 	"strconv"
 	"strings"
 
@@ -17,60 +15,42 @@ const nsLoext = "urn:org:documentfoundation:names:experimental:office:xmlns:loex
 // LibreOffice gives those of Word, which Word sizes from the text.
 const bulletHeight = 100440
 
-// lists names the list styles of the lists of a document, L1, L2..., and
-// the pictures of their bullets, Pictures/image1.png...
+// lists names the list styles of the lists of the body, or of the headers
+// and footers, of a document, L1, L2... or ML1...; the pictures of their
+// bullets are named in shared.
 type lists struct {
-	order    []*model.List
-	names    map[*model.List]string
-	pictures []*model.Picture
+	order []*model.List
+	names map[*model.List]string
+	pics  *pictureSet
 }
 
-func listsOf(d *model.Document) *lists {
-	ls := &lists{names: map[*model.List]string{}}
+// listsOf names the lists of the paragraphs of blocks, and with all those
+// of d, used or not, with prefix before their names.
+func listsOf(d *model.Document, blocks []model.Block, all bool, prefix string, sh *shared) *lists {
+	ls := &lists{names: map[*model.List]string{}, pics: &sh.bullets}
 	add := func(l *model.List) {
 		if ls.names[l] != "" {
 			return
 		}
 		ls.order = append(ls.order, l)
-		ls.names[l] = "L" + strconv.Itoa(len(ls.order))
+		ls.names[l] = prefix + "L" + strconv.Itoa(len(ls.order))
 		for _, lv := range l.Levels {
-			if lv.Picture != nil && ls.picture(lv.Picture) == "" {
-				ls.pictures = append(ls.pictures, lv.Picture)
+			if lv.Picture != nil {
+				ls.pics.name(lv.Picture)
 			}
 		}
 	}
-	for _, l := range d.Lists {
-		add(l)
+	if all {
+		for _, l := range d.Lists {
+			add(l)
+		}
 	}
-	d.Paragraphs(func(p *model.Paragraph) {
+	model.BlockParagraphs(blocks, func(p *model.Paragraph) {
 		if p.List != nil {
 			add(p.List)
 		}
 	})
 	return ls
-}
-
-// picture returns the path of pic in the package, "" when it has none.
-func (ls *lists) picture(pic *model.Picture) string {
-	for i, p := range ls.pictures {
-		if p == pic || bytes.Equal(p.Data, pic.Data) {
-			return "Pictures/image" + strconv.Itoa(i+1) + "." + p.Type.Extension()
-		}
-	}
-	return ""
-}
-
-// parts returns the pictures of the bullets.
-func (ls *lists) parts() []odf.Part {
-	parts := make([]odf.Part, len(ls.pictures))
-	for i, p := range ls.pictures {
-		data := p.Data
-		parts[i] = odf.Part{Name: ls.picture(p), MediaType: p.Type.MediaType(), Write: func(w io.Writer) error {
-			_, err := w.Write(data)
-			return err
-		}}
-	}
-	return parts
 }
 
 var numFormats = [...]string{
@@ -95,7 +75,7 @@ func (ls *lists) writeLevel(x *xmlx.Writer, level int, lv model.ListLevel) {
 	case lv.Picture != nil:
 		x.Start("text:list-level-style-image")
 		x.Attr("text:level", strconv.Itoa(level))
-		x.Attr("xlink:href", ls.picture(lv.Picture))
+		x.Attr("xlink:href", ls.pics.find(lv.Picture))
 		x.Attr("xlink:type", "simple")
 		x.Attr("xlink:show", "embed")
 		x.Attr("xlink:actuate", "onLoad")

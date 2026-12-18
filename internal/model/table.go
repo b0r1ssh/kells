@@ -80,10 +80,6 @@ func BlockParagraphs(blocks []Block, fn func(p *Paragraph)) {
 	}
 }
 
-// Drawings calls fn on each drawing of the paragraphs of the body of d, in
-// order.
-func (d *Document) Drawings(fn func(sh *Shape)) { Drawings(d.Body, fn) }
-
 // Drawings calls fn on each drawing of the paragraphs of blocks, in order.
 func Drawings(blocks []Block, fn func(sh *Shape)) {
 	BlockParagraphs(blocks, func(p *Paragraph) {
