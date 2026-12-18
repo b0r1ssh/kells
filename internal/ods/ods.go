@@ -24,27 +24,39 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	if len(sheets) == 0 {
 		sheets = []*model.Sheet{{Name: defaultSheet}}
 	}
+	known := formula.Known{Names: map[string]bool{}}
+	for i := range wb.Names {
+		if n := &wb.Names[i]; states(n) {
+			known.Names[strings.ToUpper(n.Name)] = true
+		}
+	}
+	original := sheets
+	sheets = make([]*model.Sheet, len(original))
+	for i, sh := range original {
+		sheets[i] = formula.Stated(sh, known)
+	}
 	parts := []odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, sheets) })},
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, original, sheets) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, wb) })},
 		odf.MetaPart(&wb.Meta),
 	}
 	if active := activeSheet(wb, sheets); needsSettings(sheets, active) {
 		parts = append(parts, odf.Part{Name: "settings.xml", Write: odf.XML(func(x *xmlx.Writer) { writeSettings(x, sheets, active) })})
 	}
-	return odf.Write(w, odf.MediaSpreadsheet, parts)
+	return odf.Write(w, odf.MediaSpreadsheet, append(parts, odf.Kept(wb.Original, formatName, parts)...))
 }
 
 // writeContent writes content.xml: the styles of the dates, the date the
 // workbook counts dates from when it is not the usual one, then the
-// sheets.
-func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
+// sheets, as the file states them, and the names, those of each sheet of
+// original with it.
+func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.Sheet) {
 	styles := newCellStyles(wb)
 	layout := newLayoutStyles(sheets)
 	for _, sh := range sheets {
 		for _, r := range sh.Rows {
 			for i := range r.Cells {
-				styles.add(formula.Stated(&r.Cells[i]))
+				styles.add(&r.Cells[i])
 			}
 		}
 		for _, m := range sh.Merges {
@@ -61,7 +73,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:loext", nsLoext)
-	if hasFormulas(sheets) {
+	if hasFormulas(sheets) || len(wb.Names) > 0 {
 		// The namespace of the formulas, whose prefix, of:=, LibreOffice
 		// reads as one.
 		x.Attr("xmlns:of", nsOF)
@@ -82,19 +94,19 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 	if wb.Date1904 {
 		x.Raw(`<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`)
 	}
-	for _, sh := range sheets {
-		writeSheet(x, sh, styles, layout, wb.Date1904)
+	for i, sh := range sheets {
+		writeSheet(x, sh, styles, layout, wb.Date1904, func() { writeNames(x, wb.Names, original[i], sh.Name) })
 	}
+	writeNames(x, wb.Names, nil, sheets[0].Name)
 	x.End()
 	x.End()
 	x.End()
 }
 
-// mergedCell returns the cell the merged range m of sh starts with, as a
-// file states it.
+// mergedCell returns the cell the merged range m of sh starts with.
 func mergedCell(sh *model.Sheet, m model.CellRange) *model.Cell {
 	if c := sh.Cell(m.Top, m.Left); c != nil {
-		return formula.Stated(c)
+		return c
 	}
 	return &model.Cell{Col: m.Left}
 }

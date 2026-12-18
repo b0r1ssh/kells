@@ -3,6 +3,7 @@ package xlsx
 import (
 	"encoding/xml"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -259,10 +260,14 @@ var verticals = map[string]model.VAlign{
 	"justify": model.VAlignTop, "distributed": model.VAlignTop,
 }
 
+// rgbColorRE finds the colors of the palette a workbook states.
+var rgbColorRE = regexp.MustCompile(`<(?:[\w.-]+:)?rgbColor\s+rgb\s*=\s*["']([0-9A-Fa-f]+)["']`)
+
 // readStyles reads styles.xml: each cell format of cellXfs, with its font
 // as far as it differs from the default one, the first, its fill, its
 // borders, its alignment and its number format.
-func (r *reader) readStyles(x *xmlx.Reader) error {
+func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
+	r.styles = newFragments(root)
 	codes := map[int]string{}
 	var fonts []model.RunFormat
 	var fills []model.Opt[model.Color]
@@ -274,19 +279,16 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	var xfs []xf
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case name("dxfs"), name("tableStyles"), name("extLst"):
+			return r.styles.raw(x, se.Name.Local)
 		case name("colors"):
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name != name("indexedColors") {
-					return nil
-				}
-				return x.Children(func(se xml.StartElement) error {
-					if se.Name == name("rgbColor") {
-						c, _ := parseRGB(attr(se, "rgb"))
-						r.colors.palette = append(r.colors.palette, c)
-					}
-					return nil
-				})
-			})
+			if err := r.styles.raw(x, "colors"); err != nil {
+				return err
+			}
+			for _, m := range rgbColorRE.FindAllSubmatch(r.styles.m["colors"], -1) {
+				c, _ := parseRGB(string(m[1]))
+				r.colors.palette = append(r.colors.palette, c)
+			}
 		case name("numFmts"):
 			return x.Children(func(se xml.StartElement) error {
 				if id, ok := parseInt(attr(se, "numFmtId")); ok && se.Name == name("numFmt") {
@@ -358,6 +360,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 		def = fonts[0]
 		r.wb.SetFont(def)
 	}
+	r.numFmts = codes
 	r.xfs = make([]xfInfo, len(xfs))
 	for i, f := range xfs {
 		cf := f.align

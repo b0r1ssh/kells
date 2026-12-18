@@ -1,10 +1,12 @@
 package xlsx
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
+	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -25,6 +27,9 @@ type styleTable struct {
 
 	book  *model.Workbook
 	cells map[cellKey]int
+	kept  map[string][]byte // the elements of styles.xml kept
+	next  int               // the next id of a custom number format
+	ids   []int             // those of numList
 }
 
 // cellKey is what the format a cell is shown with depends on.
@@ -33,13 +38,32 @@ type cellKey struct {
 	iso    string
 }
 
-func newStyleTable(book *model.Workbook) *styleTable {
-	return &styleTable{
-		book: book, cells: map[cellKey]int{},
+// newStyleTable returns the table of the formats of book, with the number
+// formats of k, whose ids the parts kept refer to; k is nil for none.
+func newStyleTable(book *model.Workbook, k *kept) *styleTable {
+	t := &styleTable{
+		book: book, cells: map[cellKey]int{}, next: 164, // the first id of custom formats
 		numFmts: map[string]int{}, fonts: map[model.RunFormat]int{{}: 0},
 		fontList: []model.RunFormat{{}}, fills: map[model.Color]int{}, borders: map[[4]model.Border]int{{}: 0},
 		borderList: [][4]model.Border{{}}, xfs: map[model.CellFormat]int{{}: 0}, xfList: []model.CellFormat{{}},
 	}
+	if k == nil {
+		return t
+	}
+	t.kept = k.book
+	for id := range k.numFmts {
+		t.ids = append(t.ids, id)
+	}
+	slices.Sort(t.ids)
+	for _, id := range t.ids {
+		code := k.numFmts[id]
+		t.numList = append(t.numList, code)
+		if code = numfmt.Literal(code); t.numFmts[code] == 0 {
+			t.numFmts[code] = id
+		}
+		t.next = max(t.next, id+1)
+	}
+	return t
 }
 
 // cell returns the index in cellXfs of the format c is shown with, looked
@@ -68,8 +92,9 @@ func (t *styleTable) index(f model.CellFormat) int {
 			if id, ok := numfmt.ID(f.NumFmt); ok {
 				t.numFmts[f.NumFmt] = id
 			} else {
-				t.numFmts[f.NumFmt] = 164 + len(t.numList) // the first id of custom formats
-				t.numList = append(t.numList, f.NumFmt)
+				t.numFmts[f.NumFmt] = t.next
+				t.ids, t.numList = append(t.ids, t.next), append(t.numList, f.NumFmt)
+				t.next++
 			}
 		}
 	}
@@ -126,14 +151,19 @@ var vertical = [...]string{model.VAlignTop: "top", model.VAlignMiddle: "center",
 
 // write writes styles.xml: the tables, then the Normal cell style.
 func (t *styleTable) write(x *xmlx.Writer) {
+	raw := func(name string) { x.Raw(string(t.kept[stylesPrefix+name])) }
 	x.Start("styleSheet")
 	x.Attr("xmlns", nsMain)
+	if t.kept != nil {
+		x.Attr("xmlns:r", opc.NSRelationship)
+		x.RawAttrs(string(t.kept[stylesPrefix+namespacesKey]))
+	}
 	if len(t.numList) > 0 {
 		x.Start("numFmts")
 		x.AttrInt("count", int64(len(t.numList)))
-		for _, code := range t.numList {
+		for i, code := range t.numList {
 			x.Start("numFmt")
-			x.AttrInt("numFmtId", int64(t.numFmts[code]))
+			x.AttrInt("numFmtId", int64(t.ids[i]))
 			x.Attr("formatCode", code)
 			x.End()
 		}
@@ -178,6 +208,9 @@ func (t *styleTable) write(x *xmlx.Writer) {
 	}
 	x.End()
 	x.Raw(`<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>`)
+	for _, n := range keptOfStyles {
+		raw(n)
+	}
 	x.End()
 }
 

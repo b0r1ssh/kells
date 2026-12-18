@@ -71,6 +71,7 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	}
 	base := r.styles.resolve("Default", 0)
 	r.wb.SetFont(base.f.Run())
+	r.keep()
 	if zr.File("settings.xml") != nil {
 		// Settings damaged keep the first sheet active, as office suites do.
 		_ = r.readXML("settings.xml", r.readSettings)
@@ -118,9 +119,14 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 							}
 							return nil
 						})
+					case name(odf.NSTable, "named-expressions"):
+						return r.readNames(x, nil)
 					case name(odf.NSTable, "table"):
 						style := attr(se, odf.NSTable, "style-name")
 						sh := &model.Sheet{Name: attr(se, odf.NSTable, "name"), Hidden: r.looks.hidden[style]}
+						if strings.HasPrefix(sh.Name, "'") && strings.Contains(sh.Name, "'#$") {
+							return nil // the cells LibreOffice keeps of another file
+						}
 						if c, ok := r.looks.tabs[style]; ok {
 							sh.TabColor = model.Some(c)
 						}
@@ -137,6 +143,8 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 								return r.readRows(x, sh, t, &row)
 							case name(odf.NSTable, "table-row"):
 								return r.readRow(x, se, sh, t, &row)
+							case name(odf.NSTable, "named-expressions"):
+								return r.readNames(x, sh)
 							}
 							return nil
 						})

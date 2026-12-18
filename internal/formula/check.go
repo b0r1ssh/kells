@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf16"
-
-	"github.com/b0r1ssh/kells/internal/model"
 )
 
 // MaxLength is the longest formula of Excel, in characters, those out of
@@ -73,78 +71,4 @@ func length(f string) int {
 		n += utf16.RuneLen(r)
 	}
 	return n
-}
-
-// Linked reports whether formula f refers to what its workbook states apart
-// from its cells: a name, "Sales*2", a table, "Table1[Col]", or another
-// workbook, "[1]Sheet1!A1". Without them, office suites show an error for
-// the first, and Excel repairs the file for the others.
-func Linked(f string) bool {
-	params := lambdaParams(f)
-	for i := 0; i < len(f); {
-		switch c := f[i]; {
-		case c == '"':
-			i = quoted(f, i)
-		case c == '[':
-			return true
-		case c == '\'':
-			j := quoted(f, i)
-			if strings.IndexByte(f[i:j], '[') >= 0 || j == len(f) || f[j] != '!' {
-				return true // another workbook, or the label of a column
-			}
-			i = j + 1
-		case c == '#':
-			// An error, such as #N/A, or the cells a formula spills on.
-			for i++; i < len(f) && (isASCIIWord(f[i]) || f[i] == '/'); i++ {
-			}
-		case c >= '0' && c <= '9':
-			j := number(f, i)
-			if k, _, ok := rowRange(f, i, j, 0); ok {
-				j = k
-			}
-			i = max(j, i+1)
-		case isWordStart(f, i):
-			j := word(f, i)
-			next := strings.TrimLeft(f[j:], " ")
-			up := strings.ToUpper(f[i:j])
-			_, isCell := parseRef(f[i:j])
-			switch k, _, ok := ranged(f, i, j, 0, 0); {
-			case strings.HasPrefix(next, "("), strings.HasPrefix(next, "!"):
-				i = j + 1 // a function, or a sheet
-			case j < len(f) && f[j] == ':' && sheetAt(f, j+1) > 0:
-				i = sheetAt(f, j+1) // the first of several sheets
-			case ok:
-				i = k
-			case isCell, up == "TRUE", up == "FALSE", params[up]:
-				i = j
-			default:
-				return true
-			}
-		default:
-			i++
-		}
-	}
-	return false
-}
-
-// sheetAt returns the place after the "!" of the sheet that f names at i,
-// 0 when it names none.
-func sheetAt(f string, i int) int {
-	if i < len(f) && isWordStart(f, i) {
-		if j := word(f, i); j < len(f) && f[j] == '!' {
-			return j + 1
-		}
-	}
-	return 0
-}
-
-// Stated returns the cell a file states for c: c itself, or, for a formula
-// read that refers to a name, a table or another workbook, none of which
-// kells writes, the value it had when its file was saved.
-func Stated(c *model.Cell) *model.Cell {
-	if c.Type != model.FormulaCell || c.Result == model.NoValue || !Linked(c.Text) {
-		return c
-	}
-	v := c.ResultValue()
-	return &v
 }

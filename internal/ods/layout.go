@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -109,8 +108,8 @@ func (ls *layoutStyles) write(x *xmlx.Writer) {
 // ones and the empty cells between those with values each written once
 // with the number of times they repeat, merged cells spanning the others,
 // which ODF then covers. ODF requires a column and a row in every table,
-// even an empty one.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool) {
+// even an empty one. names writes the names of the sheet, at its end.
+func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool, names func()) {
 	x.Start("table:table")
 	x.Attr("table:name", sh.Name)
 	if name := layout.tables[tableLook{sh.Hidden, sh.TabColor}]; name != "" {
@@ -156,6 +155,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 	if next == 0 {
 		writeRow(x, 0, 1, sh, nil, nil, styles, layout, date1904)
 	}
+	names()
 	x.End()
 }
 
@@ -229,7 +229,7 @@ func writeRow(x *xmlx.Writer, i, n int, sh *model.Sheet, r *model.Row, across []
 	cellsUpTo := func(to int, element string) {
 		for k < len(cells) && cells[k].Col < to {
 			gap(element, cells[k].Col)
-			c := formula.Stated(&cells[k])
+			c := &cells[k]
 			writeCell(x, element, c, styles.add(c), styles, date1904, nil, arrayAt(sh, i, c))
 			next = c.Col + 1
 			k++
@@ -250,7 +250,7 @@ func writeRow(x *xmlx.Writer, i, n int, sh *model.Sheet, r *model.Row, across []
 	}
 	cellsUpTo(0, "table:table-cell")
 	for ; k < len(cells); k++ {
-		c := formula.Stated(&cells[k])
+		c := &cells[k]
 		gap("table:table-cell", c.Col)
 		writeCell(x, "table:table-cell", c, styles.add(c), styles, date1904, nil, arrayAt(sh, i, c))
 		next = c.Col + 1
@@ -290,7 +290,7 @@ func writeSettings(x *xmlx.Writer, sheets []*model.Sheet, active int) {
 	x.Attr("config:name", "Tables")
 	for _, sh := range sheets {
 		rows, cols := sh.FrozenRows, sh.FrozenCols
-		if rows == 0 && cols == 0 {
+		if rows == 0 && cols == 0 && view(sh) == "" {
 			continue
 		}
 		x.Start("config:config-item-map-entry")
@@ -314,7 +314,10 @@ func writeSettings(x *xmlx.Writer, sheets []*model.Sheet, active int) {
 			item("VerticalSplitPosition", "int", strconv.Itoa(rows))
 			item("PositionBottom", "int", strconv.Itoa(rows))
 		}
-		item("ActiveSplitRange", "short", pane)
+		if rows > 0 || cols > 0 {
+			item("ActiveSplitRange", "short", pane)
+		}
+		x.Raw(view(sh))
 		x.End()
 	}
 	x.End()
@@ -327,13 +330,13 @@ func writeSettings(x *xmlx.Writer, sheets []*model.Sheet, active int) {
 }
 
 // needsSettings reports whether a sheet other than the first is active, or
-// a sheet has frozen panes.
+// a sheet has frozen panes, or a view kept.
 func needsSettings(sheets []*model.Sheet, active int) bool {
 	if active > 0 {
 		return true
 	}
 	for _, sh := range sheets {
-		if sh.FrozenRows > 0 || sh.FrozenCols > 0 {
+		if sh.FrozenRows > 0 || sh.FrozenCols > 0 || view(sh) != "" {
 			return true
 		}
 	}

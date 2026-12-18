@@ -27,6 +27,7 @@ type sheetReader struct {
 	width, height int64
 	// masters are the formulas cells share, by their index.
 	masters map[string]master
+	kept    *fragments
 }
 
 // master is a formula that cells share: that of the cell at row and col,
@@ -56,24 +57,29 @@ func height(v string) int64 {
 	return int64(math.Round(min(h, maxHeight) * 12700))
 }
 
-// readTabColor reads a sheetPr: the color of the tab.
-func (r *sheetReader) readTabColor(x *xmlx.Reader) error {
+// readProperties reads a sheetPr: the color of the tab, the rest kept.
+func (r *sheetReader) readProperties(x *xmlx.Reader) error {
 	return x.Children(func(se xml.StartElement) error {
-		if c, ok := r.colors.color(se); ok && se.Name == name("tabColor") {
+		if se.Name != name("tabColor") {
+			return r.kept.raw(x, sheetPrKey)
+		}
+		if c, ok := r.colors.color(se); ok {
 			r.sh.TabColor = model.Some(c)
 		}
 		return nil
 	})
 }
 
-// readPanes reads a sheetViews: the frozen panes of the first view.
-func (r *sheetReader) readPanes(x *xmlx.Reader) error {
+// readView reads a sheetViews: the frozen panes of the first view, and how
+// it looks, kept.
+func (r *sheetReader) readView(x *xmlx.Reader) error {
 	first := true
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != name("sheetView") || !first {
 			return nil
 		}
 		first = false
+		r.kept.attrs(se, sheetViewKey, viewAttrs)
 		return x.Children(func(se xml.StartElement) error {
 			if state := attr(se, "state"); se.Name != name("pane") || state != "frozen" && state != "frozenSplit" {
 				return nil

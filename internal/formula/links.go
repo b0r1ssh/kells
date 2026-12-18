@@ -1,0 +1,285 @@
+package formula
+
+import (
+	"strings"
+
+	"github.com/b0r1ssh/kells/internal/model"
+)
+
+// Links are what a formula refers to that its workbook states apart from
+// its cells.
+type Links struct {
+	Names  []string // the names, in capitals, those of a sheet without it
+	Scoped bool     // the name of a sheet, with it, "Sheet2!Rate"
+	Tables bool     // a table, "Table1[Col]"
+	Books  bool     // another workbook, by its number, "[1]Sheet1!A1"
+	Self   bool     // the workbook itself as another one, "[0]!Rate"
+	// Bare is set for cells without their sheet, "A1", which the name of a
+	// workbook may not refer to in Excel.
+	Bare bool
+	// Files is set for another workbook by its path, as FromODF gives those
+	// of ods files, for the label of a column or a row, "'Sales' 'May'", and
+	// for a cell of the sheet shown, "!A1": Excel takes none of them in the
+	// formula of a cell.
+	Files bool
+}
+
+// LinksOf returns what formula f refers to.
+func LinksOf(f string) Links {
+	var l Links
+	params := lambdaParams(f)
+	afterSheet := false // what follows is on the sheet just named
+	for i := 0; i < len(f); {
+		sheet := afterSheet
+		afterSheet = false
+		switch c := f[i]; {
+		case c == '"':
+			i = quoted(f, i)
+		case c == '[':
+			j := bracket(f, i)
+			if n := strings.Trim(f[i:j], "[]"); j < len(f) && n != "" && strings.Trim(n, "0123456789") == "" && (i == 0 || !endsWithName(f[:i])) {
+				if strings.Trim(n, "0") == "" {
+					l.Self = true
+				} else {
+					l.Books = true
+				}
+				i = skipSheet(f, j)
+				afterSheet = f[j] != '!' // "[0]!Rate" is of no sheet
+				continue
+			}
+			l.Tables = true
+			i = j
+		case c == '\'':
+			j := quoted(f, i)
+			if j == len(f) || f[j] != '!' {
+				l.Files = true // a label
+				i = j
+				continue
+			}
+			if book, _, ok := strings.Cut(strings.TrimPrefix(f[i:j], "'["), "]"); ok && strings.HasPrefix(f[i:], "'[") {
+				if book == "" || strings.Trim(book, "0123456789") != "" {
+					l.Files = true
+				} else {
+					l.Books = true
+				}
+			}
+			i, afterSheet = j+1, true
+		case c == '!':
+			l.Files = true
+			i++
+		case c == '#':
+			// An error, such as #N/A, or the cells a formula spills on.
+			for i++; i < len(f) && (isASCIIWord(f[i]) || f[i] == '/'); i++ {
+			}
+			if i < len(f) && (f[i] == '!' || f[i] == '?') {
+				i++
+			}
+		case c >= '0' && c <= '9':
+			j := number(f, i)
+			if k, _, ok := rowRange(f, i, j, 0); ok {
+				j = k
+				l.Bare = l.Bare || !sheet
+			}
+			i = max(j, i+1)
+		case isWordStart(f, i):
+			j := word(f, i)
+			next := strings.TrimLeft(f[j:], " ")
+			up := strings.ToUpper(f[i:j])
+			_, isCell := parseRef(f[i:j])
+			k, _, isRange := ranged(f, i, j, 0, 0)
+			switch {
+			case strings.HasPrefix(next, "("):
+				i = j
+			case strings.HasPrefix(f[j:], "!"):
+				i, afterSheet = j+1, true
+			case strings.HasPrefix(f[j:], "["):
+				i = j // a table, whose brackets follow
+			case j < len(f) && f[j] == ':' && sheetAt(f, j+1) > 0:
+				i, afterSheet = sheetAt(f, j+1), true // the first of several sheets
+			case isRange:
+				i, l.Bare = k, l.Bare || !sheet
+			case isCell:
+				i, l.Bare = j, l.Bare || !sheet
+			case !sheet && (up == "TRUE" || up == "FALSE" || params[up]):
+				i = j
+			default:
+				l.Names, l.Scoped = append(l.Names, up), l.Scoped || sheet
+				i = j
+			}
+		default:
+			i++
+		}
+	}
+	return l
+}
+
+// skipSheet returns the place after the sheet f names at i and its "!", i
+// when it names none.
+func skipSheet(f string, i int) int {
+	if i < len(f) && f[i] == '!' {
+		return i + 1 // the workbook itself: "[1]!Name"
+	}
+	if j := sheetAt(f, i); j > 0 {
+		return j
+	}
+	return i
+}
+
+// sheetAt returns the place after the "!" of the sheet that f names at i,
+// 0 when it names none.
+func sheetAt(f string, i int) int {
+	if i < len(f) && isWordStart(f, i) {
+		if j := word(f, i); j < len(f) && f[j] == '!' {
+			return j + 1
+		}
+	}
+	return 0
+}
+
+// Known is what a file states of what its formulas refer to.
+type Known struct {
+	Names         map[string]bool // the names, in capitals
+	AnyName       bool            // the names not among Names too: their formulas show an error, as before
+	Tables, Books bool
+	Self, Scoped  bool
+}
+
+// States reports whether the formulas of the file may be f.
+func (k Known) States(f string) bool {
+	l := LinksOf(f)
+	if l.Files || l.Tables && !k.Tables || l.Books && !k.Books || l.Self && !k.Self || l.Scoped && !k.Scoped {
+		return false
+	}
+	for _, n := range l.Names {
+		if !k.AnyName && !k.Names[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// Stated returns sh as a file that states known may hold it: sh itself, or a
+// copy in which the formulas read that refer to anything else give way to
+// the value they had when their file was saved, the results of array
+// formulas included. A formula without value stays.
+func Stated(sh *model.Sheet, known Known) *model.Sheet {
+	var out *model.Sheet
+	lost := map[model.CellRange]bool{}
+	value := func(i, j int, v model.Cell) {
+		if out == nil {
+			c := *sh
+			out = &c
+			out.Rows = append([]model.Row(nil), sh.Rows...)
+		}
+		if &out.Rows[i].Cells[0] == &sh.Rows[i].Cells[0] {
+			out.Rows[i].Cells = append([]model.Cell(nil), sh.Rows[i].Cells...)
+		}
+		out.Rows[i].Cells[j] = v
+	}
+	for i := range sh.Rows {
+		for j := range sh.Rows[i].Cells {
+			c := &sh.Rows[i].Cells[j]
+			if c.Type != model.FormulaCell || c.Result == model.NoValue || known.States(c.Text) {
+				continue
+			}
+			value(i, j, c.ResultValue())
+			if a, ok := sh.ArrayAt(sh.Rows[i].Index, c.Col); ok {
+				lost[a] = true
+			}
+		}
+	}
+	if len(lost) == 0 {
+		if out == nil {
+			return sh
+		}
+		return out
+	}
+	out.Arrays = nil
+	for _, a := range sh.Arrays {
+		if !lost[a] {
+			out.Arrays = append(out.Arrays, a)
+			continue
+		}
+		sh.EachPlace(a, func(i, j int) {
+			if c := &sh.Rows[i].Cells[j]; c.Type == model.NoValue && c.Result != model.NoValue {
+				value(i, j, c.ResultValue())
+			}
+		})
+	}
+	return out
+}
+
+// RemoveSheet returns formula f once the sheet called sheet is removed from
+// its workbook: the references to it, or to a range of sheets it ends,
+// become #REF!, as Excel makes them.
+func RemoveSheet(f, sheet string) string {
+	names := func(s string) bool {
+		first, last, _ := strings.Cut(s, ":")
+		return strings.EqualFold(first, sheet) || strings.EqualFold(last, sheet)
+	}
+	var b strings.Builder
+	// lost writes #REF! in the place of the reference whose cells start at i,
+	// and returns its end.
+	lost := func(i int) int {
+		b.WriteString(RefError)
+		if end, _, _, ok := address(f, i); ok {
+			return end
+		}
+		if strings.HasPrefix(f[i:], RefError) {
+			return i + len(RefError)
+		}
+		if i < len(f) && isWordStart(f, i) {
+			return word(f, i) // a name of the sheet
+		}
+		return i
+	}
+	for i := 0; i < len(f); {
+		j := i + 1
+		switch c := f[i]; {
+		case c == '"':
+			j = quoted(f, i)
+		case c == '[':
+			j = bracket(f, i)
+			if j == len(f) || f[j] != '\'' {
+				j = skipSheet(f, j) // a sheet of another workbook
+			}
+		case c == '\'':
+			if j = quoted(f, i); j < len(f) && f[j] == '!' {
+				j++
+				if names(unquote(f[i : j-1])) {
+					i = lost(j)
+					continue
+				}
+			}
+		case isWordStart(f, i):
+			j = word(f, i)
+			end := j
+			if j < len(f) && f[j] == ':' && sheetAt(f, j+1) > 0 {
+				end = sheetAt(f, j+1) - 1
+			}
+			if end < len(f) && f[end] == '!' {
+				j = end + 1
+				if names(f[i:end]) {
+					i = lost(j)
+					continue
+				}
+			}
+		}
+		b.WriteString(f[i:j])
+		i = j
+	}
+	return b.String()
+}
+
+// ValidName reports whether Excel takes name as the name of cells or of a
+// formula: a letter, "_" or "\\" first, then letters, digits, ".", "_",
+// "?" and "\\", 255 characters at most, and no reference to a cell.
+func ValidName(name string) bool {
+	if name == "" || length(name) > 255 || !isWordStart(name, 0) || word(name, 0) != len(name) || strings.Contains(name, "$") {
+		return false
+	}
+	if _, ok := parseRef(name); ok {
+		return false
+	}
+	return !isRowCol(name)
+}

@@ -186,7 +186,7 @@ func TestReadXlsxFormulas(t *testing.T) {
 		"C3": {Type: FormulaCell, Formula: "SUM(Sales[Total])", Result: NumberCell, Number: 11},
 		"A4": {Type: FormulaCell, Formula: "B1:C2*2", Result: NumberCell, Number: 1},
 		"B4": {Type: EmptyCell, Result: NumberCell, Number: 2}, "B5": {Type: EmptyCell, Result: NumberCell, Number: 4},
-		"A6": {Type: NumberCell, Number: 5}, "B6": {Type: NumberCell, Number: 6},
+		"A6": {Type: FormulaCell, Formula: "Sales[#All]", Result: NumberCell, Number: 5}, "B6": {Type: EmptyCell, Result: NumberCell, Number: 6},
 		"C4": {Type: EmptyCell},
 	} {
 		if got, err := s.Cell(ref); err != nil || got != want {
@@ -202,6 +202,7 @@ func TestReadXlsxFormulas(t *testing.T) {
 		read := resaved(t, &Workbook{format: format, model: wb.model}).Sheets()[0]
 		for ref, want := range map[string]Cell{
 			"B3": {Type: NumberCell, Number: 10}, "C3": {Type: NumberCell, Number: 11},
+			"A6": {Type: NumberCell, Number: 5}, "B6": {Type: NumberCell, Number: 6},
 			"A2": {Type: FormulaCell, Formula: "CONCAT(B2,$C$1)"}, "B4": {Type: EmptyCell},
 		} {
 			if got, err := read.Cell(ref); err != nil || got != want {
