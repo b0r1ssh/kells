@@ -103,7 +103,19 @@ type ParagraphFormat struct {
 	// KeepTogether its lines on one page, as headings do.
 	KeepWithNext Opt[bool]
 	KeepTogether Opt[bool]
+	// BreakBefore starts the paragraph on a new page or column.
+	BreakBefore Opt[Break]
 }
+
+// Break is what a paragraph starts on.
+type Break uint8
+
+// The breaks before a paragraph.
+const (
+	NoBreak     Break = iota // where the text before it ends
+	PageBreak                // a new page
+	ColumnBreak              // a new column, or a new page from the last one
+)
 
 // Overlay returns f with what top sets in place of what f sets.
 func (f RunFormat) Overlay(top RunFormat) RunFormat {
@@ -140,6 +152,7 @@ func (f ParagraphFormat) Overlay(top ParagraphFormat) ParagraphFormat {
 	f.SpaceBefore = over(f.SpaceBefore, top.SpaceBefore)
 	f.SpaceAfter = over(f.SpaceAfter, top.SpaceAfter)
 	f.LineSpacing = over(f.LineSpacing, top.LineSpacing)
+	f.BreakBefore = over(f.BreakBefore, top.BreakBefore)
 	f.RightToLeft = over(f.RightToLeft, top.RightToLeft)
 	f.KeepWithNext = over(f.KeepWithNext, top.KeepWithNext)
 	f.KeepTogether = over(f.KeepTogether, top.KeepTogether)

@@ -41,9 +41,30 @@ func (t *Table) Merge(row, col int) (CellRange, bool) {
 }
 
 // Paragraphs calls fn on each paragraph of d, in order: those of the body,
-// and those of the cells of its tables, row by row.
+// then those of the headers and footers, each with those of the cells of
+// its tables, row by row.
 func (d *Document) Paragraphs(fn func(p *Paragraph)) {
-	for _, b := range d.Body {
+	BlockParagraphs(d.Body, fn)
+	d.HeadersFooters(func(_ HeaderKind, _ bool, hf *HeaderFooter) { BlockParagraphs(hf.Body, fn) })
+}
+
+// HeadersFooters calls fn on each header and footer of d: the headers,
+// then the footers, of all pages, of the first page, then of the even
+// pages.
+func (d *Document) HeadersFooters(fn func(kind HeaderKind, footer bool, hf *HeaderFooter)) {
+	for i, hfs := range [2][HeaderKinds]*HeaderFooter{d.Headers, d.Footers} {
+		for kind, hf := range hfs {
+			if hf != nil {
+				fn(HeaderKind(kind), i == 1, hf)
+			}
+		}
+	}
+}
+
+// BlockParagraphs calls fn on each paragraph of blocks, in order, with
+// those of the cells of its tables, row by row.
+func BlockParagraphs(blocks []Block, fn func(p *Paragraph)) {
+	for _, b := range blocks {
 		switch b := b.(type) {
 		case *Paragraph:
 			fn(b)
@@ -59,9 +80,13 @@ func (d *Document) Paragraphs(fn func(p *Paragraph)) {
 	}
 }
 
-// Drawings calls fn on each drawing of the paragraphs of d, in order.
-func (d *Document) Drawings(fn func(sh *Shape)) {
-	d.Paragraphs(func(p *Paragraph) {
+// Drawings calls fn on each drawing of the paragraphs of the body of d, in
+// order.
+func (d *Document) Drawings(fn func(sh *Shape)) { Drawings(d.Body, fn) }
+
+// Drawings calls fn on each drawing of the paragraphs of blocks, in order.
+func Drawings(blocks []Block, fn func(sh *Shape)) {
+	BlockParagraphs(blocks, func(p *Paragraph) {
 		for _, r := range p.Runs {
 			if r.Shape != nil {
 				fn(r.Shape)
