@@ -357,3 +357,44 @@ func (f paragraphFormatting) KeepWithNext() (on, set bool) { return opt(f.format
 // KeepLinesTogether returns whether the lines of the paragraph stay on one
 // page.
 func (f paragraphFormatting) KeepLinesTogether() (on, set bool) { return opt(f.format().KeepTogether) }
+
+// Break is what a paragraph of a document starts on.
+type Break int
+
+// The breaks before a paragraph.
+const (
+	NoBreak     Break = iota // where the text before it ends
+	PageBreak                // a new page
+	ColumnBreak              // a new column, or a new page from the last one
+)
+
+// String returns "no break", "page break" or "column break".
+func (b Break) String() string {
+	switch b {
+	case NoBreak:
+		return "no break"
+	case PageBreak:
+		return "page break"
+	case ColumnBreak:
+		return "column break"
+	}
+	return fmt.Sprintf("Break(%d)", int(b))
+}
+
+// SetBreakBefore starts the paragraph on a new page or column, or, with
+// NoBreak, where the text before it ends, whatever its style says. Slides
+// ignore it. In a docx file, a style starts its paragraphs on a new page,
+// not on a new column. It fails for a break kells does not know.
+func (f paragraphFormatting) SetBreakBefore(b Break) error {
+	if b < NoBreak || b > ColumnBreak {
+		return fmt.Errorf("kells: unknown %v", b)
+	}
+	f.format().BreakBefore = model.Some(model.Break(b))
+	return nil
+}
+
+// BreakBefore returns what the paragraph starts on.
+func (f paragraphFormatting) BreakBefore() (Break, bool) {
+	b := f.format().BreakBefore
+	return Break(b.Value), b.Set
+}

@@ -25,20 +25,22 @@ type cellLook struct {
 	borders [4]model.Border
 }
 
-func tableStylesOf(d *model.Document) *tableStyles {
+// tableStylesOf names the tables of blocks, with prefix before their
+// names and those of their styles.
+func tableStylesOf(blocks []model.Block, prefix string) *tableStyles {
 	ts := &tableStyles{names: map[*model.Table]string{}, cells: map[cellLook]string{}}
-	for _, b := range d.Body {
+	for _, b := range blocks {
 		t, ok := b.(*model.Table)
 		if !ok {
 			continue
 		}
 		ts.tables = append(ts.tables, t)
-		ts.names[t] = "Table" + strconv.Itoa(len(ts.tables))
+		ts.names[t] = prefix + "Table" + strconv.Itoa(len(ts.tables))
 		for r := range t.Cells {
 			for c := range t.Cells[r] {
 				if l, ok := lookOf(t, r, c); ok && ts.cells[l] == "" {
 					ts.order = append(ts.order, l)
-					ts.cells[l] = "Cell" + strconv.Itoa(len(ts.order))
+					ts.cells[l] = prefix + "Cell" + strconv.Itoa(len(ts.order))
 				}
 			}
 		}

@@ -31,6 +31,34 @@ func (r *Run) model() *model.Run { return &r.paragraph.Runs[r.index] }
 // ("\n").
 func (r *Run) Text() string { return r.model().Text }
 
+// Field is a value an office suite fills in, in place of the text of a
+// run.
+type Field int
+
+// The fields.
+const (
+	NoField         Field = iota // text
+	PageNumberField              // the number of the page
+	PageCountField               // the number of pages of the document
+)
+
+// String returns "no field", "page number" or "page count".
+func (f Field) String() string {
+	switch f {
+	case NoField:
+		return "no field"
+	case PageNumberField:
+		return "page number"
+	case PageCountField:
+		return "page count"
+	}
+	return fmt.Sprintf("Field(%d)", int(f))
+}
+
+// Field returns the field the run is, which Paragraph.AddPageNumber and
+// AddPageCount add, and NoField for text.
+func (r *Run) Field() Field { return Field(r.model().Field) }
+
 // Link returns the target of the hyperlink of the run, "" when it has none.
 func (r *Run) Link() string { return r.model().Link }
 

@@ -12,50 +12,73 @@ import (
 
 // Write writes d to w as an odt file.
 func Write(w io.Writer, d *model.Document) error {
-	ls := listsOf(d)
-	dr := drawingsOf(d)
-	parts := append([]odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d, ls, dr) })},
-		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d) })},
+	sh := newShared()
+	body := newText(d, d.Body, false, sh)
+	heads := newText(d, headerBlocks(d), true, sh)
+	return odf.Write(w, odf.MediaText, append([]odf.Part{
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d, body) })},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d, heads) })},
 		odf.MetaPart(&d.Meta),
-	}, ls.parts()...)
-	return odf.Write(w, odf.MediaText, append(parts, dr.parts()...))
+	}, sh.parts()...))
 }
 
-// writeContent writes content.xml: the fonts and the automatic styles of
-// the formats and the lists of the document, then its body, the headings
-// as text:h, the list items in text:list.
-func writeContent(x *xmlx.Writer, d *model.Document, ls *lists, dr *drawings) {
-	styles := odf.NewStyles(odf.StyleName(model.NormalStyle))
-	d.Paragraphs(styles.Add)
-	tables := tableStylesOf(d)
-	x.Start("office:document-content")
-	x.Attr("xmlns:office", odf.NSOffice)
-	x.Attr("xmlns:style", odf.NSStyle)
-	x.Attr("xmlns:text", odf.NSText)
-	x.Attr("xmlns:fo", odf.NSFO)
-	x.Attr("xmlns:svg", odf.NSSVG)
-	x.Attr("xmlns:xlink", odf.NSXLink)
-	if len(tables.tables) > 0 {
+// text is what writing the blocks of one file needs, content.xml for the
+// body, styles.xml for the headers and footers: the automatic styles of
+// their paragraphs and runs, tables, frames and lists.
+type text struct {
+	d      *model.Document
+	styles *odf.Styles
+	tables *tableStyles
+	dr     *drawings
+	ls     *lists
+	ids    map[*model.List]string // the xml:id of the last piece of each list
+	n      *int                   // the pieces of lists written
+}
+
+// newText names the styles of blocks: those of the body, with every list
+// of d, or those of the headers and footers, with names of their own, as
+// LibreOffice names them, apart from those of content.xml.
+func newText(d *model.Document, blocks []model.Block, headers bool, sh *shared) *text {
+	styles, prefix := odf.NewStyles(odf.StyleName(model.NormalStyle)).WithFields(), ""
+	if headers {
+		styles, prefix = styles.ForHeaders(), "M"
+	}
+	model.BlockParagraphs(blocks, styles.Add)
+	return &text{
+		d: d, styles: styles,
+		tables: tableStylesOf(blocks, prefix),
+		dr:     drawingsOf(blocks, prefix, sh),
+		ls:     listsOf(d, blocks, !headers, prefix, sh),
+		ids:    map[*model.List]string{}, n: &sh.lists,
+	}
+}
+
+// writeNamespaces declares the namespaces the text uses, beyond those of
+// every file.
+func (t *text) writeNamespaces(x *xmlx.Writer) {
+	if len(t.tables.tables) > 0 {
 		x.Attr("xmlns:table", odf.NSTable)
 	}
-	if len(dr.ids) > 0 {
+	if len(t.dr.ids) > 0 {
 		x.Attr("xmlns:draw", odf.NSDraw)
 	}
-	if len(ls.order) > 0 {
+	if len(t.ls.order) > 0 {
 		x.Attr("xmlns:loext", nsLoext)
 	}
-	x.Attr("office:version", odf.Version)
-	styles.WriteFontFaces(x)
-	x.Start("office:automatic-styles")
-	styles.WriteStyles(x)
-	ls.write(x)
-	tables.write(x)
-	dr.write(x)
-	x.End()
-	x.Start("office:body")
-	x.Start("office:text")
-	lw := &listWriter{x: x, ls: ls, ids: map[*model.List]string{}, n: new(int)}
+}
+
+// writeStyles writes the automatic styles of the text.
+func (t *text) writeStyles(x *xmlx.Writer) {
+	t.styles.WriteStyles(x)
+	t.ls.write(x)
+	t.tables.write(x)
+	t.dr.write(x)
+}
+
+// writeBlocks writes blocks, the list items in text:list. lead, when not
+// nil, writes the first thing of the first paragraph.
+func (t *text) writeBlocks(x *xmlx.Writer, blocks []model.Block, lead func()) {
+	lw := &listWriter{x: x, ls: t.ls, ids: t.ids, n: t.n}
 	// para writes p in the lists w writes, which it opens or closes.
 	para := func(w *listWriter, p *model.Paragraph) {
 		if p.List != nil {
@@ -63,7 +86,8 @@ func writeContent(x *xmlx.Writer, d *model.Document, ls *lists, dr *drawings) {
 		} else {
 			w.close()
 		}
-		writeParagraph(x, d, p, styles, dr)
+		t.writeParagraph(x, p, lead)
+		lead = nil
 	}
 	cell := func(ps []*model.Paragraph) {
 		w := lw.inside()
@@ -72,33 +96,55 @@ func writeContent(x *xmlx.Writer, d *model.Document, ls *lists, dr *drawings) {
 		}
 		w.close()
 	}
-	for i, b := range d.Body {
+	for i, b := range blocks {
 		switch b := b.(type) {
 		case *model.Paragraph:
 			para(lw, b)
 		case *model.Table:
 			lw.close()
-			tables.writeTable(x, b, cell)
+			t.tables.writeTable(x, b, cell)
 			// As in docx, where Word joins tables that follow each other.
-			if i+1 < len(d.Body) {
-				if _, ok := d.Body[i+1].(*model.Table); ok {
+			if i+1 < len(blocks) {
+				if _, ok := blocks[i+1].(*model.Table); ok {
 					x.Raw(`<text:p/>`)
 				}
 			}
 		}
 	}
 	lw.close()
+}
+
+// writeContent writes content.xml: the fonts and the automatic styles of
+// the formats and the lists of the body, then the body, the headings as
+// text:h, the list items in text:list.
+func writeContent(x *xmlx.Writer, d *model.Document, t *text) {
+	x.Start("office:document-content")
+	x.Attr("xmlns:office", odf.NSOffice)
+	x.Attr("xmlns:style", odf.NSStyle)
+	x.Attr("xmlns:text", odf.NSText)
+	x.Attr("xmlns:fo", odf.NSFO)
+	x.Attr("xmlns:svg", odf.NSSVG)
+	x.Attr("xmlns:xlink", odf.NSXLink)
+	t.writeNamespaces(x)
+	x.Attr("office:version", odf.Version)
+	t.styles.WriteFontFaces(x)
+	x.Start("office:automatic-styles")
+	t.writeStyles(x)
+	x.End()
+	x.Start("office:body")
+	x.Start("office:text")
+	t.writeBlocks(x, d.Body, nil)
 	x.End()
 	x.End()
 	x.End()
 }
 
 // writeParagraph writes p: a heading as text:h, another paragraph as
-// text:p; its text, and its drawings in frames.
-func writeParagraph(x *xmlx.Writer, d *model.Document, p *model.Paragraph, styles *odf.Styles, dr *drawings) {
+// text:p; lead, when not nil, then its text, and its drawings in frames.
+func (t *text) writeParagraph(x *xmlx.Writer, p *model.Paragraph, lead func()) {
 	level := 0
 	if p.Style != "" {
-		level = d.OutlineLevel(p.Style)
+		level = t.d.OutlineLevel(p.Style)
 	}
 	if level > 0 {
 		x.Start("text:h")
@@ -106,55 +152,22 @@ func writeParagraph(x *xmlx.Writer, d *model.Document, p *model.Paragraph, style
 	} else {
 		x.Start("text:p")
 	}
-	if name := styles.Paragraph(p); name != "" {
+	if name := t.styles.Paragraph(p); name != "" {
 		x.Attr("text:style-name", name)
+	}
+	if lead != nil {
+		lead()
 	}
 	start := 0 // the first run of text not written
 	for i, r := range p.Runs {
 		if r.Shape == nil {
 			continue
 		}
-		styles.WriteRuns(x, p.Runs[start:i])
-		dr.writeDrawing(x, r.Shape)
+		t.styles.WriteRuns(x, p.Runs[start:i])
+		t.dr.writeDrawing(x, r.Shape)
 		start = i + 1
 	}
-	styles.WriteRuns(x, p.Runs[start:])
-	x.End()
-}
-
-// writeStyles writes styles.xml: the fonts of the styles, the defaults of
-// the document, then its named styles.
-func writeStyles(x *xmlx.Writer, d *model.Document) {
-	var fonts odf.Fonts
-	fonts.Add(d.DefaultRun)
-	for _, s := range d.Styles {
-		fonts.Add(s.Run)
-	}
-	x.Start("office:document-styles")
-	x.Attr("xmlns:office", odf.NSOffice)
-	x.Attr("xmlns:style", odf.NSStyle)
-	x.Attr("xmlns:text", odf.NSText)
-	x.Attr("xmlns:fo", odf.NSFO)
-	x.Attr("xmlns:svg", odf.NSSVG)
-	x.Attr("office:version", odf.Version)
-	fonts.Write(x)
-	x.Start("office:styles")
-	// LibreOffice gives its own parents to the headings, the title and the
-	// subtitle, which then do not inherit from Normal as in Word: what
-	// Normal sets goes to the defaults too, which every style inherits.
-	run, para := d.DefaultRun, d.DefaultParagraph
-	if normal := d.Style(model.NormalStyle, model.ParagraphStyle); normal != nil {
-		run, para = run.Overlay(normal.Run), para.Overlay(normal.Paragraph)
-	}
-	x.Start("style:default-style")
-	x.Attr("style:family", "paragraph")
-	odf.WriteParagraphProperties(x, para)
-	odf.WriteTextProperties(x, run)
-	x.End()
-	for _, s := range d.Styles {
-		writeStyle(x, d, s)
-	}
-	x.End()
+	t.styles.WriteRuns(x, p.Runs[start:])
 	x.End()
 }
 

@@ -37,6 +37,21 @@ func (p *Paragraph) AddText(text string) *Run {
 	return newRun(p.model, len(p.model.Runs)-1, p.doc)
 }
 
+// AddPageNumber adds the number of the page at the end of the paragraph,
+// which office suites fill in, mostly in a header or a footer; and returns
+// it, as a run, to be formatted.
+func (p *Paragraph) AddPageNumber() *Run { return p.addField(model.PageNumber) }
+
+// AddPageCount adds the number of pages of the document at the end of the
+// paragraph, which office suites fill in; and returns it, as a run, to be
+// formatted.
+func (p *Paragraph) AddPageCount() *Run { return p.addField(model.PageCount) }
+
+func (p *Paragraph) addField(f model.Field) *Run {
+	p.model.Runs = append(p.model.Runs, model.Run{Field: f})
+	return newRun(p.model, len(p.model.Runs)-1, p.doc)
+}
+
 // linkColor is the color Word and LibreOffice give hyperlinks.
 var linkColor = RGB(0x05, 0x63, 0xC1)
 

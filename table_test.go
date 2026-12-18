@@ -188,7 +188,7 @@ func TestTablesWritten(t *testing.T) {
 				`<w:bottom w:val="double" w:sz="4" w:space="0" w:color="C00000"/>`,
 				// Two tables apart, and a paragraph after the last.
 				`</w:tbl><w:p/><w:tbl><w:tblPr><w:tblW w:w="2835" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="1701"/><w:gridCol w:w="1134"/></w:tblGrid>` +
-					`<w:tr><w:tc><w:tcPr><w:tcW w:w="1701" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="1134" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/></w:body>`,
+					`<w:tr><w:tc><w:tcPr><w:tcW w:w="1701" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="1134" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/><w:sectPr>`,
 			},
 		},
 		Odt: {

@@ -157,6 +157,24 @@ func TestPackages(t *testing.T) {
 			numbers := doc.AddNumberedList()
 			numbers.AddItem("one", 1)
 			check(t, numbers.AddItem("restarted", 1).SetNumberingRestart(4))
+			check(t, doc.AddParagraph("next column").SetBreakBefore(ColumnBreak))
+			check(t, doc.SetColumns(2, Cm(1)))
+			check(t, doc.SetWatermark("DRAFT"))
+			for _, kind := range []HeaderKind{AllPages, FirstPage, EvenPages} {
+				h, err := doc.AddHeader(kind)
+				check(t, err)
+				h.AddParagraph("header ").AddLink("link", "https://example.com/header")
+				_, err = h.AddParagraph("").AddPicture(Rect{}, testPNG(t, 4, 4))
+				check(t, err)
+				_, err = h.AddTable(1, 2)
+				check(t, err)
+				f, err := doc.AddFooter(kind)
+				check(t, err)
+				fp := f.AddParagraph("page ")
+				fp.AddPageNumber()
+				fp.AddPageCount()
+				check(t, fp.SetList(numbers, 1))
+			}
 		}
 		if book, ok := f.(*Workbook); ok {
 			types, _ := book.AddSheet("Types")

@@ -3,7 +3,11 @@
 // methods of package kells build and change them.
 package model
 
-import "time"
+import (
+	"math"
+	"time"
+	"unicode/utf8"
+)
 
 // Document is a text document.
 type Document struct {
@@ -16,6 +20,95 @@ type Document struct {
 	Styles           []*Style
 	// Lists are the lists the paragraphs refer to, and those unused.
 	Lists []*List
+	// Page is the page setup of the whole document.
+	Page PageSetup
+	// Headers and Footers are those of the pages, by kind: nil where the
+	// pages of a kind have none.
+	Headers, Footers [HeaderKinds]*HeaderFooter
+	// Watermark is a text written across every page, behind the text; ""
+	// for none.
+	Watermark string
+}
+
+// HeaderKind is the kind of pages a header or a footer goes on.
+type HeaderKind int
+
+// The kinds of pages, and their number.
+const (
+	AllPages  HeaderKind = iota // every page, or the odd ones when the even pages have their own
+	FirstPage                   // the first page, which then has its own
+	EvenPages                   // the even pages, which then have their own
+	HeaderKinds
+)
+
+// HeaderFooter is a header or a footer: blocks, as the body.
+type HeaderFooter struct {
+	Body []Block
+}
+
+// WatermarkSize returns the size of the watermark of d, in EMU, as Word
+// sizes it: its text as high as a quarter of its width for 12 letters,
+// three times as high for a third of the letters, and so on; the shape,
+// turned 45 degrees, as wide as the text area, or as high when it is
+// lower.
+func (d *Document) WatermarkSize() (width, height int64) {
+	p := d.Page.Resolved()
+	m := p.Margins.Value
+	room := min(p.Width-m.Left-m.Right, p.Height-m.Top-m.Bottom)
+	ratio := min(1, 3/float64(max(1, utf8.RuneCountInString(d.Watermark))))
+	w := float64(room) * math.Sqrt2 / (1 + ratio)
+	return int64(math.Round(w)), int64(math.Round(w * ratio))
+}
+
+// HasHeaders reports whether d has a header or a footer of kind.
+func (d *Document) HasHeaders(kind HeaderKind) bool {
+	return d.Headers[kind] != nil || d.Footers[kind] != nil
+}
+
+// PageSetup is the page setup of a document. Unset fields take the
+// defaults of [DefaultPage].
+type PageSetup struct {
+	Width, Height int64 // 0 for the default
+	Margins       Opt[Margins]
+	// HeaderDistance and FooterDistance are the distances from the top
+	// edge to the header and from the bottom edge to the footer.
+	HeaderDistance Opt[int64]
+	FooterDistance Opt[int64]
+	Columns        int // 0 for one
+	ColumnGap      Opt[int64]
+}
+
+// Margins are the margins of a page, from its edges to the text.
+type Margins struct {
+	Top, Right, Bottom, Left int64
+}
+
+// DefaultPage is the page of a document that sets none: A4, portrait, 2.5
+// cm margins, the header and the footer 1.25 cm from the edges, as Word
+// sets them for A4, one column, a gap of 1.25 cm between columns.
+var DefaultPage = PageSetup{
+	Width:          7560000,
+	Height:         10692000,
+	Margins:        Some(Margins{Top: 900000, Right: 900000, Bottom: 900000, Left: 900000}),
+	HeaderDistance: Some[int64](450000),
+	FooterDistance: Some[int64](450000),
+	Columns:        1,
+	ColumnGap:      Some[int64](450000),
+}
+
+// Resolved returns p with the defaults in place of what it does not set.
+func (p PageSetup) Resolved() PageSetup {
+	if p.Width <= 0 || p.Height <= 0 {
+		p.Width, p.Height = DefaultPage.Width, DefaultPage.Height
+	}
+	p.Margins = over(DefaultPage.Margins, p.Margins)
+	p.HeaderDistance = over(DefaultPage.HeaderDistance, p.HeaderDistance)
+	p.FooterDistance = over(DefaultPage.FooterDistance, p.FooterDistance)
+	p.ColumnGap = over(DefaultPage.ColumnGap, p.ColumnGap)
+	if p.Columns < 1 {
+		p.Columns = 1
+	}
+	return p
 }
 
 // Block is a block of the body of a document: a *Paragraph or a *Table.
@@ -45,7 +138,20 @@ type Run struct {
 	// Shape is a drawing of the paragraph, such as a picture, in place of
 	// text: in the line of the text, or anchored to the paragraph.
 	Shape *Shape
+	// Field is a value the office suite fills in, in place of text, such
+	// as the number of the page.
+	Field Field
 }
+
+// Field is a value an office suite fills in.
+type Field uint8
+
+// The fields.
+const (
+	NoField    Field = iota
+	PageNumber       // the number of the page
+	PageCount        // the number of pages of the document
+)
 
 // Text returns the text of the paragraph.
 func (p *Paragraph) Text() string {

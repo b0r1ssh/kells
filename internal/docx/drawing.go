@@ -16,22 +16,29 @@ const (
 	nsPic = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 )
 
-// drawings gives the drawings of a document their IDs, their pictures
-// their parts in word/media, each picture once, and their relationships.
+// drawings gives the drawings of a document their IDs, unique in the
+// document, their pictures their parts in word/media, each picture once,
+// and their relationships, from the part of text they are in.
 type drawings struct {
+	dir      string                  // the folder of the file, for links
 	ids      map[*model.Shape]int    // the docPr IDs, from 1
 	rels     map[*model.Shape]string // the relationship of the picture
 	pictures []*model.Picture
 	parts    []opc.Part
-	docRels  []opc.Rel
 }
 
-func drawingsOf(d *model.Document, dir string) *drawings {
-	dr := &drawings{ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}}
+func newDrawings(dir string) *drawings {
+	return &drawings{dir: dir, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}}
+}
+
+// add numbers the drawings of blocks, the text of one part, and returns
+// the relationships of that part to their pictures.
+func (dr *drawings) add(blocks []model.Block) []opc.Rel {
+	var rels []opc.Rel
 	targets := map[string]string{}
-	d.Drawings(func(sh *model.Shape) {
+	model.Drawings(blocks, func(sh *model.Shape) {
 		dr.ids[sh] = len(dr.ids) + 1
-		target, external := opc.LinkTarget(sh.PictureLink, dir), true
+		target, external := opc.LinkTarget(sh.PictureLink, dr.dir), true
 		if sh.Picture != nil {
 			target, external = dr.media(sh.Picture), false
 		}
@@ -40,11 +47,11 @@ func drawingsOf(d *model.Document, dir string) *drawings {
 		}
 		if targets[target] == "" {
 			targets[target] = "rIdPicture" + strconv.Itoa(len(targets)+1)
-			dr.docRels = append(dr.docRels, opc.Rel{ID: targets[target], Type: relImage, Target: target, External: external})
+			rels = append(rels, opc.Rel{ID: targets[target], Type: relImage, Target: target, External: external})
 		}
 		dr.rels[sh] = targets[target]
 	})
-	return dr
+	return rels
 }
 
 // media returns the target of pic from the document, media/picture1.png...,

@@ -26,39 +26,45 @@ const (
 // empty when unknown: see [opc.LinkTarget].
 func Write(w io.Writer, d *model.Document, dir string) error {
 	props, rels := opc.Properties(&d.Meta)
-	links := linkIDs(d)
-	links.drawings = drawingsOf(d, dir)
+	dr := newDrawings(dir)
+	body := linksOf(d.Body, dr)
+	hfs := headersFootersOf(d, dr)
 	ids := styleIDs(d)
 	num := numberingOf(d)
 	numParts := num.parts()
-	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: relStyles, Target: "styles.xml"}}, links.rels...)
-	docRels = append(docRels, links.drawings.docRels...)
+	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: relStyles, Target: "styles.xml"}}, body.rels...)
 	if len(numParts) > 0 {
 		docRels = append(docRels, opc.Rel{ID: "rIdNumbering", Type: relNumbering, Target: "numbering.xml"})
 	}
+	docRels = append(docRels, hfs.rels()...)
 	parts := make([]opc.Part, 0, 4+len(numParts)+len(props))
 	parts = append(parts,
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
-		opc.Part{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, links, ids, num) })},
+		opc.Part{Name: documentName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writeDocument(x, d, body, ids, num, hfs) })},
 		opc.RelsPart(documentName, docRels),
 		opc.Part{Name: stylesName, ContentType: typeStyles, Write: opc.XML(func(x *xmlx.Writer) { writeStyles(x, d, ids) })},
 	)
 	parts = append(parts, numParts...)
-	parts = append(parts, links.drawings.parts...)
+	parts = append(parts, hfs.parts(d, ids, num)...)
+	parts = append(parts, dr.parts...)
 	return opc.Write(w, append(parts, props...))
 }
 
-// links gives the hyperlinks of a document their relationships, one per
-// target.
+// links gives the hyperlinks of a part of text, the body, a header or a
+// footer, their relationships, one per target, and holds those of its
+// pictures.
 type links struct {
 	ids      map[string]string
 	rels     []opc.Rel
 	drawings *drawings
+	drawn    bool // the part has drawings
 }
 
-func linkIDs(d *model.Document) links {
-	l := links{ids: map[string]string{}}
-	d.Paragraphs(func(p *model.Paragraph) {
+// linksOf returns the links of blocks, the text of one part, whose
+// drawings dr numbers.
+func linksOf(blocks []model.Block, dr *drawings) links {
+	l := links{ids: map[string]string{}, drawings: dr}
+	model.BlockParagraphs(blocks, func(p *model.Paragraph) {
 		for _, r := range p.Runs {
 			if r.Link == "" || l.ids[r.Link] != "" {
 				continue
@@ -68,52 +74,91 @@ func linkIDs(d *model.Document) links {
 			l.rels = append(l.rels, opc.Rel{ID: id, Type: relHyperlink, Target: r.Link, External: true})
 		}
 	})
+	n := len(dr.ids)
+	l.rels = append(l.rels, dr.add(blocks)...)
+	l.drawn = len(dr.ids) > n
 	return l
 }
 
-func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]string, num *numbering) {
-	x.Start("w:document")
+// writeNamespaces declares the namespaces of a part of text, of the
+// drawings when l has some.
+func writeNamespaces(x *xmlx.Writer, l links) {
 	x.Attr("xmlns:w", nsW)
 	x.Attr("xmlns:r", opc.NSRelationship)
-	if len(l.drawings.ids) > 0 {
+	if l.drawn {
 		x.Attr("xmlns:wp", nsWP)
 		x.Attr("xmlns:a", nsA)
 		x.Attr("xmlns:pic", nsPic)
 	}
+}
+
+func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]string, num *numbering, hfs *headersFooters) {
+	x.Start("w:document")
+	writeNamespaces(x, l)
 	x.Start("w:body")
-	para := func(p *model.Paragraph) { writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel}) }
-	for i, b := range d.Body {
+	writeBlocks(x, d.Body, func(p *model.Paragraph) {
+		writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel}, nil)
+	})
+	writeSection(x, d, hfs)
+	x.End()
+	x.End()
+}
+
+// writeBlocks writes blocks, the text of a part, each paragraph, those of
+// the cells of its tables included, with para.
+func writeBlocks(x *xmlx.Writer, blocks []model.Block, para func(p *model.Paragraph)) {
+	for i, b := range blocks {
 		switch b := b.(type) {
 		case *model.Paragraph:
 			para(b)
 		case *model.Table:
 			writeTable(x, b, para)
-			// Word joins tables that follow each other, and ends a body
-			// with a paragraph: an empty one keeps them apart.
-			if i+1 == len(d.Body) {
+			// Word joins tables that follow each other, and ends a body,
+			// a header or a footer with a paragraph: an empty one keeps
+			// them apart.
+			if i+1 == len(blocks) {
 				x.Raw(`<w:p/>`)
-			} else if _, ok := d.Body[i+1].(*model.Table); ok {
+			} else if _, ok := blocks[i+1].(*model.Table); ok {
 				x.Raw(`<w:p/>`)
 			}
 		}
 	}
-	x.End()
-	x.End()
 }
 
+// fieldCodes are the codes of the fields of Word.
+var fieldCodes = [...]string{model.PageNumber: " PAGE ", model.PageCount: " NUMPAGES "}
+
 // writeParagraph writes p, the runs that follow each other to the same
-// target in one w:hyperlink.
-func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]string, num numPr) {
+// target in one w:hyperlink, its fields as simple fields showing 1 until
+// Word fills them in. lead, when not nil, writes runs before the others;
+// a column break before p goes there too.
+func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]string, num numPr, lead func()) {
 	x.Start("w:p")
 	writeParagraphFormat(x, ids[strings.ToLower(p.Style)], p.Format, 0, num)
+	if lead != nil {
+		lead()
+	}
+	if b := p.Format.BreakBefore; b.Set && b.Value == model.ColumnBreak {
+		x.Raw(`<w:r><w:br w:type="column"/></w:r>`)
+	}
 	link := ""
 	for _, r := range p.Runs {
-		if r.Shape != nil {
+		if r.Shape != nil || r.Field != model.NoField {
 			if link != "" {
 				x.End()
 				link = ""
 			}
-			l.drawings.writeDrawing(x, r.Shape)
+			if r.Shape != nil {
+				l.drawings.writeDrawing(x, r.Shape)
+				continue
+			}
+			x.Start("w:fldSimple")
+			x.Attr("w:instr", fieldCodes[r.Field])
+			x.Start("w:r")
+			writeRunFormat(x, ids[strings.ToLower(r.Style)], r.Format)
+			writeT(x, "1")
+			x.End()
+			x.End()
 			continue
 		}
 		if r.Text == "" {
