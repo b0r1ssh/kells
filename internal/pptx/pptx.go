@@ -47,11 +47,6 @@ const (
 	namespaces = ` xmlns:a="` + nsA + `" xmlns:r="` + opc.NSRelationship + `" xmlns:p="` + nsP + `"`
 	emptyTree  = `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree>`
 
-	masterXML = xmlx.Declaration + `<p:sldMaster` + namespaces + `>` +
-		`<p:cSld>` + emptyTree + `</p:cSld>` +
-		`<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>` +
-		`<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>` +
-		`</p:sldMaster>`
 	layoutXML = xmlx.Declaration + `<p:sldLayout` + namespaces + ` type="blank" preserve="1">` +
 		`<p:cSld name="Blank">` + emptyTree + `</p:cSld>` +
 		`<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
@@ -102,7 +97,7 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 	var m media
 	for i, s := range p.Slides {
 		links, pictures, rels := slideRels(s, &m, dir)
-		rels = append([]opc.Rel{{ID: "rId1", Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"}}, rels...)
+		rels = append([]opc.Rel{{ID: "rId1", Type: relSlideLayout, Target: "../slideLayouts/" + layoutNames[s.Layout][len("ppt/slideLayouts/"):]}}, rels...)
 		background := ""
 		if s.BackgroundPicture != nil && !s.BackgroundColor.Set {
 			background = "rId" + strconv.Itoa(len(rels)+1)
@@ -119,14 +114,20 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 	}
 	parts = append(parts, m.parts()...)
 	parts = append(parts,
-		opc.Part{Name: masterName, ContentType: typeSlideMaster, Write: opc.Static(masterXML)},
+		opc.Part{Name: masterName, ContentType: typeSlideMaster, Write: opc.XML(func(x *xmlx.Writer) { writeMaster(x, p) })},
 		opc.RelsPart(masterName, []opc.Rel{
 			{Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"},
+			{Type: relSlideLayout, Target: "../slideLayouts/slideLayout2.xml"},
+			{Type: relSlideLayout, Target: "../slideLayouts/slideLayout3.xml"},
 			{Type: relTheme, Target: "../theme/theme1.xml"},
 		}),
 		opc.Part{Name: layoutName, ContentType: typeSlideLayout, Write: opc.Static(layoutXML)},
 		opc.RelsPart(layoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
-		opc.Part{Name: themeName, ContentType: typeTheme, Write: opc.Static(themeXML)},
+		opc.Part{Name: titleLayoutName, ContentType: typeSlideLayout, Write: opc.XML(func(x *xmlx.Writer) { writeTitleLayout(x, p) })},
+		opc.RelsPart(titleLayoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
+		opc.Part{Name: contentLayoutName, ContentType: typeSlideLayout, Write: opc.Static(contentLayoutXML)},
+		opc.RelsPart(contentLayoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
+		opc.Part{Name: themeName, ContentType: typeTheme, Write: opc.Static(theme(p))},
 		opc.Part{Name: "ppt/presProps.xml", ContentType: typePresProps, Write: opc.Static(presPropsXML)},
 		opc.Part{Name: "ppt/viewProps.xml", ContentType: typeViewProps, Write: opc.Static(viewPropsXML)},
 		opc.Part{Name: "ppt/tableStyles.xml", ContentType: typeTableStyles, Write: opc.Static(tableStylesXML)},
@@ -135,7 +136,7 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 		parts = append(parts,
 			opc.Part{Name: notesMasterName, ContentType: typeNotesMaster, Write: opc.Static(notesMasterXML)},
 			opc.RelsPart(notesMasterName, []opc.Rel{{Type: relTheme, Target: "../theme/theme2.xml"}}),
-			opc.Part{Name: notesThemeName, ContentType: typeTheme, Write: opc.Static(themeXML)},
+			opc.Part{Name: notesThemeName, ContentType: typeTheme, Write: opc.Static(theme(p))},
 		)
 	}
 	return opc.Write(w, append(parts, props...))
@@ -213,6 +214,10 @@ func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string, picture
 			if sh.Table != nil {
 				writeTable(x, sh, i+2, links)
 			}
+			continue
+		}
+		if sh.Placeholder != model.NoPlaceholder {
+			writePlaceholder(x, sh, s.Layout, i+2, links)
 			continue
 		}
 		writeShape(x, sh, i+2, links)
