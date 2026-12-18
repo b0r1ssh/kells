@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/b0r1ssh/kells/internal/formula"
 )
 
 func TestCheckFormula(t *testing.T) {
@@ -23,7 +25,7 @@ func TestCheckFormula(t *testing.T) {
 			t.Errorf("checkFormula(%q) = %q, %v, want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "=", " = ", "SUM(A1", "SUM(A1))", `"open`, "'Sheet!A1", "{1,2", "A1]", "(]", strings.Repeat("A", maxFormula+1)} {
+	for _, in := range []string{"", "=", " = ", "SUM(A1", "SUM(A1))", `"open`, "'Sheet!A1", "{1,2", "A1]", "(]", strings.Repeat("A", formula.MaxLength+1)} {
 		if _, err := checkFormula(in); err == nil {
 			t.Errorf("checkFormula(%q) succeeded", in)
 		}

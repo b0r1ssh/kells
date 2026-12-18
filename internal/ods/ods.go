@@ -93,6 +93,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, sheets []*model.Sheet) {
 // format shows it, a paragraph per line, in a hyperlink when the cell has
 // one.
 func writeCell(x *xmlx.Writer, element string, c *model.Cell, styles *cellStyles, date1904 bool, m, array *model.CellRange) {
+	c = formula.Stated(c)
 	x.Start(element)
 	if m != nil {
 		x.AttrInt("table:number-columns-spanned", int64(m.Right-m.Left+1))

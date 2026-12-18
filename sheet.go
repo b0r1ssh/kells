@@ -149,6 +149,11 @@ type Cell struct {
 	// Formula is the formula of a FormulaCell, in the syntax of Excel,
 	// without "=".
 	Formula string
+	// Result is the type of the value a formula gave when the file read was
+	// saved, which Text, Number, Bool or Time holds: the formula of a
+	// FormulaCell, or the array formula whose results an EmptyCell shows.
+	// EmptyCell when there is none: kells does not compute formulas.
+	Result CellType
 }
 
 // Cell returns the value of the cell at ref, such as "A1": of type
@@ -158,21 +163,35 @@ func (s *Sheet) Cell(ref string) (Cell, error) {
 	if err != nil {
 		return Cell{}, err
 	}
-	c := s.model.Cell(row, col)
-	if c == nil || c.Type == model.NoValue {
-		return Cell{Type: EmptyCell}, nil
+	return cellOf(s.model.Cell(row, col)), nil
+}
+
+// cellOf returns the value of c, nil for a cell without one.
+func cellOf(c *model.Cell) Cell {
+	if c == nil {
+		return Cell{Type: EmptyCell}
 	}
 	switch c.Type {
+	case model.TextCell:
+		return Cell{Type: TextCell, Text: c.Text, Link: c.Link}
 	case model.NumberCell:
-		return Cell{Type: NumberCell, Number: c.Number}, nil
+		return Cell{Type: NumberCell, Number: c.Number}
 	case model.BoolCell:
-		return Cell{Type: BoolCell, Bool: c.Bool}, nil
+		return Cell{Type: BoolCell, Bool: c.Bool}
 	case model.DateCell:
-		return Cell{Type: DateCell, Time: c.Time}, nil
-	case model.FormulaCell:
-		return Cell{Type: FormulaCell, Formula: c.Text}, nil
+		return Cell{Type: DateCell, Time: c.Time}
 	}
-	return Cell{Type: TextCell, Text: c.Text, Link: c.Link}, nil
+	if c.Type == model.NoValue && c.Result == model.NoValue {
+		return Cell{Type: EmptyCell}
+	}
+	// A formula, or a result of one.
+	v := c.ResultValue()
+	out := cellOf(&v)
+	out.Type, out.Result = EmptyCell, out.Type
+	if c.Type == model.FormulaCell {
+		out.Type, out.Formula = FormulaCell, c.Text
+	}
+	return out
 }
 
 // CellText returns the text of the cell at ref, such as "A1": its text,
