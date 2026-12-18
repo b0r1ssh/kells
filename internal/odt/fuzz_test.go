@@ -2,6 +2,8 @@ package odt
 
 import (
 	"bytes"
+	"image"
+	"image/png"
 	"io"
 	"testing"
 
@@ -26,8 +28,40 @@ func seedDocument() *model.Document {
 				{Text: "link", Link: "https://example.com"},
 			}},
 			&model.Paragraph{List: l, ListLevel: 1, Restart: 3, Runs: []model.Run{{Text: "item"}}},
+			seedTable(),
+			&model.Paragraph{Runs: []model.Run{
+				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{Width: 190500, Height: 95250}, Picture: seedPicture(), Alt: "alt"}},
+				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{X: 360000, Y: 180000, Width: 720000, Height: 360000},
+					Picture: seedPicture(), Wrap: model.WrapSquare, HasLine: true, LineWidth: 12700}},
+				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{Width: 720000, Height: 360000}, PictureLink: "https://example.com/a.png"}},
+			}},
 		},
 	}
+}
+
+// seedTable returns a table of three by two cells, two merged, with
+// borders and a fill.
+func seedTable() *model.Table {
+	thin := model.Border{Style: model.BorderThin}
+	t := &model.Table{Cells: make([][]model.TableCell, 2), Merges: []model.CellRange{{Top: 0, Left: 0, Bottom: 0, Right: 1}}}
+	for r := range t.Cells {
+		t.Cells[r] = make([]model.TableCell, 3)
+		for c := range t.Cells[r] {
+			t.Cells[r][c] = model.TableCell{Top: thin, Bottom: thin, Left: thin, Right: thin,
+				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "cell"}}}}}
+		}
+	}
+	t.Cells[1][2].Fill = model.Some(model.Color(0xDDEBF7))
+	t.Cells[1][2].Bottom = model.Border{Style: model.BorderDouble, Color: 0xC00000}
+	return t
+}
+
+// seedPicture returns a picture of 2 by 2 pixels.
+func seedPicture() *model.Picture {
+	var b bytes.Buffer
+	_ = png.Encode(&b, image.NewGray(image.Rect(0, 0, 2, 2)))
+	pic, _ := model.DecodePicture(b.Bytes())
+	return pic
 }
 
 // FuzzRead fuzzes the XML parts of an odt file that the reader reads, in a
