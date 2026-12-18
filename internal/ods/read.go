@@ -138,7 +138,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 							}
 							return nil
 						})
-						t.settle(sh)
+						t.settle(r.wb, sh)
 						return err
 					}
 					return nil

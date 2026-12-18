@@ -102,3 +102,31 @@ func TestResultValue(t *testing.T) {
 		}
 	}
 }
+
+func TestTouchCells(t *testing.T) {
+	t.Parallel()
+
+	rnd := rand.New(rand.NewSource(2))
+	for range 100 {
+		got, want := &Sheet{}, &Sheet{}
+		for range rnd.Intn(30) {
+			row, c := rnd.Intn(12), Cell{Col: rnd.Intn(12), Type: NumberCell, Number: rnd.Float64()}
+			got.SetCell(row, c)
+			want.SetCell(row, c)
+		}
+		ranges := make([]CellRange, rnd.Intn(4))
+		for i := range ranges {
+			top, left := rnd.Intn(12), rnd.Intn(12)
+			ranges[i] = CellRange{top, left, top + rnd.Intn(3), left + rnd.Intn(3)}
+			for row := top; row <= ranges[i].Bottom; row++ {
+				for col := left; col <= ranges[i].Right; col++ {
+					want.Touch(row, col)
+				}
+			}
+		}
+		got.TouchCells(ranges)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%v:\n got %+v\nwant %+v", ranges, got, want)
+		}
+	}
+}

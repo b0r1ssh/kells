@@ -3,6 +3,7 @@ package kells
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -298,4 +299,54 @@ func TestMergedColumnOds(t *testing.T) {
 		t.Errorf("%d rows written", n)
 	}
 	sameSheets(t, resaved(t, wb), wb)
+}
+
+// TestMergedBorders checks the borders of merged cells: Excel draws them
+// from the cells at the edges of the range, LibreOffice all from its first
+// cell.
+func TestMergedBorders(t *testing.T) {
+	t.Parallel()
+
+	const line = `"0.74pt solid #000000"`
+	for _, format := range []Format{Xlsx, Ods} {
+		written, _ := NewWorkbook(format)
+		s, _ := written.AddSheet("S")
+		check(t, s.SetCellText("B2", "boxed"))
+		for _, ref := range []string{"B2:C3", "E2:G2"} { // the second one without a value
+			r, _ := s.Range(ref)
+			check(t, r.Merge())
+			check(t, r.SetBorder(BorderOutline, BorderThin, RGB(0, 0, 0)))
+		}
+		var b bytes.Buffer
+		check(t, written.Write(&b))
+		if format == Ods {
+			got, _ := readZip(t, b.Bytes())
+			if want := `<style:table-cell-properties fo:border-top=` + line + ` fo:border-bottom=` + line + ` fo:border-left=` + line + ` fo:border-right=` + line + `/>`; !strings.Contains(string(got["content.xml"]), want) {
+				t.Errorf("no cell has the four borders of its range:\n%s", got["content.xml"])
+			}
+		}
+		if got, want := formattedCells(resaved(t, written)), formattedCells(written); !reflect.DeepEqual(got, want) {
+			t.Errorf("%v:\n got %+v\nwant %+v", format, got, want)
+		}
+	}
+
+	// As LibreOffice writes them: the cells covered state nothing.
+	s := readSheet(t, handmadeOds(t, `<style:style style:name="ce1" style:family="table-cell"><style:table-cell-properties xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" `+
+		`fo:border-top="none" fo:border-bottom="0.74pt solid #ff0000" fo:border-left="0.74pt solid #00ff00" fo:border-right="0.74pt solid #0000ff"/></style:style>`,
+		`<table:table table:name="S"><table:table-row><table:table-cell table:style-name="ce1" table:number-columns-spanned="3" table:number-rows-spanned="2"/><table:covered-table-cell table:number-columns-repeated="2"/></table:table-row>`+
+			`<table:table-row><table:covered-table-cell table:number-columns-repeated="3"/></table:table-row></table:table>`, ""))
+	borders := map[string]string{}
+	for _, ref := range []string{"A1", "B1", "C1", "A2", "B2", "C2"} {
+		r, _ := s.Range(ref)
+		for side, name := range map[BorderSides]string{BorderTop: "t", BorderBottom: "b", BorderLeft: "l", BorderRight: "r"} {
+			if style, _ := r.Border(side); style != BorderNone {
+				borders[ref] += name
+			}
+		}
+	}
+	for ref, want := range map[string][]string{"A1": {"l"}, "B1": {""}, "C1": {"r"}, "A2": {"bl", "lb"}, "B2": {"b"}, "C2": {"br", "rb"}} {
+		if !slices.Contains(want, borders[ref]) {
+			t.Errorf("%s has borders %q, want %q", ref, borders[ref], want)
+		}
+	}
 }

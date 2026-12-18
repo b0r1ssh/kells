@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -228,8 +229,9 @@ func writeRow(x *xmlx.Writer, i, n int, sh *model.Sheet, r *model.Row, across []
 	cellsUpTo := func(to int, element string) {
 		for k < len(cells) && cells[k].Col < to {
 			gap(element, cells[k].Col)
-			writeCell(x, element, &cells[k], styles, date1904, nil, arrayAt(sh, i, &cells[k]))
-			next = cells[k].Col + 1
+			c := formula.Stated(&cells[k])
+			writeCell(x, element, c, styles.add(c), styles, date1904, nil, arrayAt(sh, i, c))
+			next = c.Col + 1
 			k++
 		}
 		gap(element, to)
@@ -237,21 +239,21 @@ func writeRow(x *xmlx.Writer, i, n int, sh *model.Sheet, r *model.Row, across []
 	for _, m := range across {
 		cellsUpTo(m.Left, "table:table-cell")
 		if i == m.Top {
-			var c model.Cell
 			if k < len(cells) && cells[k].Col == m.Left {
-				c = cells[k]
 				k++
 			}
-			writeCell(x, "table:table-cell", &c, styles, date1904, &m, arrayAt(sh, i, &c))
+			c := mergedCell(sh, m)
+			writeCell(x, "table:table-cell", c, styles.addMerged(sh, m, c), styles, date1904, &m, arrayAt(sh, i, c))
 			next = m.Left + 1
 		}
 		cellsUpTo(m.Right+1, "table:covered-table-cell")
 	}
 	cellsUpTo(0, "table:table-cell")
 	for ; k < len(cells); k++ {
-		gap("table:table-cell", cells[k].Col)
-		writeCell(x, "table:table-cell", &cells[k], styles, date1904, nil, arrayAt(sh, i, &cells[k]))
-		next = cells[k].Col + 1
+		c := formula.Stated(&cells[k])
+		gap("table:table-cell", c.Col)
+		writeCell(x, "table:table-cell", c, styles.add(c), styles, date1904, nil, arrayAt(sh, i, c))
+		next = c.Col + 1
 	}
 	if next == 0 {
 		x.Start("table:table-cell")

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"time"
@@ -133,6 +134,50 @@ func (sh *Sheet) Touch(row, col int) *Cell {
 	}
 	sh.SetCell(row, Cell{Col: col})
 	return sh.Cell(row, col)
+}
+
+// TouchCells adds a cell of NoValue to each place of ranges that has none.
+// It goes through the rows of sh once, however many cells it adds.
+func (sh *Sheet) TouchCells(ranges []CellRange) {
+	type place struct{ row, col int }
+	var places []place
+	for _, r := range ranges {
+		for row := r.Top; row <= r.Bottom; row++ {
+			for col := r.Left; col <= r.Right; col++ {
+				if sh.Cell(row, col) == nil {
+					places = append(places, place{row, col})
+				}
+			}
+		}
+	}
+	if len(places) == 0 {
+		return
+	}
+	slices.SortFunc(places, func(a, b place) int { return cmp.Or(cmp.Compare(a.row, b.row), cmp.Compare(a.col, b.col)) })
+	places = slices.Compact(places)
+	old := sh.Rows
+	sh.Rows = make([]Row, 0, len(old)+len(places))
+	for len(places) > 0 {
+		row := places[0].row
+		n := sort.Search(len(old), func(i int) bool { return old[i].Index >= row })
+		sh.Rows, old = append(sh.Rows, old[:n]...), old[n:]
+		r := Row{Index: row}
+		if len(old) > 0 && old[0].Index == row {
+			r, old = old[0], old[1:]
+		}
+		k := 1
+		for k < len(places) && places[k].row == row {
+			k++
+		}
+		cells, from := make([]Cell, 0, len(r.Cells)+k), r.Cells
+		for _, p := range places[:k] {
+			n := sort.Search(len(from), func(i int) bool { return from[i].Col > p.col })
+			cells, from = append(append(cells, from[:n]...), Cell{Col: p.col}), from[n:]
+		}
+		r.Cells, places = append(cells, from...), places[k:]
+		sh.Rows = append(sh.Rows, r)
+	}
+	sh.Rows = append(sh.Rows, old...)
 }
 
 // Row returns row of sh, nil when it has no entry.

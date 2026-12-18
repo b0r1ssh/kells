@@ -79,12 +79,13 @@ func hides(se xml.StartElement) bool {
 // columns no one changed, 1280 twips, 2.258 cm, as its versions round it.
 func libreOfficeWidth(w int64) bool { return w >= 810000 && w <= 818000 }
 
-// settle ends the reading of the table t: the ranges of sh in order, and
-// its columns. LibreOffice gives a width to every column of a sheet: of a
+// settle ends the reading of the table t: the ranges of sh in order, the
+// borders of its merged ranges, and its columns. LibreOffice gives a width to every column of a sheet: of a
 // run of its own width up to the end of the sheet, those past the last
 // cell are left out.
-func (t *table) settle(sh *model.Sheet) {
+func (t *table) settle(wb *model.Workbook, sh *model.Sheet) {
 	sh.Settle()
+	t.spreadBorders(wb, sh)
 	used := 0
 	for _, r := range sh.Rows {
 		if n := len(r.Cells); n > 0 {
@@ -105,6 +106,52 @@ func (t *table) settle(sh *model.Sheet) {
 		for i := s.start; i < end; i++ {
 			sh.Columns = append(sh.Columns, model.Column{Index: i, Width: s.width, Hidden: s.hidden})
 		}
+	}
+}
+
+// spreadBorders gives the borders of the merged ranges of sh to the cells
+// at their edges, where the model has them, as Excel does: ods files state
+// them all on the first cell of the range, the only one LibreOffice draws.
+func (t *table) spreadBorders(wb *model.Workbook, sh *model.Sheet) {
+	type edge struct {
+		at     model.CellRange // the cells of the edge
+		side   int             // in the order of sides
+		border model.Border
+	}
+	var edges []edge
+	var cells []model.CellRange
+	for _, m := range sh.Merges {
+		first := sh.Cell(m.Top, m.Left)
+		if first == nil || first.Format == 0 {
+			continue
+		}
+		f := wb.Format(first.Format)
+		bounds := [4]model.CellRange{
+			{Top: m.Top, Left: m.Left, Bottom: m.Top, Right: m.Right}, {Top: m.Bottom, Left: m.Left, Bottom: m.Bottom, Right: m.Right},
+			{Top: m.Top, Left: m.Left, Bottom: m.Bottom, Right: m.Left}, {Top: m.Top, Left: m.Right, Bottom: m.Bottom, Right: m.Right},
+		}
+		for side, b := range sides(&f) {
+			at := bounds[side]
+			n := (at.Bottom - at.Top + 1) * (at.Right - at.Left + 1)
+			if b.Style == model.NoBorder || n > t.budget {
+				continue
+			}
+			t.budget -= n
+			edges = append(edges, edge{at, side, *b})
+			cells = append(cells, at)
+			if at.Top > m.Top || at.Left > m.Left {
+				*b = model.Border{} // not a border of the first cell itself
+			}
+		}
+		first.Format = wb.FormatID(f)
+	}
+	sh.TouchCells(cells)
+	for _, e := range edges {
+		sh.EachCell(e.at, func(_ int, c *model.Cell) {
+			f := wb.Format(c.Format)
+			*sides(&f)[e.side] = e.border
+			c.Format = wb.FormatID(f)
+		})
 	}
 }
 
