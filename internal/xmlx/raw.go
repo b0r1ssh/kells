@@ -8,17 +8,8 @@ import (
 // NewRawReader returns a Reader of the document in r that can also give
 // elements back as they are written: see Raw.
 func NewRawReader(r io.Reader) *Reader {
-	src := &source{r: r}
-	x := NewReader(src)
-	x.src = src
-	charset := x.d.CharsetReader
-	x.d.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
-		in, err := charset(label, input)
-		if err == nil && in != input {
-			src.lost = true // the decoder no longer counts the bytes of r
-		}
-		return in, err
-	}
+	x := NewReader(r)
+	x.raw, x.s.from = true, 0
 	return x
 }
 
@@ -28,28 +19,23 @@ func NewRawReader(r io.Reader) *Reader {
 // other than UTF-8; the element is read all the same.
 func (r *Reader) Raw() ([]byte, bool, error) {
 	start := r.start
-	if r.src != nil {
-		r.src.pinned = true
-		defer func() { r.src.pinned = false }()
-	}
-	if err := r.Skip(); err != nil {
+	r.pinned = true
+	err := r.Skip()
+	r.pinned = false
+	if err != nil || !r.raw {
 		return nil, false, err
 	}
-	if r.src == nil || r.src.lost {
-		return nil, false, nil
-	}
-	b, ok := r.src.slice(start, r.d.InputOffset())
+	b, ok := r.s.slice(start)
 	return b, ok, nil
 }
 
-// source reads a document, keeping what it read from the token read last.
+// source keeps what encoding/xml reads of a document, from an offset on.
 type source struct {
-	r      io.Reader
-	buf    []byte
-	base   int64 // the offset of buf in the document
-	from   int64 // the offset of what is to keep
-	pinned bool  // from stays, as an element is being read
-	lost   bool
+	r    io.Reader
+	buf  []byte
+	base int64 // the offset of buf in the document
+	from int64 // the offset of what is to keep
+	lost bool  // what is read is no longer the document, but a translation
 }
 
 func (s *source) Read(p []byte) (int, error) {
@@ -64,13 +50,6 @@ func (s *source) Read(p []byte) (int, error) {
 	}
 	s.buf = append(s.buf, p[:n]...)
 	return n, err
-}
-
-// keep keeps what was read from the offset at on.
-func (s *source) keep(at int64) {
-	if !s.pinned {
-		s.from = at
-	}
 }
 
 // slice returns a copy of the document from start to end.
