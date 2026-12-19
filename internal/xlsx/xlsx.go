@@ -369,9 +369,13 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 			switch c.Type {
 			case model.TextCell:
 				x.Attr("t", "s")
-				x.Leaf("v", strconv.Itoa(sst.add(c.Text)))
+				x.Start("v")
+				x.Int(int64(sst.add(c.Text)))
+				x.End()
 			case model.NumberCell:
-				x.Leaf("v", strconv.FormatFloat(c.Number, 'g', -1, 64))
+				x.Start("v")
+				x.Float(c.Number)
+				x.End()
 			case model.BoolCell:
 				x.Attr("t", "b")
 				if c.Bool {
@@ -380,7 +384,9 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 					x.Leaf("v", "0")
 				}
 			case model.DateCell:
-				x.Leaf("v", strconv.FormatFloat(numfmt.Serial(c.Time, date1904), 'g', -1, 64))
+				x.Start("v")
+				x.Float(numfmt.Serial(c.Time, date1904))
+				x.End()
 			case model.FormulaCell:
 				// No value: Excel computes it when it opens the file.
 				x.Start("f")

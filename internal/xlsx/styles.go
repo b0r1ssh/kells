@@ -27,6 +27,9 @@ type styleTable struct {
 
 	book  *model.Workbook
 	cells map[cellKey]int
+	// plain is what cells holds for the cells that show no date in the ISO
+	// format, by their format, 0 until known.
+	plain []int
 	kept  map[string][]byte // the elements of styles.xml kept
 	next  int               // the next id of a custom number format
 	ids   []int             // those of numList
@@ -45,7 +48,7 @@ func newStyleTable(book *model.Workbook, k *kept) *styleTable {
 		book: book, cells: map[cellKey]int{}, next: 164, // the first id of custom formats
 		numFmts: map[string]int{}, fonts: map[model.RunFormat]int{{}: 0},
 		fontList: []model.RunFormat{{}}, fills: map[model.Color]int{}, borders: map[[4]model.Border]int{{}: 0},
-		borderList: [][4]model.Border{{}}, xfs: map[model.CellFormat]int{{}: 0}, xfList: []model.CellFormat{{}},
+		plain: make([]int, len(book.Formats)+1), borderList: [][4]model.Border{{}}, xfs: map[model.CellFormat]int{{}: 0}, xfList: []model.CellFormat{{}},
 	}
 	if k == nil {
 		return t
@@ -69,14 +72,18 @@ func newStyleTable(book *model.Workbook, k *kept) *styleTable {
 // cell returns the index in cellXfs of the format c is shown with, looked
 // up once for each format of the workbook and ISO code.
 func (t *styleTable) cell(c *model.Cell) int {
-	if c.Format == 0 && c.Type != model.DateCell {
-		return 0
+	plain := c.Type != model.DateCell && int(c.Format) < len(t.plain)
+	if plain && (c.Format == 0 || t.plain[c.Format] != 0) {
+		return t.plain[c.Format]
 	}
 	k := cellKey{c.Format, c.ISOCode()}
 	i, ok := t.cells[k]
 	if !ok {
 		i = t.index(t.book.Shown(c))
 		t.cells[k] = i
+	}
+	if plain {
+		t.plain[c.Format] = i
 	}
 	return i
 }

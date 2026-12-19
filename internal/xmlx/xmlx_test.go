@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,9 +42,14 @@ func TestWriter(t *testing.T) {
 		x.AttrInt("w:val", -24)
 		x.End()
 		x.Leaf("w:t", "")
+		x.Start("w:n")
+		x.Int(-1 << 63)
+		x.Float(0.1)
+		x.Float(1e21)
+		x.End()
 		x.End()
 	})
-	want := Declaration + `<w:document xmlns:w="urn:w"><w:p><w:r><w:t>a &lt; b &amp; c &gt; d "e"</w:t></w:r><w:br/></w:p><w:sz w:val="-24"/><w:t/></w:document>`
+	want := Declaration + `<w:document xmlns:w="urn:w"><w:p><w:r><w:t>a &lt; b &amp; c &gt; d "e"</w:t></w:r><w:br/></w:p><w:sz w:val="-24"/><w:t/><w:n>-92233720368547758080.11e+21</w:n></w:document>`
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
@@ -107,6 +114,8 @@ func TestWriterMisuse(t *testing.T) {
 			x.Attr("c", "d")
 			x.End()
 		},
+		"int after the end": func(x *Writer) { x.End(); x.Int(1); x.Float(1) },
+		"raw attributes":    func(x *Writer) { x.Start("a"); x.Text("t"); x.RawAttrs(` b="c"`); x.End() },
 		"end without start": func(x *Writer) { x.End() },
 		"not ended":         func(x *Writer) { x.Start("a"); x.Start("b"); x.End() },
 	}
@@ -132,6 +141,57 @@ func TestWriterError(t *testing.T) {
 	x.End()
 	if err := x.Flush(); err == nil || err.Error() != "disk full" {
 		t.Errorf("Flush = %v", err)
+	}
+}
+
+// shortWriter writes half of what it is given, and says so without an error.
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) { return len(p) / 2, nil }
+
+// pieces keeps the sizes of what is written to it.
+type pieces struct {
+	strings.Builder
+	sizes []int
+}
+
+func (p *pieces) Write(b []byte) (int, error) {
+	p.sizes = append(p.sizes, len(b))
+	return p.Builder.Write(b)
+}
+
+// TestWriterFlushes checks that a long document is written as it goes.
+func TestWriterFlushes(t *testing.T) {
+	t.Parallel()
+
+	var out pieces
+	var want strings.Builder
+	x := NewWriter(&out)
+	x.Start("r")
+	want.WriteString("<r>")
+	for i := range 20000 {
+		x.Start("c")
+		x.AttrInt("n", int64(i))
+		x.Int(int64(i))
+		x.End()
+		fmt.Fprintf(&want, `<c n="%d">%d</c>`, i, i)
+	}
+	x.End()
+	want.WriteString("</r>")
+	if err := x.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want.String() {
+		t.Error("the document written is not the one asked for")
+	}
+	if most := slices.Max(out.sizes); most > bufferSize {
+		t.Errorf("%d bytes written at once", most)
+	}
+
+	x = NewWriter(shortWriter{})
+	x.Leaf("a", "b")
+	if err := x.Flush(); !errors.Is(err, io.ErrShortWrite) {
+		t.Errorf("half written: %v", err)
 	}
 }
 

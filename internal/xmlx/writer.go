@@ -1,13 +1,11 @@
-// Package xmlx writes XML documents as they go, and helps read them with
-// encoding/xml without building a tree.
+// Package xmlx writes XML documents as they go, and reads them, as
+// encoding/xml does, without building a tree.
 package xmlx
 
 import (
-	"bufio"
 	"errors"
 	"io"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -21,16 +19,22 @@ const Declaration = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + 
 // Misuse, such as an attribute after content, and write errors are kept:
 // the writer then writes nothing more, and Flush returns the first error.
 type Writer struct {
-	w     *bufio.Writer
+	w     io.Writer
+	buf   []byte
 	stack []string // names of the open elements
 	open  bool     // the start tag of the last element is not ended yet
 	err   error
 }
 
+// The buffer of a Writer is written once it holds flushSize bytes; the rest
+// of its room is for what is added before that is checked.
+const (
+	flushSize  = 32 << 10
+	bufferSize = flushSize + 4<<10
+)
+
 // NewWriter returns a Writer to w.
-func NewWriter(w io.Writer) *Writer {
-	return &Writer{w: bufio.NewWriterSize(w, 32<<10)}
-}
+func NewWriter(w io.Writer) *Writer { return &Writer{w: w} }
 
 // Declaration writes the XML declaration.
 func (x *Writer) Declaration() { x.Raw(Declaration) }
@@ -41,26 +45,40 @@ func (x *Writer) Start(name string) {
 		return
 	}
 	x.closeTag()
-	x.byte('<')
-	x.str(name)
+	if len(x.buf) >= flushSize {
+		x.spill()
+	}
+	x.buf = append(append(x.buf, '<'), name...)
 	x.stack = append(x.stack, name)
 	x.open = true
 }
 
-// Attr adds an attribute to the element just started.
-func (x *Writer) Attr(name, value string) {
+// attr starts the attribute called name of the element just started, up to
+// its value, and reports whether there is one to add it to.
+func (x *Writer) attr(name string) bool {
 	if x.err != nil {
-		return
+		return false
 	}
 	if !x.open {
 		x.err = errors.New("xmlx: attribute " + name + " outside a start tag")
-		return
+		return false
 	}
-	x.byte(' ')
-	x.str(name)
-	x.str(`="`)
-	x.escape(value, true)
-	x.byte('"')
+	x.buf = append(append(append(x.buf, ' '), name...), '=', '"')
+	return true
+}
+
+// Attr adds an attribute to the element just started.
+func (x *Writer) Attr(name, value string) {
+	if x.attr(name) {
+		x.buf = append(appendEscaped(x.buf, value, true), '"')
+	}
+}
+
+// AttrInt adds an integer attribute to the element just started.
+func (x *Writer) AttrInt(name string, v int64) {
+	if x.attr(name) {
+		x.buf = append(strconv.AppendInt(x.buf, v, 10), '"')
+	}
 }
 
 // RawAttrs writes s, attributes already escaped, each after a space, on the
@@ -71,14 +89,8 @@ func (x *Writer) RawAttrs(s string) {
 	case !x.open:
 		x.err = errors.New("xmlx: attributes outside a start tag")
 	default:
-		x.str(s)
+		x.buf = append(x.buf, s...)
 	}
-}
-
-// AttrInt adds an integer attribute to the element just started.
-func (x *Writer) AttrInt(name string, v int64) {
-	var b [20]byte
-	x.Attr(name, string(strconv.AppendInt(b[:0], v, 10)))
 }
 
 // Text writes character data in the open element.
@@ -87,7 +99,26 @@ func (x *Writer) Text(s string) {
 		return
 	}
 	x.closeTag()
-	x.escape(s, false)
+	x.buf = appendEscaped(x.buf, s, false)
+}
+
+// Int writes an integer as character data in the open element.
+func (x *Writer) Int(v int64) {
+	if x.err != nil {
+		return
+	}
+	x.closeTag()
+	x.buf = strconv.AppendInt(x.buf, v, 10)
+}
+
+// Float writes a number as character data in the open element, with the
+// fewest digits that give it back.
+func (x *Writer) Float(v float64) {
+	if x.err != nil {
+		return
+	}
+	x.closeTag()
+	x.buf = strconv.AppendFloat(x.buf, v, 'g', -1, 64)
 }
 
 // End ends the last element started.
@@ -101,12 +132,10 @@ func (x *Writer) End() {
 		return
 	}
 	if x.open {
-		x.str("/>")
+		x.buf = append(x.buf, '/', '>')
 		x.open = false
 	} else {
-		x.str("</")
-		x.str(x.stack[n-1])
-		x.byte('>')
+		x.buf = append(append(append(x.buf, '<', '/'), x.stack[n-1]...), '>')
 	}
 	x.stack = x.stack[:n-1]
 }
@@ -124,7 +153,10 @@ func (x *Writer) Raw(s string) {
 		return
 	}
 	x.closeTag()
-	x.str(s)
+	x.buf = append(x.buf, s...)
+	if len(x.buf) >= flushSize {
+		x.spill()
+	}
 }
 
 // Flush writes what is buffered. It fails when an element is still open,
@@ -136,33 +168,55 @@ func (x *Writer) Flush() error {
 	if x.err != nil {
 		return x.err
 	}
-	x.err = x.w.Flush()
+	x.spill()
 	return x.err
 }
 
-// str and byte write to the buffer: bufio keeps the first error it meets,
-// and writes nothing more, which Flush then returns.
-func (x *Writer) str(s string) { _, _ = x.w.WriteString(s) }
-
-func (x *Writer) byte(c byte) { _ = x.w.WriteByte(c) }
+// spill writes the buffer, and keeps the error it meets.
+func (x *Writer) spill() {
+	if len(x.buf) > 0 {
+		n, err := x.w.Write(x.buf)
+		if err == nil && n < len(x.buf) {
+			err = io.ErrShortWrite
+		}
+		x.err = err
+	}
+	if cap(x.buf) < bufferSize {
+		x.buf = make([]byte, 0, bufferSize) // for a long document
+	}
+	x.buf = x.buf[:0]
+}
 
 // closeTag ends the start tag left open for attributes.
 func (x *Writer) closeTag() {
 	if x.open {
-		x.byte('>')
+		x.buf = append(x.buf, '>')
 		x.open = false
 	}
 }
 
-// escape writes s as character data or, when attr is true, as the value
-// of an attribute in double quotes. Characters XML cannot hold are left
+// escaped tells the bytes appendEscaped looks at: the others stay as they
+// are.
+var escaped = func() (t [256]bool) {
+	for c := range t {
+		t[c] = c < 0x20 || c == '&' || c == '<' || c == '>' || c == '"' || c >= utf8.RuneSelf
+	}
+	return t
+}()
+
+// appendEscaped appends s to b as character data or, when attr is true, as
+// the value of an attribute in double quotes. Characters XML cannot hold are left
 // out, and invalid UTF-8 becomes U+FFFD. Carriage returns, and in values
 // tabs and newlines, are written as references so that reading gives them
 // back as they are.
-func (x *Writer) escape(s string, attr bool) {
+func appendEscaped(b []byte, s string, attr bool) []byte {
 	last := 0
 	for i := 0; i < len(s); {
 		c := s[i]
+		if !escaped[c] {
+			i++
+			continue
+		}
 		size := 1
 		var esc string
 		switch {
@@ -198,20 +252,13 @@ func (x *Writer) escape(s string, attr bool) {
 			i++
 			continue
 		}
-		x.str(s[last:i])
-		x.str(esc)
+		b = append(append(b, s[last:i]...), esc...)
 		i += size
 		last = i
 	}
-	x.str(s[last:])
+	return append(b, s[last:]...)
 }
 
 // Escape returns s escaped for character data and attribute values in
 // double quotes, as the Writer escapes them.
-func Escape(s string) string {
-	var b strings.Builder
-	x := NewWriter(&b)
-	x.escape(s, true)
-	_ = x.w.Flush() // a strings.Builder fails no write
-	return b.String()
-}
+func Escape(s string) string { return string(appendEscaped(nil, s, true)) }
