@@ -4,7 +4,6 @@ package odf
 
 import (
 	"encoding/xml"
-	"fmt"
 	"io"
 	"math"
 	"strconv"
@@ -31,6 +30,7 @@ const (
 	NSPresentation = "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"
 	NSDC           = "http://purl.org/dc/elements/1.1/"
 	NSXLink        = "http://www.w3.org/1999/xlink"
+	NSLoext        = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" // the extensions of LibreOffice
 )
 
 // Media types of the three kinds of file.
@@ -121,12 +121,6 @@ func MetaPart(m *model.Meta) Part {
 	return Part{Name: "meta.xml", Write: XML(func(x *xmlx.Writer) { writeMeta(x, m) })}
 }
 
-func leaf(x *xmlx.Writer, name, value string) {
-	if value != "" {
-		x.Leaf(name, value)
-	}
-}
-
 // writeMeta writes meta.xml. The author is the initial creator, and the
 // last author dc:creator, which LibreOffice updates on each save.
 func writeMeta(x *xmlx.Writer, m *model.Meta) {
@@ -137,22 +131,22 @@ func writeMeta(x *xmlx.Writer, m *model.Meta) {
 	x.Attr("xmlns:xlink", NSXLink)
 	x.Attr("office:version", Version)
 	x.Start("office:meta")
-	leaf(x, "meta:generator", m.Application)
-	leaf(x, "dc:title", m.Title)
-	leaf(x, "dc:subject", m.Subject)
-	leaf(x, "meta:initial-creator", m.Author)
+	x.LeafUnlessEmpty("meta:generator", m.Application)
+	x.LeafUnlessEmpty("dc:title", m.Title)
+	x.LeafUnlessEmpty("dc:subject", m.Subject)
+	x.LeafUnlessEmpty("meta:initial-creator", m.Author)
 	for _, k := range m.Keywords {
 		x.Leaf("meta:keyword", k)
 	}
-	leaf(x, "dc:description", m.Description)
-	leaf(x, "dc:language", m.Language)
-	leaf(x, "dc:creator", m.LastModifiedBy)
-	leaf(x, "meta:creation-date", xmlx.FormatDateTime(m.Created))
-	leaf(x, "dc:date", xmlx.FormatDateTime(m.Modified))
+	x.LeafUnlessEmpty("dc:description", m.Description)
+	x.LeafUnlessEmpty("dc:language", m.Language)
+	x.LeafUnlessEmpty("dc:creator", m.LastModifiedBy)
+	x.LeafUnlessEmpty("meta:creation-date", xmlx.FormatDateTime(m.Created))
+	x.LeafUnlessEmpty("dc:date", xmlx.FormatDateTime(m.Modified))
 	if m.Revision > 0 {
 		x.Leaf("meta:editing-cycles", strconv.Itoa(m.Revision))
 	}
-	leaf(x, "meta:editing-duration", xmlx.FormatDuration(m.EditingTime))
+	x.LeafUnlessEmpty("meta:editing-duration", xmlx.FormatDuration(m.EditingTime))
 	named := map[string]bool{}
 	for _, f := range []struct{ name, value string }{{userCategory, m.Category}, {userCompany, m.Company}, {userManager, m.Manager}} {
 		if f.value != "" {
@@ -216,23 +210,16 @@ func ReadMeta(zr *zipx.Reader) (model.Meta, error) {
 	if zr.File("meta.xml") == nil {
 		return m, nil
 	}
-	rc, err := zr.Open("meta.xml")
-	if err != nil {
-		return m, err
-	}
-	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
-	x := xmlx.NewReader(rc)
-	if _, err := x.Root(); err != nil {
-		return m, fmt.Errorf("meta.xml: %w", err)
-	}
-	err = x.Children(func(se xml.StartElement) error {
-		if se.Name != (xml.Name{Space: NSOffice, Local: "meta"}) {
-			return nil
-		}
-		return x.Children(func(se xml.StartElement) error { return readMetaField(x, se, &m) })
+	err := ReadXML(zr, "meta.xml", func(x *xmlx.Reader) error {
+		return x.Children(func(se xml.StartElement) error {
+			if se.Name != (xml.Name{Space: NSOffice, Local: "meta"}) {
+				return nil
+			}
+			return x.Children(func(se xml.StartElement) error { return readMetaField(x, se, &m) })
+		})
 	})
 	if err != nil {
-		return m, fmt.Errorf("meta.xml: %w", err)
+		return m, err
 	}
 	if m.Author == "" {
 		m.Author = m.LastModifiedBy // files without meta:initial-creator

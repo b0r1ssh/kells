@@ -14,15 +14,11 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// defaultSheet is the name of the sheet a workbook without sheets gets:
-// office suites open no workbook without one.
-const defaultSheet = "Sheet1"
-
 // Write writes wb to w as an ods file.
 func Write(w io.Writer, wb *model.Workbook) error {
 	sheets := wb.Sheets
 	if len(sheets) == 0 {
-		sheets = []*model.Sheet{{Name: defaultSheet}}
+		sheets = []*model.Sheet{{Name: model.DefaultSheetName}}
 	}
 	known := formula.Known{Names: map[string]bool{}}
 	for i := range wb.Names {
@@ -40,7 +36,7 @@ func Write(w io.Writer, wb *model.Workbook) error {
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, wb) })},
 		odf.MetaPart(&wb.Meta),
 	}
-	if active := activeSheet(wb, sheets); needsSettings(sheets, active) {
+	if active := wb.ActiveSheet(sheets); needsSettings(sheets, active) {
 		parts = append(parts, odf.Part{Name: "settings.xml", Write: odf.XML(func(x *xmlx.Writer) { writeSettings(x, sheets, active) })})
 	}
 	return odf.Write(w, odf.MediaSpreadsheet, append(parts, odf.Kept(wb.Original, formatName, parts)...))
@@ -78,8 +74,8 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
-	x.Attr("xmlns:loext", nsLoext)
-	if hasFormulas(sheets) || len(wb.Names) > 0 {
+	x.Attr("xmlns:loext", odf.NSLoext)
+	if model.HasFormulas(sheets) || len(wb.Names) > 0 {
 		// The namespace of the formulas, whose prefix, of:=, LibreOffice
 		// reads as one.
 		x.Attr("xmlns:of", nsOF)
@@ -201,7 +197,6 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 const (
 	nsOF     = "urn:oasis:names:tc:opendocument:xmlns:of:1.2"
 	nsNumber = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"
-	nsLoext  = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 )
 
 // repeat states that an element stands for n columns or rows, when n > 1.
@@ -240,18 +235,4 @@ func writeStyles(x *xmlx.Writer, wb *model.Workbook) {
 	x.End()
 	x.End()
 	x.End()
-}
-
-// hasFormulas reports whether a cell of sheets holds a formula.
-func hasFormulas(sheets []*model.Sheet) bool {
-	for _, sh := range sheets {
-		for _, r := range sh.Rows {
-			for _, c := range r.Cells {
-				if c.Type == model.FormulaCell {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }

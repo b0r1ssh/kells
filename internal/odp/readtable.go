@@ -49,7 +49,7 @@ func (r *reader) readImage(se xml.StartElement, sh *model.Shape) error {
 func (r *reader) readCellStyle(x *xmlx.Reader, l *cellLook) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
-		case name(nsLoext, "graphic-properties"), name(odf.NSStyle, "graphic-properties"):
+		case name(odf.NSLoext, "graphic-properties"), name(odf.NSStyle, "graphic-properties"):
 			if attr(se, odf.NSDraw, "fill") == "solid" {
 				if c, ok := odf.ParseColor(attr(se, odf.NSDraw, "fill-color")); ok {
 					l.fill = model.Some(c)

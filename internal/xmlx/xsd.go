@@ -17,6 +17,14 @@ func WriteDocument(w io.Writer, fn func(x *Writer)) error {
 	return x.Flush()
 }
 
+// LeafUnlessEmpty writes the element called name holding the text s, and
+// nothing when s is empty.
+func (x *Writer) LeafUnlessEmpty(name, s string) {
+	if s != "" {
+		x.Leaf(name, s)
+	}
+}
+
 // FormatDateTime formats t as an xsd:dateTime in UTC, to the second, as
 // OOXML and ODF write dates; "" for the zero time.
 func FormatDateTime(t time.Time) string {
@@ -38,6 +46,18 @@ func ParseDateTime(s string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// ParseDate parses an xsd:dateTime, or an xsd:date, as the values of cells
+// hold them, and reports whether s is one: the date is the one its clock
+// shows, given in UTC whatever its time zone.
+func ParseDate(s string) (time.Time, bool) {
+	for _, layout := range []string{"2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05.999999999Z07:00", "2006-01-02"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC), true
+		}
+	}
+	return time.Time{}, false
 }
 
 // FormatDuration formats d as an xsd:duration, to the second, such as

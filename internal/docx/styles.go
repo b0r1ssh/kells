@@ -12,7 +12,6 @@ import (
 const (
 	stylesName = "word/styles.xml"
 	typeStyles = "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"
-	relStyles  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
 
 	// defaultFont is the default character style Word expects, which sets
 	// nothing.

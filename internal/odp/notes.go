@@ -121,15 +121,6 @@ func (ps *pageStyles) write(x *xmlx.Writer) {
 	}
 }
 
-func hasNotes(p *model.Presentation) bool {
-	for _, s := range p.Slides {
-		if len(s.Notes) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // thumbnail returns the frame of the picture of a slide of p on its notes
 // page: in the box of PowerPoint, as large as the slide lets it, centered.
 func thumbnail(p *model.Presentation) model.Rect {

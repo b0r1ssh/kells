@@ -12,7 +12,6 @@ import (
 
 const (
 	nsWP  = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
-	nsA   = "http://schemas.openxmlformats.org/drawingml/2006/main"
 	nsPic = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 )
 
@@ -47,7 +46,7 @@ func (dr *drawings) add(blocks []model.Block) []opc.Rel {
 		}
 		if targets[target] == "" {
 			targets[target] = "rIdPicture" + strconv.Itoa(len(targets)+1)
-			rels = append(rels, opc.Rel{ID: targets[target], Type: relImage, Target: target, External: external})
+			rels = append(rels, opc.Rel{ID: targets[target], Type: opc.RelImage, Target: target, External: external})
 		}
 		dr.rels[sh] = targets[target]
 	})

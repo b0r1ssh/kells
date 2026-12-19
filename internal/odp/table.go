@@ -8,8 +8,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-const nsLoext = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
-
 // tableStyles names the automatic styles of the tables of a presentation,
 // as Impress writes them: those of their columns, co1..., and rows, ro1...,
 // by size, and the looks of their cells, ce1..., each once.

@@ -67,7 +67,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text) {
 		x.Attr("xmlns:table", odf.NSTable)
 	}
 	if len(heads.ls.order) > 0 {
-		x.Attr("xmlns:loext", nsLoext)
+		x.Attr("xmlns:loext", odf.NSLoext)
 	}
 	x.Attr("office:version", odf.Version)
 	fonts.Write(x)

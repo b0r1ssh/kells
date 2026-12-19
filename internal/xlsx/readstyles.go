@@ -12,8 +12,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-const nsDrawing = "http://schemas.openxmlformats.org/drawingml/2006/main"
-
 // themeOrder is the order SpreadsheetML numbers the colors of a theme in:
 // the light and the dark color of the first two pairs swapped from the
 // order of the theme ([ECMA-376] Part 1, 18.8.3).
@@ -49,17 +47,17 @@ type colors struct {
 func (cs *colors) readTheme(r *reader, part string) error {
 	return opc.ReadXML(r.zr, part, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
-			if se.Name != (xml.Name{Space: nsDrawing, Local: "themeElements"}) {
+			if se.Name != (xml.Name{Space: opc.NSDrawing, Local: "themeElements"}) {
 				return nil
 			}
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name != (xml.Name{Space: nsDrawing, Local: "clrScheme"}) {
+				if se.Name != (xml.Name{Space: opc.NSDrawing, Local: "clrScheme"}) {
 					return nil
 				}
 				return x.Children(func(se xml.StartElement) error {
 					i := -1
 					for j, n := range themeOrder {
-						if se.Name == (xml.Name{Space: nsDrawing, Local: n}) {
+						if se.Name == (xml.Name{Space: opc.NSDrawing, Local: n}) {
 							i = j
 						}
 					}
@@ -69,9 +67,9 @@ func (cs *colors) readTheme(r *reader, part string) error {
 					return x.Children(func(se xml.StartElement) error {
 						v := ""
 						switch se.Name {
-						case xml.Name{Space: nsDrawing, Local: "srgbClr"}:
+						case xml.Name{Space: opc.NSDrawing, Local: "srgbClr"}:
 							v = attr(se, "val")
-						case xml.Name{Space: nsDrawing, Local: "sysClr"}:
+						case xml.Name{Space: opc.NSDrawing, Local: "sysClr"}:
 							v = attr(se, "lastClr")
 						}
 						if c, ok := parseRGB(v); ok {

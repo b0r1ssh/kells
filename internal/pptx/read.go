@@ -247,11 +247,11 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, t transform, s
 		return err
 	case pn("grpSp"):
 		return r.readGroup(x, t, shapes)
-	case xml.Name{Space: nsMC, Local: "AlternateContent"}:
+	case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
 		// Its fallback holds what its choice holds, in a form older
 		// programs read.
 		return x.Children(func(se xml.StartElement) error {
-			if se.Name == (xml.Name{Space: nsMC, Local: "Fallback"}) {
+			if se.Name == (xml.Name{Space: xmlx.NSCompatibility, Local: "Fallback"}) {
 				return r.readShapes(x, t, shapes)
 			}
 			return nil
@@ -259,9 +259,6 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, t transform, s
 	}
 	return nil
 }
-
-// nsMC is the namespace of markup compatibility, of mc:AlternateContent.
-const nsMC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 // readGroup reads p:grpSp: its shapes, mapped from its own space to the
 // slide.
@@ -735,7 +732,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.RunFo
 			f.ComplexFont = r.theme.font(attr(se, "typeface"))
 		case an("hlinkClick"):
 			id, _ := xmlx.Attr(se, opc.NSRelationship, "id")
-			if rel, ok := r.rels[strings.TrimSpace(id)]; ok && rel.External && rel.Type == relHyperlink {
+			if rel, ok := r.rels[strings.TrimSpace(id)]; ok && rel.External && rel.Type == opc.RelHyperlink {
 				link = rel.Target
 			}
 		}

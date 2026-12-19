@@ -31,9 +31,11 @@ func FormatPoints(emu int64) string {
 	return strconv.FormatFloat(math.Round(float64(emu)/HundredthPoint)/100, 'f', -1, 64)
 }
 
-// The sizes of the columns and rows of sheets. Excel measures columns in
-// digits of the font of the workbook, 7 pixels wide for Calibri of 11 points.
+// The limits of sheets, those of Excel, which measures columns in digits of
+// the font of the workbook, 7 pixels wide for Calibri of 11 points.
 const (
+	MaxRows        = 1 << 20
+	MaxColumns     = 1 << 14 // up to column XFD
 	DigitWidth     = 7 * Pixel
 	MaxColumnWidth = 255 * DigitWidth
 	MaxRowHeight   = 409 * Point

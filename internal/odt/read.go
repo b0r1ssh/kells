@@ -3,7 +3,6 @@ package odt
 import (
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -81,31 +80,15 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return nil, err
 	}
 	if zr.File("styles.xml") != nil {
-		if err := r.readXML("styles.xml", r.readStylesPart); err != nil {
+		if err := odf.ReadXML(zr, "styles.xml", r.readStylesPart); err != nil {
 			return nil, err
 		}
 	}
-	if err := r.readXML("content.xml", r.readContent); err != nil {
+	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
 	r.d.Original = odf.Keep(zr, formatName)
 	return r.d, nil
-}
-
-func (r *reader) readXML(name string, fn func(x *xmlx.Reader) error) error {
-	rc, err := r.zr.Open(name)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
-	x := xmlx.NewReader(rc)
-	if _, err := x.Root(); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	if err := fn(x); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	return nil
 }
 
 func name(space, local string) xml.Name { return xml.Name{Space: space, Local: local} }

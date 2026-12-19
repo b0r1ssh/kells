@@ -91,7 +91,7 @@ func Builtin(id int) string {
 }
 
 // IsDate reports whether a format renders dates or times.
-func IsDate(code string) bool { return isDate(tokenize(split(code)[0])) }
+func IsDate(code string) bool { return isDate(tokenize(Split(code)[0])) }
 
 // Format renders v in the number format code. Dates count days from 1900,
 // or from 1904 when date1904 is set, as in the workbook.
@@ -105,7 +105,7 @@ func Format(v float64, code string, date1904 bool) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) || code == "General" || code == "" {
 		return General(v)
 	}
-	sections := split(code)
+	sections := Split(code)
 	sec, signed := section(sections, v)
 	if !signed {
 		v = -v
@@ -210,14 +210,14 @@ func Color(v float64, code string) (uint32, bool) {
 	if math.IsNaN(v) || math.IsInf(v, 0) || code == "" || code == "General" {
 		return 0, false
 	}
-	sec, _ := section(split(code), v)
+	sec, _ := section(Split(code), v)
 	return sectionColor(sec)
 }
 
 // TextColor returns the color the text section of the number format code
 // gives a text: its fourth section, or its only one when that holds "@".
 func TextColor(code string) (uint32, bool) {
-	sections := split(code)
+	sections := Split(code)
 	switch {
 	case len(sections) >= 4:
 		return sectionColor(sections[3])
@@ -300,7 +300,7 @@ func FormatText(s, code string) string {
 	if !strings.ContainsAny(code, ";@") {
 		return s
 	}
-	sections := split(code)
+	sections := Split(code)
 	var toks []token
 	switch {
 	case len(sections) >= 4:
@@ -361,8 +361,8 @@ func General(v float64) string {
 	return sign + in
 }
 
-// split cuts a format into its sections: positive; negative; zero; text.
-func split(code string) []string {
+// Split cuts a format into its sections: positive; negative; zero; text.
+func Split(code string) []string {
 	var out []string
 	start, quoted := 0, false
 	for i := 0; i < len(code); i++ {

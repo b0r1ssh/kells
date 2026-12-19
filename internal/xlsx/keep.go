@@ -145,15 +145,9 @@ func (f *fragments) raw(x *xmlx.Reader, key string) error {
 func (f *fragments) attrs(se xml.StartElement, key string, names map[string]bool) {
 	for _, a := range se.Attr {
 		if a.Name.Space == "" && a.Name.Local != "xmlns" && (names == nil || names[a.Name.Local]) && f.ok {
-			f.m[key] = append(f.m[key], " "+a.Name.Local+`="`+escapeAttr(a.Value)+`"`...)
+			f.m[key] = append(f.m[key], " "+a.Name.Local+`="`+xmlx.Escape(a.Value)+`"`...)
 		}
 	}
-}
-
-func escapeAttr(s string) string {
-	var b bytes.Buffer
-	_ = xml.EscapeText(&b, []byte(s)) // writing to a buffer does not fail
-	return b.String()
 }
 
 // objectsRE finds what an mc:AlternateContent of a sheet holds.
@@ -205,7 +199,7 @@ func (r *reader) keepSheet(sh *model.Sheet, part string, rels []opc.Rel, f *frag
 	if r.keeper == nil || f == nil || !f.ok {
 		return
 	}
-	kept := r.keeper.Add(part, rels, func(t string) bool { return t != relHyperlink && (t != relPivotTable || r.pivots) })
+	kept := r.keeper.Add(part, rels, func(t string) bool { return t != opc.RelHyperlink && (t != relPivotTable || r.pivots) })
 	f.settle(kept)
 	if len(f.m) <= 1 && len(kept) == 0 {
 		return

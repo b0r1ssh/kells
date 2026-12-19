@@ -16,7 +16,6 @@ const (
 
 	documentName = "word/document.xml"
 
-	relHyperlink = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 	// ContentType is the content type of the main part of a docx file.
 	ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
@@ -32,7 +31,7 @@ func Write(w io.Writer, d *model.Document, dir string) error {
 	ids := styleIDs(d)
 	num := numberingOf(d)
 	numParts := num.parts()
-	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: relStyles, Target: "styles.xml"}}, body.rels...)
+	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: opc.RelStyles, Target: "styles.xml"}}, body.rels...)
 	if len(numParts) > 0 {
 		docRels = append(docRels, opc.Rel{ID: "rIdNumbering", Type: relNumbering, Target: "numbering.xml"})
 	}
@@ -74,7 +73,7 @@ func linksOf(blocks []model.Block, dr *drawings) links {
 			}
 			id := "rId" + strconv.Itoa(len(l.rels)+1)
 			l.ids[r.Link] = id
-			l.rels = append(l.rels, opc.Rel{ID: id, Type: relHyperlink, Target: r.Link, External: true})
+			l.rels = append(l.rels, opc.Rel{ID: id, Type: opc.RelHyperlink, Target: r.Link, External: true})
 		}
 	})
 	n := len(dr.ids)
@@ -90,7 +89,7 @@ func writeNamespaces(x *xmlx.Writer, l links) {
 	x.Attr("xmlns:r", opc.NSRelationship)
 	if l.drawn {
 		x.Attr("xmlns:wp", nsWP)
-		x.Attr("xmlns:a", nsA)
+		x.Attr("xmlns:a", opc.NSDrawing)
 		x.Attr("xmlns:pic", nsPic)
 	}
 }

@@ -26,11 +26,11 @@ func seedDocument() *model.Document {
 		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
 		Watermark: "DRAFT",
 		Original: &model.Original{Format: formatName, Main: documentName, Parts: []model.OriginalPart{
-			{Name: "word/theme/theme1.xml", Type: "application/vnd.openxmlformats-officedocument.theme+xml", RelType: relTheme, Data: []byte(`<a:theme xmlns:a="` + nsA +
+			{Name: "word/theme/theme1.xml", Type: "application/vnd.openxmlformats-officedocument.theme+xml", RelType: opc.RelTheme, Data: []byte(`<a:theme xmlns:a="` + opc.NSDrawing +
 				`"><a:themeElements><a:fontScheme><a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/><a:cs typeface="Arial"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`)},
-			{Name: "customXml/item1.xml", Type: "application/xml", RelType: relCustomXML, Data: []byte("<item/>"), Rels: []model.OriginalRel{
+			{Name: "customXml/item1.xml", Type: "application/xml", RelType: opc.RelCustomXML, Data: []byte("<item/>"), Rels: []model.OriginalRel{
 				{ID: "rId1", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps", Target: "customXml/itemProps1.xml"},
-				{ID: "rId2", Type: relHyperlink, Target: documentName}}},
+				{ID: "rId2", Type: opc.RelHyperlink, Target: documentName}}},
 			{Name: "customXml/itemProps1.xml", Type: "application/vnd.openxmlformats-officedocument.customXmlProperties+xml", Data: []byte("<props/>")},
 		}},
 		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),

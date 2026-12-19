@@ -12,17 +12,14 @@ import (
 )
 
 const (
-	nsA = "http://schemas.openxmlformats.org/drawingml/2006/main"
 	nsP = "http://schemas.openxmlformats.org/presentationml/2006/main"
 
 	relSlideMaster = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"
 	relSlideLayout = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"
-	relTheme       = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"
 	relPresProps   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps"
 	relViewProps   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps"
 	relTableStyles = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"
 	relSlide       = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"
-	relHyperlink   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 
 	// ContentType is the content type of the main part of a pptx file.
 	ContentType     = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
@@ -44,7 +41,7 @@ const (
 // one blank layout, its theme, and the presentation settings PowerPoint
 // writes.
 const (
-	namespaces = ` xmlns:a="` + nsA + `" xmlns:r="` + opc.NSRelationship + `" xmlns:p="` + nsP + `"`
+	namespaces = ` xmlns:a="` + opc.NSDrawing + `" xmlns:r="` + opc.NSRelationship + `" xmlns:p="` + nsP + `"`
 	emptyTree  = `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree>`
 
 	layoutXML = xmlx.Declaration + `<p:sldLayout` + namespaces + ` type="blank" preserve="1">` +
@@ -53,7 +50,7 @@ const (
 		`</p:sldLayout>`
 	presPropsXML   = xmlx.Declaration + `<p:presentationPr` + namespaces + `/>`
 	viewPropsXML   = xmlx.Declaration + `<p:viewPr` + namespaces + `><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>`
-	tableStylesXML = xmlx.Declaration + `<a:tblStyleLst xmlns:a="` + nsA + `" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`
+	tableStylesXML = xmlx.Declaration + `<a:tblStyleLst xmlns:a="` + opc.NSDrawing + `" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`
 )
 
 //go:embed theme1.xml
@@ -80,11 +77,11 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 		sr := slideRels{links: links, pictures: pictures, rels: rels}
 		if s.BackgroundPicture != nil && !s.BackgroundColor.Set {
 			sr.background = "rId" + strconv.Itoa(len(rels)+2)
-			sr.rels = append(sr.rels, opc.Rel{ID: sr.background, Type: relImage, Target: "../media/" + m.name(s.BackgroundPicture)[len("ppt/media/"):]})
+			sr.rels = append(sr.rels, opc.Rel{ID: sr.background, Type: opc.RelImage, Target: "../media/" + m.name(s.BackgroundPicture)[len("ppt/media/"):]})
 		}
 		srels[i] = sr
 	}
-	notes := hasNotes(p)
+	notes := p.HasNotes()
 
 	// The parts written, then those kept of the file read, named apart.
 	var written []opc.Part
@@ -113,7 +110,7 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 		presRels = append(presRels, opc.Rel{ID: slideIDs[i], Type: relSlide, Target: slideName(i)[len("ppt/"):]})
 	}
 	others := []opc.Rel{
-		{Type: relTheme, Target: "theme/theme1.xml"},
+		{Type: opc.RelTheme, Target: "theme/theme1.xml"},
 		{Type: relPresProps, Target: "presProps.xml"},
 		{Type: relViewProps, Target: "viewProps.xml"},
 		{Type: relTableStyles, Target: "tableStyles.xml"},
@@ -176,7 +173,7 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 				{Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"},
 				{Type: relSlideLayout, Target: "../slideLayouts/slideLayout2.xml"},
 				{Type: relSlideLayout, Target: "../slideLayouts/slideLayout3.xml"},
-				{Type: relTheme, Target: "../theme/theme1.xml"},
+				{Type: opc.RelTheme, Target: "../theme/theme1.xml"},
 			}),
 			opc.Part{Name: layoutName, ContentType: typeSlideLayout, Write: opc.Static(layoutXML)},
 			opc.RelsPart(layoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
@@ -193,7 +190,7 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 	if ownNotesMaster {
 		parts = append(parts,
 			opc.Part{Name: notesMaster, ContentType: typeNotesMaster, Write: opc.Static(notesMasterXML)},
-			opc.RelsPart(notesMaster, []opc.Rel{{Type: relTheme, Target: opc.RelTarget(notesMaster, notesTheme)}}),
+			opc.RelsPart(notesMaster, []opc.Rel{{Type: opc.RelTheme, Target: opc.RelTarget(notesMaster, notesTheme)}}),
 			opc.Part{Name: notesTheme, ContentType: typeTheme, Write: opc.Static(theme(p))},
 		)
 	}
@@ -224,7 +221,7 @@ func slideName(i int) string { return "ppt/slides/slide" + strconv.Itoa(i+1) + "
 // and the default text style read.
 func writePresentation(x *xmlx.Writer, p *model.Presentation, refs presentationRefs) {
 	x.Start("p:presentation")
-	x.Attr("xmlns:a", nsA)
+	x.Attr("xmlns:a", opc.NSDrawing)
 	x.Attr("xmlns:r", opc.NSRelationship)
 	x.Attr("xmlns:p", nsP)
 	x.Start("p:sldMasterIdLst")
@@ -275,7 +272,7 @@ func writePresentation(x *xmlx.Writer, p *model.Presentation, refs presentationR
 // the tree that holds them, whose own ID is 1.
 func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string, pictures map[*model.Shape]string, background string) {
 	x.Start("p:sld")
-	x.Attr("xmlns:a", nsA)
+	x.Attr("xmlns:a", opc.NSDrawing)
 	x.Attr("xmlns:r", opc.NSRelationship)
 	x.Attr("xmlns:p", nsP)
 	if s.Hidden {

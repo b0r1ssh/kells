@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/b0r1ssh/kells/internal/model"
 )
 
 // RefError is the reference that points out of the sheet.
@@ -333,8 +335,8 @@ func join(a, b string) string {
 
 // The limits of a sheet, those of Excel.
 const (
-	maxRows = 1 << 20
-	maxCols = 1 << 14
+	maxRows = model.MaxRows
+	maxCols = model.MaxColumns
 )
 
 // parseCol returns the column, from 0, of its letters, such as "B".

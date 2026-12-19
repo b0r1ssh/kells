@@ -259,6 +259,16 @@ func (p *Presentation) PlaceholderFrame(l Layout, ph Placeholder) Rect {
 	return Rect{X: x(r.X), Y: y(r.Y), Width: x(r.Width), Height: y(r.Height)}
 }
 
+// HasNotes reports whether a slide of p has notes.
+func (p *Presentation) HasNotes() bool {
+	for _, s := range p.Slides {
+		if len(s.Notes) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // The size of the slides a presentation gets when it states none.
 const (
 	DefaultSlideWidth  = 960 * Point
@@ -393,6 +403,39 @@ type Workbook struct {
 	Names []Name
 	// Original holds the parts of the file read that kells does not model.
 	Original *Original
+}
+
+// DefaultSheetName is the name of the sheet a workbook without sheets gets
+// when written: office suites open no workbook without one.
+const DefaultSheetName = "Sheet1"
+
+// ActiveSheet returns the sheet of sheets, those wb writes, shown when the
+// workbook opens: the active one, unless it is out of sheets or hidden, then
+// the first one shown.
+func (wb *Workbook) ActiveSheet(sheets []*Sheet) int {
+	if a := wb.Active; a >= 0 && a < len(sheets) && !sheets[a].Hidden {
+		return a
+	}
+	for i, sh := range sheets {
+		if !sh.Hidden {
+			return i
+		}
+	}
+	return 0
+}
+
+// HasFormulas reports whether a cell of sheets holds a formula.
+func HasFormulas(sheets []*Sheet) bool {
+	for _, sh := range sheets {
+		for _, r := range sh.Rows {
+			for _, c := range r.Cells {
+				if c.Type == FormulaCell {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Name is a name given to cells or to a formula.

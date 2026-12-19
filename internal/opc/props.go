@@ -37,12 +37,6 @@ func Properties(m *model.Meta) ([]Part, []Rel) {
 	return parts, rels
 }
 
-func leaf(x *xmlx.Writer, name, value string) {
-	if value != "" {
-		x.Leaf(name, value)
-	}
-}
-
 func writeCore(x *xmlx.Writer, m *model.Meta) {
 	x.Start("cp:coreProperties")
 	x.Attr("xmlns:cp", NSCore)
@@ -50,14 +44,14 @@ func writeCore(x *xmlx.Writer, m *model.Meta) {
 	x.Attr("xmlns:dcterms", NSDCTerms)
 	x.Attr("xmlns:dcmitype", NSDCMIType)
 	x.Attr("xmlns:xsi", NSXSI)
-	leaf(x, "dc:title", m.Title)
-	leaf(x, "dc:subject", m.Subject)
-	leaf(x, "dc:creator", m.Author)
-	leaf(x, "cp:keywords", strings.Join(m.Keywords, ", "))
-	leaf(x, "dc:description", m.Description)
-	leaf(x, "cp:category", m.Category)
-	leaf(x, "dc:language", m.Language)
-	leaf(x, "cp:lastModifiedBy", m.LastModifiedBy)
+	x.LeafUnlessEmpty("dc:title", m.Title)
+	x.LeafUnlessEmpty("dc:subject", m.Subject)
+	x.LeafUnlessEmpty("dc:creator", m.Author)
+	x.LeafUnlessEmpty("cp:keywords", strings.Join(m.Keywords, ", "))
+	x.LeafUnlessEmpty("dc:description", m.Description)
+	x.LeafUnlessEmpty("cp:category", m.Category)
+	x.LeafUnlessEmpty("dc:language", m.Language)
+	x.LeafUnlessEmpty("cp:lastModifiedBy", m.LastModifiedBy)
 	if m.Revision > 0 {
 		x.Leaf("cp:revision", strconv.Itoa(m.Revision))
 	}
@@ -79,12 +73,12 @@ func writeExtended(x *xmlx.Writer, m *model.Meta) {
 	x.Start("Properties")
 	x.Attr("xmlns", NSExtended)
 	x.Attr("xmlns:vt", NSVTypes)
-	leaf(x, "Application", m.Application)
+	x.LeafUnlessEmpty("Application", m.Application)
 	if minutes := int64(m.EditingTime / time.Minute); minutes > 0 {
 		x.Leaf("TotalTime", strconv.FormatInt(minutes, 10))
 	}
-	leaf(x, "Company", m.Company)
-	leaf(x, "Manager", m.Manager)
+	x.LeafUnlessEmpty("Company", m.Company)
+	x.LeafUnlessEmpty("Manager", m.Manager)
 	x.End()
 }
 

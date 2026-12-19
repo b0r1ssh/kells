@@ -2,7 +2,6 @@ package pptx
 
 import (
 	"bytes"
-	"encoding/xml"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,12 +17,11 @@ const formatName = "pptx"
 
 const (
 	relHandoutMaster = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/handoutMaster"
-	relCustomXML     = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml"
 )
 
 // prefixes are those of the namespaces of presentation.xml, as the writer
 // declares them.
-var prefixes = map[string]string{nsA: "a", nsP: "p", opc.NSRelationship: "r"}
+var prefixes = map[string]string{opc.NSDrawing: "a", nsP: "p", opc.NSRelationship: "r"}
 
 // keptRels are the types of the relationships of the presentation to the
 // parts a presentation read keeps, which the writer copies when it writes
@@ -33,7 +31,7 @@ var prefixes = map[string]string{nsA: "a", nsP: "p", opc.NSRelationship: "r"}
 // are written again.
 func keptRel(relType string) bool {
 	switch relType {
-	case relSlideMaster, relNotesMaster, relHandoutMaster, relTheme, relPresProps, relTableStyles, relCustomXML:
+	case relSlideMaster, relNotesMaster, relHandoutMaster, opc.RelTheme, relPresProps, relTableStyles, opc.RelCustomXML:
 		return true
 	}
 	return false
@@ -205,7 +203,7 @@ func withThemeFonts(o *model.Original, p *model.Presentation) *model.Original {
 	for _, part := range o.Parts {
 		if part.RelType == relSlideMaster {
 			for _, rel := range part.Rels {
-				if rel.Type == relTheme && !rel.External {
+				if rel.Type == opc.RelTheme && !rel.External {
 					theme = rel.Target
 				}
 			}
@@ -222,10 +220,10 @@ func withThemeFonts(o *model.Original, p *model.Presentation) *model.Original {
 			if string(sub[2]) == "major" {
 				font = heading
 			}
-			if xmlEscape(font) == string(sub[3]) {
+			if xmlx.Escape(font) == string(sub[3]) {
 				return m
 			}
-			return slices.Concat(sub[1], []byte(xmlEscape(font)), sub[4])
+			return slices.Concat(sub[1], []byte(xmlx.Escape(font)), sub[4])
 		})
 		if bytes.Equal(data, part.Data) {
 			return o
@@ -236,11 +234,4 @@ func withThemeFonts(o *model.Original, p *model.Presentation) *model.Original {
 		return &c
 	}
 	return o
-}
-
-// xmlEscape escapes s for an attribute value.
-func xmlEscape(s string) string {
-	var b bytes.Buffer
-	_ = xml.EscapeText(&b, []byte(s))
-	return b.String()
 }

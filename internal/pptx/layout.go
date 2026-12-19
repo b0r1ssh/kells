@@ -111,13 +111,8 @@ const contentLayoutXML = xmlx.Declaration + `<p:sldLayout` + namespaces + ` type
 func theme(p *model.Presentation) string {
 	heading, body := p.ThemeFonts()
 	return strings.Replace(strings.Replace(themeXML,
-		`<a:majorFont><a:latin typeface="Calibri Light"/>`, `<a:majorFont><a:latin typeface="`+escapeAttr(heading)+`"/>`, 1),
-		`<a:minorFont><a:latin typeface="Calibri"/>`, `<a:minorFont><a:latin typeface="`+escapeAttr(body)+`"/>`, 1)
-}
-
-// escapeAttr escapes s for an attribute value between double quotes.
-func escapeAttr(s string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
+		`<a:majorFont><a:latin typeface="Calibri Light"/>`, `<a:majorFont><a:latin typeface="`+xmlx.Escape(heading)+`"/>`, 1),
+		`<a:minorFont><a:latin typeface="Calibri"/>`, `<a:minorFont><a:latin typeface="`+xmlx.Escape(body)+`"/>`, 1)
 }
 
 // placeholderNames are the names PowerPoint gives placeholders, before

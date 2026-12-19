@@ -18,10 +18,7 @@ const (
 	nsMain = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 
 	relWorksheet     = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
-	relStyles        = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
 	relSharedStrings = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
-	relTheme         = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"
-	relHyperlink     = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 
 	// ContentType is the content type of the main part of an xlsx file.
 	ContentType       = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
@@ -34,17 +31,13 @@ const (
 	sharedStringsName = "xl/sharedStrings.xml"
 )
 
-// defaultSheet is the name of the sheet a workbook without sheets gets:
-// Excel opens no workbook without one.
-const defaultSheet = "Sheet1"
-
 // Write writes wb to w as an xlsx file, with what it keeps of the xlsx file
 // it was read from.
 func Write(w io.Writer, wb *model.Workbook) error {
 	props, rels := opc.Properties(&wb.Meta)
 	sheets := wb.Sheets
 	if len(sheets) == 0 {
-		sheets = []*model.Sheet{{Name: defaultSheet}}
+		sheets = []*model.Sheet{{Name: model.DefaultSheetName}}
 	}
 	// The names of the parts written, which those kept may not take.
 	written := append([]opc.Part{{Name: workbookName}, {Name: opc.RelsName(workbookName)}, {Name: stylesName}, {Name: sharedStringsName}}, props...)
@@ -85,7 +78,7 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	for i := range sheets {
 		add(relWorksheet, sheetName(i)[len("xl/"):])
 	}
-	add(relStyles, "styles.xml")
+	add(opc.RelStyles, "styles.xml")
 	text := hasText(sheets)
 	if text {
 		add(relSharedStrings, "sharedStrings.xml")
@@ -104,7 +97,7 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	styles := newStyleTable(wb, b.kept)
 	for i, sh := range sheets {
 		rels := b.sheetRels(i)
-		active := i == activeSheet(wb, sheets)
+		active := i == wb.ActiveSheet(sheets)
 		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) {
 			writeSheet(x, sh, sst, styles, rels, active, wb.Date1904)
 		})})
@@ -166,7 +159,7 @@ func (b *bookWriter) sheetRels(i int) []opc.Rel {
 				})
 			}
 			n++
-			rels = append(rels, opc.Rel{ID: prefix + strconv.Itoa(n), Type: relHyperlink, Target: c.Link, External: true})
+			rels = append(rels, opc.Rel{ID: prefix + strconv.Itoa(n), Type: opc.RelHyperlink, Target: c.Link, External: true})
 		}
 	}
 	return rels
@@ -218,7 +211,7 @@ func (b *bookWriter) writeWorkbook(x *xmlx.Writer) {
 	raw("workbookProtection")
 	x.Start("bookViews")
 	x.Start("workbookView")
-	if active := activeSheet(wb, sheets); active > 0 {
+	if active := wb.ActiveSheet(sheets); active > 0 {
 		x.AttrInt("activeTab", int64(active))
 	}
 	x.End()
@@ -237,7 +230,7 @@ func (b *bookWriter) writeWorkbook(x *xmlx.Writer) {
 	x.End()
 	raw("functionGroups", "externalReferences")
 	b.writeNames(x)
-	if formulas := hasFormulas(sheets); formulas || calc != "" {
+	if formulas := model.HasFormulas(sheets); formulas || calc != "" {
 		x.Start("calcPr")
 		if formulas {
 			// The formulas hold no values: Excel computes them all on open.
@@ -295,20 +288,6 @@ func (b *bookWriter) writeNames(x *xmlx.Writer) {
 	if open {
 		x.End()
 	}
-}
-
-// hasFormulas reports whether a cell of sheets holds a formula.
-func hasFormulas(sheets []*model.Sheet) bool {
-	for _, sh := range sheets {
-		for _, r := range sh.Rows {
-			for _, c := range r.Cells {
-				if c.Type == model.FormulaCell {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 // writeSheet writes the color of the tab of sh, its view, its columns, its
@@ -420,7 +399,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 func writeLinks(x *xmlx.Writer, sh *model.Sheet, rels []opc.Rel) {
 	var ids []string
 	for _, r := range rels {
-		if r.Type == relHyperlink {
+		if r.Type == opc.RelHyperlink {
 			ids = append(ids, r.ID)
 		}
 	}
@@ -511,21 +490,6 @@ func (s *sharedStrings) write(x *xmlx.Writer) {
 		x.End()
 	}
 	x.End()
-}
-
-// activeSheet returns the sheet of sheets shown when the workbook opens:
-// the active one, unless it is out of sheets or hidden, then the first
-// one shown.
-func activeSheet(wb *model.Workbook, sheets []*model.Sheet) int {
-	if a := wb.Active; a >= 0 && a < len(sheets) && !sheets[a].Hidden {
-		return a
-	}
-	for i, sh := range sheets {
-		if !sh.Hidden {
-			return i
-		}
-	}
-	return 0
 }
 
 // writeSheetView writes the view of sh when it has something to show:

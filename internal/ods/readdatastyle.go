@@ -272,7 +272,7 @@ func section(el *node) string {
 func textPart(el, c *node) string {
 	t := c.text
 	number := el.name.Local == "number-style" || el.name.Local == "currency-style" || el.name.Local == "percentage-style"
-	if w, _ := c.get(nsLoext, "blank-width-char"); w != "" { // a blank as wide as a space included
+	if w, _ := c.get(odf.NSLoext, "blank-width-char"); w != "" { // a blank as wide as a space included
 		// A blank as wide as a character, at the place in the text that
 		// follows the character, 0 for none: ")1" in "- " is "-_)".
 		r, size := utf8.DecodeRuneInString(w)
@@ -330,7 +330,7 @@ func numberPart(c *node) string {
 	minDecs := decs
 	if v, ok := c.get(nsNumber, "min-decimal-places"); ok {
 		minDecs = integer(v, decs)
-	} else if v, ok := c.get(nsLoext, "min-decimal-places"); ok {
+	} else if v, ok := c.get(odf.NSLoext, "min-decimal-places"); ok {
 		minDecs = integer(v, decs)
 	}
 	minDecs = min(clamp(minDecs, 0, 30), decs)

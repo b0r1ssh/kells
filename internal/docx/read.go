@@ -80,7 +80,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	r.setRels(main, rels)
 	// The theme first, whose fonts the styles name.
 	for _, rel := range rels {
-		if name := opc.Resolve(main, rel.Target); rel.Type == relTheme && !rel.External && zr.File(name) != nil {
+		if name := opc.Resolve(main, rel.Target); rel.Type == opc.RelTheme && !rel.External && zr.File(name) != nil {
 			if err := r.readTheme(name); err != nil {
 				return nil, err
 			}
@@ -96,7 +96,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 			continue
 		}
 		switch rel.Type {
-		case relStyles:
+		case opc.RelStyles:
 			err = opc.ReadXML(zr, name, r.readStyles)
 		case relNumbering:
 			err = r.readNumbering(name)
@@ -828,10 +828,10 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 				r.field.code.WriteString(code)
 			}
 			return err
-		case xml.Name{Space: nsMC, Local: "AlternateContent"}:
+		case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
 			// Its fallback, VML, holds what its choice holds.
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name != (xml.Name{Space: nsMC, Local: "Fallback"}) {
+				if se.Name != (xml.Name{Space: xmlx.NSCompatibility, Local: "Fallback"}) {
 					return nil
 				}
 				return x.Children(func(se xml.StartElement) error {

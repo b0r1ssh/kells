@@ -9,8 +9,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-const nsLoext = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
-
 // bulletHeight is the height of picture bullets, 0.279 cm in EMU: the one
 // LibreOffice gives those of Word, which Word sizes from the text.
 const bulletHeight = 100440

@@ -3,7 +3,6 @@ package ods
 import (
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -21,8 +20,8 @@ import (
 // which take no room; the most cells of a format alone it writes out in
 // a sheet.
 const (
-	maxRows      = 1 << 20
-	maxColumns   = 1 << 14
+	maxRows      = model.MaxRows
+	maxColumns   = model.MaxColumns
 	maxRepeated  = 1 << 12
 	maxFormatted = 1 << 17
 	// maxColumnsOfBook is the most columns of the sheets of a workbook: one
@@ -72,9 +71,9 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	if zr.File("styles.xml") != nil {
 		// Styles damaged leave the cells their values, as office suites
 		// open them.
-		_ = r.readXML("styles.xml", r.readStyles)
+		_ = odf.ReadXML(zr, "styles.xml", r.readStyles)
 	}
-	if err := r.readXML("content.xml", r.readContent); err != nil {
+	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
 	base := r.styles.resolve("Default", 0)
@@ -82,26 +81,9 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	r.keep()
 	if zr.File("settings.xml") != nil {
 		// Settings damaged keep the first sheet active, as office suites do.
-		_ = r.readXML("settings.xml", r.readSettings)
+		_ = odf.ReadXML(zr, "settings.xml", r.readSettings)
 	}
 	return r.wb, nil
-}
-
-// readXML reads the XML part called name with fn, inside its root.
-func (r *reader) readXML(part string, fn func(x *xmlx.Reader) error) error {
-	rc, err := r.zr.Open(part)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
-	x := xmlx.NewReader(rc)
-	if _, err := x.Root(); err != nil {
-		return fmt.Errorf("%s: %w", part, err)
-	}
-	if err := fn(x); err != nil {
-		return fmt.Errorf("%s: %w", part, err)
-	}
-	return nil
 }
 
 // readContent reads content.xml: its font faces and automatic styles,
@@ -376,7 +358,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (model.Cell, erro
 	case "boolean":
 		c.Type, c.Bool = model.BoolCell, attr(se, odf.NSOffice, "boolean-value") == "true"
 	case "date":
-		if t, ok := parseDate(attr(se, odf.NSOffice, "date-value")); ok {
+		if t, ok := xmlx.ParseDate(attr(se, odf.NSOffice, "date-value")); ok {
 			c.Type, c.Time = model.DateCell, t
 		}
 	case "time":
@@ -446,17 +428,6 @@ func readText(x *xmlx.Reader) (text, link string, err error) {
 		return err
 	})
 	return strings.Join(lines, "\n"), link, err
-}
-
-// parseDate returns the date of an ISO 8601 value, with or without a time,
-// as its clock shows it.
-func parseDate(v string) (time.Time, bool) {
-	for _, layout := range []string{"2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05.999999999Z07:00", "2006-01-02"} {
-		if t, err := time.Parse(layout, v); err == nil {
-			return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC), true
-		}
-	}
-	return time.Time{}, false
 }
 
 // parseDuration returns the duration of an ISO 8601 value such as

@@ -2,6 +2,7 @@ package odf
 
 import (
 	"encoding/xml"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -9,7 +10,26 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
+	"github.com/b0r1ssh/kells/internal/zipx"
 )
+
+// ReadXML reads the XML file called name of zr with fn, inside its root
+// element.
+func ReadXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error {
+	rc, err := zr.Open(name)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
+	x := xmlx.NewReader(rc)
+	if _, err := x.Root(); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if err := fn(x); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
 
 // ParseLength returns the length s, as "1.5cm" or "12pt", in EMU, and
 // whether it is one.

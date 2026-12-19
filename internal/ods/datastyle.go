@@ -61,25 +61,6 @@ type nfToken struct {
 	lang, country string
 }
 
-// splitFormat cuts a number format into its sections.
-func splitFormat(code string) []string {
-	var out []string
-	start, quoted := 0, false
-	for i := 0; i < len(code); i++ {
-		switch c := code[i]; {
-		case c == '"':
-			quoted = !quoted
-		case quoted:
-		case c == '\\':
-			i++
-		case c == ';':
-			out = append(out, code[start:i])
-			start = i + 1
-		}
-	}
-	return append(out, code[start:])
-}
-
 // parseSection cuts a section of a number format into tokens.
 func parseSection(s string) nfSection {
 	var sec nfSection
@@ -299,7 +280,7 @@ func valueType(code string) string {
 	if isGeneral(code) {
 		return "float"
 	}
-	switch parseSection(splitFormat(code)[0]).kind() {
+	switch parseSection(numfmt.Split(code)[0]).kind() {
 	case "date":
 		return "date"
 	case "time":
@@ -313,7 +294,7 @@ func valueType(code string) string {
 // write writes the data style called name of format code, the styles of
 // its sections first.
 func (d *dataStyles) write(name, code string) {
-	secs := splitFormat(code)
+	secs := numfmt.Split(code)
 	if len(secs) > 4 {
 		secs = secs[:4]
 	}

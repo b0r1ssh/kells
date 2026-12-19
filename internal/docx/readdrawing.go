@@ -11,11 +11,8 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// nsMC is the namespace of the markup compatibility of Office Open XML.
-const nsMC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
-
 func wp(local string) xml.Name { return xml.Name{Space: nsWP, Local: local} }
-func a(local string) xml.Name  { return xml.Name{Space: nsA, Local: local} }
+func a(local string) xml.Name  { return xml.Name{Space: opc.NSDrawing, Local: local} }
 
 // readDrawing reads a w:drawing: a picture in the line of the text or
 // anchored to its paragraph, at its offsets, with its wrap, its alt text,
