@@ -68,6 +68,8 @@ const (
 	onBottom
 	onLeft
 	onRight
+
+	onAll = onTop | onBottom | onLeft | onRight
 )
 
 // each changes with fn the format of each cell of the range, given the
@@ -80,22 +82,29 @@ func (r *Range) each(fn func(f *model.CellFormat, e edges)) {
 	}
 	book := r.sheet.book
 	made := map[key]uint32{}
-	for row := r.top; row <= r.bottom; row++ {
-		for col := r.left; col <= r.right; col++ {
-			var e edges
-			if row == r.top {
-				e |= onTop
-			}
-			if row == r.bottom {
-				e |= onBottom
-			}
-			if col == r.left {
-				e |= onLeft
-			}
-			if col == r.right {
-				e |= onRight
-			}
-			c := r.sheet.model.Touch(row, col)
+	// The format made last for each sides: cells next to each other often
+	// have the same one.
+	var last [onAll + 1]struct {
+		from, to uint32
+		ok       bool
+	}
+	area := model.CellRange{Top: r.top, Left: r.left, Bottom: r.bottom, Right: r.right}
+	r.sheet.model.TouchEach(area, func(row int, c *model.Cell) {
+		var e edges
+		if row == r.top {
+			e |= onTop
+		}
+		if row == r.bottom {
+			e |= onBottom
+		}
+		if c.Col == r.left {
+			e |= onLeft
+		}
+		if c.Col == r.right {
+			e |= onRight
+		}
+		l := &last[e]
+		if !l.ok || l.from != c.Format {
 			k := key{c.Format, e}
 			id, ok := made[k]
 			if !ok {
@@ -104,9 +113,10 @@ func (r *Range) each(fn func(f *model.CellFormat, e edges)) {
 				id = book.FormatID(f)
 				made[k] = id
 			}
-			c.Format = id
+			l.from, l.to, l.ok = c.Format, id, true
 		}
-	}
+		c.Format = l.to
+	})
 }
 
 // first returns the format of the first cell of the range.

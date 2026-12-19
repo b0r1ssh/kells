@@ -128,8 +128,11 @@ func (sh *Sheet) Cell(row, col int) *Cell {
 		return nil
 	}
 	cells := sh.Rows[i].Cells
+	if n := len(cells); n == 0 || cells[n-1].Col < col { // filled in order
+		return nil
+	}
 	j := sort.Search(len(cells), func(j int) bool { return cells[j].Col >= col })
-	if j == len(cells) || cells[j].Col != col {
+	if cells[j].Col != col {
 		return nil
 	}
 	return &cells[j]
@@ -156,18 +159,37 @@ func (sh *Sheet) Inherited(r *Row, col int) uint32 {
 	return 0
 }
 
-// Touch returns the cell of sh at row and col, adding a cell of NoValue, of
-// the format it has there, when it has none.
-func (sh *Sheet) Touch(row, col int) *Cell {
-	if c := sh.Cell(row, col); c != nil {
-		return c
+// TouchEach calls fn with each place of r, row by row: its row and its cell,
+// added when sh holds none there, of NoValue and of the format of the place.
+func (sh *Sheet) TouchEach(r CellRange, fn func(row int, c *Cell)) {
+	width := r.Right - r.Left + 1
+	for row := r.Top; row <= r.Bottom; row++ {
+		line := sh.TouchRow(row)
+		old := len(line.Cells)
+		from := sort.Search(old, func(j int) bool { return line.Cells[j].Col >= r.Left })
+		to := from + sort.Search(old-from, func(j int) bool { return line.Cells[from+j].Col > r.Right })
+		if missing := width - (to - from); missing > 0 {
+			cells := slices.Grow(line.Cells, missing)[:old+missing]
+			copy(cells[from+width:], cells[to:old])
+			// From the last one, so that none is written over before it moves.
+			for k, col := to-1, r.Right; col >= r.Left; col-- {
+				if k >= from && cells[k].Col == col {
+					cells[from+col-r.Left] = cells[k]
+					k--
+				} else {
+					cells[from+col-r.Left] = Cell{Col: col, Format: sh.Inherited(line, col)}
+				}
+			}
+			line.Cells = cells
+		}
+		for j := from; j < from+width; j++ {
+			fn(row, &line.Cells[j])
+		}
 	}
-	sh.SetCell(row, Cell{Col: col, Format: sh.FormatAt(row, col)})
-	return sh.Cell(row, col)
 }
 
-// TouchCells adds a cell, as Touch does, to each place of ranges that has
-// none.
+// TouchCells adds a cell, as TouchEach does, to each place of ranges that
+// has none.
 // It goes through the rows of sh once, however many cells it adds.
 func (sh *Sheet) TouchCells(ranges []CellRange) {
 	type place struct{ row, col int }
@@ -220,14 +242,17 @@ func (sh *Sheet) Row(row int) *Row {
 }
 
 // TouchRow returns row of sh, adding an empty entry when it has none.
-func (sh *Sheet) TouchRow(row int) *Row {
+func (sh *Sheet) TouchRow(row int) *Row { return &sh.Rows[sh.touchRow(row)] }
+
+// touchRow returns the place of the entry TouchRow returns in sh.Rows.
+func (sh *Sheet) touchRow(row int) int {
 	i, ok := sh.findRow(row)
 	if !ok {
 		sh.Rows = append(sh.Rows, Row{})
 		copy(sh.Rows[i+1:], sh.Rows[i:])
 		sh.Rows[i] = Row{Index: row}
 	}
-	return &sh.Rows[i]
+	return i
 }
 
 // Column returns column col of sh, nil when it has no entry.
@@ -252,9 +277,14 @@ func (sh *Sheet) TouchColumn(col int) *Column {
 
 // SetCell sets the cell of sh at row and column c.Col to c.
 func (sh *Sheet) SetCell(row int, c Cell) {
-	r := sh.TouchRow(row)
+	i := sh.touchRow(row)
+	r := &sh.Rows[i]
 	n := len(r.Cells)
 	if n == 0 || r.Cells[n-1].Col < c.Col { // filled in order
+		if cap(r.Cells) == 0 && i > 0 {
+			// Rows often have as many cells as the one above.
+			r.Cells = make([]Cell, 0, max(1, len(sh.Rows[i-1].Cells)))
+		}
 		r.Cells = append(r.Cells, c)
 		return
 	}
@@ -273,6 +303,9 @@ func (sh *Sheet) findRow(row int) (int, bool) {
 	n := len(sh.Rows)
 	if n == 0 || sh.Rows[n-1].Index < row { // filled in order
 		return n, false
+	}
+	if sh.Rows[n-1].Index == row {
+		return n - 1, true
 	}
 	i := sort.Search(n, func(i int) bool { return sh.Rows[i].Index >= row })
 	return i, sh.Rows[i].Index == row
