@@ -2,6 +2,7 @@ package numfmt
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -185,5 +186,19 @@ func TestID(t *testing.T) {
 	}
 	if got := Format(46374.5, ShortDateTime, false); got != "2026-12-18 12:00" {
 		t.Errorf("a short date and time shown as %s", got)
+	}
+}
+
+// TestColorName checks that each color has one name, which gives it back.
+func TestColorName(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range ColorNames {
+		if got := ColorName(c); strings.ToLower(got) != name || got == name {
+			t.Errorf("ColorName(%06X) = %q, want %q capitalized", c, got, name)
+		}
+	}
+	if got := ColorName(0x123456); got != "" {
+		t.Errorf("a color without a name is %q", got)
 	}
 }

@@ -108,7 +108,7 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 				}
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name == a("srgbClr") {
-						if c, ok := parseHex(attrNS(se, "val")); ok {
+						if c, ok := model.ParseHex(attrNS(se, "val")); ok {
 							s.Line, s.HasLine = c, true
 						}
 					}

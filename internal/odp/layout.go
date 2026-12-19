@@ -241,11 +241,11 @@ func (ps *placeholderStyles) write(x *xmlx.Writer) {
 		x.Start("style:graphic-properties")
 		if l.hasFill {
 			x.Attr("draw:fill", "solid")
-			x.Attr("draw:fill-color", hexColor(l.fill))
+			x.Attr("draw:fill-color", odf.Color(l.fill))
 		}
 		if l.hasLine {
 			x.Attr("draw:stroke", "solid")
-			x.Attr("svg:stroke-color", hexColor(l.line))
+			x.Attr("svg:stroke-color", odf.Color(l.line))
 			x.Attr("svg:stroke-width", odf.Length(l.width))
 		}
 		if l.titleSlide {

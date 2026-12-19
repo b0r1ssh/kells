@@ -269,7 +269,7 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
 			r.columns[n] = w
 		case name(odf.NSStyle, "table-cell-properties"):
 			c := &cellStyle{}
-			if col, ok := parseColor(attr(se, odf.NSFO, "background-color")); ok {
+			if col, ok := odf.ParseColor(attr(se, odf.NSFO, "background-color")); ok {
 				c.fill = model.Some(col)
 			}
 			all, _ := odf.ParseBorder(attr(se, odf.NSFO, "border"))
@@ -299,15 +299,6 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
 		}
 		return nil
 	})
-}
-
-// parseColor returns the color of #RRGGBB, and whether it is one.
-func parseColor(s string) (model.Color, bool) {
-	if len(s) != 7 || s[0] != '#' {
-		return 0, false
-	}
-	v, err := strconv.ParseUint(s[1:], 16, 32)
-	return model.Color(v), err == nil
 }
 
 // numberFormats are the number styles of the values of style:num-format.

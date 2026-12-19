@@ -4,7 +4,6 @@ import (
 	"encoding/xml"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -26,17 +25,18 @@ var themeOrder = [...]string{"lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "
 var officeTheme = [...]model.Color{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x4F81BD, 0xC0504D,
 	0x9BBB59, 0x8064A2, 0x4BACC6, 0xF79646, 0x0000FF, 0x800080}
 
-// palette are the colors 8 to 63 of the palette of Excel ([ECMA-376]
-// Part 1, 18.8.27); the colors 0 to 7 are the first eight of them.
-var palette = [56]model.Color{
-	0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF,
-	0x800000, 0x008000, 0x000080, 0x808000, 0x800080, 0x008080, 0xC0C0C0, 0x808080,
-	0x9999FF, 0x993366, 0xFFFFCC, 0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF,
-	0x000080, 0xFF00FF, 0xFFFF00, 0x00FFFF, 0x800080, 0x800000, 0x008080, 0x0000FF,
-	0x00CCFF, 0xCCFFFF, 0xCCFFCC, 0xFFFF99, 0x99CCFF, 0xFF99CC, 0xCC99FF, 0xFFCC99,
-	0x3366FF, 0x33CCCC, 0x99CC00, 0xFFCC00, 0xFF9900, 0xFF6600, 0x666699, 0x969696,
-	0x003366, 0x339966, 0x003300, 0x333300, 0x993300, 0x993366, 0x333399, 0x333333,
-}
+// palette are the colors 0 to 63 a workbook names by index when it states
+// none: the first eight of the palette of Excel, then all of it.
+var palette = func() (p [64]model.Color) {
+	for i := range p {
+		k := i
+		if i >= 8 {
+			k = i - 8
+		}
+		p[i] = model.Color(numfmt.Palette[k])
+	}
+	return p
+}()
 
 // colors resolves the colors of styles.xml: those of the theme, and of
 // the palette the workbook states.
@@ -91,11 +91,7 @@ func parseRGB(v string) (model.Color, bool) {
 	if len(v) == 8 {
 		v = v[2:]
 	}
-	if len(v) != 6 {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(v, 16, 32)
-	return model.Color(n), err == nil
+	return model.ParseHex(v)
 }
 
 // color returns the color an element of type CT_Color states, and whether
@@ -120,14 +116,12 @@ func (cs *colors) color(se xml.StartElement) (model.Color, bool) {
 	} else if v := attr(se, "indexed"); v != "" {
 		i, ok := parseInt(v)
 		switch {
-		case !ok || i < 0 || i >= 64:
+		case !ok || i < 0 || i >= len(palette):
 			return 0, false // the colors of the system, 64 and 65
 		case i < len(cs.palette):
 			c = cs.palette[i]
-		case i < 8:
-			c = palette[i]
 		default:
-			c = palette[i-8]
+			c = palette[i]
 		}
 	} else {
 		return 0, false

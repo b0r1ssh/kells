@@ -110,7 +110,7 @@ func (ps *pageStyles) write(x *xmlx.Writer) {
 		switch {
 		case l.color.Set:
 			x.Attr("draw:fill", "solid")
-			x.Attr("draw:fill-color", hexColor(l.color.Value))
+			x.Attr("draw:fill-color", odf.Color(l.color.Value))
 		case l.picture != "":
 			x.Attr("draw:fill", "bitmap")
 			x.Attr("draw:fill-image-name", l.picture)

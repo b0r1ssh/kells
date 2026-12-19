@@ -162,10 +162,22 @@ func section(sections []string, v float64) (sec string, signed bool) {
 	return sec, true
 }
 
-// colorNames are the colors a section names in brackets, as 0xRRGGBB.
-var colorNames = map[string]uint32{
+// ColorNames are the colors a section names in brackets, as 0xRRGGBB, by
+// their names in lower case.
+var ColorNames = map[string]uint32{
 	"black": 0x000000, "blue": 0x0000FF, "cyan": 0x00FFFF, "green": 0x00FF00,
 	"magenta": 0xFF00FF, "red": 0xFF0000, "white": 0xFFFFFF, "yellow": 0xFFFF00,
+}
+
+// ColorName returns the name of the color c, 0xRRGGBB, in number formats,
+// such as "Red", "" when it has none.
+func ColorName(c uint32) string {
+	for name, named := range ColorNames {
+		if named == c {
+			return strings.ToUpper(name[:1]) + name[1:]
+		}
+	}
+	return ""
 }
 
 // sectionColor returns the color the brackets that start the section sec
@@ -179,12 +191,12 @@ func sectionColor(sec string) (uint32, bool) {
 		}
 		in := strings.ToLower(strings.TrimSpace(rest[1:end]))
 		rest = strings.TrimSpace(rest[end+1:])
-		if c, ok := colorNames[in]; ok {
+		if c, ok := ColorNames[in]; ok {
 			return c, true
 		}
 		if n, ok := strings.CutPrefix(in, "color"); ok {
-			if i, err := strconv.Atoi(n); err == nil && i >= 1 && i <= len(palette) {
-				return palette[i-1], true
+			if i, err := strconv.Atoi(n); err == nil && i >= 1 && i <= len(Palette) {
+				return Palette[i-1], true
 			}
 		}
 	}
@@ -990,10 +1002,10 @@ func groupThousands(s string) string {
 	return b.String()
 }
 
-// palette holds the colors that number formats name by index, [Color1] to
+// Palette holds the colors that number formats name by index, [Color1] to
 // [Color56]: the palette of Excel, as 0xRRGGBB ([ECMA-376] Part 1,
 // 18.8.27).
-var palette = [56]uint32{
+var Palette = [56]uint32{
 	0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF,
 	0x800000, 0x008000, 0x000080, 0x808000, 0x800080, 0x008080, 0xC0C0C0, 0x808080,
 	0x9999FF, 0x993366, 0xFFFFCC, 0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF,

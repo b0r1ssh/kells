@@ -486,12 +486,6 @@ func locale(el *node, currency bool) string {
 	return strings.ToUpper(strconv.FormatUint(uint64(id), 16))
 }
 
-// numberColors are the colors number formats name.
-var numberColors = map[uint32]string{
-	0x000000: "Black", 0xFF0000: "Red", 0x00FF00: "Green", 0x0000FF: "Blue",
-	0xFFFF00: "Yellow", 0xFF00FF: "Magenta", 0x00FFFF: "Cyan", 0xFFFFFF: "White",
-}
-
 // colorName returns the name of a color in number formats, "" for a color
 // that has none.
 func colorName(v string) string {
@@ -499,5 +493,5 @@ func colorName(v string) string {
 	if !ok {
 		return ""
 	}
-	return numberColors[uint32(c)]
+	return numfmt.ColorName(uint32(c))
 }

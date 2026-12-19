@@ -190,16 +190,6 @@ func on(se xml.StartElement) bool {
 	return true
 }
 
-// parseHex returns the color of a hexadecimal RRGGBB, and whether it is
-// one: "auto" is none.
-func parseHex(s string) (model.Color, bool) {
-	if len(s) != 6 {
-		return 0, false
-	}
-	v, err := strconv.ParseUint(s, 16, 32)
-	return model.Color(v), err == nil
-}
-
 // singleLine is the spacing of single lines as w:line counts it, the others
 // in proportion.
 const singleLine = 240
@@ -657,7 +647,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 				f.Strike = model.Some(on(se))
 			}
 		case w("color"):
-			if c, ok := parseHex(attr(se, "val")); ok {
+			if c, ok := model.ParseHex(attr(se, "val")); ok {
 				f.Color = model.Some(c)
 			}
 		case w("spacing"):
@@ -677,7 +667,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 				f.Underline = model.Some(u)
 			}
 		case w("shd"):
-			if c, ok := parseHex(attr(se, "fill")); ok && !f.Highlight.Set {
+			if c, ok := model.ParseHex(attr(se, "fill")); ok && !f.Highlight.Set {
 				f.Highlight = model.Some(c)
 			}
 		case w("vertAlign"):

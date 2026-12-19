@@ -158,7 +158,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape) {
 	if sh.HasLine {
 		x.Start("a:ln")
 		x.AttrInt("w", sh.LineWidth)
-		x.Raw(`<a:solidFill><a:srgbClr val="` + hex(sh.Line) + `"/></a:solidFill>`)
+		x.Raw(`<a:solidFill><a:srgbClr val="` + sh.Line.Hex() + `"/></a:solidFill>`)
 		x.End()
 	}
 	x.End()

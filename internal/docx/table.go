@@ -112,7 +112,7 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 				x.Start("w:shd")
 				x.Attr("w:val", "clear")
 				x.Attr("w:color", "auto")
-				x.Attr("w:fill", hex(first.Fill.Value))
+				x.Attr("w:fill", first.Fill.Value.Hex())
 				x.End()
 			}
 			x.End()
@@ -146,7 +146,7 @@ func writeCellBorders(x *xmlx.Writer, b [4]model.Border) {
 		x.Attr("w:val", line.val)
 		x.AttrInt("w:sz", int64(line.sz))
 		x.Attr("w:space", "0")
-		x.Attr("w:color", hex(b[i].Color))
+		x.Attr("w:color", b[i].Color.Hex())
 		x.End()
 	}
 	x.End()

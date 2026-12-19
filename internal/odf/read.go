@@ -129,11 +129,11 @@ func ReadParagraphProperties(se xml.StartElement, f *model.ParagraphFormat) {
 
 // ParseColor returns the color of #RRGGBB, and whether it is one.
 func ParseColor(s string) (model.Color, bool) {
-	if len(s) != 7 || s[0] != '#' {
+	digits, ok := strings.CutPrefix(s, "#")
+	if !ok {
 		return 0, false
 	}
-	v, err := strconv.ParseUint(s[1:], 16, 32)
-	return model.Color(v), err == nil
+	return model.ParseHex(digits)
 }
 
 var underlineStyles = map[string]model.Underline{

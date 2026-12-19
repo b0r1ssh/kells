@@ -24,20 +24,10 @@ const (
 // font sizes and spacings.
 func hundredths(emu int64) int64 { return int64(math.Round(float64(emu) / model.HundredthPoint)) }
 
-func hex(c model.Color) string {
-	const digits = "0123456789ABCDEF"
-	var b [6]byte
-	for i := 5; i >= 0; i-- {
-		b[i] = digits[c&0xF]
-		c >>= 4
-	}
-	return string(b[:])
-}
-
 func solidFill(x *xmlx.Writer, name string, c model.Color) {
 	x.Start(name)
 	x.Start("a:srgbClr")
-	x.Attr("val", hex(c))
+	x.Attr("val", c.Hex())
 	x.End()
 	x.End()
 }

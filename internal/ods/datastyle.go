@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/lcid"
+	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
+	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -78,11 +80,6 @@ func splitFormat(code string) []string {
 	return append(out, code[start:])
 }
 
-var colorNames = map[string]string{
-	"black": "#000000", "blue": "#0000FF", "cyan": "#00FFFF", "green": "#00FF00",
-	"magenta": "#FF00FF", "red": "#FF0000", "white": "#FFFFFF", "yellow": "#FFFF00",
-}
-
 // parseSection cuts a section of a number format into tokens.
 func parseSection(s string) nfSection {
 	var sec nfSection
@@ -141,9 +138,10 @@ func parseSection(s string) nfSection {
 			}
 			in := string(rs[i+1 : min(j, len(rs))])
 			low := strings.ToLower(in)
+			named, isColor := numfmt.ColorNames[low]
 			switch {
-			case colorNames[low] != "":
-				sec.color = colorNames[low]
+			case isColor:
+				sec.color = odf.Color(model.Color(named))
 			case strings.HasPrefix(in, "$"):
 				sym, loc, _ := strings.Cut(in[1:], "-")
 				lang, country := localeOf(loc)

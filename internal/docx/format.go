@@ -19,16 +19,6 @@ func halfPoints(emu int64) string {
 	return strconv.FormatInt(max(1, int64(math.Round(float64(emu)/model.HalfPoint))), 10)
 }
 
-func hex(c model.Color) string {
-	const digits = "0123456789ABCDEF"
-	var b [6]byte
-	for i := 5; i >= 0; i-- {
-		b[i] = digits[c&0xF]
-		c >>= 4
-	}
-	return string(b[:])
-}
-
 // highlights are the colors Word highlights text in, by their names.
 var highlights = map[model.Color]string{
 	0x000000: "black", 0x0000FF: "blue", 0x00FFFF: "cyan", 0x00FF00: "green",
@@ -100,7 +90,7 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 	toggle(x, f.SmallCaps, "w:smallCaps", "")
 	toggle(x, f.Strike, "w:strike", "")
 	if f.Color.Set {
-		val(x, "w:color", hex(f.Color.Value))
+		val(x, "w:color", f.Color.Value.Hex())
 	}
 	if f.LetterSpacing.Set {
 		val(x, "w:spacing", twips(f.LetterSpacing.Value))
@@ -120,7 +110,7 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 		x.Start("w:shd")
 		x.Attr("w:val", "clear")
 		x.Attr("w:color", "auto")
-		x.Attr("w:fill", hex(f.Highlight.Value))
+		x.Attr("w:fill", f.Highlight.Value.Hex())
 		x.End()
 	}
 	if f.VertAlign.Set {

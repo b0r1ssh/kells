@@ -78,7 +78,7 @@ func (ls *layoutStyles) write(x *xmlx.Writer) {
 		x.Start("style:table-properties")
 		x.Attr("table:display", strconv.FormatBool(!l.hidden))
 		if l.tab.Set {
-			x.Attr("tableooo:tab-color", color(l.tab.Value))
+			x.Attr("tableooo:tab-color", odf.Color(l.tab.Value))
 		}
 		x.End()
 		x.End()
