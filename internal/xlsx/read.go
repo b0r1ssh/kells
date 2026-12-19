@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"bytes"
 	"encoding/xml"
 	"errors"
 	"strconv"
@@ -38,6 +39,7 @@ type reader struct {
 	// by their index, with the colors they use.
 	strings []string
 	xfs     []xfInfo
+	text    []byte // what readText makes
 	colors  colors
 	// keeper gathers the parts the workbook keeps, nil for none; pivots is
 	// set when it keeps the caches of pivot tables, and styles gathers the
@@ -210,38 +212,40 @@ func on(v string) bool { return v == "1" || v == "true" || v == "on" }
 // readSharedStrings reads sharedStrings.xml: the text of each item, that
 // of its runs of rich text, their phonetic reading left out.
 func (r *reader) readSharedStrings(x *xmlx.Reader, _ xml.StartElement) error {
-	return x.Children(func(se xml.StartElement) error {
-		if se.Name != name("si") {
+	return x.Elements(func(e *xmlx.Element) error {
+		if e.Name != name("si") {
 			return nil
 		}
-		text, err := readText(x)
-		r.strings = append(r.strings, text)
+		text, err := r.readText(x)
+		r.strings = append(r.strings, string(text))
 		return err
 	})
 }
 
 // readText reads the text of an si or an is: its t, or the t of its runs.
-func readText(x *xmlx.Reader) (string, error) {
-	var b strings.Builder
-	err := x.Children(func(se xml.StartElement) error {
-		switch se.Name {
+// It is valid until the next one.
+func (r *reader) readText(x *xmlx.Reader) ([]byte, error) {
+	r.text = r.text[:0]
+	text := func() error {
+		t, err := x.TextBytes()
+		r.text = append(r.text, t...)
+		return err
+	}
+	err := x.Elements(func(e *xmlx.Element) error {
+		switch e.Name {
 		case name("t"):
-			t, err := x.Text()
-			b.WriteString(t)
-			return err
+			return text()
 		case name("r"):
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name == name("t") {
-					t, err := x.Text()
-					b.WriteString(t)
-					return err
+			return x.Elements(func(e *xmlx.Element) error {
+				if e.Name == name("t") {
+					return text()
 				}
 				return nil
 			})
 		}
 		return nil
 	})
-	return b.String(), err
+	return r.text, err
 }
 
 // readSheet reads the worksheet part called name into sh: the color of its
@@ -318,11 +322,11 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 // a cell without a reference follows the one before it.
 func (r *sheetReader) readRows(x *xmlx.Reader) error {
 	row := -1
-	return x.Children(func(se xml.StartElement) error {
-		if se.Name != name("row") {
+	return x.Elements(func(e *xmlx.Element) error {
+		if e.Name != name("row") {
 			return nil
 		}
-		if v, err := strconv.Atoi(attr(se, "r")); err == nil && v > row+1 && v <= maxRows {
+		if v, ok := parseInt(e.Attr("r")); ok && v > row+1 && v <= maxRows {
 			row = v - 1
 		} else {
 			row++
@@ -330,13 +334,16 @@ func (r *sheetReader) readRows(x *xmlx.Reader) error {
 		if row >= maxRows {
 			return nil
 		}
-		r.readRowLayout(se, row)
+		r.readRowLayout(e, row)
+		// The cells are in order: they go to the row at once, in the room
+		// they need.
+		r.cells = r.cells[:0]
 		col := -1
-		return x.Children(func(se xml.StartElement) error {
-			if se.Name != name("c") {
+		err := x.Elements(func(e *xmlx.Element) error {
+			if e.Name != name("c") {
 				return nil
 			}
-			if _, c, ok := parseRef(attr(se, "r")); ok && c > col {
+			if _, c, ok := parseRef(e.Attr("r")); ok && c > col {
 				col = c
 			} else {
 				col++
@@ -344,25 +351,105 @@ func (r *sheetReader) readRows(x *xmlx.Reader) error {
 			if col >= maxColumns {
 				return nil
 			}
-			cell, err := r.readCell(x, se, row, col)
+			cell, err := r.readCell(x, e, row, col)
 			if err == nil && (cell.Type != model.NoValue || cell.Format != r.sh.FormatAt(row, col)) {
-				r.sh.SetCell(row, cell)
+				r.cells = append(r.cells, cell)
 			}
 			return err
 		})
+		if len(r.cells) > 0 {
+			r.sh.TouchRow(row).Cells = append(make([]model.Cell, 0, len(r.cells)), r.cells...)
+		}
+		return err
 	})
 }
 
-// readCell reads c, se, the cell at row and col: its value, of its type,
-// or its formula with the value it had when saved, and its format.
-func (r *sheetReader) readCell(x *xmlx.Reader, se xml.StartElement, row, col int) (model.Cell, error) {
-	c, f, err := r.readValue(x, se, col)
+// readCell reads c, e, the cell at row and col: its value, of its type, or
+// its formula with the value it had when saved, and its format.
+func (r *sheetReader) readCell(x *xmlx.Reader, e *xmlx.Element, row, col int) (model.Cell, error) {
+	c := model.Cell{Col: col}
+	style, _ := parseInt(e.Attr("s"))
+	typ := typeOf(e.Attr("t"))
+	var f *cellFormula
+	err := x.Elements(func(e *xmlx.Element) error {
+		switch e.Name {
+		case name("f"):
+			f = &cellFormula{typ: string(e.Attr("t")), index: string(e.Attr("si")), ref: string(e.Attr("ref"))}
+			t, err := x.Text()
+			f.text = t
+			return err
+		case name("v"):
+			v, err := x.TextBytes()
+			r.setValue(&c, typ, v, style)
+			return err
+		case name("is"):
+			v, err := r.readText(x)
+			r.setValue(&c, typ, v, style)
+			return err
+		}
+		return nil
+	})
 	if f != nil {
 		r.setFormula(&c, *f, row)
 	}
-	style, _ := parseInt(attr(se, "s"))
 	c.Format = r.format(style, &c)
 	return c, err
+}
+
+// valueType is the type of the value of a cell, its attribute t.
+type valueType uint8
+
+const (
+	numberValue valueType = iota
+	sharedValue
+	textValue // inline, of a formula, or of an error
+	boolValue
+	dateValue
+)
+
+func typeOf(t []byte) valueType {
+	switch string(t) {
+	case "s":
+		return sharedValue
+	case "inlineStr", "str", "e":
+		return textValue
+	case "b":
+		return boolValue
+	case "d":
+		return dateValue
+	}
+	return numberValue
+}
+
+// setValue gives c, a cell of format style in cellXfs, the value v of type
+// typ, none when it is not of that type.
+func (r *reader) setValue(c *model.Cell, typ valueType, v []byte, style int) {
+	*c = model.Cell{Col: c.Col}
+	switch typ {
+	case sharedValue:
+		if i, ok := parseInt(v); ok && i >= 0 && i < len(r.strings) {
+			c.Type, c.Text = model.TextCell, r.strings[i]
+		}
+	case textValue:
+		c.Type, c.Text = model.TextCell, string(v)
+	case boolValue:
+		c.Type, c.Bool = model.BoolCell, string(bytes.TrimSpace(v)) == "1"
+	case dateValue:
+		if t, ok := parseDate(string(v)); ok {
+			c.Type, c.Time = model.DateCell, t
+		}
+	case numberValue:
+		n, ok := parseFloat(v)
+		if !ok {
+			return
+		}
+		c.Type, c.Number = model.NumberCell, n
+		if style >= 0 && style < len(r.xfs) && r.xfs[style].date {
+			if t, ok := numfmt.Time(n, r.wb.Date1904); ok {
+				c.Type, c.Number, c.Time = model.DateCell, 0, t
+			}
+		}
+	}
 }
 
 // setFormula makes c, a cell of row that holds the value of the formula f,
@@ -384,73 +471,46 @@ func (r *sheetReader) setFormula(c *model.Cell, f cellFormula, row int) {
 	c.SetResult(v)
 }
 
-// readValue reads the value of c, se, the cell of column col, and its
-// formula, nil for none.
-func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.Cell, *cellFormula, error) {
-	c := model.Cell{Col: col}
-	var f *cellFormula
-	typ := attr(se, "t")
-	style, _ := parseInt(attr(se, "s"))
-	var value string
-	hasValue := false
-	err := x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case name("f"):
-			t, err := x.Text()
-			f = &cellFormula{text: t, typ: attr(se, "t"), index: attr(se, "si"), ref: attr(se, "ref")}
-			return err
-		case name("v"):
-			v, err := x.Text()
-			value, hasValue = v, true
-			return err
-		case name("is"):
-			t, err := readText(x)
-			value, hasValue = t, true
-			return err
-		}
-		return nil
-	})
-	if err != nil || !hasValue {
-		return c, f, err
-	}
-	switch typ {
-	case "s":
-		if i, ok := parseInt(value); ok && i >= 0 && i < len(r.strings) {
-			c.Type, c.Text = model.TextCell, r.strings[i]
-		}
-	case "inlineStr", "str", "e":
-		c.Type, c.Text = model.TextCell, value
-	case "b":
-		c.Type, c.Bool = model.BoolCell, strings.TrimSpace(value) == "1"
-	case "d":
-		if t, ok := parseDate(value); ok {
-			c.Type, c.Time = model.DateCell, t
-		}
-	default:
-		v, ok := parseFloat(value)
-		if !ok {
-			return c, f, nil // a value that is no number: no value
-		}
-		c.Type, c.Number = model.NumberCell, v
-		if style >= 0 && style < len(r.xfs) && numfmt.IsDate(r.xfs[style].format.NumFmt) {
-			if t, ok := numfmt.Time(v, r.wb.Date1904); ok {
-				c.Type, c.Number, c.Time = model.DateCell, 0, t
-			}
-		}
-	}
-	return c, f, nil
-}
-
 // parseInt returns the integer of v, and whether it is one.
-func parseInt(v string) (int, bool) {
-	i, err := strconv.Atoi(strings.TrimSpace(v))
+func parseInt[T string | []byte](v T) (int, bool) {
+	if n, ok := digits(v); ok {
+		return int(n), true
+	}
+	if len(v) == 0 {
+		return 0, false
+	}
+	i, err := strconv.Atoi(strings.TrimSpace(string(v)))
 	return i, err == nil
 }
 
 // parseFloat returns the number of v, and whether it is one.
-func parseFloat(v string) (float64, bool) {
-	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+func parseFloat[T string | []byte](v T) (float64, bool) {
+	if n, ok := digits(v); ok {
+		return float64(n), true
+	}
+	if len(v) == 0 {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(string(v)), 64)
 	return f, err == nil
+}
+
+// digits returns the number v writes with digits alone, as most are: 15 at
+// most, which a float64 and an int of 64 bits hold exactly, 9 for an int of
+// 32.
+func digits[T string | []byte](v T) (int64, bool) {
+	if len(v) == 0 || len(v) > 15 || strconv.IntSize == 32 && len(v) > 9 {
+		return 0, false
+	}
+	var n int64
+	for i := range len(v) {
+		c := v[i] - '0'
+		if c > 9 {
+			return 0, false
+		}
+		n = n*10 + int64(c)
+	}
+	return n, true
 }
 
 // parseDate returns the date of an ISO 8601 value, with or without a time.
@@ -466,7 +526,7 @@ func parseDate(v string) (time.Time, bool) {
 
 // parseRef returns the row and the column, from 0, of a reference such as
 // B2, and whether it is one.
-func parseRef(ref string) (row, col int, ok bool) {
+func parseRef[T string | []byte](ref T) (row, col int, ok bool) {
 	i := 0
 	for i < len(ref) && i < 3 && ref[i] >= 'A' && ref[i] <= 'Z' {
 		col = col*26 + int(ref[i]-'A'+1)
@@ -475,9 +535,9 @@ func parseRef(ref string) (row, col int, ok bool) {
 	if i == 0 || i == len(ref) {
 		return 0, 0, false
 	}
-	n, err := strconv.Atoi(ref[i:])
-	if err != nil || n < 1 || n > maxRows || col > maxColumns {
+	n, ok := digits(ref[i:])
+	if !ok || n < 1 || n > maxRows || col > maxColumns {
 		return 0, 0, false
 	}
-	return n - 1, col - 1, true
+	return int(n) - 1, col - 1, true
 }

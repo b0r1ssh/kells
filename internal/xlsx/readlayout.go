@@ -28,6 +28,7 @@ type sheetReader struct {
 	// masters are the formulas cells share, by their index.
 	masters map[string]master
 	kept    *fragments
+	cells   []model.Cell // those of the row being read
 }
 
 // master is a formula that cells share: that of the cell at row and col,
@@ -138,23 +139,23 @@ func (r *sheetReader) readColumns(x *xmlx.Reader) error {
 	})
 }
 
-// readRowLayout reads the attributes of a row, se: its height, when it is
+// readRowLayout reads the attributes of a row, e: its height, when it is
 // its own rather than that of its content, its format, and whether it is
 // hidden.
-func (r *sheetReader) readRowLayout(se xml.StartElement, row int) {
+func (r *sheetReader) readRowLayout(e *xmlx.Element, row int) {
 	h := r.height
-	if on(attr(se, "customHeight")) {
-		h = height(attr(se, "ht"))
+	if on(string(e.Attr("customHeight"))) {
+		h = height(string(e.Attr("ht")))
 	}
-	hidden := on(attr(se, "hidden"))
+	hidden := on(string(e.Attr("hidden")))
 	format := uint32(0)
-	if on(attr(se, "customFormat")) {
-		style, _ := parseInt(attr(se, "s"))
+	if on(string(e.Attr("customFormat"))) {
+		style, _ := parseInt(e.Attr("s"))
 		format = r.format(style, &model.Cell{})
 	}
 	if h > 0 || hidden || format != 0 {
-		e := r.sh.TouchRow(row)
-		e.Height, e.Hidden, e.Format = h, hidden, format
+		r := r.sh.TouchRow(row)
+		r.Height, r.Hidden, r.Format = h, hidden, format
 	}
 }
 

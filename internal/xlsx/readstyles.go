@@ -385,7 +385,7 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 			b := borders[f.border]
 			cf.Left, cf.Right, cf.Top, cf.Bottom = b[0], b[1], b[2], b[3]
 		}
-		r.xfs[i].format = cf
+		r.xfs[i] = xfInfo{format: cf, date: numfmt.IsDate(cf.NumFmt)}
 	}
 	return err
 }
@@ -570,6 +570,7 @@ func (r *reader) readBorders(x *xmlx.Reader) ([4]model.Border, error) {
 // it, its id in the workbook.
 type xfInfo struct {
 	format model.CellFormat
+	date   bool // it shows dates
 	id     uint32
 	known  bool
 }
