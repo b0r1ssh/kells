@@ -8,12 +8,10 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// The limits of the sizes of columns and rows, those of Excel: 255
-// characters of 7 pixels, the width of a digit of Calibri 11, and 409
-// points.
+// The limits of the sizes of columns and rows, those of Excel.
 const (
-	maxColumnWidth = 255 * 7 * pixelSize
-	maxRowHeight   = 409 * 12700
+	maxColumnWidth = Length(model.MaxColumnWidth)
+	maxRowHeight   = Length(model.MaxRowHeight)
 )
 
 // parseColumns returns the first and the last column, from 0, of columns:

@@ -90,14 +90,16 @@ type Margins struct {
 // cm margins, the header and the footer 1.25 cm from the edges, as Word
 // sets them for A4, one column, a gap of 1.25 cm between columns.
 var DefaultPage = PageSetup{
-	Width:          7560000,
-	Height:         10692000,
-	Margins:        Some(Margins{Top: 900000, Right: 900000, Bottom: 900000, Left: 900000}),
-	HeaderDistance: Some[int64](450000),
-	FooterDistance: Some[int64](450000),
+	Width:          210 * Millimeter,
+	Height:         297 * Millimeter,
+	Margins:        Some(Margins{Top: defaultMargin, Right: defaultMargin, Bottom: defaultMargin, Left: defaultMargin}),
+	HeaderDistance: Some[int64](defaultMargin / 2),
+	FooterDistance: Some[int64](defaultMargin / 2),
 	Columns:        1,
-	ColumnGap:      Some[int64](450000),
+	ColumnGap:      Some[int64](defaultMargin / 2),
 }
+
+const defaultMargin = 25 * Millimeter
 
 // Resolved returns p with the defaults in place of what it does not set.
 func (p PageSetup) Resolved() PageSetup {
@@ -259,8 +261,8 @@ func (p *Presentation) PlaceholderFrame(l Layout, ph Placeholder) Rect {
 
 // The size of the slides a presentation gets when it states none.
 const (
-	DefaultSlideWidth  = 12192000
-	DefaultSlideHeight = 6858000
+	DefaultSlideWidth  = 960 * Point
+	DefaultSlideHeight = 540 * Point
 )
 
 // SlideSize returns the size of the slides of p, in EMU.

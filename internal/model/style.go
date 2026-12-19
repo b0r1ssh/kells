@@ -68,19 +68,17 @@ const (
 // from 1 to 9: "Heading 1".
 func HeadingStyle(level int) string { return "Heading " + strconv.Itoa(level) }
 
-const pt = 12700 // EMU in a point
-
 // The defaults of a new document, the same in Word and LibreOffice:
 // Calibri of 11 points, which LibreOffice shows with Carlito, of the same
 // size; 6 points after each paragraph, and lines spaced by 1.1.
 var (
 	DefaultRun = RunFormat{
 		Font: "Calibri", EastAsianFont: "Calibri", ComplexFont: "Calibri",
-		Size: Some(int64(11 * pt)),
+		Size: Some(int64(11 * Point)),
 	}
 	DefaultParagraph = ParagraphFormat{
 		SpaceBefore: Some(int64(0)),
-		SpaceAfter:  Some(int64(6 * pt)),
+		SpaceAfter:  Some(int64(6 * Point)),
 		LineSpacing: Some(LineSpacing{Rule: LineMultiple, Multiple: 1.1}),
 	}
 )
@@ -90,19 +88,19 @@ var (
 func BuiltinStyles() []*Style {
 	styles := []*Style{{Name: NormalStyle, Kind: ParagraphStyle}}
 	for level := 1; level <= 9; level++ {
-		size, before := int64(11*pt), int64(12*pt)
+		size, before := int64(11*Point), int64(12*Point)
 		switch level {
 		case 1:
-			size, before = 16*pt, 18*pt
+			size, before = 16*Point, 18*Point
 		case 2:
-			size = 14 * pt
+			size = 14 * Point
 		case 3:
-			size = 12 * pt
+			size = 12 * Point
 		}
 		h := &Style{
 			Name: HeadingStyle(level), Kind: ParagraphStyle, BasedOn: NormalStyle, Next: NormalStyle, Outline: level,
 			Paragraph: ParagraphFormat{
-				SpaceBefore: Some(before), SpaceAfter: Some(int64(6 * pt)),
+				SpaceBefore: Some(before), SpaceAfter: Some(int64(6 * Point)),
 				KeepWithNext: Some(true), KeepTogether: Some(true),
 			},
 			Run: RunFormat{Size: Some(size), Bold: Some(true)},
@@ -115,13 +113,13 @@ func BuiltinStyles() []*Style {
 	return append(styles,
 		&Style{
 			Name: TitleStyle, Kind: ParagraphStyle, BasedOn: NormalStyle, Next: NormalStyle,
-			Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(12 * pt))},
-			Run:       RunFormat{Size: Some(int64(28 * pt)), Bold: Some(true)},
+			Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(12 * Point))},
+			Run:       RunFormat{Size: Some(int64(28 * Point)), Bold: Some(true)},
 		},
 		&Style{
 			Name: SubtitleStyle, Kind: ParagraphStyle, BasedOn: NormalStyle, Next: NormalStyle,
-			Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(12 * pt))},
-			Run:       RunFormat{Size: Some(int64(15 * pt)), Color: Some(Color(0x595959))},
+			Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(12 * Point))},
+			Run:       RunFormat{Size: Some(int64(15 * Point)), Color: Some(Color(0x595959))},
 		},
 	)
 }

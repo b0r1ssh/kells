@@ -348,7 +348,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 		x.Start("row")
 		x.Attr("r", row)
 		if r.Height > 0 {
-			x.Attr("ht", points(r.Height))
+			x.Attr("ht", model.FormatPoints(r.Height))
 			x.Attr("customHeight", "1")
 		}
 		if r.Hidden {
@@ -589,7 +589,7 @@ func writeColumns(x *xmlx.Writer, cols []model.Column, styles *styleTable) {
 		x.AttrInt("min", int64(c.Index+1))
 		x.AttrInt("max", int64(cols[j-1].Index+1))
 		if c.Width > 0 {
-			chars := math.Trunc(float64(c.Width)/9525/7*256) / 256
+			chars := math.Trunc(float64(c.Width)/model.Pixel/7*256) / 256
 			x.Attr("width", strconv.FormatFloat(chars, 'f', -1, 64))
 			x.Attr("customWidth", "1")
 		}
@@ -615,9 +615,4 @@ func appendRef(b []byte, row, col int) []byte {
 		b = append(b, ':')
 	}
 	return strconv.AppendInt(appendColumn(b, col), int64(row+1), 10)
-}
-
-// points returns emu in points, to the hundredth.
-func points(emu int64) string {
-	return strconv.FormatFloat(math.Round(float64(emu)/127)/100, 'f', -1, 64)
 }

@@ -101,8 +101,8 @@ func (f runFormatting) setVertAlign(on bool, v model.VertAlign) {
 // spacing, or narrows it when spacing is negative; 0 keeps that of the
 // font. It ranges from -1584 to 1584 points.
 func (f runFormatting) SetLetterSpacing(spacing Length) error {
-	if spacing < -Pt(1584) || spacing > Pt(1584) {
-		return fmt.Errorf("kells: letter spacing %v out of the range of ±1584 points", spacing)
+	if spacing < -maxMeasure || spacing > maxMeasure {
+		return fmt.Errorf("kells: letter spacing %v out of the range of ±%g points", spacing, maxMeasure.Points())
 	}
 	f.format().LetterSpacing = model.Some(int64(spacing))
 	return nil
@@ -273,8 +273,8 @@ func (f paragraphFormatting) SetLineSpacingAtLeast(height Length) error {
 }
 
 func (f paragraphFormatting) setLineHeight(rule model.LineRule, height Length) error {
-	if height <= 0 || height > Pt(1584) {
-		return fmt.Errorf("kells: line height %v out of the range above 0 to 1584 points", height)
+	if height <= 0 || height > maxMeasure {
+		return fmt.Errorf("kells: line height %v out of the range above 0 to %g points", height, maxMeasure.Points())
 	}
 	f.format().LineSpacing = model.Some(model.LineSpacing{Rule: rule, Height: int64(height)})
 	return nil

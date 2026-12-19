@@ -198,8 +198,8 @@ func (sh *Shape) FillColor() (Color, bool) {
 // SetOutline draws the outline of the shape, or a line, in color c and of
 // width, from above 0 to 1584 points.
 func (sh *Shape) SetOutline(c Color, width Length) error {
-	if width <= 0 || width > Pt(1584) {
-		return fmt.Errorf("kells: outline width %v out of the range above 0 to 1584 points", width)
+	if width <= 0 || width > maxMeasure {
+		return fmt.Errorf("kells: outline width %v out of the range above 0 to %g points", width, maxMeasure.Points())
 	}
 	sh.model.Line, sh.model.LineWidth, sh.model.HasLine = model.Color(c.rgb()), int64(width), true
 	return nil

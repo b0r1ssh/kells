@@ -13,7 +13,7 @@ import (
 const (
 	maxTableColumns = 63
 	maxTableRows    = 32767
-	maxColumnTotal  = Length(22 * 914400) // the widest page of Word, 22 inches
+	maxColumnTotal  = Length(22 * model.Inch) // the widest page of Word, 22 inches
 )
 
 // Table is a table of a document or of a slide: a grid of cells, which

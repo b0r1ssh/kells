@@ -224,7 +224,7 @@ func (t *themeInfo) color(x *xmlx.Reader, se xml.StartElement) (model.Color, boo
 		var rgb [3]float64
 		for i, n := range []string{"r", "g", "b"} {
 			v, _ := number(se, n)
-			rgb[i] = math.Max(0, math.Min(1, float64(v)/100000))
+			rgb[i] = math.Max(0, math.Min(1, float64(v)/hundredPercent))
 		}
 		c = model.Color(uint32(math.Round(rgb[0]*255))<<16 | uint32(math.Round(rgb[1]*255))<<8 | uint32(math.Round(rgb[2]*255)))
 	default:
@@ -233,7 +233,7 @@ func (t *themeInfo) color(x *xmlx.Reader, se xml.StartElement) (model.Color, boo
 	lumMod, lumOff := 1.0, 0.0
 	_ = x.Children(func(se xml.StartElement) error {
 		v, _ := number(se, "val")
-		f := float64(v) / 100000
+		f := float64(v) / hundredPercent
 		switch se.Name {
 		case an("lumMod"):
 			lumMod = f

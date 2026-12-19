@@ -277,9 +277,9 @@ func (r *reader) readBorder(x *xmlx.Reader, se xml.StartElement, b *model.Border
 	switch {
 	case attr(se, "cmpd") == "dbl":
 		style = model.BorderDouble
-	case w <= 12700:
+	case w <= model.Point:
 		style = model.BorderThin
-	case w <= 25400:
+	case w <= 2*model.Point:
 		style = model.BorderMedium
 	}
 	fills := false

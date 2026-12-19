@@ -200,11 +200,9 @@ func parseHex(s string) (model.Color, bool) {
 	return model.Color(v), err == nil
 }
 
-// The units of WordprocessingML lengths, in EMU.
-const (
-	emuPerTwip      = 635
-	emuPerHalfPoint = 6350
-)
+// singleLine is the spacing of single lines as w:line counts it, the others
+// in proportion.
+const singleLine = 240
 
 // readStyles reads styles.xml: the defaults of the document, then its
 // paragraph and character styles, but the default character style, which
@@ -415,10 +413,10 @@ func (r *reader) readLevel(x *xmlx.Reader, lv *model.ListLevel, pictures map[str
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == w("ind") {
 					if v, ok := numberOf(se, "left", "start"); ok {
-						lv.Indent = v * emuPerTwip
+						lv.Indent = v * model.Twip
 					}
 					if v, ok := number(se, "hanging"); ok {
-						lv.Hanging = v * emuPerTwip
+						lv.Hanging = v * model.Twip
 					}
 				}
 				return nil
@@ -566,32 +564,32 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader) (paragraphFormat, error) {
 			f.RightToLeft = model.Some(on(se))
 		case w("spacing"):
 			if v, ok := number(se, "before"); ok {
-				f.SpaceBefore = model.Some(v * emuPerTwip)
+				f.SpaceBefore = model.Some(v * model.Twip)
 			}
 			if v, ok := number(se, "after"); ok {
-				f.SpaceAfter = model.Some(v * emuPerTwip)
+				f.SpaceAfter = model.Some(v * model.Twip)
 			}
 			if v, ok := number(se, "line"); ok {
 				switch attr(se, "lineRule") {
 				case "exact":
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: v * emuPerTwip})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: v * model.Twip})
 				case "atLeast":
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineAtLeast, Height: v * emuPerTwip})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineAtLeast, Height: v * model.Twip})
 				default: // in 240ths of a line
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(v) / 240})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(v) / singleLine})
 				}
 			}
 		case w("ind"):
 			if v, ok := numberOf(se, "left", "start"); ok {
-				f.IndentLeft = model.Some(v * emuPerTwip)
+				f.IndentLeft = model.Some(v * model.Twip)
 			}
 			if v, ok := numberOf(se, "right", "end"); ok {
-				f.IndentRight = model.Some(v * emuPerTwip)
+				f.IndentRight = model.Some(v * model.Twip)
 			}
 			if v, ok := number(se, "hanging"); ok {
-				f.FirstLine = model.Some(-v * emuPerTwip)
+				f.FirstLine = model.Some(-v * model.Twip)
 			} else if v, ok := number(se, "firstLine"); ok {
-				f.FirstLine = model.Some(v * emuPerTwip)
+				f.FirstLine = model.Some(v * model.Twip)
 			}
 		case w("jc"):
 			if a, ok := alignments[attr(se, "val")]; ok {
@@ -664,11 +662,11 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 			}
 		case w("spacing"):
 			if v, ok := number(se, "val"); ok {
-				f.LetterSpacing = model.Some(v * emuPerTwip)
+				f.LetterSpacing = model.Some(v * model.Twip)
 			}
 		case w("sz"):
 			if v, ok := number(se, "val"); ok && v > 0 {
-				f.Size = model.Some(v * emuPerHalfPoint)
+				f.Size = model.Some(v * model.HalfPoint)
 			}
 		case w("highlight"):
 			if c, ok := highlightColors[attr(se, "val")]; ok {

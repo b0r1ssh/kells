@@ -171,7 +171,7 @@ func (r *reader) readVMLPicture(x *xmlx.Reader) (*model.Shape, error) {
 				s.Frame.Width, s.Frame.Height = cssLength(style, "width"), cssLength(style, "height")
 				if s.Frame.Width == 0 || s.Frame.Height == 0 {
 					// A point a pixel, as Word sizes a picture of no size.
-					s.Frame.Width, s.Frame.Height = int64(s.Picture.PixelWidth)*12700, int64(s.Picture.PixelHeight)*12700
+					s.Frame.Width, s.Frame.Height = int64(s.Picture.PixelWidth)*model.Point, int64(s.Picture.PixelHeight)*model.Point
 				}
 				sh = s
 			}
@@ -180,9 +180,6 @@ func (r *reader) readVMLPicture(x *xmlx.Reader) (*model.Shape, error) {
 	})
 	return sh, err
 }
-
-// cssUnits are the EMU of the units of the lengths of VML styles.
-var cssUnits = map[string]float64{"pt": 12700, "in": 914400, "cm": 360000, "mm": 36000, "px": 9525, "pc": 152400}
 
 // cssLength returns the length of property name in the CSS style s, in
 // EMU, 0 for none.
@@ -193,7 +190,7 @@ func cssLength(s, name string) int64 {
 			continue
 		}
 		v = strings.TrimSpace(v)
-		for unit, f := range cssUnits {
+		for unit, f := range model.Units {
 			if n, err := strconv.ParseFloat(strings.TrimSuffix(v, unit), 64); err == nil && strings.HasSuffix(v, unit) && n > 0 && n < 1e6 {
 				return int64(math.Round(n * f))
 			}

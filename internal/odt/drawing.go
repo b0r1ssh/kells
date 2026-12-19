@@ -90,7 +90,7 @@ func (dr *drawings) write(x *xmlx.Writer) {
 			x.Attr("style:vertical-rel", "paragraph")
 		}
 		if l.hasLine {
-			x.Attr("fo:border", strconv.FormatFloat(float64(l.width)/12700, 'f', -1, 64)+"pt solid "+hexColor(l.line))
+			x.Attr("fo:border", strconv.FormatFloat(float64(l.width)/model.Point, 'f', -1, 64)+"pt solid "+hexColor(l.line))
 		} else {
 			x.Attr("fo:border", "none")
 		}

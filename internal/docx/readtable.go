@@ -149,7 +149,7 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 	if fixed && len(grid) == cols {
 		t.ColumnWidths = make([]int64, cols)
 		for i, g := range grid {
-			t.ColumnWidths[i] = g * emuPerTwip
+			t.ColumnWidths[i] = g * model.Twip
 		}
 	}
 	// The borders of the table, for the cells that set none.

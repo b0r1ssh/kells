@@ -447,7 +447,7 @@ func (r *reader) readFont(x *xmlx.Reader) (model.RunFormat, error) {
 			f.Font = val
 		case "sz":
 			if v, ok := parseFloat(val); ok && v >= 1 && v <= 4096 {
-				f.Size = model.Some(int64(math.Round(v * 12700)))
+				f.Size = model.Some(int64(math.Round(v * model.Point)))
 			}
 		case "b":
 			f.Bold = flag

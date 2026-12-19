@@ -10,11 +10,13 @@ import (
 
 // twips returns emu in twentieths of a point, the unit of most WordprocessingML
 // lengths.
-func twips(emu int64) string { return strconv.FormatInt(int64(math.Round(float64(emu)/635)), 10) }
+func twips(emu int64) string {
+	return strconv.FormatInt(int64(math.Round(float64(emu)/model.Twip)), 10)
+}
 
 // halfPoints returns emu in half points, the unit of font sizes.
 func halfPoints(emu int64) string {
-	return strconv.FormatInt(max(1, int64(math.Round(float64(emu)/6350))), 10)
+	return strconv.FormatInt(max(1, int64(math.Round(float64(emu)/model.HalfPoint))), 10)
 }
 
 func hex(c model.Color) string {
@@ -176,7 +178,7 @@ func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat,
 			switch ls.Value.Rule {
 			case model.LineMultiple:
 				// In 240ths of a line.
-				x.Attr("w:line", strconv.FormatInt(int64(math.Round(ls.Value.Multiple*240)), 10))
+				x.Attr("w:line", strconv.FormatInt(int64(math.Round(ls.Value.Multiple*singleLine)), 10))
 				x.Attr("w:lineRule", "auto")
 			case model.LineExact:
 				x.Attr("w:line", twips(ls.Value.Height))

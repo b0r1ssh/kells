@@ -271,9 +271,7 @@ func (s *Styles) WriteRuns(x *xmlx.Writer, runs []model.Run) {
 }
 
 // points returns emu in points, to the hundredth: "10.5pt".
-func points(emu int64) string {
-	return strconv.FormatFloat(math.Round(float64(emu)/127)/100, 'f', -1, 64) + "pt"
-}
+func points(emu int64) string { return model.FormatPoints(emu) + "pt" }
 
 func color(c model.Color) string {
 	const digits = "0123456789ABCDEF"

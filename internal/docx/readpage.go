@@ -41,7 +41,7 @@ func (r *reader) readSection(x *xmlx.Reader) error {
 			wd, _ := number(se, "w")
 			h, _ := number(se, "h")
 			if wd > 0 && h > 0 {
-				p.Width, p.Height = wd*emuPerTwip, h*emuPerTwip
+				p.Width, p.Height = wd*model.Twip, h*model.Twip
 			}
 		case w("pgMar"):
 			var m model.Margins
@@ -50,14 +50,14 @@ func (r *reader) readSection(x *xmlx.Reader) error {
 				name string
 			}{{&m.Top, "top"}, {&m.Right, "right"}, {&m.Bottom, "bottom"}, {&m.Left, "left"}} {
 				v, _ := number(se, s.name)
-				*s.v = max(v, 0) * emuPerTwip // a negative top or bottom keeps the text from moving: none
+				*s.v = max(v, 0) * model.Twip // a negative top or bottom keeps the text from moving: none
 			}
 			p.Margins = model.Some(m)
 			if v, ok := number(se, "header"); ok {
-				p.HeaderDistance = model.Some(max(v, 0) * emuPerTwip)
+				p.HeaderDistance = model.Some(max(v, 0) * model.Twip)
 			}
 			if v, ok := number(se, "footer"); ok {
-				p.FooterDistance = model.Some(max(v, 0) * emuPerTwip)
+				p.FooterDistance = model.Some(max(v, 0) * model.Twip)
 			}
 		case w("cols"):
 			p.Columns = 1
@@ -65,7 +65,7 @@ func (r *reader) readSection(x *xmlx.Reader) error {
 				p.Columns = int(min(v, 45))
 			}
 			if v, ok := number(se, "space"); ok {
-				p.ColumnGap = model.Some(max(v, 0) * emuPerTwip)
+				p.ColumnGap = model.Some(max(v, 0) * model.Twip)
 			}
 		case w("titlePg"):
 			titlePage = on(se)

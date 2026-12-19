@@ -1,0 +1,40 @@
+package model
+
+import (
+	"math"
+	"strconv"
+)
+
+// The units of lengths, in EMU (English Metric Units), in which the model
+// counts them all: each is a whole number of EMU.
+const (
+	Inch       = 914400
+	Centimeter = 360000
+	Millimeter = Centimeter / 10
+	Point      = Inch / 72
+	Pica       = 12 * Point
+	Pixel      = Inch / 96 // as office suites show a picture without resolution
+
+	// HalfPoint is the unit of the sizes of fonts in docx, Twip that of its
+	// other lengths, and HundredthPoint that of the texts of DrawingML.
+	HalfPoint      = Point / 2
+	Twip           = Point / 20
+	HundredthPoint = Point / 100
+)
+
+// Units are the units of the lengths that ODF and CSS write, by the names
+// they give them, in EMU.
+var Units = map[string]float64{"in": Inch, "cm": Centimeter, "mm": Millimeter, "pt": Point, "pc": Pica, "px": Pixel}
+
+// FormatPoints returns a length of emu EMU in points, to the hundredth.
+func FormatPoints(emu int64) string {
+	return strconv.FormatFloat(math.Round(float64(emu)/HundredthPoint)/100, 'f', -1, 64)
+}
+
+// The sizes of the columns and rows of sheets. Excel measures columns in
+// digits of the font of the workbook, 7 pixels wide for Calibri of 11 points.
+const (
+	DigitWidth     = 7 * Pixel
+	MaxColumnWidth = 255 * DigitWidth
+	MaxRowHeight   = 409 * Point
+)

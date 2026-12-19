@@ -116,7 +116,7 @@ func (g *graphicStyles) write(x *xmlx.Writer) {
 				x.Attr(end.attr, markers[end.head].name)
 				// As wide as PowerPoint draws a medium arrowhead: three
 				// times the line, but not too thin to see.
-				x.Attr(end.attr+"-width", odf.Length(max(3*l.width, 6*12700)))
+				x.Attr(end.attr+"-width", odf.Length(max(3*l.width, 6*model.Point)))
 			}
 		}
 		switch l.kind {

@@ -11,13 +11,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// The greatest width of a column and height of a row, those of Excel: 255
-// characters of 7 pixels, and 409 points.
-const (
-	maxWidth  = 255 * 7 * 9525
-	maxHeight = 409 * 12700
-)
-
 // maxFormula is the longest formula the reader translates, in bytes: one
 // Excel can read takes less, even as OpenFormula writes it.
 const maxFormula = 8 * formula.MaxLength
@@ -58,10 +51,10 @@ func (l *looks) read(x *xmlx.Reader, n string) error {
 				}
 			}
 		case name(odf.NSStyle, "table-column-properties"):
-			l.widths[n] = size(attr(se, odf.NSStyle, "column-width"), maxWidth)
+			l.widths[n] = size(attr(se, odf.NSStyle, "column-width"), model.MaxColumnWidth)
 		case name(odf.NSStyle, "table-row-properties"):
 			if attr(se, odf.NSStyle, "use-optimal-row-height") == "false" {
-				l.heights[n] = size(attr(se, odf.NSStyle, "row-height"), maxHeight)
+				l.heights[n] = size(attr(se, odf.NSStyle, "row-height"), model.MaxRowHeight)
 			}
 		}
 		return nil

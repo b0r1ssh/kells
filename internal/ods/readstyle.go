@@ -85,7 +85,7 @@ type styles struct {
 
 // libreOffice is the font LibreOffice gives cells when a file states none,
 // or no size.
-var libreOffice = props{f: model.CellFormat{Font: "Liberation Sans", Size: model.Some[int64](10 * 12700)}}
+var libreOffice = props{f: model.CellFormat{Font: "Liberation Sans", Size: model.Some[int64](10 * model.Point)}}
 
 func newStyles() *styles {
 	return &styles{

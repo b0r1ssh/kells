@@ -17,7 +17,7 @@ const (
 	// headerContent is the least height LibreOffice leaves the text of a
 	// header or a footer, 0.1 cm, which takes it from the spacing to the
 	// body as the text grows.
-	headerContent = 36000
+	headerContent = model.Millimeter
 
 	// watermarkGeometry is that of the watermark, as LibreOffice writes
 	// the WordArt of Word: plain text over the whole shape.
@@ -286,7 +286,9 @@ func writeWatermark(x *xmlx.Writer, d *model.Document, n int) {
 	cx, cy := (float64(w)+float64(h))*c/2, (float64(h)-float64(w))*c/2
 	tx := float64(p.Width-m.Left-m.Right)/2 - cx
 	ty := float64(p.Height-m.Top-m.Bottom)/2 - cy
-	cm := func(emu float64) string { return strconv.FormatFloat(math.Round(emu/36)/10000, 'f', -1, 64) + "cm" }
+	cm := func(emu float64) string {
+		return strconv.FormatFloat(math.Round(emu/(model.Millimeter/1000))/10000, 'f', -1, 64) + "cm"
+	}
 	x.Start("draw:custom-shape")
 	x.Attr("text:anchor-type", "char")
 	x.Attr("draw:z-index", "0")

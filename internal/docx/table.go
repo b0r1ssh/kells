@@ -30,7 +30,7 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 	grid := make([]int64, cols) // in twips
 	for i := range grid {
 		if t.ColumnWidths != nil {
-			grid[i] = (t.ColumnWidths[i] + 317) / 635
+			grid[i] = (t.ColumnWidths[i] + model.Twip/2) / model.Twip
 		} else {
 			grid[i] = textWidth / int64(cols)
 		}

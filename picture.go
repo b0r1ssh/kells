@@ -21,7 +21,7 @@ func decodePicture(picture []byte) (*model.Picture, error) {
 
 // pixelSize is the size of a pixel of a picture shown at its own size, as
 // office suites show a picture without resolution: 96 pixels an inch.
-const pixelSize = Length(9525)
+const pixelSize = Length(model.Pixel)
 
 // pictureFrame returns the frame a picture of pic shows in: frame, of the
 // size of the picture when it has neither width nor height, and of the

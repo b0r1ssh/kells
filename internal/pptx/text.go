@@ -8,9 +8,21 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
+// hundredPercent is 100 % in the thousandths of a percent of DrawingML.
+const hundredPercent = 100000
+
+// The limits of DrawingML, in hundredths of a point: the widest spacing of
+// lines and paragraphs, and the sizes of fonts, the largest of which is the
+// widest spacing of letters too.
+const (
+	maxSpacing  = 1584 * 100
+	minFontSize = 1 * 100
+	maxFontSize = 4000 * 100
+)
+
 // hundredths returns emu in hundredths of a point, the unit of DrawingML
 // font sizes and spacings.
-func hundredths(emu int64) int64 { return int64(math.Round(float64(emu) / 127)) }
+func hundredths(emu int64) int64 { return int64(math.Round(float64(emu) / model.HundredthPoint)) }
 
 func hex(c model.Color) string {
 	const digits = "0123456789ABCDEF"
@@ -33,7 +45,7 @@ func solidFill(x *xmlx.Writer, name string, c model.Color) {
 var aligns = [...]string{model.AlignLeft: "l", model.AlignCenter: "ctr", model.AlignRight: "r", model.AlignJustify: "just"}
 
 // maxMargin is the largest paragraph margin DrawingML allows: 56 inches.
-const maxMargin = 51206400
+const maxMargin = 56 * model.Inch
 
 // writeParagraph writes a paragraph of DrawingML: its properties, then a:r
 // for its pieces of text, which keep their tabs, and a:br for its line
@@ -90,10 +102,10 @@ func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
 		x.Start("a:lnSpc")
 		if ls.Value.Rule == model.LineMultiple {
 			x.Start("a:spcPct") // in thousandths of a percent
-			x.AttrInt("val", int64(math.Round(ls.Value.Multiple*100000)))
+			x.AttrInt("val", int64(math.Round(ls.Value.Multiple*hundredPercent)))
 		} else {
 			x.Start("a:spcPts")
-			x.AttrInt("val", min(hundredths(ls.Value.Height), 158400))
+			x.AttrInt("val", min(hundredths(ls.Value.Height), maxSpacing))
 		}
 		x.End()
 		x.End()
@@ -105,7 +117,7 @@ func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
 		if s.o.Set {
 			x.Start(s.name)
 			x.Start("a:spcPts")
-			x.AttrInt("val", min(hundredths(s.o.Value), 158400))
+			x.AttrInt("val", min(hundredths(s.o.Value), maxSpacing))
 			x.End()
 			x.End()
 		}
@@ -139,7 +151,7 @@ func writeRunFormat(x *xmlx.Writer, f model.RunFormat, link string) {
 		x.Attr("lang", f.Language)
 	}
 	if f.Size.Set {
-		x.AttrInt("sz", min(max(hundredths(f.Size.Value), 100), 400000))
+		x.AttrInt("sz", min(max(hundredths(f.Size.Value), minFontSize), maxFontSize))
 	}
 	if f.Bold.Set {
 		x.Attr("b", boolean(f.Bold.Value))
@@ -158,7 +170,7 @@ func writeRunFormat(x *xmlx.Writer, f model.RunFormat, link string) {
 		}
 	}
 	if f.LetterSpacing.Set {
-		x.AttrInt("spc", min(max(hundredths(f.LetterSpacing.Value), -400000), 400000))
+		x.AttrInt("spc", min(max(hundredths(f.LetterSpacing.Value), -maxFontSize), maxFontSize))
 	}
 	switch {
 	case f.Caps.Set && f.Caps.Value:

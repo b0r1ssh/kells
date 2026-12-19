@@ -240,7 +240,7 @@ func writeFont(x *xmlx.Writer, f model.RunFormat) {
 		x.End()
 	}
 	x.Start("sz")
-	x.Attr("val", strconv.FormatFloat(float64(f.Size.Value)/12700, 'f', -1, 64))
+	x.Attr("val", strconv.FormatFloat(float64(f.Size.Value)/model.Point, 'f', -1, 64))
 	x.End()
 	if f.Color.Set {
 		x.Start("color")

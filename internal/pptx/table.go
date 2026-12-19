@@ -28,8 +28,8 @@ var borderLines = [...]struct {
 	width int64
 	dash  string
 }{
-	model.BorderThin: {6350, ""}, model.BorderMedium: {19050, ""}, model.BorderThick: {28575, ""},
-	model.BorderDashed: {6350, "dash"}, model.BorderDotted: {6350, "sysDot"}, model.BorderDouble: {19050, ""},
+	model.BorderThin: {model.Point / 2, ""}, model.BorderMedium: {3 * model.Point / 2, ""}, model.BorderThick: {9 * model.Point / 4, ""},
+	model.BorderDashed: {model.Point / 2, "dash"}, model.BorderDotted: {model.Point / 2, "sysDot"}, model.BorderDouble: {3 * model.Point / 2, ""},
 }
 
 // writeTable writes the table sh, of shape ID id, in a graphic frame: its

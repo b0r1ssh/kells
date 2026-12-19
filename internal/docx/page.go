@@ -1,7 +1,6 @@
 package docx
 
 import (
-	"math"
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -163,9 +162,7 @@ func (e *headerFooter) write(x *xmlx.Writer, d *model.Document, ids map[string]s
 // of the text area, in silver at half opacity.
 func writeWatermark(x *xmlx.Writer, d *model.Document, n int) {
 	w, h := d.WatermarkSize()
-	pt := func(emu int64) string {
-		return strconv.FormatFloat(math.Round(float64(emu)/127)/100, 'f', -1, 64) + "pt"
-	}
+	pt := func(emu int64) string { return model.FormatPoints(emu) + "pt" }
 	x.Raw(`<w:r><w:rPr><w:noProof/></w:rPr><w:pict>` + watermarkType)
 	x.Start("v:shape")
 	x.Attr("id", "PowerPlusWaterMarkObject"+strconv.Itoa(n))

@@ -11,9 +11,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// EMU in one of each unit of ODF lengths.
-var units = map[string]float64{"cm": 360000, "mm": 36000, "in": 914400, "pt": 12700, "pc": 152400, "px": 9525}
-
 // ParseLength returns the length s, as "1.5cm" or "12pt", in EMU, and
 // whether it is one.
 func ParseLength(s string) (int64, bool) {
@@ -22,7 +19,7 @@ func ParseLength(s string) (int64, bool) {
 	for i > 0 && (s[i-1] >= 'a' && s[i-1] <= 'z' || s[i-1] >= 'A' && s[i-1] <= 'Z') {
 		i--
 	}
-	f, ok := units[strings.ToLower(s[i:])]
+	f, ok := model.Units[strings.ToLower(s[i:])]
 	if !ok {
 		return 0, false
 	}
@@ -376,9 +373,9 @@ func ParseBorder(s string) (model.Border, bool) {
 		b.Style = model.BorderDotted
 	default:
 		switch {
-		case width <= 9525:
+		case width <= model.Pixel:
 			b.Style = model.BorderThin
-		case width <= 22225:
+		case width <= 7*model.Point/4:
 			b.Style = model.BorderMedium
 		default:
 			b.Style = model.BorderThick
