@@ -47,7 +47,7 @@ func rewritten(contentType string) bool {
 // of its masters, the types of its layouts, and the fragments of
 // presentation.xml kept; nil when it keeps no master, which the writer
 // then writes.
-func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, fragments map[string][]byte) *opc.Original {
+func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, fragments map[string][]byte) *model.Original {
 	o := opc.Keep(r.zr, formatName, main, rels, keptRel, rewritten)
 	if o == nil {
 		return nil
@@ -63,18 +63,19 @@ func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, 
 	masters := 0
 	for i := range o.Parts {
 		p := &o.Parts[i]
-		switch p.Type {
+		switch p.MediaType {
 		case typeSlideMaster:
-			p.ID = ids[p.Name]
+			p.Props = map[string]string{propMasterID: ids[p.Name]}
 			masters++
 		case typeSlideLayout:
-			p.Kind = "cust"
+			kind := "cust"
 			x := xmlx.NewReader(bytes.NewReader(p.Data))
 			if root, err := x.Root(); err == nil {
 				if t := attr(root, "type"); t != "" {
-					p.Kind = t
+					kind = t
 				}
 			}
+			p.Props = map[string]string{propLayoutType: kind}
 		}
 	}
 	if masters == 0 {
@@ -86,19 +87,24 @@ func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, 
 	return o
 }
 
-// slideLayout is what a slide of a pptx file keeps of it: the name of the
-// part of its layout, among the parts its presentation keeps.
-type slideLayout string
+// The props of the parts a presentation keeps: the ID presentation.xml gives
+// a master, and the type of a layout.
+const (
+	propMasterID   = "master-id"
+	propLayoutType = "layout-type"
+)
 
-// OriginalFormat names pptx, the format of the file the layout was kept
-// from.
-func (slideLayout) OriginalFormat() string { return formatName }
-
-// layoutOf returns the name of the part of the layout s was on in its
-// file, "" for none.
+// layoutOf returns the path of the part of the layout s was on, among the
+// parts its presentation keeps, "" for none.
 func layoutOf(s *model.Slide) string {
-	l, _ := s.Original.(slideLayout)
-	return string(l)
+	if o := s.Original.Of(formatName); o != nil {
+		for _, l := range o.Links {
+			if l.Kind == relSlideLayout {
+				return l.Target
+			}
+		}
+	}
+	return ""
 }
 
 // kept is what the writer copies of the parts a presentation keeps: the
@@ -112,14 +118,14 @@ type kept struct {
 	notesMaster string      // the relationship of the master of notes, "" for none
 	notesName   string      // its part
 	handout     string      // the relationship of the master of handouts, "" for none
-	layouts     []opc.KeptPart
+	layouts     []model.OriginalPart
 	fragments   map[string][]byte
 }
 
 // keptOf returns what the writer copies of the parts p keeps, besides
 // parts, the parts it writes: nil when p keeps none of a pptx file.
 func keptOf(p *model.Presentation, parts []opc.Part) *kept {
-	o := opc.OriginalOf(p.Original, formatName)
+	o := p.Original.Of(formatName)
 	if o == nil {
 		return nil
 	}
@@ -132,15 +138,16 @@ func keptOf(p *model.Presentation, parts []opc.Part) *kept {
 	}
 	for _, part := range o.Parts {
 		rel, ok := byTarget[names[part.Name]]
+		link, _ := o.Link(part.Name)
 		switch {
-		case part.Type == typeSlideLayout:
+		case part.MediaType == typeSlideLayout:
 			k.layouts = append(k.layouts, part)
 		case !ok:
-		case part.RelType == relSlideMaster:
-			k.masters = append(k.masters, [2]string{part.ID, rel.ID})
-		case part.RelType == relNotesMaster:
+		case link.Kind == relSlideMaster:
+			k.masters = append(k.masters, [2]string{part.Props[propMasterID], rel.ID})
+		case link.Kind == relNotesMaster:
 			k.notesMaster, k.notesName = rel.ID, names[part.Name]
-		case part.RelType == relHandoutMaster:
+		case link.Kind == relHandoutMaster:
 			k.handout = rel.ID
 		}
 	}
@@ -199,7 +206,7 @@ func (k *kept) layoutFor(p *model.Presentation, original string, l model.Layout)
 	}[l]
 	for _, t := range types {
 		for _, part := range k.layouts {
-			if part.Kind == t {
+			if part.Props[propLayoutType] == t {
 				return k.names[part.Name]
 			}
 		}
@@ -215,13 +222,13 @@ var fontsRE = regexp.MustCompile(`(<a:(major|minor)Font>\s*<a:latin\b[^>]*?\btyp
 
 // withThemeFonts returns o with the theme of the first master of p in the
 // fonts of p, when they differ: a copy, o left as it is.
-func withThemeFonts(o *opc.Original, p *model.Presentation) *opc.Original {
+func withThemeFonts(o *model.Original, p *model.Presentation) *model.Original {
 	heading, body := p.ThemeFonts()
 	theme := ""
 	for _, part := range o.Parts {
-		if part.RelType == relSlideMaster {
-			for _, rel := range part.Rels {
-				if rel.Type == opc.RelTheme && !rel.External {
+		if link, ok := o.Link(part.Name); ok && link.Kind == relSlideMaster {
+			for _, rel := range part.Links {
+				if rel.Kind == opc.RelTheme && !rel.External {
 					theme = rel.Target
 				}
 			}

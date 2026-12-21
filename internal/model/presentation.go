@@ -10,9 +10,8 @@ type Presentation struct {
 	// HeadingFont and BodyFont are the fonts of the theme, of the titles
 	// and of the other text; "" for those of PowerPoint.
 	HeadingFont, BodyFont string
-	// Original holds what a presentation read from a file keeps of it,
-	// nil for one made by kells.
-	Original Original
+	// Original is what its file keeps, nil for none: see [Original].
+	Original *Original
 }
 
 // The fonts of the theme of a presentation that sets none, those of the
@@ -95,9 +94,8 @@ type Slide struct {
 	// the background of the slide in place of that of its master.
 	BackgroundColor   Opt[Color]
 	BackgroundPicture *Picture
-	// Original is what the slide keeps of its file, such as the layout it
-	// was on, nil for none.
-	Original Original
+	// Original is what its file keeps, nil for none: see [Original].
+	Original *Original
 }
 
 // Layout is the layout of a slide: the placeholders it starts with.

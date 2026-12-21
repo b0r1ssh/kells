@@ -192,9 +192,11 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 		r.wb.Names = append(r.wb.Names, n.Name)
 	}
 	if r.keeper != nil {
-		o := r.keeper.Original()
-		o.Fragments = book.m
-		r.wb.Original = &bookOriginal{Original: o, numFmts: r.numFmts}
+		r.wb.Original = r.keeper.Original()
+		r.wb.Original.Fragments = book.m
+		if len(r.numFmts) > 0 {
+			book.m[numFmtsKey] = numFmtsFragment(r.numFmts)
+		}
 		if r.styles != nil {
 			for key, data := range r.styles.m {
 				book.m[stylesPrefix+key] = data

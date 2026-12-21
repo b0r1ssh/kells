@@ -18,9 +18,8 @@ type Workbook struct {
 	Active int
 	// Names are the names its formulas may refer to.
 	Names []Name
-	// Original holds what a workbook read from a file keeps of it, nil
-	// for one made by kells.
-	Original Original
+	// Original holds the parts of the file read that kells does not model.
+	Original *Original
 }
 
 // DefaultSheetName is the name of the sheet a workbook without sheets gets

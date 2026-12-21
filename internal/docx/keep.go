@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
@@ -28,6 +29,6 @@ func kept(relType string) bool {
 
 // keep returns the parts of zr, whose main part is main of relationships
 // rels, that the writer copies.
-func keep(zr *zipx.Reader, main string, rels []opc.Rel) *opc.Original {
+func keep(zr *zipx.Reader, main string, rels []opc.Rel) *model.Original {
 	return opc.Keep(zr, formatName, main, rels, kept, nil)
 }

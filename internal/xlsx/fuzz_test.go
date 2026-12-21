@@ -3,6 +3,7 @@ package xlsx
 import (
 	"bytes"
 	"io"
+	"maps"
 	"testing"
 	"time"
 
@@ -108,4 +109,18 @@ func FuzzRead(f *testing.F) {
 		}
 		_ = Write(io.Discard, wb)
 	})
+}
+
+// TestNumFmtsFragment checks that the custom number formats of a workbook
+// come back from the fragment that keeps them.
+func TestNumFmtsFragment(t *testing.T) {
+	t.Parallel()
+
+	codes := map[int]string{164: `0.00" €"`, 165: `[Red]"<&>"0`, 200: "yyyy-mm-dd\thh:mm\r\n", 7: "€ #,##0;-€ #,##0"}
+	if got := numFmtsOf(numFmtsFragment(codes)); !maps.Equal(got, codes) {
+		t.Errorf("%q, want %q", got, codes)
+	}
+	if numFmtsOf(nil) != nil || numFmtsOf([]byte("<numFmts")) != nil {
+		t.Error("formats from no fragment")
+	}
 }
