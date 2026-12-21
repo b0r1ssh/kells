@@ -31,6 +31,13 @@ type File interface {
 	// SetPassword sets the password the file is saved with, and how it is
 	// encrypted: see the SetPassword method of each kind of file.
 	SetPassword(password string, enc ...Encryption)
+	// SetModifyPassword sets the password office suites ask before they
+	// let the file be changed: see the SetModifyPassword method of each
+	// kind of file.
+	SetModifyPassword(password string)
+	// HasModifyPassword reports whether office suites ask a password
+	// before they let the file be changed.
+	HasModifyPassword() bool
 }
 
 var (

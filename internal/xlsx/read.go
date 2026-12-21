@@ -93,6 +93,9 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 		book = newFragments(root)
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name.Space == nsMain && keptOfBook[se.Name.Local] {
+				if h := fileSharingHash(se); h != nil && se.Name.Local == "fileSharing" {
+					r.wb.ModifyPassword = []model.PasswordHash{*h}
+				}
 				return book.raw(x, se.Name.Local)
 			}
 			switch se.Name {
@@ -471,4 +474,10 @@ func parseRef(ref string) (row, col int, ok bool) {
 		return 0, 0, false
 	}
 	return n - 1, col - 1, true
+}
+
+// fileSharingHash returns the hash of the password asked before the
+// workbook is changed that the fileSharing element se gives, nil for none.
+func fileSharingHash(se xml.StartElement) *model.PasswordHash {
+	return opc.PasswordHash(attr(se, "algorithmName"), attr(se, "hashValue"), attr(se, "saltValue"), attr(se, "spinCount"))
 }

@@ -76,17 +76,35 @@ func (r *reader) readSection(x *xmlx.Reader) error {
 	return err
 }
 
-// readSettings reads settings.xml, the part called name: whether the even
+// readSettings reads settings.xml, the part called name: the hash of the
+// password asked before the document is changed, and whether the even
 // pages have their own headers and footers.
 func (r *reader) readSettings(name string) error {
 	return opc.ReadXML(r.zr, name, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
-			if se.Name == w("evenAndOddHeaders") {
+			switch se.Name {
+			case w("writeProtection"):
+				r.d.ModifyPassword = nil
+				if h := writeProtection(se); h != nil {
+					r.d.ModifyPassword = []model.PasswordHash{*h}
+				}
+			case w("evenAndOddHeaders"):
 				r.evenPages = on(se)
 			}
 			return nil
 		})
 	})
+}
+
+// writeProtection returns the hash of the password that the
+// writeProtection element se gives, the way of Word or that of ISO/IEC
+// 29500 Strict; nil for none.
+func writeProtection(se xml.StartElement) *model.PasswordHash {
+	get := func(local string) string { s, _ := xmlx.Attr(se, nsW, local); return s }
+	if alg := get("algorithmName"); alg != "" {
+		return opc.PasswordHash(alg, get("hashValue"), get("saltValue"), get("spinCount"))
+	}
+	return opc.PasswordHash(opc.HashOfSid(get("cryptAlgorithmSid")), get("hash"), get("salt"), get("cryptSpinCount"))
 }
 
 // readHeadersFooters reads the headers and footers the section named,

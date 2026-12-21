@@ -10,6 +10,10 @@ type Presentation struct {
 	// HeadingFont and BodyFont are the fonts of the theme, of the titles
 	// and of the other text; "" for those of PowerPoint.
 	HeadingFont, BodyFont string
+	// ModifyPassword holds the hashes of the password office suites ask
+	// before they let the file be changed, at most one per family of
+	// formats: none for a file anyone may change.
+	ModifyPassword []PasswordHash
 	// Original is what its file keeps, nil for none: see [Original].
 	Original *Original
 }

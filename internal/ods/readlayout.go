@@ -201,8 +201,8 @@ func (r *reader) readSettings(x *xmlx.Reader) error {
 	var walk func() error
 	walk = func() error {
 		return x.Children(func(se xml.StartElement) error {
-			switch n := attr(se, nsConfig, "name"); {
-			case se.Name == name(nsConfig, "config-item") && n == "ActiveTable":
+			switch n := attr(se, odf.NSConfig, "name"); {
+			case se.Name == name(odf.NSConfig, "config-item") && n == "ActiveTable":
 				v, err := x.Text()
 				if i, ok := sheets[v]; ok {
 					r.wb.Active = i
@@ -210,10 +210,10 @@ func (r *reader) readSettings(x *xmlx.Reader) error {
 					r.wb.Active = i
 				}
 				return err
-			case se.Name == name(nsConfig, "config-item-map-named") && n == "Tables":
+			case se.Name == name(odf.NSConfig, "config-item-map-named") && n == "Tables":
 				return x.Children(func(se xml.StartElement) error {
-					v, _ := xmlx.Attr(se, nsConfig, "name")
-					if i, ok := sheets[v]; ok && se.Name == name(nsConfig, "config-item-map-entry") {
+					v, _ := xmlx.Attr(se, odf.NSConfig, "name")
+					if i, ok := sheets[v]; ok && se.Name == name(odf.NSConfig, "config-item-map-entry") {
 						return readPanes(x, r.wb.Sheets[i])
 					}
 					return nil
@@ -233,12 +233,12 @@ func readPanes(x *xmlx.Reader, sh *model.Sheet) error {
 	var view strings.Builder
 	usual := true
 	err := x.Children(func(se xml.StartElement) error {
-		switch n := attr(se, nsConfig, "name"); n {
+		switch n := attr(se, odf.NSConfig, "name"); n {
 		case "ZoomType", "ZoomValue", "PageViewZoomValue", "ShowGrid":
 			v, err := x.Text()
 			v = strings.TrimSpace(v)
 			usual = usual && (n != "ZoomValue" || v == "100") && (n != "ShowGrid" || v == "true")
-			view.WriteString(`<config:config-item config:name="` + n + `" config:type="` + xmlx.Escape(attr(se, nsConfig, "type")) + `">` + xmlx.Escape(v) + `</config:config-item>`)
+			view.WriteString(`<config:config-item config:name="` + n + `" config:type="` + xmlx.Escape(attr(se, odf.NSConfig, "type")) + `">` + xmlx.Escape(v) + `</config:config-item>`)
 			return err
 		case "HorizontalSplitMode", "HorizontalSplitPosition", "VerticalSplitMode", "VerticalSplitPosition":
 			v, err := x.Text()

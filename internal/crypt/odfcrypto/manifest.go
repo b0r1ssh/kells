@@ -8,9 +8,9 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
 var errManifest = fmt.Errorf("invalid manifest: %w", errs.ErrCorrupt)
@@ -50,7 +50,7 @@ func attr(se xml.StartElement, space, local string) string {
 
 // readManifest parses the text of a manifest.
 func readManifest(b []byte) (*manifest, error) {
-	b, err := utf8Text(b)
+	b, err := xmlx.UTF8(b)
 	if err != nil {
 		return nil, err
 	}
@@ -105,46 +105,6 @@ func readManifest(b []byte) (*manifest, error) {
 		return nil, errManifest
 	}
 	return m, nil
-}
-
-// utf8Text returns the XML text b in UTF-8, declared so: the offsets of
-// the decoder, where the manifest is edited, are those of its bytes. Like
-// the other XML kells reads, it may be in US-ASCII or ISO-8859-1.
-func utf8Text(b []byte) ([]byte, error) {
-	decl, _, ok := bytes.Cut(b, []byte("?>"))
-	if !ok || !bytes.HasPrefix(decl, []byte("<?xml")) {
-		return b, nil
-	}
-	_, after, ok := bytes.Cut(decl, []byte("encoding"))
-	if !ok {
-		return b, nil
-	}
-	rest := bytes.TrimLeft(after, " \t\r\n=")
-	if len(rest) == 0 || rest[0] != '"' && rest[0] != '\'' {
-		return b, nil
-	}
-	label, _, ok := bytes.Cut(rest[1:], rest[:1])
-	if !ok {
-		return b, nil
-	}
-	start := len(decl) - len(rest) + 1 // where the label starts
-	text := b[len(decl):]
-	switch strings.ToLower(string(label)) {
-	case "utf-8", "utf8":
-		return b, nil
-	case "us-ascii", "ascii":
-	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
-		var u []byte
-		for _, c := range text {
-			u = utf8.AppendRune(u, rune(c))
-		}
-		text = u
-	default:
-		return nil, fmt.Errorf("a manifest in the encoding %q: %w", label, errs.ErrUnsupported)
-	}
-	out := append(bytes.Clone(b[:start]), "UTF-8"...)
-	out = append(out, decl[start+len(label):]...)
-	return append(out, text...), nil
 }
 
 // prefixAt returns the prefix of the name of the tag that starts at off in

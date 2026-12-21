@@ -29,7 +29,8 @@ func Write(w io.Writer, p *model.Presentation) error {
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics, pages) })},
 		odf.MetaPart(&p.Meta),
 	}, pics.parts()...)
-	return odf.Write(w, odf.MediaPresentation, append(parts, odf.Kept(p.Original, formatName, parts)...))
+	parts = append(parts, odf.Kept(p.Original, formatName, parts)...)
+	return odf.Write(w, odf.MediaPresentation, odf.WithModifyPassword(parts, model.ODFHash(p.ModifyPassword)))
 }
 
 // writeStyles writes styles.xml: the markers of the lines and the pictures

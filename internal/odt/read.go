@@ -88,6 +88,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return nil, err
 	}
 	r.d.Original = odf.Keep(zr, formatName)
+	r.d.ModifyPassword = odf.ReadModifyPassword(zr)
 	return r.d, nil
 }
 

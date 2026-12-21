@@ -123,6 +123,7 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 		r.p.BodyFont = f
 	}
 	r.p.Original = odf.Keep(zr, formatName)
+	r.p.ModifyPassword = odf.ReadModifyPassword(zr)
 	return r.p, nil
 }
 

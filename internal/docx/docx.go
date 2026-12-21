@@ -36,6 +36,8 @@ func Write(w io.Writer, d *model.Document, dir string) error {
 		docRels = append(docRels, opc.Rel{ID: "rIdNumbering", Type: relNumbering, Target: "numbering.xml"})
 	}
 	docRels = append(docRels, hfs.rels()...)
+	setRels, setParts := settings(d, hfs.even)
+	docRels = append(docRels, setRels...)
 	parts := make([]opc.Part, 0, 4+len(numParts)+len(props))
 	parts = append(parts,
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
@@ -45,6 +47,7 @@ func Write(w io.Writer, d *model.Document, dir string) error {
 	)
 	parts = append(parts, numParts...)
 	parts = append(parts, hfs.parts(d, ids, num)...)
+	parts = append(parts, setParts...)
 	parts = append(parts, dr.parts...)
 	parts = append(parts, props...)
 	kept, keptRels, _ := opc.Kept(d.Original, formatName, documentName, parts)

@@ -80,6 +80,7 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 	base := r.styles.resolve("Default", 0)
 	r.wb.SetFont(base.f.Run())
 	r.keep()
+	r.wb.ModifyPassword = odf.ReadModifyPassword(zr)
 	if zr.File("settings.xml") != nil {
 		// Settings damaged keep the first sheet active, as office suites do.
 		_ = odf.ReadXML(zr, "settings.xml", r.readSettings)
