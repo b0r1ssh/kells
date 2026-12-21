@@ -469,15 +469,15 @@ func (d *Document) RemoveList(l *List) error {
 // next style of their own. It fails when the document has no such style,
 // and for the styles every document has: Normal, Heading 1 to 9, Title and
 // Subtitle.
-func (d *Document) RemoveParagraphStyle(name string) error {
-	return d.removeStyle(name, model.ParagraphStyle)
+func (d *Document) RemoveParagraphStyle(name StyleName) error {
+	return d.removeStyle(string(name), model.ParagraphStyle)
 }
 
 // RemoveCharacterStyle removes the character style called name, whatever
 // the case: its runs lose it, and the styles based on it take the style it
 // is based on. It fails when the document has no such style.
-func (d *Document) RemoveCharacterStyle(name string) error {
-	return d.removeStyle(name, model.CharacterStyle)
+func (d *Document) RemoveCharacterStyle(name StyleName) error {
+	return d.removeStyle(string(name), model.CharacterStyle)
 }
 
 func (d *Document) removeStyle(name string, kind model.StyleKind) error {

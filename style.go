@@ -7,6 +7,30 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
+// StyleName is the name of a style of a document, as office suites show it:
+// one every document has, such as StyleHeading1, or one a document defines,
+// such as "Customer quote". Names are compared whatever their case.
+type StyleName string
+
+// The names of the paragraph styles that every document kells makes has,
+// which Word and LibreOffice both build in. A document read has the styles
+// its file defines, these most often among them. kells builds in no
+// character style: AddCharacterStyle adds one.
+const (
+	StyleNormal   StyleName = "Normal" // the style of paragraphs that set none
+	StyleTitle    StyleName = "Title"
+	StyleSubtitle StyleName = "Subtitle"
+	StyleHeading1 StyleName = "Heading 1"
+	StyleHeading2 StyleName = "Heading 2"
+	StyleHeading3 StyleName = "Heading 3"
+	StyleHeading4 StyleName = "Heading 4"
+	StyleHeading5 StyleName = "Heading 5"
+	StyleHeading6 StyleName = "Heading 6"
+	StyleHeading7 StyleName = "Heading 7"
+	StyleHeading8 StyleName = "Heading 8"
+	StyleHeading9 StyleName = "Heading 9"
+)
+
 // ParagraphStyle is a named style of paragraphs, such as Normal, Heading 1
 // or one AddParagraphStyle adds: it has the setters and getters of both
 // paragraph formatting (SetAlignment, SetSpacing...) and text formatting
@@ -43,33 +67,33 @@ func wrapCharacterStyle(s *model.Style, doc *model.Document) *CharacterStyle {
 }
 
 // Name returns the name of the style.
-func (s *ParagraphStyle) Name() string { return s.model.Name }
+func (s *ParagraphStyle) Name() StyleName { return StyleName(s.model.Name) }
 
 // Name returns the name of the style.
-func (s *CharacterStyle) Name() string { return s.model.Name }
+func (s *CharacterStyle) Name() StyleName { return StyleName(s.model.Name) }
 
 // BasedOn returns the name of the style this one inherits from, "" for
 // none.
-func (s *ParagraphStyle) BasedOn() string { return s.model.BasedOn }
+func (s *ParagraphStyle) BasedOn() StyleName { return StyleName(s.model.BasedOn) }
 
 // BasedOn returns the name of the style this one inherits from, "" for
 // none.
-func (s *CharacterStyle) BasedOn() string { return s.model.BasedOn }
+func (s *CharacterStyle) BasedOn() StyleName { return StyleName(s.model.BasedOn) }
 
 // SetBasedOn makes the style inherit what it does not set from the
 // paragraph style called name, or, when name is "", from the defaults of
 // the document alone. It fails when there is no such style, or when that
 // style inherits from this one.
-func (s *ParagraphStyle) SetBasedOn(name string) error {
-	return setBasedOn(s.doc, s.model, name)
+func (s *ParagraphStyle) SetBasedOn(name StyleName) error {
+	return setBasedOn(s.doc, s.model, string(name))
 }
 
 // SetBasedOn makes the style inherit what it does not set from the
 // character style called name, or, when name is "", from the paragraph.
 // It fails when there is no such style, or when that style inherits from
 // this one.
-func (s *CharacterStyle) SetBasedOn(name string) error {
-	return setBasedOn(s.doc, s.model, name)
+func (s *CharacterStyle) SetBasedOn(name StyleName) error {
+	return setBasedOn(s.doc, s.model, string(name))
 }
 
 func setBasedOn(doc *model.Document, s *model.Style, name string) error {
@@ -97,22 +121,22 @@ func setBasedOn(doc *model.Document, s *model.Style, name string) error {
 // NextStyle returns the name of the style of the paragraph that office
 // suites add after one of this style, when Enter is pressed at its end:
 // the name of this style when it sets none.
-func (s *ParagraphStyle) NextStyle() string {
+func (s *ParagraphStyle) NextStyle() StyleName {
 	if s.model.Next == "" {
-		return s.model.Name
+		return StyleName(s.model.Name)
 	}
-	return s.model.Next
+	return StyleName(s.model.Next)
 }
 
 // SetNextStyle sets the style of the paragraph that office suites add
 // after one of this style, as headings are followed by Normal; "" stands
 // for this style. It fails when there is no such paragraph style.
-func (s *ParagraphStyle) SetNextStyle(name string) error {
+func (s *ParagraphStyle) SetNextStyle(name StyleName) error {
 	if name == "" {
 		s.model.Next = ""
 		return nil
 	}
-	next := s.doc.Style(name, model.ParagraphStyle)
+	next := s.doc.Style(string(name), model.ParagraphStyle)
 	if next == nil {
 		return fmt.Errorf("kells: style %q: no paragraph style %q", s.model.Name, name)
 	}
@@ -149,8 +173,8 @@ func (d *Document) AddHeading(text string, level int) *Paragraph {
 // to the document. It fails when name is empty or holds a control
 // character, or when the document has a style of that name, whatever the
 // case.
-func (d *Document) AddParagraphStyle(name string) (*ParagraphStyle, error) {
-	s, err := d.addStyle(name, model.ParagraphStyle)
+func (d *Document) AddParagraphStyle(name StyleName) (*ParagraphStyle, error) {
+	s, err := d.addStyle(string(name), model.ParagraphStyle)
 	if err != nil {
 		return nil, err
 	}
@@ -161,8 +185,8 @@ func (d *Document) AddParagraphStyle(name string) (*ParagraphStyle, error) {
 // AddCharacterStyle adds a character style called name to the document.
 // It fails when name is empty or holds a control character, or when the
 // document has a style of that name, whatever the case.
-func (d *Document) AddCharacterStyle(name string) (*CharacterStyle, error) {
-	s, err := d.addStyle(name, model.CharacterStyle)
+func (d *Document) AddCharacterStyle(name StyleName) (*CharacterStyle, error) {
+	s, err := d.addStyle(string(name), model.CharacterStyle)
 	if err != nil {
 		return nil, err
 	}
@@ -188,8 +212,8 @@ func (d *Document) addStyle(name string, kind model.StyleKind) (*model.Style, er
 
 // ParagraphStyle returns the paragraph style called name, whatever the
 // case, and whether the document has one.
-func (d *Document) ParagraphStyle(name string) (*ParagraphStyle, bool) {
-	s := d.model.Style(name, model.ParagraphStyle)
+func (d *Document) ParagraphStyle(name StyleName) (*ParagraphStyle, bool) {
+	s := d.model.Style(string(name), model.ParagraphStyle)
 	if s == nil {
 		return nil, false
 	}
@@ -198,8 +222,8 @@ func (d *Document) ParagraphStyle(name string) (*ParagraphStyle, bool) {
 
 // CharacterStyle returns the character style called name, whatever the
 // case, and whether the document has one.
-func (d *Document) CharacterStyle(name string) (*CharacterStyle, bool) {
-	s := d.model.Style(name, model.CharacterStyle)
+func (d *Document) CharacterStyle(name StyleName) (*CharacterStyle, bool) {
+	s := d.model.Style(string(name), model.CharacterStyle)
 	if s == nil {
 		return nil, false
 	}

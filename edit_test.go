@@ -334,7 +334,7 @@ func TestRemoveListsAndStyles(t *testing.T) {
 		}
 		check(t, doc.RemoveParagraphStyle("BASE"))
 		check(t, doc.RemoveCharacterStyle(strong.Name()))
-		for _, name := range []string{"Normal", "heading 2", "Title", "Base"} {
+		for _, name := range []StyleName{"Normal", "heading 2", "Title", "Base"} {
 			if err := doc.RemoveParagraphStyle(name); err == nil {
 				t.Errorf("%v: removed %s", format, name)
 			}

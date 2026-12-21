@@ -100,7 +100,7 @@ func normalizeNewlines(text string) string {
 // the case, such as "Heading 1" or "Quote", or, when name is "", the
 // default one, Normal. It fails when the document has no such style, and
 // for a paragraph of a text box, which has no styles.
-func (p *Paragraph) SetStyle(name string) error {
+func (p *Paragraph) SetStyle(name StyleName) error {
 	if name == "" {
 		p.model.Style = ""
 		return nil
@@ -108,7 +108,7 @@ func (p *Paragraph) SetStyle(name string) error {
 	if p.doc == nil {
 		return fmt.Errorf("kells: a paragraph of a text box has no styles")
 	}
-	s := p.doc.Style(name, model.ParagraphStyle)
+	s := p.doc.Style(string(name), model.ParagraphStyle)
 	if s == nil {
 		return fmt.Errorf("kells: no paragraph style %q", name)
 	}
@@ -118,7 +118,7 @@ func (p *Paragraph) SetStyle(name string) error {
 
 // Style returns the name of the paragraph style of the paragraph, "" for
 // the default one, Normal.
-func (p *Paragraph) Style() string { return p.model.Style }
+func (p *Paragraph) Style() StyleName { return StyleName(p.model.Style) }
 
 // HeadingLevel returns the level of the paragraph as a heading, 1 to 9,
 // that of its style; 0 when it is no heading.
