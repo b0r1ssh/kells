@@ -81,6 +81,10 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 					fragments["defaultTextStyle"] = b
 				}
 				return err
+			case pn("modifyVerifier"):
+				if h := modifyVerifier(se); h != nil {
+					r.p.ModifyPassword = []model.PasswordHash{*h}
+				}
 			}
 			return nil
 		})
@@ -739,4 +743,14 @@ func (r *reader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.RunFo
 		return nil
 	})
 	return f, link, err
+}
+
+// modifyVerifier returns the hash of the password that the modifyVerifier
+// element se gives, the way of PowerPoint or that of ISO/IEC 29500 Strict;
+// nil for none.
+func modifyVerifier(se xml.StartElement) *model.PasswordHash {
+	if alg := attr(se, "algorithmName"); alg != "" {
+		return opc.PasswordHash(alg, attr(se, "hashValue"), attr(se, "saltValue"), attr(se, "spinValue"))
+	}
+	return opc.PasswordHash(opc.HashOfSid(attr(se, "cryptAlgorithmSid")), attr(se, "hashData"), attr(se, "saltData"), attr(se, "spinCount"))
 }

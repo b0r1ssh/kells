@@ -7,8 +7,6 @@ import (
 	"io"
 	"slices"
 
-	"github.com/b0r1ssh/cfb"
-
 	"github.com/b0r1ssh/kells/internal/crypt/odfcrypto"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/zipx"
@@ -146,24 +144,18 @@ func (p *protection) write(w io.Writer, f Format, write func(io.Writer) error) e
 // r, and the password that opened it: password, or the password Office
 // encrypts files with when it protects them without one.
 func decrypt(r io.ReaderAt, size int64, password string) ([]byte, string, error) {
-	limit := zipx.DefaultLimits.MaxFileSize
-	if size > limit {
-		return nil, "", fmt.Errorf("compound file of %d bytes: %w", size, ErrTooLarge)
+	c, err := openCompound(r, size)
+	if err != nil {
+		return nil, "", err
 	}
-	c, err := cfb.Open(r, size)
-	switch {
-	case errors.Is(err, cfb.ErrUnsupported):
-		return nil, "", fmt.Errorf("%w: %w", ErrUnsupported, err)
-	case err != nil:
-		return nil, "", fmt.Errorf("%w: %w", ErrCorrupt, err)
-	case !offcrypto.IsEncrypted(c):
+	if !offcrypto.IsEncrypted(c) {
 		return nil, "", fmt.Errorf("legacy binary files are not read yet: %w", ErrUnsupported)
 	}
 	used := password
 	if used == "" {
 		used = offcrypto.DefaultPassword
 	}
-	pkg, err := offcrypto.Decrypt(c, used, limit)
+	pkg, err := offcrypto.Decrypt(c, used, zipx.DefaultLimits.MaxFileSize)
 	if errors.Is(err, ErrPassword) && password == "" {
 		return nil, "", fmt.Errorf("the file is protected by a password: %w", ErrPassword)
 	}

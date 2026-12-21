@@ -2,6 +2,9 @@
 package xlsx
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/xml"
 	"io"
 	"math"
 	"strconv"
@@ -202,7 +205,11 @@ func (b *bookWriter) writeWorkbook(x *xmlx.Writer) {
 		x.RawAttrs(string(b.kept.book[namespacesKey]))
 		calc = string(b.kept.book[calcPrKey])
 	}
-	raw("fileSharing")
+	var keptSharing []byte
+	if b.kept != nil {
+		keptSharing = b.kept.book["fileSharing"]
+	}
+	writeFileSharing(x, keptSharing, wb)
 	if wb.Date1904 {
 		x.Start("workbookPr")
 		x.Attr("date1904", "1")
@@ -579,4 +586,60 @@ func appendRef(b []byte, row, col int) []byte {
 		b = append(b, ':')
 	}
 	return strconv.AppendInt(appendColumn(b, col), int64(row+1), 10)
+}
+
+// writeFileSharing writes the fileSharing element of wb: as kept, the
+// element of the file read, while it gives the hash of the password to
+// modify that wb has, or neither gives one; or else from that hash, as
+// Excel writes it.
+func writeFileSharing(x *xmlx.Writer, kept []byte, wb *model.Workbook) {
+	h := model.OfficeHash(wb.ModifyPassword)
+	if kept != nil {
+		old, password := keptFileSharing(kept)
+		if !password && h == nil || old != nil && h != nil && samePasswordHash(old, h) {
+			x.Raw(string(kept))
+			return
+		}
+	}
+	if h == nil {
+		return
+	}
+	// Excel names who reserved the workbook in the dialog that asks the
+	// password, and repairs a workbook that names none.
+	user := "kells"
+	switch {
+	case wb.Meta.LastModifiedBy != "":
+		user = wb.Meta.LastModifiedBy
+	case wb.Meta.Author != "":
+		user = wb.Meta.Author
+	}
+	x.Start("fileSharing")
+	x.Attr("userName", user)
+	x.Attr("algorithmName", h.Algorithm)
+	x.Attr("hashValue", base64.StdEncoding.EncodeToString(h.Hash))
+	x.Attr("saltValue", base64.StdEncoding.EncodeToString(h.Salt))
+	x.AttrInt("spinCount", int64(h.Count))
+	x.End()
+}
+
+// keptFileSharing returns the hash of the password that the fileSharing
+// element kept gives, and whether it asks a password at all, of SHA or
+// the old hash of 16 bits.
+func keptFileSharing(kept []byte) (*model.PasswordHash, bool) {
+	d := xml.NewDecoder(bytes.NewReader(kept))
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return nil, false
+		}
+		if se, ok := tok.(xml.StartElement); ok {
+			h := fileSharingHash(se)
+			return h, h != nil || attr(se, "hashValue") != "" || attr(se, "reservationPassword") != ""
+		}
+	}
+}
+
+// samePasswordHash reports whether a and b are the same hash.
+func samePasswordHash(a, b *model.PasswordHash) bool {
+	return a.Algorithm == b.Algorithm && a.Count == b.Count && bytes.Equal(a.Salt, b.Salt) && bytes.Equal(a.Hash, b.Hash)
 }

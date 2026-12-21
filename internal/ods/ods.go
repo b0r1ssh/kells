@@ -39,7 +39,8 @@ func Write(w io.Writer, wb *model.Workbook) error {
 	if active := wb.ActiveSheet(sheets); needsSettings(sheets, active) {
 		parts = append(parts, odf.Part{Name: "settings.xml", Write: odf.XML(func(x *xmlx.Writer) { writeSettings(x, sheets, active) })})
 	}
-	return odf.Write(w, odf.MediaSpreadsheet, append(parts, odf.Kept(wb.Original, formatName, parts)...))
+	parts = append(parts, odf.Kept(wb.Original, formatName, parts)...)
+	return odf.Write(w, odf.MediaSpreadsheet, odf.WithModifyPassword(parts, model.ODFHash(wb.ModifyPassword)))
 }
 
 // writeContent writes content.xml: the styles of the dates, the date the

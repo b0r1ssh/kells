@@ -3,6 +3,7 @@ package pptx
 
 import (
 	_ "embed"
+	"encoding/base64"
 	"io"
 	"strconv"
 
@@ -264,6 +265,24 @@ func writePresentation(x *xmlx.Writer, p *model.Presentation, refs presentationR
 	if refs.defaultTextStyle != nil {
 		x.Raw(string(refs.defaultTextStyle))
 	}
+	if h := model.OfficeHash(p.ModifyPassword); h != nil {
+		writeModifyVerifier(x, h)
+	}
+	x.End()
+}
+
+// writeModifyVerifier writes the hash h of the password asked before the
+// presentation is changed, as PowerPoint writes it.
+func writeModifyVerifier(x *xmlx.Writer, h *model.PasswordHash) {
+	sid, provider := opc.CryptSid(h.Algorithm)
+	x.Start("p:modifyVerifier")
+	x.Attr("cryptProviderType", provider)
+	x.Attr("cryptAlgorithmClass", "hash")
+	x.Attr("cryptAlgorithmType", "typeAny")
+	x.Attr("cryptAlgorithmSid", sid)
+	x.AttrInt("spinCount", int64(h.Count))
+	x.Attr("saltData", base64.StdEncoding.EncodeToString(h.Salt))
+	x.Attr("hashData", base64.StdEncoding.EncodeToString(h.Hash))
 	x.End()
 }
 

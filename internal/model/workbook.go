@@ -18,6 +18,10 @@ type Workbook struct {
 	Active int
 	// Names are the names its formulas may refer to.
 	Names []Name
+	// ModifyPassword holds the hashes of the password office suites ask
+	// before they let the file be changed, at most one per family of
+	// formats: none for a file anyone may change.
+	ModifyPassword []PasswordHash
 	// Original holds the parts of the file read that kells does not model.
 	Original *Original
 }

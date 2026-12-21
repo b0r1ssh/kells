@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"encoding/base64"
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -17,9 +18,6 @@ const (
 	relHeader    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"
 	relFooter    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"
 	relSettings  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"
-
-	// settingsXML gives the even pages headers and footers of their own.
-	settingsXML = xmlx.Declaration + `<w:settings xmlns:w="` + nsW + `"><w:evenAndOddHeaders/></w:settings>`
 
 	// watermarkType is the shape type of the text of a watermark, as Word
 	// writes it: WordArt of plain text, stretched over its shape.
@@ -95,9 +93,6 @@ func (h *headersFooters) rels() []opc.Rel {
 		}
 		rels = append(rels, opc.Rel{ID: e.id, Type: typ, Target: e.name})
 	}
-	if h.even {
-		rels = append(rels, opc.Rel{ID: "rIdSettings", Type: relSettings, Target: "settings.xml"})
-	}
 	return rels
 }
 
@@ -116,10 +111,44 @@ func (h *headersFooters) parts(d *model.Document, ids map[string]string, num *nu
 			parts = append(parts, opc.RelsPart(name, e.links.rels))
 		}
 	}
-	if h.even {
-		parts = append(parts, opc.Part{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.Static(settingsXML)})
-	}
 	return parts
+}
+
+// settings returns the settings part and its relationship, when the even
+// pages have their own headers and footers or the document asks for a
+// password before it is changed; none otherwise.
+func settings(d *model.Document, even bool) ([]opc.Rel, []opc.Part) {
+	h := model.OfficeHash(d.ModifyPassword)
+	if !even && h == nil {
+		return nil, nil
+	}
+	return []opc.Rel{{ID: "rIdSettings", Type: relSettings, Target: "settings.xml"}},
+		[]opc.Part{{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.XML(func(x *xmlx.Writer) { writeSettings(x, h, even) })}}
+}
+
+// writeSettings writes the settings: the hash of the password asked before
+// the document is changed, as Word writes it, h, nil for none; whether
+// the even pages have their own headers and footers.
+func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even bool) {
+	x.Start("w:settings")
+	x.Attr("xmlns:w", nsW)
+	if h != nil {
+		sid, provider := opc.CryptSid(h.Algorithm)
+		x.Start("w:writeProtection")
+		x.Attr("w:cryptProviderType", provider)
+		x.Attr("w:cryptAlgorithmClass", "hash")
+		x.Attr("w:cryptAlgorithmType", "typeAny")
+		x.Attr("w:cryptAlgorithmSid", sid)
+		x.AttrInt("w:cryptSpinCount", int64(h.Count))
+		x.Attr("w:hash", base64.StdEncoding.EncodeToString(h.Hash))
+		x.Attr("w:salt", base64.StdEncoding.EncodeToString(h.Salt))
+		x.End()
+	}
+	if even {
+		x.Start("w:evenAndOddHeaders")
+		x.End()
+	}
+	x.End()
 }
 
 // write writes the header or footer: its blocks, the watermark, numbered n,

@@ -12,8 +12,6 @@ import (
 )
 
 const (
-	nsConfig   = "urn:oasis:names:tc:opendocument:xmlns:config:1.0"
-	nsOOo      = "http://openoffice.org/2004/office"
 	nsTableOOo = "http://openoffice.org/2009/table" // the tab colors of LibreOffice
 )
 
@@ -304,8 +302,8 @@ func writeSettings(x *xmlx.Writer, sheets []*model.Sheet, active int) {
 	}
 	x.Start("office:document-settings")
 	x.Attr("xmlns:office", odf.NSOffice)
-	x.Attr("xmlns:config", nsConfig)
-	x.Attr("xmlns:ooo", nsOOo)
+	x.Attr("xmlns:config", odf.NSConfig)
+	x.Attr("xmlns:ooo", odf.NSOOo)
 	x.Attr("office:version", odf.Version)
 	x.Start("office:settings")
 	x.Start("config:config-item-set")

@@ -24,7 +24,8 @@ func Write(w io.Writer, d *model.Document) error {
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d, heads) })},
 		odf.MetaPart(&d.Meta),
 	}, sh.parts()...)
-	return odf.Write(w, odf.MediaText, append(parts, odf.Kept(d.Original, formatName, parts)...))
+	parts = append(parts, odf.Kept(d.Original, formatName, parts)...)
+	return odf.Write(w, odf.MediaText, odf.WithModifyPassword(parts, model.ODFHash(d.ModifyPassword)))
 }
 
 // text is what writing the blocks of one file needs, content.xml for the
