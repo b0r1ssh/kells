@@ -39,11 +39,12 @@ func NewDocument(format Format) (*Document, error) {
 func (d *Document) Format() Format { return d.format }
 
 // SetPassword sets the password that Save and Write encrypt the document
-// with, as AgileAES256 does unless enc chooses another encryption for the
-// format it is saved in: each encryption applies to the formats of its
-// family. An empty password removes the protection. A document opened with
-// its password keeps it until SetPassword changes it. kells does not
-// encrypt odt files yet: saving one with a password fails.
+// with: a docx file as AgileAES256 does, an odt file as ODFAES256GCM does,
+// unless enc chooses another encryption for the format it is saved in;
+// each encryption applies to the formats of its family. An empty password
+// removes the protection. A document opened with its password keeps it
+// until SetPassword changes it, and the encryption it was read with,
+// unless enc chooses another.
 func (d *Document) SetPassword(password string, enc ...Encryption) { d.protection.set(password, enc) }
 
 // AddParagraph adds a paragraph of text at the end of the document. In

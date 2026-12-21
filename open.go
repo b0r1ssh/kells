@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/b0r1ssh/kells/internal/crypt/odfcrypto"
 	"github.com/b0r1ssh/kells/internal/docx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odp"
@@ -47,17 +48,17 @@ func Open(path string, opts ...Option) (File, error) {
 	o := optionsOf(opts)
 	var f File
 	err := readFile(path, func(r io.ReaderAt, size int64) error {
-		zr, format, password, err := openPackage(r, size, o.password)
+		zr, format, prot, err := openPackage(r, size, o.password)
 		if err != nil {
 			return err
 		}
 		switch format.kind() {
 		case document:
-			f, err = readDocument(zr, format, password)
+			f, err = readDocument(zr, format, prot)
 		case presentation:
-			f, err = readPresentation(zr, format, password)
+			f, err = readPresentation(zr, format, prot)
 		case workbook:
-			f, err = readWorkbook(zr, format, password)
+			f, err = readWorkbook(zr, format, prot)
 		default:
 			err = fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
 		}
@@ -93,19 +94,19 @@ func ReadDocument(r io.ReaderAt, size int64, opts ...Option) (*Document, error) 
 }
 
 func readDocumentFrom(r io.ReaderAt, size int64, o options) (*Document, error) {
-	zr, format, password, err := openPackage(r, size, o.password)
+	zr, format, prot, err := openPackage(r, size, o.password)
 	if err != nil {
 		return nil, err
 	}
 	if format.kind() != document {
 		return nil, fmt.Errorf("a %v file is a %v, not a document", format, format.kind())
 	}
-	return readDocument(zr, format, password)
+	return readDocument(zr, format, prot)
 }
 
-// readDocument reads the document of zr, of format, opened with password,
-// empty for a file not encrypted.
-func readDocument(zr *zipx.Reader, format Format, password string) (*Document, error) {
+// readDocument reads the document of zr, of format, which keeps the protection
+// of its file.
+func readDocument(zr *zipx.Reader, format Format, prot protection) (*Document, error) {
 	var m *model.Document
 	var err error
 	switch format {
@@ -119,7 +120,7 @@ func readDocument(zr *zipx.Reader, format Format, password string) (*Document, e
 	if err != nil {
 		return nil, err
 	}
-	return &Document{format: format, model: *m, protection: protection{password: password}}, nil
+	return &Document{format: format, model: *m, protection: prot}, nil
 }
 
 // OpenPresentation reads the presentation at path, odp or pptx, found from
@@ -146,19 +147,19 @@ func ReadPresentation(r io.ReaderAt, size int64, opts ...Option) (*Presentation,
 }
 
 func readPresentationFrom(r io.ReaderAt, size int64, o options) (*Presentation, error) {
-	zr, format, password, err := openPackage(r, size, o.password)
+	zr, format, prot, err := openPackage(r, size, o.password)
 	if err != nil {
 		return nil, err
 	}
 	if format.kind() != presentation {
 		return nil, fmt.Errorf("a %v file is a %v, not a presentation", format, format.kind())
 	}
-	return readPresentation(zr, format, password)
+	return readPresentation(zr, format, prot)
 }
 
-// readPresentation reads the presentation of zr, of format, opened with password,
-// empty for a file not encrypted.
-func readPresentation(zr *zipx.Reader, format Format, password string) (*Presentation, error) {
+// readPresentation reads the presentation of zr, of format, which keeps the protection
+// of its file.
+func readPresentation(zr *zipx.Reader, format Format, prot protection) (*Presentation, error) {
 	var m *model.Presentation
 	var err error
 	switch format {
@@ -172,7 +173,7 @@ func readPresentation(zr *zipx.Reader, format Format, password string) (*Present
 	if err != nil {
 		return nil, err
 	}
-	return &Presentation{format: format, model: *m, protection: protection{password: password}}, nil
+	return &Presentation{format: format, model: *m, protection: prot}, nil
 }
 
 // OpenWorkbook reads the workbook at path, ods or xlsx, found from its
@@ -199,19 +200,19 @@ func ReadWorkbook(r io.ReaderAt, size int64, opts ...Option) (*Workbook, error) 
 }
 
 func readWorkbookFrom(r io.ReaderAt, size int64, o options) (*Workbook, error) {
-	zr, format, password, err := openPackage(r, size, o.password)
+	zr, format, prot, err := openPackage(r, size, o.password)
 	if err != nil {
 		return nil, err
 	}
 	if format.kind() != workbook {
 		return nil, fmt.Errorf("a %v file is a %v, not a workbook", format, format.kind())
 	}
-	return readWorkbook(zr, format, password)
+	return readWorkbook(zr, format, prot)
 }
 
-// readWorkbook reads the workbook of zr, of format, opened with password,
-// empty for a file not encrypted.
-func readWorkbook(zr *zipx.Reader, format Format, password string) (*Workbook, error) {
+// readWorkbook reads the workbook of zr, of format, which keeps the protection
+// of its file.
+func readWorkbook(zr *zipx.Reader, format Format, prot protection) (*Workbook, error) {
 	var m *model.Workbook
 	var err error
 	switch format {
@@ -225,7 +226,7 @@ func readWorkbook(zr *zipx.Reader, format Format, password string) (*Workbook, e
 	if err != nil {
 		return nil, err
 	}
-	return &Workbook{format: format, model: *m, protection: protection{password: password}}, nil
+	return &Workbook{format: format, model: *m, protection: prot}, nil
 }
 
 // readFile opens the file at path and calls read with it.
@@ -247,30 +248,55 @@ func readFile(path string, read func(r io.ReaderAt, size int64) error) error {
 
 // openPackage opens the ZIP package of an office file of size bytes in r,
 // decrypted with password when it is encrypted, and finds its format from
-// its content. It returns the password that opened the file, empty for a
-// file not encrypted.
-func openPackage(r io.ReaderAt, size int64, password string) (*zipx.Reader, Format, string, error) {
+// its content. It returns the protection the file is saved again with:
+// the password that opened it, empty for a file not encrypted, and how it
+// was encrypted.
+func openPackage(r io.ReaderAt, size int64, password string) (*zipx.Reader, Format, protection, error) {
 	var head [8]byte
 	n, _ := r.ReadAt(head[:], 0)
 	switch {
 	case bytes.Equal(head[:n], compoundSignature):
 		pkg, used, err := decrypt(r, size, password)
 		if err != nil {
-			return nil, 0, "", err
+			return nil, 0, protection{}, err
 		}
 		zr, format, err := openZip(bytes.NewReader(pkg), int64(len(pkg)))
 		if err != nil {
-			return nil, 0, "", err
+			return nil, 0, protection{}, err
 		}
 		if isODF(format) {
-			return nil, 0, "", fmt.Errorf("an encrypted package that holds an %v file: %w", format, ErrCorrupt)
+			return nil, 0, protection{}, fmt.Errorf("an encrypted package that holds an %v file: %w", format, ErrCorrupt)
 		}
-		return zr, format, used, nil
+		return zr, format, protection{password: used}, nil
 	case !bytes.HasPrefix(head[:n], zipSignature):
-		return nil, 0, "", fmt.Errorf("not an office file: %w", ErrUnsupported)
+		return nil, 0, protection{}, fmt.Errorf("not an office file: %w", ErrUnsupported)
 	}
 	zr, format, err := openZip(r, size)
-	return zr, format, "", err
+	if err != nil {
+		return nil, 0, protection{}, err
+	}
+	if !isODF(format) {
+		return zr, format, protection{}, nil
+	}
+	pkg, scheme, err := odfcrypto.Decrypt(zr, password)
+	switch {
+	case err != nil:
+		return nil, 0, protection{}, err
+	case pkg == nil:
+		return zr, format, protection{}, nil
+	}
+	plain, inner, err := openZip(bytes.NewReader(pkg), int64(len(pkg)))
+	if err != nil {
+		return nil, 0, protection{}, err
+	}
+	if inner != format {
+		return nil, 0, protection{}, fmt.Errorf("an encrypted %v package that holds an %v file: %w", format, inner, ErrCorrupt)
+	}
+	read := ODFAES256CBC
+	if scheme == odfcrypto.Whole {
+		read = ODFAES256GCM
+	}
+	return plain, format, protection{password: password, read: read}, nil
 }
 
 // openZip opens the ZIP package of size bytes in r, and finds its format

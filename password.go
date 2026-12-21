@@ -9,6 +9,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/crypt/odfcrypto"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
@@ -43,7 +44,7 @@ func WithPassword(password string) Option {
 
 // Encryption is a way of encrypting a file with its password. Each
 // belongs to the formats of one family: AgileAES256 to docx, pptx and
-// xlsx.
+// xlsx; ODFAES256GCM and ODFAES256CBC to odt, odp and ods.
 type Encryption int
 
 // The encryptions kells writes.
@@ -53,6 +54,16 @@ const (
 	// SHA-512 and 100,000 hash iterations. Office 2010 and later and
 	// LibreOffice open such files.
 	AgileAES256 Encryption = iota + 1
+	// ODFAES256GCM encrypts odt, odp and ods files as LibreOffice 24.8 and
+	// later do, and is their default: the whole package as one part, with
+	// AES-256-GCM and a key from Argon2id, which also hides the names and
+	// sizes of its parts. LibreOffice 24.2 and later open such files.
+	ODFAES256GCM
+	// ODFAES256CBC encrypts odt, odp and ods files as ODF 1.2 to 1.4
+	// define it: each part with AES-256-CBC, the keys from PBKDF2 with
+	// 100,000 iterations. Every ODF application opens such files,
+	// LibreOffice before 24.2 among them.
+	ODFAES256CBC
 )
 
 // fits reports whether e encrypts files of format f.
@@ -60,20 +71,23 @@ func (e Encryption) fits(f Format) bool {
 	switch e {
 	case AgileAES256:
 		return !isODF(f)
+	case ODFAES256GCM, ODFAES256CBC:
+		return isODF(f)
 	}
 	return false
 }
 
 // known reports whether kells writes e.
 func (e Encryption) known() bool {
-	return e == AgileAES256
+	return e >= AgileAES256 && e <= ODFAES256CBC
 }
 
-// protection is the password a file is saved with, and the encryptions
-// chosen for it.
+// protection is the password a file is saved with, the encryptions chosen
+// for it, and the encryption of the file it was read from.
 type protection struct {
 	password string
 	enc      []Encryption
+	read     Encryption
 }
 
 // set gives p password and the encryptions enc.
@@ -82,20 +96,24 @@ func (p *protection) set(password string, enc []Encryption) {
 }
 
 // encryption returns the encryption of a file saved in f: the last one
-// chosen for its family, or its default.
+// chosen for its family, or the one of the file it was read from, or the
+// default of its family.
 func (p *protection) encryption(f Format) (Encryption, error) {
 	for _, e := range p.enc {
 		if !e.known() {
 			return 0, fmt.Errorf("encryption %d: %w", int(e), ErrUnsupported)
 		}
 	}
-	if isODF(f) {
-		return 0, fmt.Errorf("saving %v files with a password: %w", f, ErrUnsupported)
-	}
 	for _, e := range slices.Backward(p.enc) {
 		if e.fits(f) {
 			return e, nil
 		}
+	}
+	switch {
+	case p.read.fits(f):
+		return p.read, nil
+	case isODF(f):
+		return ODFAES256GCM, nil
 	}
 	return AgileAES256, nil
 }
@@ -116,6 +134,10 @@ func (p *protection) write(w io.Writer, f Format, write func(io.Writer) error) e
 	switch enc {
 	case AgileAES256:
 		return offcrypto.Encrypt(w, b.Bytes(), p.password)
+	case ODFAES256GCM:
+		return odfcrypto.Encrypt(w, b.Bytes(), p.password, odfcrypto.Whole)
+	case ODFAES256CBC:
+		return odfcrypto.Encrypt(w, b.Bytes(), p.password, odfcrypto.PerPart)
 	}
 	return fmt.Errorf("encryption %d: %w", int(enc), ErrUnsupported)
 }

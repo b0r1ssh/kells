@@ -29,6 +29,7 @@ func FuzzMetadata(f *testing.F) {
 	}
 	f.Add(legacyDocument(f))
 	f.Add(encryptedSeed(f))
+	f.Add(encryptedODFSeed(f))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		_, _ = readMetadata(bytes.NewReader(data), int64(len(data)), options{}) // errors are expected: only panics and hangs fail
 	})
@@ -58,4 +59,21 @@ func encryptedSeed(t testing.TB) []byte {
 	_, err := root.WriteTo(&b)
 	check(t, err)
 	return b.Bytes()
+}
+
+// encryptedODFSeed returns an odt package whose content is encrypted, with
+// a key of a single iteration of PBKDF2 and which no password opens.
+func encryptedODFSeed(t testing.TB) []byte {
+	t.Helper()
+	zeros := func(n int) string { return base64.StdEncoding.EncodeToString(make([]byte, n)) }
+	return buildZip(t,
+		"mimetype", "application/vnd.oasis.opendocument.text",
+		"content.xml", string(make([]byte, 32)),
+		"META-INF/manifest.xml", `<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">`+
+			`<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml">`+
+			`<manifest:encryption-data manifest:checksum-type="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0#sha256-1k" manifest:checksum="`+zeros(32)+`">`+
+			`<manifest:algorithm manifest:algorithm-name="http://www.w3.org/2001/04/xmlenc#aes256-cbc" manifest:initialisation-vector="`+zeros(16)+`"/>`+
+			`<manifest:start-key-generation manifest:start-key-generation-name="http://www.w3.org/2000/09/xmldsig#sha256" manifest:key-size="32"/>`+
+			`<manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:iteration-count="1" manifest:salt="`+zeros(16)+`" manifest:key-size="32"/>`+
+			`</manifest:encryption-data></manifest:file-entry></manifest:manifest>`)
 }

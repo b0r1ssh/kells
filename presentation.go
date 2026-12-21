@@ -31,12 +31,12 @@ func NewPresentation(format Format) (*Presentation, error) {
 func (pres *Presentation) Format() Format { return pres.format }
 
 // SetPassword sets the password that Save and Write encrypt the
-// presentation with, as AgileAES256 does unless enc chooses another
-// encryption for the format it is saved in: each encryption applies to the
-// formats of its family. An empty password removes the protection. A
-// presentation opened with its password keeps it until SetPassword changes
-// it. kells does not encrypt odp files yet: saving one with a password
-// fails.
+// presentation with: a pptx file as AgileAES256 does, an odp file as
+// ODFAES256GCM does, unless enc chooses another encryption for the format
+// it is saved in; each encryption applies to the formats of its family. An
+// empty password removes the protection. A presentation opened with its
+// password keeps it until SetPassword changes it, and the encryption it
+// was read with, unless enc chooses another.
 func (pres *Presentation) SetPassword(password string, enc ...Encryption) {
 	pres.protection.set(password, enc)
 }

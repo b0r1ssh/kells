@@ -33,11 +33,12 @@ func NewWorkbook(format Format) (*Workbook, error) {
 func (wb *Workbook) Format() Format { return wb.format }
 
 // SetPassword sets the password that Save and Write encrypt the workbook
-// with, as AgileAES256 does unless enc chooses another encryption for the
-// format it is saved in: each encryption applies to the formats of its
-// family. An empty password removes the protection. A workbook opened with
-// its password keeps it until SetPassword changes it. kells does not
-// encrypt ods files yet: saving one with a password fails.
+// with: an xlsx file as AgileAES256 does, an ods file as ODFAES256GCM
+// does, unless enc chooses another encryption for the format it is saved
+// in; each encryption applies to the formats of its family. An empty
+// password removes the protection. A workbook opened with its password
+// keeps it until SetPassword changes it, and the encryption it was read
+// with, unless enc chooses another.
 func (wb *Workbook) SetPassword(password string, enc ...Encryption) { wb.protection.set(password, enc) }
 
 // AddSheet adds an empty sheet called name after the others. The name
