@@ -49,6 +49,38 @@ func TestBuiltinStyles(t *testing.T) {
 	}
 }
 
+// TestStyleNames checks that the names of the built-in styles name the
+// styles of a new document, of each format, and those of headings their
+// levels.
+func TestStyleNames(t *testing.T) {
+	t.Parallel()
+
+	headings := []string{StyleHeading1, StyleHeading2, StyleHeading3, StyleHeading4, StyleHeading5, StyleHeading6, StyleHeading7, StyleHeading8, StyleHeading9}
+	for i, name := range headings {
+		if name != model.HeadingStyle(i+1) {
+			t.Errorf("%q names no heading of level %d", name, i+1)
+		}
+	}
+	if StyleNormal != model.NormalStyle || StyleTitle != model.TitleStyle || StyleSubtitle != model.SubtitleStyle {
+		t.Error("the names of the built-in styles differ from those of the model")
+	}
+	for _, format := range []Format{Docx, Odt} {
+		doc, _ := NewDocument(format)
+		p := doc.AddParagraph("text")
+		for _, name := range append([]string{StyleNormal, StyleTitle, StyleSubtitle}, headings...) {
+			if _, ok := doc.ParagraphStyle(name); !ok {
+				t.Errorf("%v: no style %q", format, name)
+			}
+			if err := p.SetStyle(name); err != nil || p.Style() != name {
+				t.Errorf("%v: the style %q gives %q, %v", format, name, p.Style(), err)
+			}
+		}
+		if got := doc.AddHeading("heading", 3).Style(); got != StyleHeading3 {
+			t.Errorf("%v: a heading of level 3 of style %q", format, got)
+		}
+	}
+}
+
 func TestHeadings(t *testing.T) {
 	t.Parallel()
 

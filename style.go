@@ -7,6 +7,26 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
+// The names of the paragraph styles that every document kells makes has,
+// which Word and LibreOffice both build in, for Paragraph.SetStyle,
+// Document.ParagraphStyle and the like. A document read has the styles its
+// file defines, these most often among them. kells builds in no character
+// style: AddCharacterStyle adds one.
+const (
+	StyleNormal   = "Normal" // the style of paragraphs that set none
+	StyleTitle    = "Title"
+	StyleSubtitle = "Subtitle"
+	StyleHeading1 = "Heading 1"
+	StyleHeading2 = "Heading 2"
+	StyleHeading3 = "Heading 3"
+	StyleHeading4 = "Heading 4"
+	StyleHeading5 = "Heading 5"
+	StyleHeading6 = "Heading 6"
+	StyleHeading7 = "Heading 7"
+	StyleHeading8 = "Heading 8"
+	StyleHeading9 = "Heading 9"
+)
+
 // ParagraphStyle is a named style of paragraphs, such as Normal, Heading 1
 // or one AddParagraphStyle adds: it has the setters and getters of both
 // paragraph formatting (SetAlignment, SetSpacing...) and text formatting
