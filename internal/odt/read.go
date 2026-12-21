@@ -87,7 +87,9 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
-	r.d.Original = odf.Keep(zr, formatName)
+	if o := odf.Keep(zr, formatName); o != nil {
+		r.d.Original = o
+	}
 	return r.d, nil
 }
 

@@ -12,7 +12,7 @@ type Presentation struct {
 	HeadingFont, BodyFont string
 	// Original holds what a presentation read from a file keeps of it,
 	// nil for one made by kells.
-	Original *Original
+	Original Original
 }
 
 // The fonts of the theme of a presentation that sets none, those of the
@@ -95,9 +95,9 @@ type Slide struct {
 	// the background of the slide in place of that of its master.
 	BackgroundColor   Opt[Color]
 	BackgroundPicture *Picture
-	// OriginalLayout is the name of the part of the layout of the slide in
-	// the parts its presentation keeps of its file, "" for none.
-	OriginalLayout string
+	// Original is what the slide keeps of its file, such as the layout it
+	// was on, nil for none.
+	Original Original
 }
 
 // Layout is the layout of a slide: the placeholders it starts with.

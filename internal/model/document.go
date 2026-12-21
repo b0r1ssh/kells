@@ -26,7 +26,7 @@ type Document struct {
 	Watermark string
 	// Original holds what a document read from a file keeps of it, nil
 	// for one made by kells.
-	Original *Original
+	Original Original
 }
 
 // WatermarkSize returns the size of the watermark of d, in EMU, as Word

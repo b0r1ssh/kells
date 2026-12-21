@@ -108,7 +108,9 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 		r.p.Slides = append(r.p.Slides, s)
 	}
 	r.readThemeFonts(main, rels)
-	r.p.Original = r.keep(main, rels, masterIDs, fragments)
+	if o := r.keep(main, rels, masterIDs, fragments); o != nil {
+		r.p.Original = o
+	}
 	return r.p, nil
 }
 
@@ -145,7 +147,7 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 	r.placeholders = map[*model.Shape]phRef{}
 	s := &model.Slide{}
 	if f := r.zr.File(layout); f != nil {
-		s.OriginalLayout = strings.TrimPrefix(f.Name, "/")
+		s.Original = slideLayout(strings.TrimPrefix(f.Name, "/"))
 	}
 	err = opc.ReadXMLRoot(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
 		if v := attr(root, "show"); v != "" && !on(v) {

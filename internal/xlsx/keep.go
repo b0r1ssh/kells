@@ -106,6 +106,42 @@ func rewrittenType(contentType string) bool {
 	return false
 }
 
+// bookOriginal is what a workbook of an xlsx file keeps of it: the parts and
+// the elements of workbook.xml and styles.xml opc keeps, and the custom
+// number formats by their ids, which they refer to.
+type bookOriginal struct {
+	*opc.Original
+	numFmts map[int]string
+}
+
+// bookOf returns what wb keeps of an xlsx file, nil for none.
+func bookOf(wb *model.Workbook) *bookOriginal {
+	if b, ok := wb.Original.(*bookOriginal); ok && b != nil && b.Original != nil {
+		return b
+	}
+	return nil
+}
+
+// sheetOriginal is what a sheet of an xlsx file keeps of it: elements of
+// its part, by name, and the relationships of its part to the parts its
+// workbook keeps.
+type sheetOriginal struct {
+	fragments map[string][]byte
+	rels      []opc.Rel
+}
+
+// OriginalFormat names xlsx, the format of the file the sheet was kept
+// from.
+func (*sheetOriginal) OriginalFormat() string { return formatName }
+
+// sheetOf returns what sh keeps of an xlsx file, nil for none.
+func sheetOf(sh *model.Sheet) *sheetOriginal {
+	if o, ok := sh.Original.(*sheetOriginal); ok && o != nil {
+		return o
+	}
+	return nil
+}
+
 // fragments gathers the elements of a part kept as they are, by name,
 // those of a name one after the other.
 type fragments struct {
@@ -170,7 +206,7 @@ var relRE = regexp.MustCompile(`\s[\w.-]+:(?:id|embed|link|pict)\s*=\s*["']([^"'
 // settle leaves out the elements that refer to a relationship not among
 // rels: Excel repairs a file with one. The setup of pages does without the
 // settings of the printer.
-func (f *fragments) settle(rels []model.OriginalRel) {
+func (f *fragments) settle(rels []opc.Rel) {
 	ids := map[string]bool{}
 	for _, r := range rels {
 		ids[r.ID] = true
@@ -204,7 +240,7 @@ func (r *reader) keepSheet(sh *model.Sheet, part string, rels []opc.Rel, f *frag
 	if len(f.m) <= 1 && len(kept) == 0 {
 		return
 	}
-	sh.Original = &model.Original{Format: formatName, Fragments: f.m, Parts: []model.OriginalPart{{Name: part, Rels: kept}}}
+	sh.Original = &sheetOriginal{fragments: f.m, rels: kept}
 }
 
 // readNames reads a definedNames: each name, with the sheet it is local to
@@ -256,12 +292,13 @@ type kept struct {
 // read from an xlsx file. Parts that only sheets removed pointed to are
 // left out, and tables whose header the cells no longer match.
 func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
-	o := wb.Original
-	if o == nil || o.Format != formatName {
+	b := bookOf(wb)
+	if b == nil {
 		return nil
 	}
-	k := &kept{book: o.Fragments, numFmts: o.NumFmts, tables: map[string]bool{}}
-	byName := make(map[string]*model.OriginalPart, len(o.Parts))
+	o := b.Original
+	k := &kept{book: o.Fragments, numFmts: b.numFmts, tables: map[string]bool{}}
+	byName := make(map[string]*opc.KeptPart, len(o.Parts))
 	for i := range o.Parts {
 		byName[o.Parts[i].Name] = &o.Parts[i]
 	}
@@ -304,7 +341,7 @@ func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
 			}
 		}
 	}
-	some := &model.Original{Format: o.Format, Main: o.Main}
+	some := &opc.Original{Format: o.Format, Main: o.Main}
 	for _, p := range o.Parts {
 		if !used[p.Name] {
 			continue
@@ -332,17 +369,17 @@ var cellStylesRE = regexp.MustCompile(`\s(?:headerRowCellStyle|dataCellStyle|tot
 
 // sheetRels returns the relationships sh keeps, none when it was not read
 // from an xlsx file.
-func sheetRels(sh *model.Sheet) []model.OriginalRel {
-	if o := sh.Original; o != nil && o.Format == formatName && len(o.Parts) > 0 {
-		return o.Parts[0].Rels
+func sheetRels(sh *model.Sheet) []opc.Rel {
+	if o := sheetOf(sh); o != nil {
+		return o.rels
 	}
 	return nil
 }
 
 // fragment returns the element name that sh keeps, nil for none.
 func fragment(sh *model.Sheet, name string) string {
-	if o := sh.Original; o != nil && o.Format == formatName {
-		return string(o.Fragments[name])
+	if o := sheetOf(sh); o != nil {
+		return string(o.fragments[name])
 	}
 	return ""
 }
@@ -418,7 +455,8 @@ var formulasRE = regexp.MustCompile(`(<(?:[\w.-]+:)?(?:formula|formula1|formula2
 // RemoveSheet takes the sheet sh out of the formulas of what wb keeps of
 // its file, which Excel checks as those of cells.
 func RemoveSheet(wb *model.Workbook, sh *model.Sheet) {
-	if wb.Original == nil || wb.Original.Format != formatName {
+	b := bookOf(wb)
+	if b == nil {
 		return
 	}
 	edit := func(data []byte) []byte {
@@ -439,14 +477,14 @@ func RemoveSheet(wb *model.Workbook, sh *model.Sheet) {
 		})
 	}
 	for _, s := range wb.Sheets {
-		if s.Original != nil {
-			for key, data := range s.Original.Fragments {
-				s.Original.Fragments[key] = edit(data)
+		if o := sheetOf(s); o != nil {
+			for key, data := range o.fragments {
+				o.fragments[key] = edit(data)
 			}
 		}
 	}
-	for i := range wb.Original.Parts {
-		p := &wb.Original.Parts[i]
+	for i := range b.Parts {
+		p := &b.Parts[i]
 		if strings.HasSuffix(p.Type, "+xml") {
 			p.Data = edit(p.Data)
 		}

@@ -56,7 +56,7 @@ func isObject(media string) bool {
 // their media types: all but the files the writer writes, those of the
 // objects and pictures the text points to, thumbnails and signatures,
 // which no longer match the content.
-func Keep(zr *zipx.Reader, format string) *model.Original {
+func Keep(zr *zipx.Reader, format string) *Original {
 	types, err := ReadManifest(zr)
 	if err != nil {
 		return nil
@@ -78,7 +78,7 @@ func Keep(zr *zipx.Reader, format string) *model.Original {
 		}
 		return false
 	}
-	o := &model.Original{Format: format}
+	o := &Original{Format: format}
 	listed := map[string]bool{}
 	for _, f := range zr.Files() {
 		name := strings.TrimPrefix(f.Name, "/")
@@ -90,7 +90,7 @@ func Keep(zr *zipx.Reader, format string) *model.Original {
 			continue
 		}
 		listed[name] = true
-		o.Parts = append(o.Parts, model.OriginalPart{Name: name, Type: types[name], Data: data})
+		o.Parts = append(o.Parts, KeptPart{Name: name, Type: types[name], Data: data})
 	}
 	var folders []string
 	for name := range types {
@@ -100,7 +100,7 @@ func Keep(zr *zipx.Reader, format string) *model.Original {
 	}
 	sort.Strings(folders)
 	for _, name := range folders {
-		o.Parts = append(o.Parts, model.OriginalPart{Name: name, Type: types[name]})
+		o.Parts = append(o.Parts, KeptPart{Name: name, Type: types[name]})
 	}
 	if len(o.Parts) == 0 {
 		return nil
@@ -108,27 +108,28 @@ func Keep(zr *zipx.Reader, format string) *model.Original {
 	return o
 }
 
-// Kept returns the parts of o, kept from a file of format, for the writer
-// of that format, which writes parts; nothing for o kept from another
-// format. A folder is listed in the manifest only.
-func Kept(o *model.Original, format string, parts []Part) []Part {
-	if o == nil || o.Format != format {
+// Kept returns the parts of what a file of format kept, kept, for the
+// writer of that format, which writes parts; nothing for what a file of
+// another format kept. A folder is listed in the manifest only.
+func Kept(kept model.Original, format string, parts []Part) []Part {
+	o := OriginalOf(kept, format)
+	if o == nil {
 		return nil
 	}
 	taken := map[string]bool{}
 	for _, p := range parts {
 		taken[p.Name] = true
 	}
-	var kept []Part
+	var out []Part
 	for _, p := range o.Parts {
 		if taken[p.Name] || written[p.Name] {
 			continue
 		}
 		data := p.Data
-		kept = append(kept, Part{Name: p.Name, MediaType: p.Type, Write: func(w io.Writer) error {
+		out = append(out, Part{Name: p.Name, MediaType: p.Type, Write: func(w io.Writer) error {
 			_, err := w.Write(data)
 			return err
 		}})
 	}
-	return kept
+	return out
 }

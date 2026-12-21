@@ -424,7 +424,7 @@ func TestReadSlideLayouts(t *testing.T) {
 			w, g := *want[i], *got[i]
 			w.Shapes, g.Shapes = nil, nil
 			w.Notes, g.Notes = nil, nil
-			g.OriginalLayout = "" // the layout of the file read, which kells made
+			g.Original = nil // the layout of the file read, which kells made
 			if !reflect.DeepEqual(w, g) {
 				t.Errorf("%v: slide %d read %+v, want %+v", format, i+1, g, w)
 			}

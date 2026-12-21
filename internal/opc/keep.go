@@ -16,7 +16,7 @@ import (
 // turn, but main and the parts of a content type skip skips, which the
 // writer writes again. A part that cannot be read, or that has no content
 // type, is left out, with the relationships to it.
-func Keep(zr *zipx.Reader, format, main string, rels []Rel, kept func(relType string) bool, skip func(contentType string) bool) *model.Original {
+func Keep(zr *zipx.Reader, format, main string, rels []Rel, kept func(relType string) bool, skip func(contentType string) bool) *Original {
 	k := NewKeeper(zr, format, main, skip)
 	if k == nil {
 		return nil
@@ -34,7 +34,7 @@ type Keeper struct {
 	zr    *zipx.Reader
 	types func(name string) string
 	skip  func(contentType string) bool
-	o     *model.Original
+	o     *Original
 	kept  map[string]string // the name of each part kept, or tried, "" for one left out
 }
 
@@ -45,25 +45,25 @@ func NewKeeper(zr *zipx.Reader, format, main string, skip func(contentType strin
 	if err != nil {
 		return nil
 	}
-	return &Keeper{zr: zr, types: types, skip: skip, o: &model.Original{Format: format, Main: main}, kept: map[string]string{strings.ToLower(main): main}}
+	return &Keeper{zr: zr, types: types, skip: skip, o: &Original{Format: format, Main: main}, kept: map[string]string{strings.ToLower(main): main}}
 }
 
 // Original returns the parts gathered, none when there are none.
-func (k *Keeper) Original() *model.Original { return k.o }
+func (k *Keeper) Original() *Original { return k.o }
 
 // Add gathers the parts that source, a part the writer writes again, points
 // to by the relationships of rels whose type kept keeps, and those they
 // point to in turn. It returns these relationships, the external ones
 // included, their targets given by name. Those of the main part mark its
 // parts with their type and the ID of the relationship.
-func (k *Keeper) Add(source string, rels []Rel, kept func(relType string) bool) []model.OriginalRel {
-	var out []model.OriginalRel
+func (k *Keeper) Add(source string, rels []Rel, kept func(relType string) bool) []Rel {
+	var out []Rel
 	from := len(k.o.Parts)
 	for _, rel := range rels {
 		if !kept(rel.Type) {
 			continue
 		}
-		r := model.OriginalRel{ID: rel.ID, Type: rel.Type, Target: rel.Target, External: rel.External}
+		r := rel
 		if r.ToPart() {
 			n := len(k.o.Parts)
 			if r.Target = k.part(Resolve(source, rel.Target)); r.Target == "" || r.Target == k.o.Main {
@@ -77,7 +77,7 @@ func (k *Keeper) Add(source string, rels []Rel, kept func(relType string) bool) 
 	}
 	// The parts those point to, and so on.
 	for i := from; i < len(k.o.Parts); i++ {
-		var follow []model.OriginalRel
+		var follow []Rel
 		for _, r := range k.o.Parts[i].Rels {
 			if r.ToPart() {
 				if r.Target = k.part(r.Target); r.Target == "" {
@@ -117,9 +117,9 @@ func (k *Keeper) read(name string) {
 	if err != nil {
 		return
 	}
-	part := model.OriginalPart{Name: strings.TrimPrefix(f.Name, "/"), Type: typ, Data: data}
+	part := KeptPart{Name: strings.TrimPrefix(f.Name, "/"), Type: typ, Data: data}
 	for _, pr := range rels {
-		r := model.OriginalRel{ID: pr.ID, Type: pr.Type, Target: pr.Target, External: pr.External}
+		r := pr
 		if r.ToPart() {
 			r.Target = Resolve(name, pr.Target)
 		}
@@ -129,12 +129,14 @@ func (k *Keeper) read(name string) {
 	k.o.Parts = append(k.o.Parts, part)
 }
 
-// Kept returns the parts of o, kept from a file of format, for the writer
-// of that format, which writes parts, main among them, the relationships
-// main gets to them, and the names they take; nothing for o kept from
-// another format. A part kept named as one of parts takes another name.
-func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, map[string]string) {
-	if o == nil || o.Format != format {
+// Kept returns the parts of what a file of format kept, kept, for the
+// writer of that format, which writes parts, main among them, the
+// relationships main gets to them, and the names they take; nothing for
+// what a file of another format kept. A part kept named as one of parts
+// takes another name.
+func Kept(kept model.Original, format, main string, parts []Part) ([]Part, []Rel, map[string]string) {
+	o := OriginalOf(kept, format)
+	if o == nil {
 		return nil, nil, nil
 	}
 	taken := map[string]bool{"[content_types].xml": true, strings.ToLower(RelsName(main)): true}
@@ -151,15 +153,15 @@ func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, 
 		taken[strings.ToLower(name)] = true
 		names[p.Name] = name
 	}
-	var kept []Part
+	var out []Part
 	var mainRels []Rel
 	for i, p := range o.Parts {
 		name := names[p.Name]
-		kept = append(kept, Part{Name: name, ContentType: p.Type, Write: Bytes(p.Data)})
+		out = append(out, Part{Name: name, ContentType: p.Type, Write: Bytes(p.Data)})
 		if len(p.Rels) > 0 {
 			rels := make([]Rel, len(p.Rels))
 			for j, r := range p.Rels {
-				rels[j] = Rel{ID: r.ID, Type: r.Type, Target: r.Target, External: r.External}
+				rels[j] = r
 				switch {
 				case !r.ToPart():
 				case r.Target == o.Main:
@@ -168,13 +170,13 @@ func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, 
 					rels[j].Target = RelTarget(name, names[r.Target])
 				}
 			}
-			kept = append(kept, RelsPart(name, rels))
+			out = append(out, RelsPart(name, rels))
 		}
 		if p.RelType != "" {
 			mainRels = append(mainRels, Rel{ID: "rIdKept" + strconv.Itoa(i+1), Type: p.RelType, Target: RelTarget(main, name)})
 		}
 	}
-	return kept, mainRels, names
+	return out, mainRels, names
 }
 
 // RelTarget returns the target of a relationship of the part called from

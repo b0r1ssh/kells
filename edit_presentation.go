@@ -125,7 +125,7 @@ func (s *Slide) SetLayout(l Layout) error {
 		}
 	}
 	s.model.Shapes = append(added, shapes...)
-	s.model.Layout, s.model.OriginalLayout = ml, ""
+	s.model.Layout, s.model.Original = ml, nil
 	return nil
 }
 

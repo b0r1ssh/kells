@@ -47,7 +47,7 @@ func rewritten(contentType string) bool {
 // of its masters, the types of its layouts, and the fragments of
 // presentation.xml kept; nil when it keeps no master, which the writer
 // then writes.
-func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, fragments map[string][]byte) *model.Original {
+func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, fragments map[string][]byte) *opc.Original {
 	o := opc.Keep(r.zr, formatName, main, rels, keptRel, rewritten)
 	if o == nil {
 		return nil
@@ -86,6 +86,21 @@ func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, 
 	return o
 }
 
+// slideLayout is what a slide of a pptx file keeps of it: the name of the
+// part of its layout, among the parts its presentation keeps.
+type slideLayout string
+
+// OriginalFormat names pptx, the format of the file the layout was kept
+// from.
+func (slideLayout) OriginalFormat() string { return formatName }
+
+// layoutOf returns the name of the part of the layout s was on in its
+// file, "" for none.
+func layoutOf(s *model.Slide) string {
+	l, _ := s.Original.(slideLayout)
+	return string(l)
+}
+
 // kept is what the writer copies of the parts a presentation keeps: the
 // parts and the relationships of the presentation to them, the names
 // they take, and its masters.
@@ -97,15 +112,15 @@ type kept struct {
 	notesMaster string      // the relationship of the master of notes, "" for none
 	notesName   string      // its part
 	handout     string      // the relationship of the master of handouts, "" for none
-	layouts     []model.OriginalPart
+	layouts     []opc.KeptPart
 	fragments   map[string][]byte
 }
 
 // keptOf returns what the writer copies of the parts p keeps, besides
 // parts, the parts it writes: nil when p keeps none of a pptx file.
 func keptOf(p *model.Presentation, parts []opc.Part) *kept {
-	o := p.Original
-	if o == nil || o.Format != formatName {
+	o := opc.OriginalOf(p.Original, formatName)
+	if o == nil {
 		return nil
 	}
 	o = withThemeFonts(o, p)
@@ -166,10 +181,13 @@ func (k *kept) layoutFor(p *model.Presentation, original string, l model.Layout)
 	}
 	counts, best := map[string]int{}, ""
 	for _, s := range p.Slides {
-		if _, ok := k.names[s.OriginalLayout]; ok && s.OriginalLayout != "" && s.Layout == l {
-			counts[s.OriginalLayout]++
-			if c := counts[s.OriginalLayout]; c > counts[best] || c == counts[best] && s.OriginalLayout < best {
-				best = s.OriginalLayout
+		if name := layoutOf(s); name != "" && s.Layout == l {
+			if _, ok := k.names[name]; !ok {
+				continue
+			}
+			counts[name]++
+			if c := counts[name]; c > counts[best] || c == counts[best] && name < best {
+				best = name
 			}
 		}
 	}
@@ -197,7 +215,7 @@ var fontsRE = regexp.MustCompile(`(<a:(major|minor)Font>\s*<a:latin\b[^>]*?\btyp
 
 // withThemeFonts returns o with the theme of the first master of p in the
 // fonts of p, when they differ: a copy, o left as it is.
-func withThemeFonts(o *model.Original, p *model.Presentation) *model.Original {
+func withThemeFonts(o *opc.Original, p *model.Presentation) *opc.Original {
 	heading, body := p.ThemeFonts()
 	theme := ""
 	for _, part := range o.Parts {

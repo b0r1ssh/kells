@@ -123,7 +123,9 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	if err := r.readHeadersFooters(); err != nil {
 		return nil, err
 	}
-	r.d.Original = keep(zr, main, rels)
+	if o := keep(zr, main, rels); o != nil {
+		r.d.Original = o
+	}
 	return r.d, nil
 }
 

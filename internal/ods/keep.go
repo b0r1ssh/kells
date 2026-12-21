@@ -13,9 +13,12 @@ import (
 // formatName names ods in the parts a workbook keeps of its file.
 const formatName = "ods"
 
-// viewKey is the key of the settings of the view of a sheet kept: its zoom
-// and its grid.
-const viewKey = "view"
+// sheetView is what a sheet of an ods file keeps of it: the settings of its
+// view, such as its zoom and its grid.
+type sheetView string
+
+// OriginalFormat names ods, the format of the file the view was kept from.
+func (sheetView) OriginalFormat() string { return formatName }
 
 // keep gives the workbook the files of the package its writer copies, but
 // settings.xml, which it writes again: it names the sheets.
@@ -37,10 +40,8 @@ func (r *reader) keep() {
 
 // view returns the settings of the view of sh kept, "" for none.
 func view(sh *model.Sheet) string {
-	if o := sh.Original; o != nil && o.Format == formatName {
-		return string(o.Fragments[viewKey])
-	}
-	return ""
+	v, _ := sh.Original.(sheetView)
+	return string(v)
 }
 
 // readNames reads a table:named-expressions: the names of sh, or of the

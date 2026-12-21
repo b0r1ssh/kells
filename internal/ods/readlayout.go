@@ -255,7 +255,7 @@ func readPanes(x *xmlx.Reader, sh *model.Sheet) error {
 	}
 	sh.FrozenCols, sh.FrozenRows = frozen("Horizontal", maxColumns), frozen("Vertical", maxRows)
 	if !usual {
-		sh.Original = &model.Original{Format: formatName, Fragments: map[string][]byte{viewKey: []byte(view.String())}}
+		sh.Original = sheetView(view.String())
 	}
 	return err
 }
