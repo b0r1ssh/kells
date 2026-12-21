@@ -25,7 +25,7 @@ func TestPasswordHash(t *testing.T) {
 			t.Errorf("%s: %+v", name, h)
 		}
 	}
-	for _, alg := range []string{"SHA-1", "SHA-256", "SHA-384", "SHA-512"} {
+	for _, alg := range []string{model.HashSHA1, model.HashSHA256, model.HashSHA384, model.HashSHA512} {
 		if sid, _ := CryptSid(alg); HashOfSid(sid) != alg {
 			t.Errorf("%s: sid %q", alg, sid)
 		}

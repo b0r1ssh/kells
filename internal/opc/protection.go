@@ -14,9 +14,9 @@ import (
 var cryptSids = []struct {
 	algorithm, sid, provider string
 }{
-	{"SHA-1", "4", "rsaFull"},
-	{"SHA-256", "12", "rsaAES"},
-	{"SHA-384", "13", "rsaAES"},
+	{model.HashSHA1, "4", "rsaFull"},
+	{model.HashSHA256, "12", "rsaAES"},
+	{model.HashSHA384, "13", "rsaAES"},
 	{model.HashSHA512, "14", "rsaAES"},
 }
 

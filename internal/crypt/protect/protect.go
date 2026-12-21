@@ -80,11 +80,11 @@ func newHash(algorithm string) func() hash.Hash {
 	switch algorithm {
 	case model.HashSHA512:
 		return sha512.New
-	case "SHA-384":
+	case model.HashSHA384:
 		return sha512.New384
-	case "SHA-256":
+	case model.HashSHA256:
 		return sha256.New
-	case "SHA-1":
+	case model.HashSHA1:
 		return sha1.New
 	}
 	return nil
