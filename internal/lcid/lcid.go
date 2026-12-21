@@ -35,7 +35,7 @@ var lcids = map[uint16]string{
 // languages maps the primary language of an LCID, its low 10 bits, to
 // the language alone.
 var languages = func() map[uint16]string {
-	out := map[uint16]string{}
+	out := make(map[uint16]string, len(lcids))
 	for id, tag := range lcids {
 		lang := tag
 		for i, c := range tag {
@@ -64,7 +64,7 @@ func Tag(id uint16) string {
 // languageIDs their languages to that of their main region: the lowest
 // LCID of those that share one, so that ID always gives the same.
 var ids, languageIDs = func() (map[string]uint16, map[string]uint16) {
-	tags, langs := map[string]uint16{}, map[string]uint16{}
+	tags, langs := make(map[string]uint16, len(lcids)), make(map[string]uint16, len(lcids))
 	for id, tag := range lcids {
 		tag = strings.ToLower(tag)
 		if old, ok := tags[tag]; !ok || id < old {

@@ -1,0 +1,81 @@
+package model
+
+// Shape is a shape of a slide: a text box, a rectangle, an ellipse or a
+// line, which may hold text, a line aside.
+type Shape struct {
+	Kind  ShapeKind
+	Frame Rect
+	// FlipH and FlipV mirror the shape: a line goes from the top left of
+	// its frame to its bottom right, or from another corner when flipped.
+	FlipH, FlipV bool
+	// The fill, and the outline of LineWidth, when HasFill and HasLine.
+	Fill      Color
+	HasFill   bool
+	Line      Color
+	LineWidth int64
+	HasLine   bool
+	// The arrowheads of a line, at its start and at its end.
+	HeadEnd, TailEnd Arrowhead
+	Paragraphs       []*Paragraph
+	// The picture of a PictureShape: Picture, held in the file, or
+	// PictureLink, the target of a picture kept out of it, a URL or a path
+	// relative to the file.
+	Picture     *Picture
+	PictureLink string
+	// Alt is the alternative text of the shape, which screen readers say.
+	Alt string
+	// Table is the table of a TableShape, spread over its frame.
+	Table *Table
+	// Wrap places a drawing of a document: in the line of its text, or
+	// anchored to its paragraph, at Frame.X from the left margin and
+	// Frame.Y from the top of the paragraph, the text flowing around it.
+	Wrap Wrap
+	// Placeholder makes a text box of a slide a placeholder of its layout,
+	// whose text takes the formatting of the master; the ListLevel of its
+	// paragraphs is their level in the content.
+	Placeholder Placeholder
+}
+
+// ShapeKind is the kind of a shape.
+type ShapeKind int
+
+// The kinds of shapes.
+const (
+	TextBoxShape ShapeKind = iota
+	RectangleShape
+	EllipseShape
+	LineShape
+	PictureShape
+	TableShape
+)
+
+// Arrowhead is the end a line has at one of its points.
+type Arrowhead int
+
+// The arrowheads, as DrawingML names them.
+const (
+	NoArrowhead Arrowhead = iota
+	TriangleArrowhead
+	StealthArrowhead // a triangle with a notch at its back
+	DiamondArrowhead
+	OvalArrowhead
+	OpenArrowhead // two strokes
+)
+
+// Wrap is how the text of a document flows around a drawing.
+type Wrap uint8
+
+// The wraps. WrapInline sets the drawing in the line of the text.
+const (
+	WrapInline    Wrap = iota
+	WrapSquare         // the text on both sides of its frame
+	WrapTopBottom      // the text above and below it, none beside
+	WrapInFront        // over the text, which ignores it
+	WrapBehind         // under the text, which ignores it
+)
+
+// Rect is a position and a size, in EMU: 914400 to the inch, 360000 to
+// the centimetre.
+type Rect struct {
+	X, Y, Width, Height int64
+}
