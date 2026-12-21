@@ -64,25 +64,29 @@ func TestKeeper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := k.Add("book.xml", rels, func(string) bool { return true }), []model.OriginalRel{{ID: "r2", Type: "theme", Target: "theme.xml"}, {ID: "r3", Type: "cache", Target: "cache.xml"}}; !reflect.DeepEqual(got, want) {
+	if got, want := k.Add("book.xml", rels, func(string) bool { return true }), []model.OriginalLink{{ID: "r2", Kind: "theme", Target: "theme.xml"}, {ID: "r3", Kind: "cache", Target: "cache.xml"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the book keeps %+v, want %+v", got, want)
 	}
 	if rels, err = ReadRels(zr, "pages/1.xml"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := k.Add("pages/1.xml", rels, func(typ string) bool { return typ != "no" }), []model.OriginalRel{{ID: "a", Type: "pivot", Target: "pivot.xml"}, {ID: "b", Type: "link", Target: "#top"}}; !reflect.DeepEqual(got, want) {
+	if got, want := k.Add("pages/1.xml", rels, func(typ string) bool { return typ != "no" }), []model.OriginalLink{{ID: "a", Kind: "pivot", Target: "pivot.xml"}, {ID: "b", Kind: "link", Target: "#top"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the page keeps %+v, want %+v", got, want)
 	}
 	o := k.Original()
 	want := []model.OriginalPart{
-		{Name: "theme.xml", Type: "t/xml", Data: []byte("<t/>"), RelType: "theme", ID: "r2"},
-		{Name: "cache.xml", Type: "t/xml", Data: []byte("<c/>"), RelType: "cache", ID: "r3"},
-		{Name: "pivot.xml", Type: "t/xml", Data: []byte("<v/>"), Rels: []model.OriginalRel{{ID: "x", Type: "cache", Target: "cache.xml"}, {ID: "w", Type: "deep", Target: "deep.xml"},
-			{ID: "v", Type: "up", Target: "book.xml"}, {ID: "u", Type: "place", Target: "#Data!A1"}}},
-		{Name: "deep.xml", Type: "t/xml", Data: []byte("<d/>"), Rels: []model.OriginalRel{{ID: "k", Type: "loop", Target: "pivot.xml"}}},
+		{Name: "theme.xml", MediaType: "t/xml", Data: []byte("<t/>")},
+		{Name: "cache.xml", MediaType: "t/xml", Data: []byte("<c/>")},
+		{Name: "pivot.xml", MediaType: "t/xml", Data: []byte("<v/>"), Links: []model.OriginalLink{{ID: "x", Kind: "cache", Target: "cache.xml"}, {ID: "w", Kind: "deep", Target: "deep.xml"},
+			{ID: "v", Kind: "up", Target: "book.xml"}, {ID: "u", Kind: "place", Target: "#Data!A1"}}},
+		{Name: "deep.xml", MediaType: "t/xml", Data: []byte("<d/>"), Links: []model.OriginalLink{{ID: "k", Kind: "loop", Target: "pivot.xml"}}},
 	}
 	if !reflect.DeepEqual(o.Parts, want) {
 		t.Errorf("parts\n%+v, want\n%+v", o.Parts, want)
+	}
+	// The book links to the parts it keeps.
+	if wantLinks := []model.OriginalLink{{ID: "r2", Kind: "theme", Target: "theme.xml"}, {ID: "r3", Kind: "cache", Target: "cache.xml"}}; !reflect.DeepEqual(o.Links, wantLinks) {
+		t.Errorf("links %+v, want %+v", o.Links, wantLinks)
 	}
 
 	// Written with a part of the name of one kept, which takes another.

@@ -24,8 +24,7 @@ type Document struct {
 	// Watermark is a text written across every page, behind the text; ""
 	// for none.
 	Watermark string
-	// Original holds what a document read from a file keeps of it, nil
-	// for one made by kells.
+	// Original is what its file keeps, nil for none: see [Original].
 	Original *Original
 }
 

@@ -27,9 +27,7 @@ type Sheet struct {
 	FrozenRows, FrozenCols int
 	TabColor               Opt[Color]
 	Hidden                 bool
-	// Original holds what the sheet keeps of its file: elements by name, and
-	// one part, the sheet itself, for its relationships to the parts the
-	// workbook keeps.
+	// Original is what its file keeps, nil for none: see [Original].
 	Original *Original
 }
 

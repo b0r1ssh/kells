@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -62,7 +63,8 @@ const (
 	sheetPrAttrs  = "sheetPr@"   // its attributes
 	sheetViewKey  = "sheetView@" // the attributes of the first view
 	calcPrKey     = "calcPr@"
-	stylesPrefix  = "styles/" // before those of styles.xml
+	stylesPrefix  = "styles/"                // before those of styles.xml
+	numFmtsKey    = stylesPrefix + "numFmts" // the custom number formats, see numFmtsFragment
 )
 
 // viewAttrs are the attributes of a view of a sheet kept: how it looks, not
@@ -170,7 +172,7 @@ var relRE = regexp.MustCompile(`\s[\w.-]+:(?:id|embed|link|pict)\s*=\s*["']([^"'
 // settle leaves out the elements that refer to a relationship not among
 // rels: Excel repairs a file with one. The setup of pages does without the
 // settings of the printer.
-func (f *fragments) settle(rels []model.OriginalRel) {
+func (f *fragments) settle(rels []model.OriginalLink) {
 	ids := map[string]bool{}
 	for _, r := range rels {
 		ids[r.ID] = true
@@ -204,7 +206,7 @@ func (r *reader) keepSheet(sh *model.Sheet, part string, rels []opc.Rel, f *frag
 	if len(f.m) <= 1 && len(kept) == 0 {
 		return
 	}
-	sh.Original = &model.Original{Format: formatName, Fragments: f.m, Parts: []model.OriginalPart{{Name: part, Rels: kept}}}
+	sh.Original = &model.Original{Format: formatName, Main: part, Links: kept, Fragments: f.m}
 }
 
 // readNames reads a definedNames: each name, with the sheet it is local to
@@ -256,11 +258,11 @@ type kept struct {
 // read from an xlsx file. Parts that only sheets removed pointed to are
 // left out, and tables whose header the cells no longer match.
 func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
-	o := wb.Original
-	if o == nil || o.Format != formatName {
+	o := wb.Original.Of(formatName)
+	if o == nil {
 		return nil
 	}
-	k := &kept{book: o.Fragments, numFmts: o.NumFmts, tables: map[string]bool{}}
+	k := &kept{book: o.Fragments, numFmts: numFmtsOf(o.Fragments[numFmtsKey]), tables: map[string]bool{}}
 	byName := make(map[string]*model.OriginalPart, len(o.Parts))
 	for i := range o.Parts {
 		byName[o.Parts[i].Name] = &o.Parts[i]
@@ -273,14 +275,12 @@ func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
 			queue = append(queue, name)
 		}
 	}
-	for _, p := range o.Parts {
-		if p.RelType != "" {
-			use(p.Name)
-		}
+	for _, l := range o.Links {
+		use(l.Target)
 	}
 	for _, sh := range sheets {
 		for _, rel := range sheetRels(sh) {
-			if rel.Type == relTable && rel.ToPart() {
+			if rel.Kind == relTable && rel.ToPart() {
 				if p := byName[rel.Target]; p == nil || !tableMatches(sh, p.Data) {
 					k.lost = true
 					continue
@@ -298,13 +298,13 @@ func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
 		if p == nil {
 			continue
 		}
-		for _, r := range p.Rels {
+		for _, r := range p.Links {
 			if r.ToPart() && r.Target != o.Main {
 				use(r.Target)
 			}
 		}
 	}
-	some := &model.Original{Format: o.Format, Main: o.Main}
+	some := &model.Original{Format: o.Format, Main: o.Main, Links: o.Links}
 	for _, p := range o.Parts {
 		if !used[p.Name] {
 			continue
@@ -318,8 +318,8 @@ func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
 	// The elements of the workbook name its relationships by their IDs.
 	i := 0
 	for _, p := range some.Parts {
-		if p.RelType != "" {
-			k.rels[i].ID = p.ID
+		if l, ok := some.Link(p.Name); ok {
+			k.rels[i].ID = l.ID
 			i++
 		}
 	}
@@ -332,19 +332,54 @@ var cellStylesRE = regexp.MustCompile(`\s(?:headerRowCellStyle|dataCellStyle|tot
 
 // sheetRels returns the relationships sh keeps, none when it was not read
 // from an xlsx file.
-func sheetRels(sh *model.Sheet) []model.OriginalRel {
-	if o := sh.Original; o != nil && o.Format == formatName && len(o.Parts) > 0 {
-		return o.Parts[0].Rels
+func sheetRels(sh *model.Sheet) []model.OriginalLink {
+	if o := sh.Original.Of(formatName); o != nil {
+		return o.Links
 	}
 	return nil
 }
 
 // fragment returns the element name that sh keeps, nil for none.
 func fragment(sh *model.Sheet, name string) string {
-	if o := sh.Original; o != nil && o.Format == formatName {
+	if o := sh.Original.Of(formatName); o != nil {
 		return string(o.Fragments[name])
 	}
 	return ""
+}
+
+// numFmtsFragment returns the custom number formats of a file, by their
+// ids, as the element numFmts of styles.xml writes them, the fragment that
+// numFmtsOf reads back.
+func numFmtsFragment(codes map[int]string) []byte {
+	ids := make([]int, 0, len(codes))
+	for id := range codes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	b := []byte("<numFmts>")
+	for _, id := range ids {
+		b = append(b, `<numFmt numFmtId="`+strconv.Itoa(id)+`" formatCode="`+xmlx.Escape(codes[id])+`"/>`...)
+	}
+	return append(b, "</numFmts>"...)
+}
+
+// numFmtsOf returns the number formats of fragment, by their ids, nil for
+// none.
+func numFmtsOf(fragment []byte) map[int]string {
+	var v struct {
+		NumFmts []struct {
+			ID   int    `xml:"numFmtId,attr"`
+			Code string `xml:"formatCode,attr"`
+		} `xml:"numFmt"`
+	}
+	if len(fragment) == 0 || xml.Unmarshal(fragment, &v) != nil {
+		return nil
+	}
+	codes := make(map[int]string, len(v.NumFmts))
+	for _, f := range v.NumFmts {
+		codes[f.ID] = f.Code
+	}
+	return codes
 }
 
 // idPrefix returns the prefix of the IDs the writer gives its own
@@ -418,7 +453,7 @@ var formulasRE = regexp.MustCompile(`(<(?:[\w.-]+:)?(?:formula|formula1|formula2
 // RemoveSheet takes the sheet sh out of the formulas of what wb keeps of
 // its file, which Excel checks as those of cells.
 func RemoveSheet(wb *model.Workbook, sh *model.Sheet) {
-	if wb.Original == nil || wb.Original.Format != formatName {
+	if wb.Original.Of(formatName) == nil {
 		return
 	}
 	edit := func(data []byte) []byte {
@@ -447,7 +482,7 @@ func RemoveSheet(wb *model.Workbook, sh *model.Sheet) {
 	}
 	for i := range wb.Original.Parts {
 		p := &wb.Original.Parts[i]
-		if strings.HasSuffix(p.Type, "+xml") {
+		if strings.HasSuffix(p.MediaType, "+xml") {
 			p.Data = edit(p.Data)
 		}
 	}

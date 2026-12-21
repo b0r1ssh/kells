@@ -56,29 +56,29 @@ func (k *Keeper) Original() *model.Original { return k.o }
 // point to in turn. It returns these relationships, the external ones
 // included, their targets given by name. Those of the main part mark its
 // parts with their type and the ID of the relationship.
-func (k *Keeper) Add(source string, rels []Rel, kept func(relType string) bool) []model.OriginalRel {
-	var out []model.OriginalRel
+func (k *Keeper) Add(source string, rels []Rel, kept func(relType string) bool) []model.OriginalLink {
+	var out []model.OriginalLink
 	from := len(k.o.Parts)
 	for _, rel := range rels {
 		if !kept(rel.Type) {
 			continue
 		}
-		r := model.OriginalRel{ID: rel.ID, Type: rel.Type, Target: rel.Target, External: rel.External}
+		r := model.OriginalLink{ID: rel.ID, Kind: rel.Type, Target: rel.Target, External: rel.External}
 		if r.ToPart() {
 			n := len(k.o.Parts)
 			if r.Target = k.part(Resolve(source, rel.Target)); r.Target == "" || r.Target == k.o.Main {
 				continue
 			}
 			if source == k.o.Main && len(k.o.Parts) > n {
-				k.o.Parts[n].RelType, k.o.Parts[n].ID = rel.Type, rel.ID
+				k.o.Links = append(k.o.Links, r)
 			}
 		}
 		out = append(out, r)
 	}
 	// The parts those point to, and so on.
 	for i := from; i < len(k.o.Parts); i++ {
-		var follow []model.OriginalRel
-		for _, r := range k.o.Parts[i].Rels {
+		var follow []model.OriginalLink
+		for _, r := range k.o.Parts[i].Links {
 			if r.ToPart() {
 				if r.Target = k.part(r.Target); r.Target == "" {
 					continue
@@ -86,7 +86,7 @@ func (k *Keeper) Add(source string, rels []Rel, kept func(relType string) bool) 
 			}
 			follow = append(follow, r)
 		}
-		k.o.Parts[i].Rels = follow
+		k.o.Parts[i].Links = follow
 	}
 	return out
 }
@@ -117,13 +117,13 @@ func (k *Keeper) read(name string) {
 	if err != nil {
 		return
 	}
-	part := model.OriginalPart{Name: strings.TrimPrefix(f.Name, "/"), Type: typ, Data: data}
+	part := model.OriginalPart{Name: strings.TrimPrefix(f.Name, "/"), MediaType: typ, Data: data}
 	for _, pr := range rels {
-		r := model.OriginalRel{ID: pr.ID, Type: pr.Type, Target: pr.Target, External: pr.External}
+		r := model.OriginalLink{ID: pr.ID, Kind: pr.Type, Target: pr.Target, External: pr.External}
 		if r.ToPart() {
 			r.Target = Resolve(name, pr.Target)
 		}
-		part.Rels = append(part.Rels, r)
+		part.Links = append(part.Links, r)
 	}
 	k.kept[key] = part.Name
 	k.o.Parts = append(k.o.Parts, part)
@@ -134,7 +134,7 @@ func (k *Keeper) read(name string) {
 // main gets to them, and the names they take; nothing for o kept from
 // another format. A part kept named as one of parts takes another name.
 func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, map[string]string) {
-	if o == nil || o.Format != format {
+	if o = o.Of(format); o == nil {
 		return nil, nil, nil
 	}
 	taken := map[string]bool{"[content_types].xml": true, strings.ToLower(RelsName(main)): true}
@@ -155,11 +155,11 @@ func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, 
 	var mainRels []Rel
 	for i, p := range o.Parts {
 		name := names[p.Name]
-		kept = append(kept, Part{Name: name, ContentType: p.Type, Write: Bytes(p.Data)})
-		if len(p.Rels) > 0 {
-			rels := make([]Rel, len(p.Rels))
-			for j, r := range p.Rels {
-				rels[j] = Rel{ID: r.ID, Type: r.Type, Target: r.Target, External: r.External}
+		kept = append(kept, Part{Name: name, ContentType: p.MediaType, Write: Bytes(p.Data)})
+		if len(p.Links) > 0 {
+			rels := make([]Rel, len(p.Links))
+			for j, r := range p.Links {
+				rels[j] = Rel{ID: r.ID, Type: r.Kind, Target: r.Target, External: r.External}
 				switch {
 				case !r.ToPart():
 				case r.Target == o.Main:
@@ -170,8 +170,8 @@ func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, 
 			}
 			kept = append(kept, RelsPart(name, rels))
 		}
-		if p.RelType != "" {
-			mainRels = append(mainRels, Rel{ID: "rIdKept" + strconv.Itoa(i+1), Type: p.RelType, Target: RelTarget(main, name)})
+		if l, ok := o.Link(p.Name); ok {
+			mainRels = append(mainRels, Rel{ID: "rIdKept" + strconv.Itoa(i+1), Type: l.Kind, Target: RelTarget(main, name)})
 		}
 	}
 	return kept, mainRels, names

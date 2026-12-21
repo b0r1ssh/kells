@@ -25,9 +25,9 @@ func seedDocument() *model.Document {
 		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
 		Watermark: "DRAFT",
 		Original: &model.Original{Format: formatName, Parts: []model.OriginalPart{
-			{Name: "settings.xml", Type: "text/xml", Data: []byte(`<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`)},
+			{Name: "settings.xml", MediaType: "text/xml", Data: []byte(`<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`)},
 			{Name: "Configurations2/accelerator/current.xml", Data: []byte{}},
-			{Name: "Configurations2/", Type: "application/vnd.sun.xml.ui.configuration"},
+			{Name: "Configurations2/", MediaType: "application/vnd.sun.xml.ui.configuration"},
 		}},
 		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
 		Lists:  []*model.List{l},

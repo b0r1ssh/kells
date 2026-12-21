@@ -63,18 +63,19 @@ func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, 
 	masters := 0
 	for i := range o.Parts {
 		p := &o.Parts[i]
-		switch p.Type {
+		switch p.MediaType {
 		case typeSlideMaster:
-			p.ID = ids[p.Name]
+			p.Props = map[string]string{propMasterID: ids[p.Name]}
 			masters++
 		case typeSlideLayout:
-			p.Kind = "cust"
+			kind := "cust"
 			x := xmlx.NewReader(bytes.NewReader(p.Data))
 			if root, err := x.Root(); err == nil {
 				if t := attr(root, "type"); t != "" {
-					p.Kind = t
+					kind = t
 				}
 			}
+			p.Props = map[string]string{propLayoutType: kind}
 		}
 	}
 	if masters == 0 {
@@ -84,6 +85,26 @@ func (r *reader) keep(main string, rels []opc.Rel, masterIDs map[string]string, 
 		o.Fragments = fragments
 	}
 	return o
+}
+
+// The props of the parts a presentation keeps: the ID presentation.xml gives
+// a master, and the type of a layout.
+const (
+	propMasterID   = "master-id"
+	propLayoutType = "layout-type"
+)
+
+// layoutOf returns the path of the part of the layout s was on, among the
+// parts its presentation keeps, "" for none.
+func layoutOf(s *model.Slide) string {
+	if o := s.Original.Of(formatName); o != nil {
+		for _, l := range o.Links {
+			if l.Kind == relSlideLayout {
+				return l.Target
+			}
+		}
+	}
+	return ""
 }
 
 // kept is what the writer copies of the parts a presentation keeps: the
@@ -104,8 +125,8 @@ type kept struct {
 // keptOf returns what the writer copies of the parts p keeps, besides
 // parts, the parts it writes: nil when p keeps none of a pptx file.
 func keptOf(p *model.Presentation, parts []opc.Part) *kept {
-	o := p.Original
-	if o == nil || o.Format != formatName {
+	o := p.Original.Of(formatName)
+	if o == nil {
 		return nil
 	}
 	o = withThemeFonts(o, p)
@@ -117,15 +138,16 @@ func keptOf(p *model.Presentation, parts []opc.Part) *kept {
 	}
 	for _, part := range o.Parts {
 		rel, ok := byTarget[names[part.Name]]
+		link, _ := o.Link(part.Name)
 		switch {
-		case part.Type == typeSlideLayout:
+		case part.MediaType == typeSlideLayout:
 			k.layouts = append(k.layouts, part)
 		case !ok:
-		case part.RelType == relSlideMaster:
-			k.masters = append(k.masters, [2]string{part.ID, rel.ID})
-		case part.RelType == relNotesMaster:
+		case link.Kind == relSlideMaster:
+			k.masters = append(k.masters, [2]string{part.Props[propMasterID], rel.ID})
+		case link.Kind == relNotesMaster:
 			k.notesMaster, k.notesName = rel.ID, names[part.Name]
-		case part.RelType == relHandoutMaster:
+		case link.Kind == relHandoutMaster:
 			k.handout = rel.ID
 		}
 	}
@@ -166,10 +188,13 @@ func (k *kept) layoutFor(p *model.Presentation, original string, l model.Layout)
 	}
 	counts, best := map[string]int{}, ""
 	for _, s := range p.Slides {
-		if _, ok := k.names[s.OriginalLayout]; ok && s.OriginalLayout != "" && s.Layout == l {
-			counts[s.OriginalLayout]++
-			if c := counts[s.OriginalLayout]; c > counts[best] || c == counts[best] && s.OriginalLayout < best {
-				best = s.OriginalLayout
+		if name := layoutOf(s); name != "" && s.Layout == l {
+			if _, ok := k.names[name]; !ok {
+				continue
+			}
+			counts[name]++
+			if c := counts[name]; c > counts[best] || c == counts[best] && name < best {
+				best = name
 			}
 		}
 	}
@@ -181,7 +206,7 @@ func (k *kept) layoutFor(p *model.Presentation, original string, l model.Layout)
 	}[l]
 	for _, t := range types {
 		for _, part := range k.layouts {
-			if part.Kind == t {
+			if part.Props[propLayoutType] == t {
 				return k.names[part.Name]
 			}
 		}
@@ -201,9 +226,9 @@ func withThemeFonts(o *model.Original, p *model.Presentation) *model.Original {
 	heading, body := p.ThemeFonts()
 	theme := ""
 	for _, part := range o.Parts {
-		if part.RelType == relSlideMaster {
-			for _, rel := range part.Rels {
-				if rel.Type == opc.RelTheme && !rel.External {
+		if link, ok := o.Link(part.Name); ok && link.Kind == relSlideMaster {
+			for _, rel := range part.Links {
+				if rel.Kind == opc.RelTheme && !rel.External {
 					theme = rel.Target
 				}
 			}

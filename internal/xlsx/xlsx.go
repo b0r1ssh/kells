@@ -132,10 +132,10 @@ func (b *bookWriter) sheetRels(i int) []opc.Rel {
 	var rels []opc.Rel
 	if b.kept != nil {
 		for _, r := range sheetRels(sh) {
-			if r.Type == relTable && r.ToPart() && !b.kept.tables[r.Target] {
+			if r.Kind == relTable && r.ToPart() && !b.kept.tables[r.Target] {
 				continue
 			}
-			rel := opc.Rel{ID: r.ID, Type: r.Type, Target: r.Target, External: r.External}
+			rel := opc.Rel{ID: r.ID, Type: r.Kind, Target: r.Target, External: r.External}
 			if r.ToPart() {
 				rel.Target = opc.RelTarget(sheetName(i), b.kept.names[r.Target])
 			}

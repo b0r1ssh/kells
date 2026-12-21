@@ -90,7 +90,7 @@ func Keep(zr *zipx.Reader, format string) *model.Original {
 			continue
 		}
 		listed[name] = true
-		o.Parts = append(o.Parts, model.OriginalPart{Name: name, Type: types[name], Data: data})
+		o.Parts = append(o.Parts, model.OriginalPart{Name: name, MediaType: types[name], Data: data})
 	}
 	var folders []string
 	for name := range types {
@@ -100,7 +100,7 @@ func Keep(zr *zipx.Reader, format string) *model.Original {
 	}
 	sort.Strings(folders)
 	for _, name := range folders {
-		o.Parts = append(o.Parts, model.OriginalPart{Name: name, Type: types[name]})
+		o.Parts = append(o.Parts, model.OriginalPart{Name: name, MediaType: types[name]})
 	}
 	if len(o.Parts) == 0 {
 		return nil
@@ -112,7 +112,7 @@ func Keep(zr *zipx.Reader, format string) *model.Original {
 // of that format, which writes parts; nothing for o kept from another
 // format. A folder is listed in the manifest only.
 func Kept(o *model.Original, format string, parts []Part) []Part {
-	if o == nil || o.Format != format {
+	if o = o.Of(format); o == nil {
 		return nil
 	}
 	taken := map[string]bool{}
@@ -125,7 +125,7 @@ func Kept(o *model.Original, format string, parts []Part) []Part {
 			continue
 		}
 		data := p.Data
-		kept = append(kept, Part{Name: p.Name, MediaType: p.Type, Write: func(w io.Writer) error {
+		kept = append(kept, Part{Name: p.Name, MediaType: p.MediaType, Write: func(w io.Writer) error {
 			_, err := w.Write(data)
 			return err
 		}})

@@ -151,7 +151,7 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 		sr := srels[i]
 		layout := "../slideLayouts/" + layoutNames[s.Layout][len("ppt/slideLayouts/"):]
 		if k != nil {
-			if name := k.layoutFor(p, s.OriginalLayout, s.Layout); name != "" {
+			if name := k.layoutFor(p, layoutOf(s), s.Layout); name != "" {
 				layout = opc.RelTarget(slideName(i), name)
 			}
 		}

@@ -37,7 +37,7 @@ func (r *reader) keep() {
 
 // view returns the settings of the view of sh kept, "" for none.
 func view(sh *model.Sheet) string {
-	if o := sh.Original; o != nil && o.Format == formatName {
+	if o := sh.Original.Of(formatName); o != nil {
 		return string(o.Fragments[viewKey])
 	}
 	return ""

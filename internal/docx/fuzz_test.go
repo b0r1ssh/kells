@@ -25,13 +25,15 @@ func seedDocument() *model.Document {
 		Headers:   [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
 		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
 		Watermark: "DRAFT",
-		Original: &model.Original{Format: formatName, Main: documentName, Parts: []model.OriginalPart{
-			{Name: "word/theme/theme1.xml", Type: "application/vnd.openxmlformats-officedocument.theme+xml", RelType: opc.RelTheme, Data: []byte(`<a:theme xmlns:a="` + opc.NSDrawing +
+		Original: &model.Original{Format: formatName, Main: documentName, Links: []model.OriginalLink{
+			{Kind: opc.RelTheme, Target: "word/theme/theme1.xml"}, {Kind: opc.RelCustomXML, Target: "customXml/item1.xml"},
+		}, Parts: []model.OriginalPart{
+			{Name: "word/theme/theme1.xml", MediaType: "application/vnd.openxmlformats-officedocument.theme+xml", Data: []byte(`<a:theme xmlns:a="` + opc.NSDrawing +
 				`"><a:themeElements><a:fontScheme><a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/><a:cs typeface="Arial"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`)},
-			{Name: "customXml/item1.xml", Type: "application/xml", RelType: opc.RelCustomXML, Data: []byte("<item/>"), Rels: []model.OriginalRel{
-				{ID: "rId1", Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps", Target: "customXml/itemProps1.xml"},
-				{ID: "rId2", Type: opc.RelHyperlink, Target: documentName}}},
-			{Name: "customXml/itemProps1.xml", Type: "application/vnd.openxmlformats-officedocument.customXmlProperties+xml", Data: []byte("<props/>")},
+			{Name: "customXml/item1.xml", MediaType: "application/xml", Data: []byte("<item/>"), Links: []model.OriginalLink{
+				{ID: "rId1", Kind: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps", Target: "customXml/itemProps1.xml"},
+				{ID: "rId2", Kind: opc.RelHyperlink, Target: documentName}}},
+			{Name: "customXml/itemProps1.xml", MediaType: "application/vnd.openxmlformats-officedocument.customXmlProperties+xml", Data: []byte("<props/>")},
 		}},
 		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
 		Lists:  []*model.List{l},

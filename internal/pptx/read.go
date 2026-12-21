@@ -145,7 +145,7 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 	r.placeholders = map[*model.Shape]phRef{}
 	s := &model.Slide{}
 	if f := r.zr.File(layout); f != nil {
-		s.OriginalLayout = strings.TrimPrefix(f.Name, "/")
+		s.Original = &model.Original{Format: formatName, Links: []model.OriginalLink{{Kind: relSlideLayout, Target: strings.TrimPrefix(f.Name, "/")}}}
 	}
 	err = opc.ReadXMLRoot(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
 		if v := attr(root, "show"); v != "" && !on(v) {
