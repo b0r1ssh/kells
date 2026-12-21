@@ -3,6 +3,7 @@ package ods
 import (
 	"encoding/xml"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -229,12 +230,7 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 // sheetEnd reports whether a run of rows or columns that ends before end
 // reaches the end of a sheet, of one of the sizes limits.
 func sheetEnd(end int, limits ...int) bool {
-	for _, l := range limits {
-		if end == l {
-			return true
-		}
-	}
-	return end >= limits[len(limits)-1]
+	return slices.Contains(limits, end) || end >= limits[len(limits)-1]
 }
 
 // repeated returns how many rows or columns se stands for, by its attribute

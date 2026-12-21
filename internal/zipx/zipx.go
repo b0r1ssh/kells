@@ -150,7 +150,7 @@ func (r *Reader) ReadFile(name string) ([]byte, error) {
 		}
 		n, err := rc.Read(b[len(b):cap(b)])
 		b = b[:len(b)+n]
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return b, nil
 		}
 		if err != nil {
@@ -286,7 +286,7 @@ func (w *Writer) Close() error { return w.zw.Close() }
 // setUTF8 flags the name of h as UTF-8 when it is not plain ASCII.
 func setUTF8(h *zip.FileHeader) {
 	h.Flags &^= 0x800
-	for i := 0; i < len(h.Name); i++ {
+	for i := range len(h.Name) {
 		if h.Name[i] >= utf8.RuneSelf {
 			if utf8.ValidString(h.Name) {
 				h.Flags |= 0x800

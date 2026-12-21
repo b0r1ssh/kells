@@ -271,7 +271,7 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
 			border := attr(se, odf.NSFO, "border")
 			if b, ok := odf.ParseBorder(border); ok && b.Style != model.NoBorder {
 				f.border, f.hasBorder = b, true
-				for _, field := range strings.Fields(border) {
+				for field := range strings.FieldsSeq(border) {
 					if w, ok := odf.ParseLength(field); ok {
 						f.borderWidth = w
 						break

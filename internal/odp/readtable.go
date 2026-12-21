@@ -77,7 +77,7 @@ func cellBorder(v string) model.Border {
 	if !ok || b.Style == model.NoBorder || b.Style == model.BorderDouble || b.Style == model.BorderDashed || b.Style == model.BorderDotted {
 		return b
 	}
-	for _, f := range strings.Fields(v) {
+	for f := range strings.FieldsSeq(v) {
 		if w, ok := odf.ParseLength(f); ok {
 			switch {
 			case w <= model.HalfPoint: // up to half a point: 0.25 pt for a thin line

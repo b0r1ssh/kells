@@ -341,7 +341,7 @@ func (d *dataStyles) write(name, code string) {
 	}
 	switch {
 	case conds:
-		for i := 0; i < len(parsed)-1; i++ {
+		for i := range len(parsed) - 1 {
 			c := parsed[i].cond
 			if c == "" {
 				c = [...]string{">0", "<0", "=0"}[min(i, 2)]

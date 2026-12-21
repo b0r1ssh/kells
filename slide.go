@@ -101,7 +101,7 @@ func (s *Slide) AddLine(start, end Point) *Shape {
 // as zero.
 func (s *Slide) AddTextBox(frame Rect, text string) *Shape {
 	sh := s.AddShape(TextBox, frame)
-	for _, line := range strings.Split(normalizeNewlines(text), "\n") {
+	for line := range strings.SplitSeq(normalizeNewlines(text), "\n") {
 		sh.model.Paragraphs = append(sh.model.Paragraphs, newParagraph(line))
 	}
 	return sh

@@ -232,7 +232,7 @@ func parseRowPart(s string, r *ref) bool {
 	if s == "" || len(s) > 7 || s[0] == '0' {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
@@ -345,7 +345,7 @@ func parseCol(s string) (int, bool) {
 		return 0, false
 	}
 	c := 0
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		ch := s[i] | 0x20
 		if ch < 'a' || ch > 'z' {
 			return 0, false

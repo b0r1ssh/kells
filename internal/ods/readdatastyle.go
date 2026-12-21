@@ -359,7 +359,7 @@ func numberPart(c *node) string {
 			continue
 		}
 		n := 0
-		for i := 0; i < len(digits); i++ {
+		for i := range len(digits) {
 			if placeholder(digits[i]) {
 				n++
 			}

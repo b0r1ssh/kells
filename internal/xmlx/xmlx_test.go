@@ -190,7 +190,7 @@ func TestReader(t *testing.T) {
 	if r.Depth() != 0 {
 		t.Errorf("depth %d after the root", r.Depth())
 	}
-	if _, err := r.Next(); err != io.EOF {
+	if _, err := r.Next(); !errors.Is(err, io.EOF) {
 		t.Errorf("after the root: %v", err)
 	}
 }

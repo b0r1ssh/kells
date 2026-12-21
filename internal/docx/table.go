@@ -66,7 +66,7 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 	x.End()
 	for r := range t.Cells {
 		x.Start("w:tr")
-		for c := 0; c < cols; c++ {
+		for c := range cols {
 			m, merged := t.Merge(r, c)
 			if !merged {
 				m = model.CellRange{Top: r, Left: c, Bottom: r, Right: c}

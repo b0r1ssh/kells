@@ -191,7 +191,7 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]
 // for its tabs and w:br for its line breaks.
 func writeText(x *xmlx.Writer, text string) {
 	start := 0
-	for i := 0; i < len(text); i++ {
+	for i := range len(text) {
 		c := text[i]
 		if c != '\t' && c != '\n' {
 			continue

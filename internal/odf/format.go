@@ -382,7 +382,7 @@ func writeLanguage(x *xmlx.Writer, tag string) {
 }
 
 func isLetters(s string) bool {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if c := s[i] | 0x20; c < 'a' || c > 'z' {
 			return false
 		}

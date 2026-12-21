@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,7 +70,7 @@ func Write(w io.Writer, mime string, parts []Part) error {
 		return err
 	}
 	listed := parts
-	parts = append(parts[:len(parts):len(parts)], Part{Name: "META-INF/manifest.xml", Write: XML(func(x *xmlx.Writer) { writeManifest(x, mime, listed) })})
+	parts = append(slices.Clip(parts), Part{Name: "META-INF/manifest.xml", Write: XML(func(x *xmlx.Writer) { writeManifest(x, mime, listed) })})
 	for _, p := range parts {
 		if strings.HasSuffix(p.Name, "/") {
 			continue // a folder, which only the manifest lists

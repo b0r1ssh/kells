@@ -803,8 +803,7 @@ func layout(digits string, toks []token) string {
 	firstPh := slices.IndexFunc(toks, placeholder)
 	var parts []string
 	i := len(digits)
-	for j := len(toks) - 1; j >= 0; j-- {
-		t := toks[j]
+	for j, t := range slices.Backward(toks) {
 		switch {
 		case t.lit:
 			parts = append(parts, t.text)
@@ -853,12 +852,7 @@ func formatFraction(v float64, toks []token, first int, signed bool) (string, bo
 		return "", false
 	}
 	numPat := codeOf(toks[num:slash])
-	var intPat string
-	for _, t := range toks[first:num] {
-		if placeholder(t) {
-			intPat += t.text
-		}
-	}
+	intPat := texts(toks[first:num], placeholder)
 	x := math.Abs(v)
 	whole := 0.0
 	if intPat != "" {
@@ -879,18 +873,8 @@ func formatFraction(v float64, toks []token, first int, signed bool) (string, bo
 		n += int64(whole) * d
 	}
 	before, _ := literals(toks, first, len(toks))
-	mid := ""
-	for _, t := range toks[first:num] {
-		if t.lit {
-			mid += t.text
-		}
-	}
-	after := ""
-	for _, t := range toks[end:] {
-		if t.lit || t.text == "%" {
-			after += t.text
-		}
-	}
+	mid := texts(toks[first:num], func(t token) bool { return t.lit })
+	after := texts(toks[end:], func(t token) bool { return t.lit || t.text == "%" })
 	var b strings.Builder
 	b.WriteString(before)
 	sign := v < 0 && signed && (whole != 0 || n != 0)
@@ -914,6 +898,17 @@ func formatFraction(v float64, toks []token, first int, signed bool) (string, bo
 	return b.String() + after, true
 }
 
+// texts returns the text of the tokens that keep keeps, one after the other.
+func texts(toks []token, keep func(token) bool) string {
+	var b strings.Builder
+	for _, t := range toks {
+		if keep(t) {
+			b.WriteString(t.text)
+		}
+	}
+	return b.String()
+}
+
 // approximate returns the fraction n/d closest to x, from 0 to 1, whose
 // denominator is at most maxDen, by the best rational approximations of
 // continued fractions.
@@ -926,7 +921,7 @@ func approximate(x float64, maxDen int64) (n, d int64) {
 	// semiconvergents between them.
 	h0, k0, h1, k1 := int64(0), int64(1), int64(1), int64(0)
 	y := x
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		a := int64(math.Floor(y))
 		for _, m := range []int64{a, (a + 1) / 2} {
 			if m <= 0 {

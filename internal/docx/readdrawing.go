@@ -181,7 +181,7 @@ func (r *reader) readVMLPicture(x *xmlx.Reader) (*model.Shape, error) {
 // cssLength returns the length of property name in the CSS style s, in
 // EMU, 0 for none.
 func cssLength(s, name string) int64 {
-	for _, decl := range strings.Split(s, ";") {
+	for decl := range strings.SplitSeq(s, ";") {
 		k, v, ok := strings.Cut(decl, ":")
 		if !ok || strings.TrimSpace(k) != name {
 			continue

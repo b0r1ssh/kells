@@ -105,7 +105,7 @@ func (s *Slide) setPlaceholder(ph Placeholder, text string) error {
 		return fmt.Errorf("kells: a slide of the %v layout has no %v", s.Layout(), ph)
 	}
 	sh.model.Paragraphs = nil
-	for _, line := range strings.Split(normalizeNewlines(text), "\n") {
+	for line := range strings.SplitSeq(normalizeNewlines(text), "\n") {
 		sh.model.Paragraphs = append(sh.model.Paragraphs, newParagraph(line))
 	}
 	return nil

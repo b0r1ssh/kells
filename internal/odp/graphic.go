@@ -1,7 +1,7 @@
 package odp
 
 import (
-	"sort"
+	"slices"
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -151,7 +151,7 @@ func (g *graphicStyles) writeMarkers(x *xmlx.Writer) {
 	for a := range g.markers {
 		heads = append(heads, a)
 	}
-	sort.Slice(heads, func(i, j int) bool { return heads[i] < heads[j] })
+	slices.Sort(heads)
 	for _, a := range heads {
 		m := markers[a]
 		x.Start("draw:marker")

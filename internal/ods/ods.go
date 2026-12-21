@@ -178,7 +178,7 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		}
 		text = numfmt.Format(numfmt.Serial(c.Time, date1904), f.NumFmt, date1904)
 	}
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		x.Start("text:p")
 		if c.Link != "" {
 			x.Start("text:a")
