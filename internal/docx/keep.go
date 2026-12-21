@@ -16,13 +16,12 @@ const formatName = "docx"
 const (
 	relFontTable   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable"
 	relWebSettings = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/webSettings"
-	relCustomXML   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml"
 	relGlossary    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/glossaryDocument"
 )
 
 func kept(relType string) bool {
 	switch relType {
-	case relTheme, relFontTable, relWebSettings, relCustomXML, relGlossary:
+	case opc.RelTheme, relFontTable, relWebSettings, opc.RelCustomXML, relGlossary:
 		return true
 	}
 	return false

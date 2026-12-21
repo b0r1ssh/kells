@@ -247,11 +247,11 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, t transform, s
 		return err
 	case pn("grpSp"):
 		return r.readGroup(x, t, shapes)
-	case xml.Name{Space: nsMC, Local: "AlternateContent"}:
+	case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
 		// Its fallback holds what its choice holds, in a form older
 		// programs read.
 		return x.Children(func(se xml.StartElement) error {
-			if se.Name == (xml.Name{Space: nsMC, Local: "Fallback"}) {
+			if se.Name == (xml.Name{Space: xmlx.NSCompatibility, Local: "Fallback"}) {
 				return r.readShapes(x, t, shapes)
 			}
 			return nil
@@ -259,9 +259,6 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, t transform, s
 	}
 	return nil
 }
-
-// nsMC is the namespace of markup compatibility, of mc:AlternateContent.
-const nsMC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 // readGroup reads p:grpSp: its shapes, mapped from its own space to the
 // slide.
@@ -406,7 +403,7 @@ func (r *reader) applyLook(sh *model.Shape, look *shapeLook) {
 		if look.styleLine > 0 {
 			sh.HasLine, sh.Line = true, look.styleLineColor
 			if sh.LineWidth == 0 {
-				sh.LineWidth = 12700
+				sh.LineWidth = model.Point
 				if ws := r.theme.lineWidths; int(look.styleLine) <= len(ws) && ws[look.styleLine-1] > 0 {
 					sh.LineWidth = ws[look.styleLine-1]
 				}
@@ -417,7 +414,7 @@ func (r *reader) applyLook(sh *model.Shape, look *shapeLook) {
 	case !sh.HasLine:
 		sh.LineWidth = 0
 	case sh.LineWidth == 0:
-		sh.LineWidth = 9525 // the outline PowerPoint draws when it gives no width
+		sh.LineWidth = model.Pixel // the outline PowerPoint draws when it gives no width
 	}
 }
 
@@ -503,16 +500,16 @@ func (r *reader) readStyle(x *xmlx.Reader, look *shapeLook) error {
 // fit the model has not: the sizes their runs set scaled down by its font
 // scale, their line spacing narrowed by its reduction.
 func (r *reader) readTextBody(x *xmlx.Reader, ps *[]*model.Paragraph) error {
-	scale, reduction := int64(100000), int64(0)
+	scale, reduction := int64(hundredPercent), int64(0)
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("bodyPr"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == an("normAutofit") {
-					if v, ok := number(se, "fontScale"); ok && v > 0 && v < 100000 {
+					if v, ok := number(se, "fontScale"); ok && v > 0 && v < hundredPercent {
 						scale = v
 					}
-					if v, ok := number(se, "lnSpcReduction"); ok && v > 0 && v < 100000 {
+					if v, ok := number(se, "lnSpcReduction"); ok && v > 0 && v < hundredPercent {
 						reduction = v
 					}
 				}
@@ -525,22 +522,22 @@ func (r *reader) readTextBody(x *xmlx.Reader, ps *[]*model.Paragraph) error {
 		}
 		return nil
 	})
-	if scale == 100000 && reduction == 0 {
+	if scale == hundredPercent && reduction == 0 {
 		return err
 	}
 	for _, p := range *ps {
 		for i := range p.Runs {
 			if s := &p.Runs[i].Format.Size; s.Set {
-				s.Value = s.Value * scale / 100000 / 127 * 127 // whole hundredths of a point
+				s.Value = s.Value * scale / hundredPercent / model.HundredthPoint * model.HundredthPoint // whole hundredths of a point
 			}
 		}
 		if reduction > 0 {
 			ls := &p.Format.LineSpacing
 			switch {
 			case !ls.Set:
-				*ls = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: 1 - float64(reduction)/100000})
+				*ls = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: 1 - float64(reduction)/hundredPercent})
 			case ls.Value.Rule == model.LineMultiple:
-				ls.Value.Multiple = max(ls.Value.Multiple-float64(reduction)/100000, 0.1)
+				ls.Value.Multiple = max(ls.Value.Multiple-float64(reduction)/hundredPercent, 0.1)
 			}
 		}
 	}
@@ -626,9 +623,9 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader, se xml.StartElement, para *
 		case an("lnSpc"):
 			spacing = func(pct, pts int64, isPct bool) {
 				if isPct {
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(pct) / 100000})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(pct) / hundredPercent})
 				} else {
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: pts * 127})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: pts * model.HundredthPoint})
 				}
 			}
 		case an("spcBef"), an("spcAft"):
@@ -638,7 +635,7 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader, se xml.StartElement, para *
 			}
 			spacing = func(_, pts int64, isPct bool) {
 				if !isPct { // a percentage of the size of the text, which kells does not know here
-					*o = model.Some(pts * 127)
+					*o = model.Some(pts * model.HundredthPoint)
 				}
 			}
 		default:
@@ -675,7 +672,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.RunFo
 	var f model.RunFormat
 	f.Language = attr(se, "lang")
 	if v, ok := number(se, "sz"); ok && v > 0 {
-		f.Size = model.Some(v * 127)
+		f.Size = model.Some(v * model.HundredthPoint)
 	}
 	if v := attr(se, "b"); v != "" {
 		f.Bold = model.Some(on(v))
@@ -693,7 +690,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.RunFo
 		f.Strike = model.Some(false)
 	}
 	if v, ok := number(se, "spc"); ok {
-		f.LetterSpacing = model.Some(v * 127)
+		f.LetterSpacing = model.Some(v * model.HundredthPoint)
 	}
 	switch attr(se, "cap") {
 	case "all":
@@ -735,7 +732,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.RunFo
 			f.ComplexFont = r.theme.font(attr(se, "typeface"))
 		case an("hlinkClick"):
 			id, _ := xmlx.Attr(se, opc.NSRelationship, "id")
-			if rel, ok := r.rels[strings.TrimSpace(id)]; ok && rel.External && rel.Type == relHyperlink {
+			if rel, ok := r.rels[strings.TrimSpace(id)]; ok && rel.External && rel.Type == opc.RelHyperlink {
 				link = rel.Target
 			}
 		}

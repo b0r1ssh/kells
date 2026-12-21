@@ -11,11 +11,8 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// nsMC is the namespace of the markup compatibility of Office Open XML.
-const nsMC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
-
 func wp(local string) xml.Name { return xml.Name{Space: nsWP, Local: local} }
-func a(local string) xml.Name  { return xml.Name{Space: nsA, Local: local} }
+func a(local string) xml.Name  { return xml.Name{Space: opc.NSDrawing, Local: local} }
 
 // readDrawing reads a w:drawing: a picture in the line of the text or
 // anchored to its paragraph, at its offsets, with its wrap, its alt text,
@@ -108,7 +105,7 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 				}
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name == a("srgbClr") {
-						if c, ok := parseHex(attrNS(se, "val")); ok {
+						if c, ok := model.ParseHex(attrNS(se, "val")); ok {
 							s.Line, s.HasLine = c, true
 						}
 					}
@@ -171,7 +168,7 @@ func (r *reader) readVMLPicture(x *xmlx.Reader) (*model.Shape, error) {
 				s.Frame.Width, s.Frame.Height = cssLength(style, "width"), cssLength(style, "height")
 				if s.Frame.Width == 0 || s.Frame.Height == 0 {
 					// A point a pixel, as Word sizes a picture of no size.
-					s.Frame.Width, s.Frame.Height = int64(s.Picture.PixelWidth)*12700, int64(s.Picture.PixelHeight)*12700
+					s.Frame.Width, s.Frame.Height = int64(s.Picture.PixelWidth)*model.Point, int64(s.Picture.PixelHeight)*model.Point
 				}
 				sh = s
 			}
@@ -181,19 +178,16 @@ func (r *reader) readVMLPicture(x *xmlx.Reader) (*model.Shape, error) {
 	return sh, err
 }
 
-// cssUnits are the EMU of the units of the lengths of VML styles.
-var cssUnits = map[string]float64{"pt": 12700, "in": 914400, "cm": 360000, "mm": 36000, "px": 9525, "pc": 152400}
-
 // cssLength returns the length of property name in the CSS style s, in
 // EMU, 0 for none.
 func cssLength(s, name string) int64 {
-	for _, decl := range strings.Split(s, ";") {
+	for decl := range strings.SplitSeq(s, ";") {
 		k, v, ok := strings.Cut(decl, ":")
 		if !ok || strings.TrimSpace(k) != name {
 			continue
 		}
 		v = strings.TrimSpace(v)
-		for unit, f := range cssUnits {
+		for unit, f := range model.Units {
 			if n, err := strconv.ParseFloat(strings.TrimSuffix(v, unit), 64); err == nil && strings.HasSuffix(v, unit) && n > 0 && n < 1e6 {
 				return int64(math.Round(n * f))
 			}

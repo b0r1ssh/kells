@@ -1,7 +1,7 @@
 package odp
 
 import (
-	"sort"
+	"slices"
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -73,16 +73,6 @@ func newGraphicStyles(p *model.Presentation) *graphicStyles {
 
 func (g *graphicStyles) name(sh *model.Shape) string { return g.names[lookOf(sh)] }
 
-func hexColor(c model.Color) string {
-	const digits = "0123456789ABCDEF"
-	b := [7]byte{'#'}
-	for i := 6; i >= 1; i-- {
-		b[i] = digits[c&0xF]
-		c >>= 4
-	}
-	return string(b[:])
-}
-
 // write writes the graphic styles. Text boxes keep their size; the text
 // of rectangles and ellipses is centered vertically, shapeParagraph making
 // it white and centered across; pictures have neither fill nor outline
@@ -95,7 +85,7 @@ func (g *graphicStyles) write(x *xmlx.Writer) {
 		x.Start("style:graphic-properties")
 		if l.hasLine {
 			x.Attr("draw:stroke", "solid")
-			x.Attr("svg:stroke-color", hexColor(l.line))
+			x.Attr("svg:stroke-color", odf.Color(l.line))
 			x.Attr("svg:stroke-width", odf.Length(l.width))
 		} else {
 			x.Attr("draw:stroke", "none")
@@ -103,7 +93,7 @@ func (g *graphicStyles) write(x *xmlx.Writer) {
 		if l.kind != model.LineShape {
 			if l.hasFill {
 				x.Attr("draw:fill", "solid")
-				x.Attr("draw:fill-color", hexColor(l.fill))
+				x.Attr("draw:fill-color", odf.Color(l.fill))
 			} else {
 				x.Attr("draw:fill", "none")
 			}
@@ -116,7 +106,7 @@ func (g *graphicStyles) write(x *xmlx.Writer) {
 				x.Attr(end.attr, markers[end.head].name)
 				// As wide as PowerPoint draws a medium arrowhead: three
 				// times the line, but not too thin to see.
-				x.Attr(end.attr+"-width", odf.Length(max(3*l.width, 6*12700)))
+				x.Attr(end.attr+"-width", odf.Length(max(3*l.width, 6*model.Point)))
 			}
 		}
 		switch l.kind {
@@ -161,7 +151,7 @@ func (g *graphicStyles) writeMarkers(x *xmlx.Writer) {
 	for a := range g.markers {
 		heads = append(heads, a)
 	}
-	sort.Slice(heads, func(i, j int) bool { return heads[i] < heads[j] })
+	slices.Sort(heads)
 	for _, a := range heads {
 		m := markers[a]
 		x.Start("draw:marker")

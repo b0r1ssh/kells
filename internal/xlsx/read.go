@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -17,8 +16,8 @@ import (
 
 // The most rows and columns a sheet holds, those of Excel.
 const (
-	maxRows    = 1 << 20
-	maxColumns = 1 << 14
+	maxRows    = model.MaxRows
+	maxColumns = model.MaxColumns
 )
 
 // maxShared is the most bytes of formulas the reader writes out for cells
@@ -151,7 +150,7 @@ func Read(zr *zipx.Reader) (*model.Workbook, error) {
 		rel  string
 		read func(x *xmlx.Reader, root xml.StartElement) error
 	}{
-		{relTheme, nil}, {relStyles, r.readStyles}, {relSharedStrings, r.readSharedStrings},
+		{opc.RelTheme, nil}, {opc.RelStyles, r.readStyles}, {relSharedStrings, r.readSharedStrings},
 	} {
 		target, ok := parts[p.rel]
 		switch {
@@ -254,7 +253,7 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 	}
 	links := map[string]string{}
 	for _, rel := range rels {
-		if rel.Type == relHyperlink {
+		if rel.Type == opc.RelHyperlink {
 			links[rel.ID] = rel.Target
 		}
 	}
@@ -423,7 +422,7 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.
 	case "b":
 		c.Type, c.Bool = model.BoolCell, strings.TrimSpace(value) == "1"
 	case "d":
-		if t, ok := parseDate(value); ok {
+		if t, ok := xmlx.ParseDate(strings.TrimSpace(value)); ok {
 			c.Type, c.Time = model.DateCell, t
 		}
 	default:
@@ -451,17 +450,6 @@ func parseInt(v string) (int, bool) {
 func parseFloat(v string) (float64, bool) {
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	return f, err == nil
-}
-
-// parseDate returns the date of an ISO 8601 value, with or without a time.
-func parseDate(v string) (time.Time, bool) {
-	v = strings.TrimSpace(v)
-	for _, layout := range []string{"2006-01-02T15:04:05.999999999Z07:00", "2006-01-02T15:04:05.999999999", "2006-01-02"} {
-		if t, err := time.Parse(layout, v); err == nil {
-			return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC), true
-		}
-	}
-	return time.Time{}, false
 }
 
 // parseRef returns the row and the column, from 0, of a reference such as

@@ -90,14 +90,16 @@ type Margins struct {
 // cm margins, the header and the footer 1.25 cm from the edges, as Word
 // sets them for A4, one column, a gap of 1.25 cm between columns.
 var DefaultPage = PageSetup{
-	Width:          7560000,
-	Height:         10692000,
-	Margins:        Some(Margins{Top: 900000, Right: 900000, Bottom: 900000, Left: 900000}),
-	HeaderDistance: Some[int64](450000),
-	FooterDistance: Some[int64](450000),
+	Width:          210 * Millimeter,
+	Height:         297 * Millimeter,
+	Margins:        Some(Margins{Top: defaultMargin, Right: defaultMargin, Bottom: defaultMargin, Left: defaultMargin}),
+	HeaderDistance: Some[int64](defaultMargin / 2),
+	FooterDistance: Some[int64](defaultMargin / 2),
 	Columns:        1,
-	ColumnGap:      Some[int64](450000),
+	ColumnGap:      Some[int64](defaultMargin / 2),
 }
+
+const defaultMargin = 25 * Millimeter
 
 // Resolved returns p with the defaults in place of what it does not set.
 func (p PageSetup) Resolved() PageSetup {
@@ -257,10 +259,20 @@ func (p *Presentation) PlaceholderFrame(l Layout, ph Placeholder) Rect {
 	return Rect{X: x(r.X), Y: y(r.Y), Width: x(r.Width), Height: y(r.Height)}
 }
 
+// HasNotes reports whether a slide of p has notes.
+func (p *Presentation) HasNotes() bool {
+	for _, s := range p.Slides {
+		if len(s.Notes) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // The size of the slides a presentation gets when it states none.
 const (
-	DefaultSlideWidth  = 12192000
-	DefaultSlideHeight = 6858000
+	DefaultSlideWidth  = 960 * Point
+	DefaultSlideHeight = 540 * Point
 )
 
 // SlideSize returns the size of the slides of p, in EMU.
@@ -391,6 +403,39 @@ type Workbook struct {
 	Names []Name
 	// Original holds the parts of the file read that kells does not model.
 	Original *Original
+}
+
+// DefaultSheetName is the name of the sheet a workbook without sheets gets
+// when written: office suites open no workbook without one.
+const DefaultSheetName = "Sheet1"
+
+// ActiveSheet returns the sheet of sheets, those wb writes, shown when the
+// workbook opens: the active one, unless it is out of sheets or hidden, then
+// the first one shown.
+func (wb *Workbook) ActiveSheet(sheets []*Sheet) int {
+	if a := wb.Active; a >= 0 && a < len(sheets) && !sheets[a].Hidden {
+		return a
+	}
+	for i, sh := range sheets {
+		if !sh.Hidden {
+			return i
+		}
+	}
+	return 0
+}
+
+// HasFormulas reports whether a cell of sheets holds a formula.
+func HasFormulas(sheets []*Sheet) bool {
+	for _, sh := range sheets {
+		for _, r := range sh.Rows {
+			for _, c := range r.Cells {
+				if c.Type == FormulaCell {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Name is a name given to cells or to a formula.

@@ -91,7 +91,7 @@ func Builtin(id int) string {
 }
 
 // IsDate reports whether a format renders dates or times.
-func IsDate(code string) bool { return isDate(tokenize(split(code)[0])) }
+func IsDate(code string) bool { return isDate(tokenize(Split(code)[0])) }
 
 // Format renders v in the number format code. Dates count days from 1900,
 // or from 1904 when date1904 is set, as in the workbook.
@@ -105,7 +105,7 @@ func Format(v float64, code string, date1904 bool) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) || code == "General" || code == "" {
 		return General(v)
 	}
-	sections := split(code)
+	sections := Split(code)
 	sec, signed := section(sections, v)
 	if !signed {
 		v = -v
@@ -162,10 +162,22 @@ func section(sections []string, v float64) (sec string, signed bool) {
 	return sec, true
 }
 
-// colorNames are the colors a section names in brackets, as 0xRRGGBB.
-var colorNames = map[string]uint32{
+// ColorNames are the colors a section names in brackets, as 0xRRGGBB, by
+// their names in lower case.
+var ColorNames = map[string]uint32{
 	"black": 0x000000, "blue": 0x0000FF, "cyan": 0x00FFFF, "green": 0x00FF00,
 	"magenta": 0xFF00FF, "red": 0xFF0000, "white": 0xFFFFFF, "yellow": 0xFFFF00,
+}
+
+// ColorName returns the name of the color c, 0xRRGGBB, in number formats,
+// such as "Red", "" when it has none.
+func ColorName(c uint32) string {
+	for name, named := range ColorNames {
+		if named == c {
+			return strings.ToUpper(name[:1]) + name[1:]
+		}
+	}
+	return ""
 }
 
 // sectionColor returns the color the brackets that start the section sec
@@ -179,12 +191,12 @@ func sectionColor(sec string) (uint32, bool) {
 		}
 		in := strings.ToLower(strings.TrimSpace(rest[1:end]))
 		rest = strings.TrimSpace(rest[end+1:])
-		if c, ok := colorNames[in]; ok {
+		if c, ok := ColorNames[in]; ok {
 			return c, true
 		}
 		if n, ok := strings.CutPrefix(in, "color"); ok {
-			if i, err := strconv.Atoi(n); err == nil && i >= 1 && i <= len(palette) {
-				return palette[i-1], true
+			if i, err := strconv.Atoi(n); err == nil && i >= 1 && i <= len(Palette) {
+				return Palette[i-1], true
 			}
 		}
 	}
@@ -198,14 +210,14 @@ func Color(v float64, code string) (uint32, bool) {
 	if math.IsNaN(v) || math.IsInf(v, 0) || code == "" || code == "General" {
 		return 0, false
 	}
-	sec, _ := section(split(code), v)
+	sec, _ := section(Split(code), v)
 	return sectionColor(sec)
 }
 
 // TextColor returns the color the text section of the number format code
 // gives a text: its fourth section, or its only one when that holds "@".
 func TextColor(code string) (uint32, bool) {
-	sections := split(code)
+	sections := Split(code)
 	switch {
 	case len(sections) >= 4:
 		return sectionColor(sections[3])
@@ -288,7 +300,7 @@ func FormatText(s, code string) string {
 	if !strings.ContainsAny(code, ";@") {
 		return s
 	}
-	sections := split(code)
+	sections := Split(code)
 	var toks []token
 	switch {
 	case len(sections) >= 4:
@@ -349,8 +361,8 @@ func General(v float64) string {
 	return sign + in
 }
 
-// split cuts a format into its sections: positive; negative; zero; text.
-func split(code string) []string {
+// Split cuts a format into its sections: positive; negative; zero; text.
+func Split(code string) []string {
 	var out []string
 	start, quoted := 0, false
 	for i := 0; i < len(code); i++ {
@@ -791,8 +803,7 @@ func layout(digits string, toks []token) string {
 	firstPh := slices.IndexFunc(toks, placeholder)
 	var parts []string
 	i := len(digits)
-	for j := len(toks) - 1; j >= 0; j-- {
-		t := toks[j]
+	for j, t := range slices.Backward(toks) {
 		switch {
 		case t.lit:
 			parts = append(parts, t.text)
@@ -841,12 +852,7 @@ func formatFraction(v float64, toks []token, first int, signed bool) (string, bo
 		return "", false
 	}
 	numPat := codeOf(toks[num:slash])
-	var intPat string
-	for _, t := range toks[first:num] {
-		if placeholder(t) {
-			intPat += t.text
-		}
-	}
+	intPat := texts(toks[first:num], placeholder)
 	x := math.Abs(v)
 	whole := 0.0
 	if intPat != "" {
@@ -867,18 +873,8 @@ func formatFraction(v float64, toks []token, first int, signed bool) (string, bo
 		n += int64(whole) * d
 	}
 	before, _ := literals(toks, first, len(toks))
-	mid := ""
-	for _, t := range toks[first:num] {
-		if t.lit {
-			mid += t.text
-		}
-	}
-	after := ""
-	for _, t := range toks[end:] {
-		if t.lit || t.text == "%" {
-			after += t.text
-		}
-	}
+	mid := texts(toks[first:num], func(t token) bool { return t.lit })
+	after := texts(toks[end:], func(t token) bool { return t.lit || t.text == "%" })
 	var b strings.Builder
 	b.WriteString(before)
 	sign := v < 0 && signed && (whole != 0 || n != 0)
@@ -902,6 +898,17 @@ func formatFraction(v float64, toks []token, first int, signed bool) (string, bo
 	return b.String() + after, true
 }
 
+// texts returns the text of the tokens that keep keeps, one after the other.
+func texts(toks []token, keep func(token) bool) string {
+	var b strings.Builder
+	for _, t := range toks {
+		if keep(t) {
+			b.WriteString(t.text)
+		}
+	}
+	return b.String()
+}
+
 // approximate returns the fraction n/d closest to x, from 0 to 1, whose
 // denominator is at most maxDen, by the best rational approximations of
 // continued fractions.
@@ -914,7 +921,7 @@ func approximate(x float64, maxDen int64) (n, d int64) {
 	// semiconvergents between them.
 	h0, k0, h1, k1 := int64(0), int64(1), int64(1), int64(0)
 	y := x
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		a := int64(math.Floor(y))
 		for _, m := range []int64{a, (a + 1) / 2} {
 			if m <= 0 {
@@ -990,10 +997,10 @@ func groupThousands(s string) string {
 	return b.String()
 }
 
-// palette holds the colors that number formats name by index, [Color1] to
+// Palette holds the colors that number formats name by index, [Color1] to
 // [Color56]: the palette of Excel, as 0xRRGGBB ([ECMA-376] Part 1,
 // 18.8.27).
-var palette = [56]uint32{
+var Palette = [56]uint32{
 	0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF,
 	0x800000, 0x008000, 0x000080, 0x808000, 0x800080, 0x008080, 0xC0C0C0, 0x808080,
 	0x9999FF, 0x993366, 0xFFFFCC, 0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF,

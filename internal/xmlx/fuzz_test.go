@@ -2,6 +2,7 @@ package xmlx
 
 import (
 	"encoding/xml"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -33,7 +34,7 @@ func FuzzReader(f *testing.F) {
 		}
 		for {
 			if _, err := r.Next(); err != nil {
-				if err != io.EOF && r.Depth() < 0 {
+				if !errors.Is(err, io.EOF) && r.Depth() < 0 {
 					t.Fatalf("depth %d", r.Depth())
 				}
 				return

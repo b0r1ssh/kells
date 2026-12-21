@@ -2,7 +2,6 @@ package odf
 
 import (
 	"encoding/xml"
-	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -15,26 +14,19 @@ import (
 // ReadManifest reads the manifest of zr: the media type of each file and
 // folder by its full path, which ends with a slash for a folder.
 func ReadManifest(zr *zipx.Reader) (map[string]string, error) {
-	rc, err := zr.Open("META-INF/manifest.xml")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
-	x := xmlx.NewReader(rc)
-	if _, err := x.Root(); err != nil {
-		return nil, fmt.Errorf("META-INF/manifest.xml: %w", err)
-	}
 	types := map[string]string{}
-	err = x.Children(func(se xml.StartElement) error {
-		if se.Name == (xml.Name{Space: NSManifest, Local: "file-entry"}) {
-			if p := attr(se, NSManifest, "full-path"); p != "" {
-				types[strings.TrimPrefix(p, "/")] = attr(se, NSManifest, "media-type")
+	err := ReadXML(zr, "META-INF/manifest.xml", func(x *xmlx.Reader) error {
+		return x.Children(func(se xml.StartElement) error {
+			if se.Name == (xml.Name{Space: NSManifest, Local: "file-entry"}) {
+				if p := attr(se, NSManifest, "full-path"); p != "" {
+					types[strings.TrimPrefix(p, "/")] = attr(se, NSManifest, "media-type")
+				}
 			}
-		}
-		return nil
+			return nil
+		})
 	})
 	if err != nil {
-		return nil, fmt.Errorf("META-INF/manifest.xml: %w", err)
+		return nil, err
 	}
 	return types, nil
 }

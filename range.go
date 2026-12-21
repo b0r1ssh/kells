@@ -196,19 +196,28 @@ const (
 	BorderAll = BorderTop | BorderBottom | BorderLeft | BorderRight
 )
 
+// borderOf returns the border of style and color c for sides, after
+// checking them, those of ranges and tables alike.
+func borderOf(sides BorderSides, style BorderStyle, c Color) (model.Border, error) {
+	if style < BorderNone || style > BorderDouble {
+		return model.Border{}, fmt.Errorf("kells: unknown border style %d", style)
+	}
+	if sides <= 0 || sides > BorderAll|BorderOutline {
+		return model.Border{}, fmt.Errorf("kells: unknown border sides %d", sides)
+	}
+	if style == BorderNone {
+		return model.Border{}, nil
+	}
+	return model.Border{Style: model.BorderStyle(style), Color: model.Color(c.rgb())}, nil
+}
+
 // SetBorder draws the sides of the cells in style and color c: those of
 // each cell, or with BorderOutline the outer sides of the range. Style
 // BorderNone removes them.
 func (r *Range) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
-	if style < BorderNone || style > BorderDouble {
-		return fmt.Errorf("kells: unknown border style %d", style)
-	}
-	if sides <= 0 || sides > BorderAll|BorderOutline {
-		return fmt.Errorf("kells: unknown border sides %d", sides)
-	}
-	b := model.Border{Style: model.BorderStyle(style), Color: model.Color(c.rgb())}
-	if style == BorderNone {
-		b = model.Border{}
+	b, err := borderOf(sides, style, c)
+	if err != nil {
+		return err
 	}
 	r.each(func(f *model.CellFormat, e edges) {
 		outline := sides&BorderOutline != 0

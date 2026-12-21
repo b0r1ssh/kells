@@ -35,7 +35,7 @@ func borderKind(val string, sz int64) model.BorderStyle {
 func readBorder(se xml.StartElement) model.Border {
 	sz, _ := number(se, "sz")
 	b := model.Border{Style: borderKind(attr(se, "val"), sz)}
-	if c, ok := parseHex(attr(se, "color")); ok {
+	if c, ok := model.ParseHex(attr(se, "color")); ok {
 		b.Color = c
 	}
 	return b
@@ -149,7 +149,7 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 	if fixed && len(grid) == cols {
 		t.ColumnWidths = make([]int64, cols)
 		for i, g := range grid {
-			t.ColumnWidths[i] = g * emuPerTwip
+			t.ColumnWidths[i] = g * model.Twip
 		}
 	}
 	// The borders of the table, for the cells that set none.
@@ -305,7 +305,7 @@ func (r *reader) readCell(x *xmlx.Reader) (tableCell, error) {
 					copy(tc.set[:], set[:4])
 					return err
 				case w("shd"):
-					if c, ok := parseHex(attr(se, "fill")); ok {
+					if c, ok := model.ParseHex(attr(se, "fill")); ok {
 						tc.fill = model.Some(c)
 					}
 				}

@@ -1,5 +1,7 @@
 package model
 
+import "strconv"
+
 // Opt is a value that a run or a paragraph may set, or leave to what it
 // inherits. It is comparable, so that the writers can find the formats
 // that repeat with a map.
@@ -13,6 +15,27 @@ func Some[T comparable](v T) Opt[T] { return Opt[T]{Value: v, Set: true} }
 
 // Color is a color as 0xRRGGBB.
 type Color uint32
+
+// Hex returns c as RRGGBB, in hexadecimal digits.
+func (c Color) Hex() string {
+	const digits = "0123456789ABCDEF"
+	var b [6]byte
+	for i := 5; i >= 0; i-- {
+		b[i] = digits[c&0xF]
+		c >>= 4
+	}
+	return string(b[:])
+}
+
+// ParseHex returns the color RRGGBB, in hexadecimal digits, and whether s is
+// one.
+func ParseHex(s string) (Color, bool) {
+	if len(s) != 6 {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s, 16, 32)
+	return Color(v), err == nil
+}
 
 // Underline is the kind of line under text.
 type Underline int

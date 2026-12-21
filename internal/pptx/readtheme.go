@@ -31,7 +31,7 @@ var defaultColorMap = map[string]string{
 }
 
 // an and pn name the elements of DrawingML and of PresentationML.
-func an(local string) xml.Name { return xml.Name{Space: nsA, Local: local} }
+func an(local string) xml.Name { return xml.Name{Space: opc.NSDrawing, Local: local} }
 func pn(local string) xml.Name { return xml.Name{Space: nsP, Local: local} }
 
 func attr(se xml.StartElement, local string) string {
@@ -93,7 +93,7 @@ func (r *reader) themeOf(master string) *themeInfo {
 	})
 	mrels, _ := opc.ReadRels(r.zr, master)
 	for _, rel := range mrels {
-		if rel.Type == relTheme && !rel.External {
+		if rel.Type == opc.RelTheme && !rel.External {
 			if name := opc.Resolve(master, rel.Target); r.zr.File(name) != nil {
 				_ = opc.ReadXML(r.zr, name, func(x *xmlx.Reader) error { return t.read(x) })
 			}
@@ -224,7 +224,7 @@ func (t *themeInfo) color(x *xmlx.Reader, se xml.StartElement) (model.Color, boo
 		var rgb [3]float64
 		for i, n := range []string{"r", "g", "b"} {
 			v, _ := number(se, n)
-			rgb[i] = math.Max(0, math.Min(1, float64(v)/100000))
+			rgb[i] = math.Max(0, math.Min(1, float64(v)/hundredPercent))
 		}
 		c = model.Color(uint32(math.Round(rgb[0]*255))<<16 | uint32(math.Round(rgb[1]*255))<<8 | uint32(math.Round(rgb[2]*255)))
 	default:
@@ -233,7 +233,7 @@ func (t *themeInfo) color(x *xmlx.Reader, se xml.StartElement) (model.Color, boo
 	lumMod, lumOff := 1.0, 0.0
 	_ = x.Children(func(se xml.StartElement) error {
 		v, _ := number(se, "val")
-		f := float64(v) / 100000
+		f := float64(v) / hundredPercent
 		switch se.Name {
 		case an("lumMod"):
 			lumMod = f

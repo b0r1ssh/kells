@@ -16,7 +16,7 @@ func (s *Slide) SetNotes(text string) {
 	if text == "" {
 		return
 	}
-	for _, line := range strings.Split(normalizeNewlines(text), "\n") {
+	for line := range strings.SplitSeq(normalizeNewlines(text), "\n") {
 		s.model.Notes = append(s.model.Notes, newParagraph(line))
 	}
 }

@@ -80,7 +80,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 	r.setRels(main, rels)
 	// The theme first, whose fonts the styles name.
 	for _, rel := range rels {
-		if name := opc.Resolve(main, rel.Target); rel.Type == relTheme && !rel.External && zr.File(name) != nil {
+		if name := opc.Resolve(main, rel.Target); rel.Type == opc.RelTheme && !rel.External && zr.File(name) != nil {
 			if err := r.readTheme(name); err != nil {
 				return nil, err
 			}
@@ -96,7 +96,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 			continue
 		}
 		switch rel.Type {
-		case relStyles:
+		case opc.RelStyles:
 			err = opc.ReadXML(zr, name, r.readStyles)
 		case relNumbering:
 			err = r.readNumbering(name)
@@ -190,21 +190,9 @@ func on(se xml.StartElement) bool {
 	return true
 }
 
-// parseHex returns the color of a hexadecimal RRGGBB, and whether it is
-// one: "auto" is none.
-func parseHex(s string) (model.Color, bool) {
-	if len(s) != 6 {
-		return 0, false
-	}
-	v, err := strconv.ParseUint(s, 16, 32)
-	return model.Color(v), err == nil
-}
-
-// The units of WordprocessingML lengths, in EMU.
-const (
-	emuPerTwip      = 635
-	emuPerHalfPoint = 6350
-)
+// singleLine is the spacing of single lines as w:line counts it, the others
+// in proportion.
+const singleLine = 240
 
 // readStyles reads styles.xml: the defaults of the document, then its
 // paragraph and character styles, but the default character style, which
@@ -415,10 +403,10 @@ func (r *reader) readLevel(x *xmlx.Reader, lv *model.ListLevel, pictures map[str
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == w("ind") {
 					if v, ok := numberOf(se, "left", "start"); ok {
-						lv.Indent = v * emuPerTwip
+						lv.Indent = v * model.Twip
 					}
 					if v, ok := number(se, "hanging"); ok {
-						lv.Hanging = v * emuPerTwip
+						lv.Hanging = v * model.Twip
 					}
 				}
 				return nil
@@ -566,32 +554,32 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader) (paragraphFormat, error) {
 			f.RightToLeft = model.Some(on(se))
 		case w("spacing"):
 			if v, ok := number(se, "before"); ok {
-				f.SpaceBefore = model.Some(v * emuPerTwip)
+				f.SpaceBefore = model.Some(v * model.Twip)
 			}
 			if v, ok := number(se, "after"); ok {
-				f.SpaceAfter = model.Some(v * emuPerTwip)
+				f.SpaceAfter = model.Some(v * model.Twip)
 			}
 			if v, ok := number(se, "line"); ok {
 				switch attr(se, "lineRule") {
 				case "exact":
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: v * emuPerTwip})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: v * model.Twip})
 				case "atLeast":
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineAtLeast, Height: v * emuPerTwip})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineAtLeast, Height: v * model.Twip})
 				default: // in 240ths of a line
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(v) / 240})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(v) / singleLine})
 				}
 			}
 		case w("ind"):
 			if v, ok := numberOf(se, "left", "start"); ok {
-				f.IndentLeft = model.Some(v * emuPerTwip)
+				f.IndentLeft = model.Some(v * model.Twip)
 			}
 			if v, ok := numberOf(se, "right", "end"); ok {
-				f.IndentRight = model.Some(v * emuPerTwip)
+				f.IndentRight = model.Some(v * model.Twip)
 			}
 			if v, ok := number(se, "hanging"); ok {
-				f.FirstLine = model.Some(-v * emuPerTwip)
+				f.FirstLine = model.Some(-v * model.Twip)
 			} else if v, ok := number(se, "firstLine"); ok {
-				f.FirstLine = model.Some(v * emuPerTwip)
+				f.FirstLine = model.Some(v * model.Twip)
 			}
 		case w("jc"):
 			if a, ok := alignments[attr(se, "val")]; ok {
@@ -659,16 +647,16 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 				f.Strike = model.Some(on(se))
 			}
 		case w("color"):
-			if c, ok := parseHex(attr(se, "val")); ok {
+			if c, ok := model.ParseHex(attr(se, "val")); ok {
 				f.Color = model.Some(c)
 			}
 		case w("spacing"):
 			if v, ok := number(se, "val"); ok {
-				f.LetterSpacing = model.Some(v * emuPerTwip)
+				f.LetterSpacing = model.Some(v * model.Twip)
 			}
 		case w("sz"):
 			if v, ok := number(se, "val"); ok && v > 0 {
-				f.Size = model.Some(v * emuPerHalfPoint)
+				f.Size = model.Some(v * model.HalfPoint)
 			}
 		case w("highlight"):
 			if c, ok := highlightColors[attr(se, "val")]; ok {
@@ -679,7 +667,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 				f.Underline = model.Some(u)
 			}
 		case w("shd"):
-			if c, ok := parseHex(attr(se, "fill")); ok && !f.Highlight.Set {
+			if c, ok := model.ParseHex(attr(se, "fill")); ok && !f.Highlight.Set {
 				f.Highlight = model.Some(c)
 			}
 		case w("vertAlign"):
@@ -840,10 +828,10 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 				r.field.code.WriteString(code)
 			}
 			return err
-		case xml.Name{Space: nsMC, Local: "AlternateContent"}:
+		case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
 			// Its fallback, VML, holds what its choice holds.
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name != (xml.Name{Space: nsMC, Local: "Fallback"}) {
+				if se.Name != (xml.Name{Space: xmlx.NSCompatibility, Local: "Fallback"}) {
 					return nil
 				}
 				return x.Children(func(se xml.StartElement) error {

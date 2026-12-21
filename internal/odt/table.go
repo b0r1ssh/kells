@@ -72,16 +72,6 @@ var borderLines = [...]string{
 	model.BorderDashed: "0.5pt dashed", model.BorderDotted: "0.5pt dotted", model.BorderDouble: "1.5pt double",
 }
 
-func hexColor(c model.Color) string {
-	const digits = "0123456789ABCDEF"
-	b := [7]byte{'#'}
-	for i := 6; i >= 1; i-- {
-		b[i] = digits[c&0xF]
-		c >>= 4
-	}
-	return string(b[:])
-}
-
 // columnName returns the name of the style of column i of the table
 // called table: Table1.C1, Table1.C2...
 func columnName(table string, i int) string { return table + ".C" + strconv.Itoa(i+1) }
@@ -138,7 +128,7 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 		x.Attr("fo:padding-left", "0.1905cm")
 		x.Attr("fo:padding-right", "0.1905cm")
 		if l.fill.Set {
-			x.Attr("fo:background-color", hexColor(l.fill.Value))
+			x.Attr("fo:background-color", odf.Color(l.fill.Value))
 		}
 		for i, side := range []string{"top", "left", "bottom", "right"} {
 			b := l.borders[i]
@@ -146,7 +136,7 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 				x.Attr("fo:border-"+side, "none")
 				continue
 			}
-			x.Attr("fo:border-"+side, borderLines[b.Style]+" "+hexColor(b.Color))
+			x.Attr("fo:border-"+side, borderLines[b.Style]+" "+odf.Color(b.Color))
 			if b.Style == model.BorderDouble {
 				x.Attr("style:border-line-width-"+side, "0.5pt 0.5pt 0.5pt")
 			}

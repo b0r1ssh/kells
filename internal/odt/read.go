@@ -3,7 +3,6 @@ package odt
 import (
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -81,31 +80,15 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return nil, err
 	}
 	if zr.File("styles.xml") != nil {
-		if err := r.readXML("styles.xml", r.readStylesPart); err != nil {
+		if err := odf.ReadXML(zr, "styles.xml", r.readStylesPart); err != nil {
 			return nil, err
 		}
 	}
-	if err := r.readXML("content.xml", r.readContent); err != nil {
+	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
 	r.d.Original = odf.Keep(zr, formatName)
 	return r.d, nil
-}
-
-func (r *reader) readXML(name string, fn func(x *xmlx.Reader) error) error {
-	rc, err := r.zr.Open(name)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
-	x := xmlx.NewReader(rc)
-	if _, err := x.Root(); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	if err := fn(x); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	return nil
 }
 
 func name(space, local string) xml.Name { return xml.Name{Space: space, Local: local} }
@@ -269,7 +252,7 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
 			r.columns[n] = w
 		case name(odf.NSStyle, "table-cell-properties"):
 			c := &cellStyle{}
-			if col, ok := parseColor(attr(se, odf.NSFO, "background-color")); ok {
+			if col, ok := odf.ParseColor(attr(se, odf.NSFO, "background-color")); ok {
 				c.fill = model.Some(col)
 			}
 			all, _ := odf.ParseBorder(attr(se, odf.NSFO, "border"))
@@ -288,7 +271,7 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
 			border := attr(se, odf.NSFO, "border")
 			if b, ok := odf.ParseBorder(border); ok && b.Style != model.NoBorder {
 				f.border, f.hasBorder = b, true
-				for _, field := range strings.Fields(border) {
+				for field := range strings.FieldsSeq(border) {
 					if w, ok := odf.ParseLength(field); ok {
 						f.borderWidth = w
 						break
@@ -299,15 +282,6 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
 		}
 		return nil
 	})
-}
-
-// parseColor returns the color of #RRGGBB, and whether it is one.
-func parseColor(s string) (model.Color, bool) {
-	if len(s) != 7 || s[0] != '#' {
-		return 0, false
-	}
-	v, err := strconv.ParseUint(s[1:], 16, 32)
-	return model.Color(v), err == nil
 }
 
 // numberFormats are the number styles of the values of style:num-format.

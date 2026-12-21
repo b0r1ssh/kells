@@ -2,6 +2,7 @@ package odf
 
 import (
 	"encoding/xml"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -9,10 +10,26 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
+	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
-// EMU in one of each unit of ODF lengths.
-var units = map[string]float64{"cm": 360000, "mm": 36000, "in": 914400, "pt": 12700, "pc": 152400, "px": 9525}
+// ReadXML reads the XML file called name of zr with fn, inside its root
+// element.
+func ReadXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error {
+	rc, err := zr.Open(name)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rc.Close() }() // a reader has nothing to report on close
+	x := xmlx.NewReader(rc)
+	if _, err := x.Root(); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if err := fn(x); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
 
 // ParseLength returns the length s, as "1.5cm" or "12pt", in EMU, and
 // whether it is one.
@@ -22,7 +39,7 @@ func ParseLength(s string) (int64, bool) {
 	for i > 0 && (s[i-1] >= 'a' && s[i-1] <= 'z' || s[i-1] >= 'A' && s[i-1] <= 'Z') {
 		i--
 	}
-	f, ok := units[strings.ToLower(s[i:])]
+	f, ok := model.Units[strings.ToLower(s[i:])]
 	if !ok {
 		return 0, false
 	}
@@ -132,11 +149,11 @@ func ReadParagraphProperties(se xml.StartElement, f *model.ParagraphFormat) {
 
 // ParseColor returns the color of #RRGGBB, and whether it is one.
 func ParseColor(s string) (model.Color, bool) {
-	if len(s) != 7 || s[0] != '#' {
+	digits, ok := strings.CutPrefix(s, "#")
+	if !ok {
 		return 0, false
 	}
-	v, err := strconv.ParseUint(s[1:], 16, 32)
-	return model.Color(v), err == nil
+	return model.ParseHex(digits)
 }
 
 var underlineStyles = map[string]model.Underline{
@@ -376,9 +393,9 @@ func ParseBorder(s string) (model.Border, bool) {
 		b.Style = model.BorderDotted
 	default:
 		switch {
-		case width <= 9525:
+		case width <= model.Pixel:
 			b.Style = model.BorderThin
-		case width <= 22225:
+		case width <= 7*model.Point/4:
 			b.Style = model.BorderMedium
 		default:
 			b.Style = model.BorderThick

@@ -127,7 +127,7 @@ func (wb *Workbook) Shown(c *Cell) CellFormat {
 // The font of the cells of a workbook that sets none, that of Excel.
 const (
 	DefaultCellFont = "Calibri"
-	DefaultCellSize = 11 * 12700 // EMU
+	DefaultCellSize = 11 * Point
 )
 
 // SetFont makes f the text formatting of the cells of wb, leaving unset

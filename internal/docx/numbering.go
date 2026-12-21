@@ -15,7 +15,6 @@ const (
 	numberingName = "word/numbering.xml"
 	typeNumbering = "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"
 	relNumbering  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"
-	relImage      = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 
 	nsV = "urn:schemas-microsoft-com:vml"
 	nsO = "urn:schemas-microsoft-com:office:office"
@@ -97,7 +96,7 @@ func (n *numbering) parts() []opc.Part {
 	rels := make([]opc.Rel, len(n.pictures))
 	for i, p := range n.pictures {
 		name := "media/image" + strconv.Itoa(i+1) + "." + p.Type.Extension()
-		rels[i] = opc.Rel{ID: "rId" + strconv.Itoa(i+1), Type: relImage, Target: name}
+		rels[i] = opc.Rel{ID: "rId" + strconv.Itoa(i+1), Type: opc.RelImage, Target: name}
 		data := p.Data
 		parts = append(parts, opc.Part{Name: "word/" + name, ContentType: p.Type.MediaType(), Write: func(w io.Writer) error {
 			_, err := w.Write(data)

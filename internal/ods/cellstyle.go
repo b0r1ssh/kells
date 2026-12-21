@@ -95,16 +95,6 @@ var textAligns = [...]string{model.AlignLeft: "start", model.AlignCenter: "cente
 
 var verticalAligns = [...]string{model.VAlignTop: "top", model.VAlignMiddle: "middle", model.VAlignBottom: "bottom"}
 
-func color(c model.Color) string {
-	const digits = "0123456789ABCDEF"
-	b := [7]byte{'#'}
-	for i := 6; i >= 1; i-- {
-		b[i] = digits[c&0xF]
-		c >>= 4
-	}
-	return string(b[:])
-}
-
 // write writes the data styles, then the cell styles.
 func (cs *cellStyles) write(x *xmlx.Writer) {
 	x.Raw(cs.data.b.String())
@@ -124,13 +114,13 @@ func (cs *cellStyles) write(x *xmlx.Writer) {
 		if f.Fill.Set || hasBorder || f.Wrap.Set || f.VAlign.Set || f.Align.Set {
 			x.Start("style:table-cell-properties")
 			if f.Fill.Set {
-				x.Attr("fo:background-color", color(f.Fill.Value))
+				x.Attr("fo:background-color", odf.Color(f.Fill.Value))
 			}
 			for _, s := range sides {
 				if s.b.Style == model.NoBorder {
 					continue
 				}
-				x.Attr("fo:border-"+s.side, borderLines[s.b.Style]+" "+color(s.b.Color))
+				x.Attr("fo:border-"+s.side, borderLines[s.b.Style]+" "+odf.Color(s.b.Color))
 				if s.b.Style == model.BorderDouble {
 					x.Attr("style:border-line-width-"+s.side, "0.03cm 0.03cm 0.03cm")
 				}

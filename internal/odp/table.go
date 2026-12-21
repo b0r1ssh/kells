@@ -8,8 +8,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-const nsLoext = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
-
 // tableStyles names the automatic styles of the tables of a presentation,
 // as Impress writes them: those of their columns, co1..., and rows, ro1...,
 // by size, and the looks of their cells, ce1..., each once.
@@ -124,7 +122,7 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 		x.Start("loext:graphic-properties")
 		if l.fill.Set {
 			x.Attr("draw:fill", "solid")
-			x.Attr("draw:fill-color", hexColor(l.fill.Value))
+			x.Attr("draw:fill-color", odf.Color(l.fill.Value))
 		} else {
 			x.Attr("draw:fill", "none")
 		}
@@ -140,7 +138,7 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 			if b.Style == model.NoBorder {
 				x.Attr("fo:border-"+side, "none")
 			} else {
-				x.Attr("fo:border-"+side, borderLines[b.Style]+" "+hexColor(b.Color))
+				x.Attr("fo:border-"+side, borderLines[b.Style]+" "+odf.Color(b.Color))
 			}
 		}
 		x.End()

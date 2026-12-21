@@ -1,4 +1,4 @@
-// Package odt writes the documents of LibreOffice Writer: odt.
+// Package odt writes and reads the documents of LibreOffice Writer: odt.
 package odt
 
 import (
@@ -68,7 +68,7 @@ func (t *text) writeNamespaces(x *xmlx.Writer) {
 		x.Attr("xmlns:draw", odf.NSDraw)
 	}
 	if len(t.ls.order) > 0 {
-		x.Attr("xmlns:loext", nsLoext)
+		x.Attr("xmlns:loext", odf.NSLoext)
 	}
 }
 

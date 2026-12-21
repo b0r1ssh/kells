@@ -78,7 +78,7 @@ func (ls *layoutStyles) write(x *xmlx.Writer) {
 		x.Start("style:table-properties")
 		x.Attr("table:display", strconv.FormatBool(!l.hidden))
 		if l.tab.Set {
-			x.Attr("tableooo:tab-color", color(l.tab.Value))
+			x.Attr("tableooo:tab-color", odf.Color(l.tab.Value))
 		}
 		x.End()
 		x.End()
@@ -369,21 +369,6 @@ func needsSettings(sheets []*model.Sheet, active int) bool {
 		}
 	}
 	return false
-}
-
-// activeSheet returns the sheet of sheets shown when the workbook opens:
-// the active one, unless it is out of sheets or hidden, then the first
-// one shown.
-func activeSheet(wb *model.Workbook, sheets []*model.Sheet) int {
-	if a := wb.Active; a >= 0 && a < len(sheets) && !sheets[a].Hidden {
-		return a
-	}
-	for i, sh := range sheets {
-		if !sh.Hidden {
-			return i
-		}
-	}
-	return 0
 }
 
 // arrayAt returns the range of the array formula c starts, in row i of

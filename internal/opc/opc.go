@@ -28,6 +28,9 @@ const (
 	NSXSI           = "http://www.w3.org/2001/XMLSchema-instance"
 )
 
+// NSDrawing is the namespace of DrawingML, which the three formats share.
+const NSDrawing = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
 // Relationship types of the package.
 const (
 	RelOfficeDocument = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
@@ -36,6 +39,15 @@ const (
 	RelCoreOld  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties"
 	RelExtended = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties"
 	RelCustom   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties"
+)
+
+// Relationship types that several formats share.
+const (
+	RelStyles    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
+	RelTheme     = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"
+	RelImage     = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+	RelHyperlink = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
+	RelCustomXML = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml"
 )
 
 // Content types of the package parts.

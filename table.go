@@ -13,7 +13,7 @@ import (
 const (
 	maxTableColumns = 63
 	maxTableRows    = 32767
-	maxColumnTotal  = Length(22 * 914400) // the widest page of Word, 22 inches
+	maxColumnTotal  = Length(22 * model.Inch) // the widest page of Word, 22 inches
 )
 
 // Table is a table of a document or of a slide: a grid of cells, which
@@ -166,26 +166,11 @@ func (t *Table) ColumnWidths() []Length {
 	return widths
 }
 
-// tableBorder returns the border of style and color c, after checking
-// them.
-func tableBorder(sides BorderSides, style BorderStyle, c Color) (model.Border, error) {
-	if style < BorderNone || style > BorderDouble {
-		return model.Border{}, fmt.Errorf("kells: unknown border style %d", style)
-	}
-	if sides <= 0 || sides > BorderAll|BorderOutline {
-		return model.Border{}, fmt.Errorf("kells: unknown border sides %d", sides)
-	}
-	if style == BorderNone {
-		return model.Border{}, nil
-	}
-	return model.Border{Style: model.BorderStyle(style), Color: model.Color(c.rgb())}, nil
-}
-
 // SetBorder draws the sides of the cells of the table in style and color
 // c: those of each cell, or with BorderOutline the outer sides of the
 // table. Style BorderNone removes them.
 func (t *Table) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
-	b, err := tableBorder(sides, style, c)
+	b, err := borderOf(sides, style, c)
 	if err != nil {
 		return err
 	}
@@ -319,7 +304,7 @@ func (c *TableCell) FillColor() (Color, bool) { return color(c.model.Fill) }
 // side the cell shares with another is one line, which office suites draw
 // from both cells: SetBorder sets the side of the other cell too.
 func (c *TableCell) SetBorder(sides BorderSides, style BorderStyle, col Color) error {
-	b, err := tableBorder(sides, style, col)
+	b, err := borderOf(sides, style, col)
 	if err != nil {
 		return err
 	}

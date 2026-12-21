@@ -48,17 +48,6 @@ const notesSize = `<a:lvl1pPr><a:defRPr sz="1200"/></a:lvl1pPr>`
 // notesName returns the name of the part of the notes of slide i, from 0.
 func notesName(i int) string { return "ppt/notesSlides/notesSlide" + strconv.Itoa(i+1) + ".xml" }
 
-// hasNotes reports whether a slide of p has notes, which then need the
-// notes master.
-func hasNotes(p *model.Presentation) bool {
-	for _, s := range p.Slides {
-		if len(s.Notes) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // notesParts returns the part of the notes of slide i, s, with its
 // relationships: to the notes master at master, to the slide, and to the
 // targets of its hyperlinks.
@@ -72,7 +61,7 @@ func notesParts(s *model.Slide, i int, master string) []opc.Part {
 		for _, r := range p.Runs {
 			if r.Link != "" && links[r.Link] == "" {
 				links[r.Link] = "rId" + strconv.Itoa(len(rels)+1)
-				rels = append(rels, opc.Rel{ID: links[r.Link], Type: relHyperlink, Target: r.Link, External: true})
+				rels = append(rels, opc.Rel{ID: links[r.Link], Type: opc.RelHyperlink, Target: r.Link, External: true})
 			}
 		}
 	}

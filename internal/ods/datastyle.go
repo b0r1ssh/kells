@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/lcid"
+	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
+	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -57,30 +59,6 @@ type nfToken struct {
 	text string
 	// lang and country of a currency symbol.
 	lang, country string
-}
-
-// splitFormat cuts a number format into its sections.
-func splitFormat(code string) []string {
-	var out []string
-	start, quoted := 0, false
-	for i := 0; i < len(code); i++ {
-		switch c := code[i]; {
-		case c == '"':
-			quoted = !quoted
-		case quoted:
-		case c == '\\':
-			i++
-		case c == ';':
-			out = append(out, code[start:i])
-			start = i + 1
-		}
-	}
-	return append(out, code[start:])
-}
-
-var colorNames = map[string]string{
-	"black": "#000000", "blue": "#0000FF", "cyan": "#00FFFF", "green": "#00FF00",
-	"magenta": "#FF00FF", "red": "#FF0000", "white": "#FFFFFF", "yellow": "#FFFF00",
 }
 
 // parseSection cuts a section of a number format into tokens.
@@ -141,9 +119,10 @@ func parseSection(s string) nfSection {
 			}
 			in := string(rs[i+1 : min(j, len(rs))])
 			low := strings.ToLower(in)
+			named, isColor := numfmt.ColorNames[low]
 			switch {
-			case colorNames[low] != "":
-				sec.color = colorNames[low]
+			case isColor:
+				sec.color = odf.Color(model.Color(named))
 			case strings.HasPrefix(in, "$"):
 				sym, loc, _ := strings.Cut(in[1:], "-")
 				lang, country := localeOf(loc)
@@ -301,7 +280,7 @@ func valueType(code string) string {
 	if isGeneral(code) {
 		return "float"
 	}
-	switch parseSection(splitFormat(code)[0]).kind() {
+	switch parseSection(numfmt.Split(code)[0]).kind() {
 	case "date":
 		return "date"
 	case "time":
@@ -315,7 +294,7 @@ func valueType(code string) string {
 // write writes the data style called name of format code, the styles of
 // its sections first.
 func (d *dataStyles) write(name, code string) {
-	secs := splitFormat(code)
+	secs := numfmt.Split(code)
 	if len(secs) > 4 {
 		secs = secs[:4]
 	}
@@ -362,7 +341,7 @@ func (d *dataStyles) write(name, code string) {
 	}
 	switch {
 	case conds:
-		for i := 0; i < len(parsed)-1; i++ {
+		for i := range len(parsed) - 1 {
 			c := parsed[i].cond
 			if c == "" {
 				c = [...]string{">0", "<0", "=0"}[min(i, 2)]

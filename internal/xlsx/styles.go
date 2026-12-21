@@ -128,17 +128,7 @@ func borders(f model.CellFormat) [4]model.Border {
 	return [4]model.Border{f.Left, f.Right, f.Top, f.Bottom}
 }
 
-func argb(c model.Color) string { return "FF" + hex(c) }
-
-func hex(c model.Color) string {
-	const digits = "0123456789ABCDEF"
-	var b [6]byte
-	for i := 5; i >= 0; i-- {
-		b[i] = digits[c&0xF]
-		c >>= 4
-	}
-	return string(b[:])
-}
+func argb(c model.Color) string { return "FF" + c.Hex() }
 
 var borderStyles = [...]string{
 	model.NoBorder: "", model.BorderThin: "thin", model.BorderMedium: "medium", model.BorderThick: "thick",
@@ -240,7 +230,7 @@ func writeFont(x *xmlx.Writer, f model.RunFormat) {
 		x.End()
 	}
 	x.Start("sz")
-	x.Attr("val", strconv.FormatFloat(float64(f.Size.Value)/12700, 'f', -1, 64))
+	x.Attr("val", strconv.FormatFloat(float64(f.Size.Value)/model.Point, 'f', -1, 64))
 	x.End()
 	if f.Color.Set {
 		x.Start("color")

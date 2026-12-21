@@ -10,8 +10,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-const relImage = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
-
 // media names the pictures of a presentation ppt/media/image1.png...,
 // each picture once.
 type media struct {
@@ -57,7 +55,7 @@ func slideRelsOf(s *model.Slide, m *media, dir string) (links map[string]string,
 			for _, r := range p.Runs {
 				if r.Link != "" && links[r.Link] == "" {
 					links[r.Link] = next()
-					rels = append(rels, opc.Rel{ID: links[r.Link], Type: relHyperlink, Target: r.Link, External: true})
+					rels = append(rels, opc.Rel{ID: links[r.Link], Type: opc.RelHyperlink, Target: r.Link, External: true})
 				}
 			}
 		}
@@ -76,7 +74,7 @@ func slideRelsOf(s *model.Slide, m *media, dir string) (links map[string]string,
 		}
 		if targets[target] == "" {
 			targets[target] = next()
-			rels = append(rels, opc.Rel{ID: targets[target], Type: relImage, Target: target, External: external})
+			rels = append(rels, opc.Rel{ID: targets[target], Type: opc.RelImage, Target: target, External: external})
 		}
 		pictures[sh] = targets[target]
 	}

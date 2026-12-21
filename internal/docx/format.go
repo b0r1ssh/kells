@@ -10,21 +10,13 @@ import (
 
 // twips returns emu in twentieths of a point, the unit of most WordprocessingML
 // lengths.
-func twips(emu int64) string { return strconv.FormatInt(int64(math.Round(float64(emu)/635)), 10) }
+func twips(emu int64) string {
+	return strconv.FormatInt(int64(math.Round(float64(emu)/model.Twip)), 10)
+}
 
 // halfPoints returns emu in half points, the unit of font sizes.
 func halfPoints(emu int64) string {
-	return strconv.FormatInt(max(1, int64(math.Round(float64(emu)/6350))), 10)
-}
-
-func hex(c model.Color) string {
-	const digits = "0123456789ABCDEF"
-	var b [6]byte
-	for i := 5; i >= 0; i-- {
-		b[i] = digits[c&0xF]
-		c >>= 4
-	}
-	return string(b[:])
+	return strconv.FormatInt(max(1, int64(math.Round(float64(emu)/model.HalfPoint))), 10)
 }
 
 // highlights are the colors Word highlights text in, by their names.
@@ -98,7 +90,7 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 	toggle(x, f.SmallCaps, "w:smallCaps", "")
 	toggle(x, f.Strike, "w:strike", "")
 	if f.Color.Set {
-		val(x, "w:color", hex(f.Color.Value))
+		val(x, "w:color", f.Color.Value.Hex())
 	}
 	if f.LetterSpacing.Set {
 		val(x, "w:spacing", twips(f.LetterSpacing.Value))
@@ -118,7 +110,7 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 		x.Start("w:shd")
 		x.Attr("w:val", "clear")
 		x.Attr("w:color", "auto")
-		x.Attr("w:fill", hex(f.Highlight.Value))
+		x.Attr("w:fill", f.Highlight.Value.Hex())
 		x.End()
 	}
 	if f.VertAlign.Set {
@@ -176,7 +168,7 @@ func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat,
 			switch ls.Value.Rule {
 			case model.LineMultiple:
 				// In 240ths of a line.
-				x.Attr("w:line", strconv.FormatInt(int64(math.Round(ls.Value.Multiple*240)), 10))
+				x.Attr("w:line", strconv.FormatInt(int64(math.Round(ls.Value.Multiple*singleLine)), 10))
 				x.Attr("w:lineRule", "auto")
 			case model.LineExact:
 				x.Attr("w:line", twips(ls.Value.Height))

@@ -1,4 +1,4 @@
-// Package odp writes the presentations of LibreOffice Impress: odp.
+// Package odp writes and reads the presentations of LibreOffice Impress: odp.
 package odp
 
 import (
@@ -38,7 +38,7 @@ func Write(w io.Writer, p *model.Presentation) error {
 // takes that size only from a styles.xml that has office:styles, be it
 // empty.
 func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles, pages *pageStyles) {
-	notes := hasNotes(p)
+	notes := p.HasNotes()
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
@@ -133,7 +133,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *graphicStyles
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	if !tables.empty() {
 		x.Attr("xmlns:table", odf.NSTable)
-		x.Attr("xmlns:loext", nsLoext)
+		x.Attr("xmlns:loext", odf.NSLoext)
 	}
 	x.Attr("office:version", odf.Version)
 	styles.WriteFontFaces(x)

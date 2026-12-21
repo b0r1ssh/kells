@@ -272,7 +272,7 @@ func section(el *node) string {
 func textPart(el, c *node) string {
 	t := c.text
 	number := el.name.Local == "number-style" || el.name.Local == "currency-style" || el.name.Local == "percentage-style"
-	if w, _ := c.get(nsLoext, "blank-width-char"); w != "" { // a blank as wide as a space included
+	if w, _ := c.get(odf.NSLoext, "blank-width-char"); w != "" { // a blank as wide as a space included
 		// A blank as wide as a character, at the place in the text that
 		// follows the character, 0 for none: ")1" in "- " is "-_)".
 		r, size := utf8.DecodeRuneInString(w)
@@ -330,7 +330,7 @@ func numberPart(c *node) string {
 	minDecs := decs
 	if v, ok := c.get(nsNumber, "min-decimal-places"); ok {
 		minDecs = integer(v, decs)
-	} else if v, ok := c.get(nsLoext, "min-decimal-places"); ok {
+	} else if v, ok := c.get(odf.NSLoext, "min-decimal-places"); ok {
 		minDecs = integer(v, decs)
 	}
 	minDecs = min(clamp(minDecs, 0, 30), decs)
@@ -359,7 +359,7 @@ func numberPart(c *node) string {
 			continue
 		}
 		n := 0
-		for i := 0; i < len(digits); i++ {
+		for i := range len(digits) {
 			if placeholder(digits[i]) {
 				n++
 			}
@@ -486,12 +486,6 @@ func locale(el *node, currency bool) string {
 	return strings.ToUpper(strconv.FormatUint(uint64(id), 16))
 }
 
-// numberColors are the colors number formats name.
-var numberColors = map[uint32]string{
-	0x000000: "Black", 0xFF0000: "Red", 0x00FF00: "Green", 0x0000FF: "Blue",
-	0xFFFF00: "Yellow", 0xFF00FF: "Magenta", 0x00FFFF: "Cyan", 0xFFFFFF: "White",
-}
-
 // colorName returns the name of a color in number formats, "" for a color
 // that has none.
 func colorName(v string) string {
@@ -499,5 +493,5 @@ func colorName(v string) string {
 	if !ok {
 		return ""
 	}
-	return numberColors[uint32(c)]
+	return numfmt.ColorName(uint32(c))
 }

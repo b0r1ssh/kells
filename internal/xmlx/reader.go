@@ -110,7 +110,7 @@ func (r *Reader) Next() (xml.Token, error) {
 func (r *Reader) Root() (xml.StartElement, error) {
 	for {
 		tok, err := r.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return xml.StartElement{}, fmt.Errorf("%w: no root element", errs.ErrCorrupt)
 		}
 		if err != nil {
@@ -210,7 +210,7 @@ func (r *Reader) Skip() error {
 // an error: encoding/xml gives a syntax error first, but a document cut
 // short by its reader may not.
 func unexpectedEOF(err error) error {
-	if err == io.EOF {
+	if errors.Is(err, io.EOF) {
 		return fmt.Errorf("%w: unexpected end of document", errs.ErrCorrupt)
 	}
 	return err

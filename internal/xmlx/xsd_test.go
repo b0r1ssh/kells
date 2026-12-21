@@ -73,3 +73,25 @@ func TestDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDate(t *testing.T) {
+	t.Parallel()
+
+	for in, want := range map[string]time.Time{
+		"2026-12-19":                    time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC),
+		"2026-12-19T08:30:15":           time.Date(2026, 12, 19, 8, 30, 15, 0, time.UTC),
+		"2026-12-19T08:30:15.25":        time.Date(2026, 12, 19, 8, 30, 15, 250000000, time.UTC),
+		"2026-12-19T08:30:15Z":          time.Date(2026, 12, 19, 8, 30, 15, 0, time.UTC),
+		"2026-12-19T08:30:15.5+05:00":   time.Date(2026, 12, 19, 8, 30, 15, 500000000, time.UTC), // as its clock shows it
+		"1899-12-30T23:59:59.999999999": time.Date(1899, 12, 30, 23, 59, 59, 999999999, time.UTC),
+	} {
+		if got, ok := ParseDate(in); !ok || !got.Equal(want) || got.Location() != time.UTC {
+			t.Errorf("ParseDate(%q) = %v, %v, want %v", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "19/12/2026", "2026-13-01", "2026-12-19 08:30", " 2026-12-19"} {
+		if got, ok := ParseDate(in); ok {
+			t.Errorf("ParseDate(%q) = %v", in, got)
+		}
+	}
+}

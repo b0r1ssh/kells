@@ -113,7 +113,7 @@ func writeBullets(x *xmlx.Writer) {
 		x.Attr("text:level", strconv.Itoa(i+1))
 		x.Attr("text:bullet-char", "•")
 		x.Start("style:list-level-properties")
-		x.Attr("text:space-before", odf.Length(int64(i)*457200))
+		x.Attr("text:space-before", odf.Length(int64(i)*model.Inch/2))
 		x.Attr("text:min-label-width", "0.635cm")
 		x.End()
 		x.Raw(`<style:text-properties fo:font-family="Arial" style:use-window-font-color="true" fo:font-size="100%"/>`)
@@ -241,11 +241,11 @@ func (ps *placeholderStyles) write(x *xmlx.Writer) {
 		x.Start("style:graphic-properties")
 		if l.hasFill {
 			x.Attr("draw:fill", "solid")
-			x.Attr("draw:fill-color", hexColor(l.fill))
+			x.Attr("draw:fill-color", odf.Color(l.fill))
 		}
 		if l.hasLine {
 			x.Attr("draw:stroke", "solid")
-			x.Attr("svg:stroke-color", hexColor(l.line))
+			x.Attr("svg:stroke-color", odf.Color(l.line))
 			x.Attr("svg:stroke-width", odf.Length(l.width))
 		}
 		if l.titleSlide {

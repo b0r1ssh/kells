@@ -271,19 +271,10 @@ func (s *Styles) WriteRuns(x *xmlx.Writer, runs []model.Run) {
 }
 
 // points returns emu in points, to the hundredth: "10.5pt".
-func points(emu int64) string {
-	return strconv.FormatFloat(math.Round(float64(emu)/127)/100, 'f', -1, 64) + "pt"
-}
+func points(emu int64) string { return model.FormatPoints(emu) + "pt" }
 
-func color(c model.Color) string {
-	const digits = "0123456789ABCDEF"
-	b := [7]byte{'#'}
-	for i := 6; i >= 1; i-- {
-		b[i] = digits[c&0xF]
-		c >>= 4
-	}
-	return string(b[:])
-}
+// Color writes c as ODF writes colors: "#RRGGBB".
+func Color(c model.Color) string { return "#" + c.Hex() }
 
 // onOff writes an attribute of a toggle, for each of names.
 func onOff(x *xmlx.Writer, o model.Opt[bool], on, off string, names ...string) {
@@ -346,10 +337,10 @@ func WriteTextProperties(x *xmlx.Writer, f model.RunFormat) {
 		}
 	}
 	if f.Color.Set {
-		x.Attr("fo:color", color(f.Color.Value))
+		x.Attr("fo:color", Color(f.Color.Value))
 	}
 	if f.Highlight.Set {
-		x.Attr("fo:background-color", color(f.Highlight.Value))
+		x.Attr("fo:background-color", Color(f.Highlight.Value))
 	}
 	if f.VertAlign.Set {
 		switch f.VertAlign.Value {
@@ -391,7 +382,7 @@ func writeLanguage(x *xmlx.Writer, tag string) {
 }
 
 func isLetters(s string) bool {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if c := s[i] | 0x20; c < 'a' || c > 'z' {
 			return false
 		}

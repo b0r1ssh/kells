@@ -10,14 +10,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// The greatest width of a column, in characters, and height of a row, in
-// points, and the EMU of a character: 7 pixels, as the writer counts them.
-const (
-	maxWidth  = 255
-	maxHeight = 409
-	charSize  = 7 * 9525
-)
-
 // sheetReader reads a worksheet into sh.
 type sheetReader struct {
 	*reader
@@ -45,7 +37,7 @@ func width(v string) int64 {
 	if !ok || !(w > 0) {
 		return 0
 	}
-	return int64(math.Ceil(min(w, maxWidth) * charSize))
+	return int64(math.Ceil(min(w*model.DigitWidth, model.MaxColumnWidth)))
 }
 
 // height returns the height v, in points, in EMU; 0 for none.
@@ -54,7 +46,7 @@ func height(v string) int64 {
 	if !ok || !(h > 0) {
 		return 0
 	}
-	return int64(math.Round(min(h, maxHeight) * 12700))
+	return int64(math.Round(min(h*model.Point, model.MaxRowHeight)))
 }
 
 // readProperties reads a sheetPr: the color of the tab, the rest kept.
@@ -97,12 +89,15 @@ func (r *sheetReader) readView(x *xmlx.Reader) error {
 	})
 }
 
+// isDefaultWidth reports whether w is the width Excel gives the columns that
+// state none: 64 pixels, more or less 2 for other fonts.
+func isDefaultWidth(w int64) bool { return w >= 62*model.Pixel && w <= 66*model.Pixel }
+
 // readDefaults reads a sheetFormatPr: the sizes of the columns and rows
-// that state none. The width of 64 pixels Excel gives them, more or less 2
-// for other fonts, is its default, and the height of rows follows their
-// content unless it is custom.
+// that state none. The height of rows follows their content unless it is
+// custom.
 func (r *sheetReader) readDefaults(se xml.StartElement) {
-	if w := width(attr(se, "defaultColWidth")); w < 62*9525 || w > 66*9525 {
+	if w := width(attr(se, "defaultColWidth")); !isDefaultWidth(w) {
 		r.width = w
 	}
 	if on(attr(se, "customHeight")) {
@@ -123,7 +118,7 @@ func (r *sheetReader) readColumns(x *xmlx.Reader) error {
 		}
 		style, _ := parseInt(attr(se, "style"))
 		c := model.Column{Width: width(attr(se, "width")), Format: r.format(style, &model.Cell{}), Hidden: on(attr(se, "hidden"))}
-		if !on(attr(se, "customWidth")) && c.Width >= 62*9525 && c.Width <= 66*9525 {
+		if !on(attr(se, "customWidth")) && isDefaultWidth(c.Width) {
 			c.Width = 0
 		}
 		for i := max(first-1, next); i < min(last, maxColumns); i++ {

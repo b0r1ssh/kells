@@ -13,10 +13,10 @@ import (
 
 // The limits of a sheet, those of Excel, which LibreOffice shares.
 const (
-	maxRows      = 1 << 20 // 1048576
-	maxCols      = 1 << 14 // 16384, column XFD
-	maxCellText  = 32767   // characters of a cell, in UTF-16 units
-	maxSheetName = 31      // characters of a sheet name, in UTF-16 units
+	maxRows      = model.MaxRows
+	maxCols      = model.MaxColumns
+	maxCellText  = 32767 // characters of a cell, in UTF-16 units
+	maxSheetName = 31    // characters of a sheet name, in UTF-16 units
 )
 
 // Sheet is a sheet of a workbook.
