@@ -129,7 +129,8 @@ func TestMetadataErrors(t *testing.T) {
 		{"missing", filepath.Join(dir, "missing.docx"), fs.ErrNotExist},
 		{"text", write("a.docx", []byte("plain text")), ErrUnsupported},
 		{"empty", write("b.docx", nil), ErrUnsupported},
-		{"compound file", write("c.doc", append(compoundSignature, make([]byte, 504)...)), ErrUnsupported},
+		{"damaged compound file", write("c.doc", append(compoundSignature, make([]byte, 504)...)), ErrCorrupt},
+		{"Word 97 document", write("c2.doc", legacyDocument(t)), ErrUnsupported},
 		{"other zip", write("d.zip", other), ErrUnsupported},
 		{"drawing", write("e.odg", odg), ErrUnsupported},
 		{"cut zip", write("f.docx", append(append([]byte{}, zipSignature...), "garbage"...)), ErrCorrupt},
@@ -175,7 +176,7 @@ func TestMetadataBadValues(t *testing.T) {
 		check(t, rc.Close())
 	}
 	check(t, zw.Close())
-	md, err := readMetadata(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	md, err := readMetadata(bytes.NewReader(out.Bytes()), int64(out.Len()), options{})
 	if err != nil {
 		t.Fatal(err)
 	}

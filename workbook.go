@@ -14,8 +14,9 @@ import (
 // Workbook is a spreadsheet: Ods or Xlsx, which kells writes and reads,
 // or Xls, which it reads.
 type Workbook struct {
-	format Format
-	model  model.Workbook
+	format     Format
+	model      model.Workbook
+	protection protection
 }
 
 // NewWorkbook returns an empty workbook in format, Ods or Xlsx. Its
@@ -30,6 +31,14 @@ func NewWorkbook(format Format) (*Workbook, error) {
 
 // Format returns the format of the workbook, the one it was created in.
 func (wb *Workbook) Format() Format { return wb.format }
+
+// SetPassword sets the password that Save and Write encrypt the workbook
+// with, as AgileAES256 does unless enc chooses another encryption for the
+// format it is saved in: each encryption applies to the formats of its
+// family. An empty password removes the protection. A workbook opened with
+// its password keeps it until SetPassword changes it. kells does not
+// encrypt ods files yet: saving one with a password fails.
+func (wb *Workbook) SetPassword(password string, enc ...Encryption) { wb.protection.set(password, enc) }
 
 // AddSheet adds an empty sheet called name after the others. The name
 // follows the rules of Excel: 31 characters at most, none of
@@ -150,7 +159,9 @@ func (wb *Workbook) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := saveFile(path, func(w io.Writer) error { return writeWorkbook(w, &wb.model, f) }); err != nil {
+	if err := saveFile(path, func(w io.Writer) error {
+		return wb.protection.write(w, f, func(w io.Writer) error { return writeWorkbook(w, &wb.model, f) })
+	}); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
 	return nil
@@ -158,7 +169,7 @@ func (wb *Workbook) Save(path string) error {
 
 // Write writes the workbook to w, in its format.
 func (wb *Workbook) Write(w io.Writer) error {
-	if err := writeWorkbook(w, &wb.model, wb.format); err != nil {
+	if err := wb.protection.write(w, wb.format, func(w io.Writer) error { return writeWorkbook(w, &wb.model, wb.format) }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil

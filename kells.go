@@ -29,6 +29,16 @@
 // Saved in the format it was read from, a file keeps the parts kells does
 // not model, such as the theme of a docx file or the settings of an odt
 // file.
+//
+// A file protected by a password opens with it, and is saved again with
+// it, unless SetPassword changes it:
+//
+//	pres, err := kells.OpenPresentation("deck.pptx", kells.WithPassword("hello"))
+//	if err != nil {
+//		return err
+//	}
+//	pres.SetPassword("bonjour")
+//	err = pres.Save("deck.pptx")
 package kells
 
 import (
@@ -52,6 +62,9 @@ var (
 	// ErrTooLarge is returned for a file that exceeds the limits kells
 	// reads files with, such as a ZIP bomb.
 	ErrTooLarge = errs.ErrTooLarge
+	// ErrPassword is returned for a file protected by a password, opened
+	// without it or with a wrong one: see WithPassword.
+	ErrPassword = errs.ErrPassword
 )
 
 // checkNew checks that a file of kind k can be created in format f.

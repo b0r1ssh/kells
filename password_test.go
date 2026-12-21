@@ -1,0 +1,264 @@
+package kells
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/b0r1ssh/cfb"
+
+	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
+)
+
+// legacyDocument returns a compound file that holds a Word 97 document, as
+// far as its streams tell.
+func legacyDocument(t testing.TB) []byte {
+	t.Helper()
+	root := cfb.NewRoot()
+	check(t, root.AddStream("WordDocument", make([]byte, 64)))
+	var b bytes.Buffer
+	_, err := root.WriteTo(&b)
+	check(t, err)
+	return b.Bytes()
+}
+
+// bytesOf returns f as Write writes it.
+func bytesOf(t testing.TB, f File) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	check(t, f.Write(&b))
+	return b.Bytes()
+}
+
+// readFrom reads a file of kind k from b, with opts.
+func readFrom(k kind, b []byte, opts ...Option) (File, error) {
+	r, size := bytes.NewReader(b), int64(len(b))
+	var f File
+	var err error
+	switch k {
+	case document:
+		var d *Document
+		d, err = ReadDocument(r, size, opts...)
+		f = d
+	case presentation:
+		var pres *Presentation
+		pres, err = ReadPresentation(r, size, opts...)
+		f = pres
+	default:
+		var book *Workbook
+		book, err = ReadWorkbook(r, size, opts...)
+		f = book
+	}
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// TestPassword saves a file of each format of Office with a password, and
+// reads it again: with that password only, which the file keeps when it
+// is saved again, until SetPassword changes or removes it.
+func TestPassword(t *testing.T) {
+	t.Parallel()
+	const password = "pässwörd 😀"
+	for _, format := range []Format{Docx, Pptx, Xlsx} {
+		t.Run(format.String(), func(t *testing.T) {
+			t.Parallel()
+			created, err := newFile(format.kind(), format)
+			check(t, err)
+			check(t, created.(propertied).SetProperties(Properties{Title: "Secret"}))
+			created.SetPassword(password)
+			b := bytesOf(t, created)
+			if !bytes.HasPrefix(b, compoundSignature) {
+				t.Fatal("the file is not encrypted")
+			}
+			for _, opts := range [][]Option{nil, {WithPassword("pässwörd")}, {WithPassword("PÄSSWÖRD 😀")}} {
+				if _, err := readFrom(format.kind(), b, opts...); !errors.Is(err, ErrPassword) {
+					t.Errorf("%d options: %v, want ErrPassword", len(opts), err)
+				}
+			}
+			opened, err := readFrom(format.kind(), b, WithPassword(password))
+			check(t, err)
+			if opened.Format() != format || opened.(propertied).Properties().Title != "Secret" {
+				t.Errorf("read: %v, %q", opened.Format(), opened.(propertied).Properties().Title)
+			}
+
+			again := bytesOf(t, opened)
+			if !bytes.HasPrefix(again, compoundSignature) {
+				t.Fatal("saved again, the file is no longer encrypted")
+			}
+			if _, err := readFrom(format.kind(), again, WithPassword(password)); err != nil {
+				t.Errorf("saved again: %v", err)
+			}
+
+			opened.SetPassword("bonjour")
+			if _, err := readFrom(format.kind(), bytesOf(t, opened), WithPassword("bonjour")); err != nil {
+				t.Errorf("another password: %v", err)
+			}
+			opened.SetPassword("")
+			plain := bytesOf(t, opened)
+			if !bytes.HasPrefix(plain, zipSignature) {
+				t.Fatal("without a password, the file is still encrypted")
+			}
+			if f, err := readFrom(format.kind(), plain); err != nil || f.(propertied).Properties().Title != "Secret" {
+				t.Errorf("without a password: %v", err)
+			}
+		})
+	}
+}
+
+// TestPasswordFiles saves a protected file, and opens it by its path: with
+// Open, the opener of its kind and Metadata.
+func TestPasswordFiles(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "deck.pptx")
+	pres, err := NewPresentation(Pptx)
+	check(t, err)
+	check(t, pres.SetProperties(Properties{Title: "Secret"}))
+	pres.SetPassword("hello")
+	check(t, pres.Save(path))
+
+	if _, err := OpenPresentation(path); !errors.Is(err, ErrPassword) {
+		t.Errorf("OpenPresentation without the password: %v", err)
+	}
+	if f, err := Open(path); !errors.Is(err, ErrPassword) || f != nil {
+		t.Errorf("Open without the password: %v, %v", f, err)
+	}
+	if _, err := Metadata(path); !errors.Is(err, ErrPassword) {
+		t.Errorf("Metadata without the password: %v", err)
+	}
+	md, err := Metadata(path, WithPassword("hello"))
+	if err != nil || md.Format != Pptx || md.Properties.Title != "Secret" {
+		t.Errorf("Metadata: %+v, %v", md, err)
+	}
+	f, err := Open(path, WithPassword("hello"))
+	check(t, err)
+	if _, ok := f.(*Presentation); !ok {
+		t.Fatalf("Open gave a %T", f)
+	}
+	check(t, f.Save(path))
+	if _, err := OpenPresentation(path, WithPassword("hello")); err != nil {
+		t.Errorf("saved again: %v", err)
+	}
+}
+
+// A file without a password ignores the one it is opened with.
+func TestPasswordIgnored(t *testing.T) {
+	t.Parallel()
+	doc, err := NewDocument(Docx)
+	check(t, err)
+	opened, err := readFrom(document, bytesOf(t, doc), WithPassword("hello"))
+	check(t, err)
+	if !bytes.HasPrefix(bytesOf(t, opened), zipSignature) {
+		t.Error("a file without a password got one")
+	}
+}
+
+// A file Office protects without a password, with the password it uses
+// then, opens without one and is saved again so.
+func TestPasswordDefault(t *testing.T) {
+	t.Parallel()
+	book, err := NewWorkbook(Xlsx)
+	check(t, err)
+	book.SetPassword(offcrypto.DefaultPassword)
+	opened, err := readFrom(workbook, bytesOf(t, book))
+	check(t, err)
+	again := bytesOf(t, opened)
+	if !bytes.HasPrefix(again, compoundSignature) {
+		t.Error("saved again, the workbook is no longer protected")
+	}
+	if _, err := readFrom(workbook, again); err != nil {
+		t.Error(err)
+	}
+}
+
+// kells does not encrypt ODF files yet: saving one with a password fails,
+// as does converting a protected file to ODF, which leaves no file.
+func TestPasswordODF(t *testing.T) {
+	t.Parallel()
+	for _, format := range []Format{Odt, Odp, Ods} {
+		f, err := newFile(format.kind(), format)
+		check(t, err)
+		f.SetPassword("hello")
+		if err := f.Write(io.Discard); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%v: %v, want ErrUnsupported", format, err)
+		}
+	}
+	doc, err := NewDocument(Docx)
+	check(t, err)
+	doc.SetPassword("hello")
+	path := filepath.Join(t.TempDir(), "report.odt")
+	if err := doc.Save(path); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("saving as odt: %v, want ErrUnsupported", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a failed save left a file: %v", err)
+	}
+}
+
+// SetPassword takes the encryptions kells writes, and refuses others when
+// the file is saved.
+func TestEncryption(t *testing.T) {
+	t.Parallel()
+	doc, err := NewDocument(Docx)
+	check(t, err)
+	doc.SetPassword("hello", AgileAES256)
+	if _, err := readFrom(document, bytesOf(t, doc), WithPassword("hello")); err != nil {
+		t.Errorf("AgileAES256: %v", err)
+	}
+	doc.SetPassword("hello", Encryption(99))
+	if err := doc.Write(io.Discard); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("an unknown encryption: %v, want ErrUnsupported", err)
+	}
+	doc.SetPassword("", Encryption(99))
+	check(t, doc.Write(io.Discard))
+}
+
+// A pptx file LibreOffice encrypted with the Standard encryption of Office
+// 2007 opens, and is saved again with Agile encryption.
+func TestPasswordStandard(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("internal/crypt/offcrypto/testdata/standard-kells.pptx")
+	check(t, err)
+	if _, err := readFrom(presentation, b, WithPassword("kell")); !errors.Is(err, ErrPassword) {
+		t.Errorf("a wrong password: %v", err)
+	}
+	f, err := readFrom(presentation, b, WithPassword("kells"))
+	check(t, err)
+	if n := len(f.(*Presentation).Slides()); n != 2 {
+		t.Errorf("%d slides, want 2", n)
+	}
+	again, err := readFrom(presentation, bytesOf(t, f), WithPassword("kells"))
+	check(t, err)
+	if n := len(again.(*Presentation).Slides()); n != 2 {
+		t.Errorf("saved again: %d slides, want 2", n)
+	}
+}
+
+func TestPasswordErrors(t *testing.T) {
+	t.Parallel()
+	if _, err := readFrom(document, legacyDocument(t), WithPassword("hello")); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("a Word 97 document: %v, want ErrUnsupported", err)
+	}
+	odt, err := NewDocument(Odt)
+	check(t, err)
+	var b bytes.Buffer
+	check(t, offcrypto.Encrypt(&b, bytesOf(t, odt), "hello"))
+	if _, err := readFrom(document, b.Bytes(), WithPassword("hello")); !errors.Is(err, ErrCorrupt) {
+		t.Errorf("an odt file in an encrypted package: %v, want ErrCorrupt", err)
+	}
+	if _, err := readFrom(document, bytesOf(t, mustPresentation(t)), WithPassword("hello")); err == nil {
+		t.Error("a presentation read as a document")
+	}
+}
+
+func mustPresentation(t testing.TB) *Presentation {
+	t.Helper()
+	pres, err := NewPresentation(Pptx)
+	check(t, err)
+	pres.SetPassword("hello")
+	return pres
+}

@@ -12,8 +12,9 @@ import (
 // Document is a text document: Odt or Docx, which kells writes and reads,
 // or Doc, which it reads.
 type Document struct {
-	format Format
-	model  model.Document
+	format     Format
+	model      model.Document
+	protection protection
 }
 
 // NewDocument returns an empty document in format, Odt or Docx. Its
@@ -36,6 +37,14 @@ func NewDocument(format Format) (*Document, error) {
 
 // Format returns the format of the document, the one it was created in.
 func (d *Document) Format() Format { return d.format }
+
+// SetPassword sets the password that Save and Write encrypt the document
+// with, as AgileAES256 does unless enc chooses another encryption for the
+// format it is saved in: each encryption applies to the formats of its
+// family. An empty password removes the protection. A document opened with
+// its password keeps it until SetPassword changes it. kells does not
+// encrypt odt files yet: saving one with a password fails.
+func (d *Document) SetPassword(password string, enc ...Encryption) { d.protection.set(password, enc) }
 
 // AddParagraph adds a paragraph of text at the end of the document. In
 // text, "\t" is a tab, and "\n", "\r\n" or "\r" a line break.
@@ -103,7 +112,9 @@ func (d *Document) Save(path string) error {
 		return err
 	}
 	dir := saveDir(path)
-	if err := saveFile(path, func(w io.Writer) error { return writeDocument(w, &d.model, f, dir) }); err != nil {
+	if err := saveFile(path, func(w io.Writer) error {
+		return d.protection.write(w, f, func(w io.Writer) error { return writeDocument(w, &d.model, f, dir) })
+	}); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
 	return nil
@@ -114,7 +125,7 @@ func (d *Document) Save(path string) error {
 // keeps relative links to pictures as they are, which Word does not find:
 // save the file with Save, or link to full paths or URLs.
 func (d *Document) Write(w io.Writer) error {
-	if err := writeDocument(w, &d.model, d.format, ""); err != nil {
+	if err := d.protection.write(w, d.format, func(w io.Writer) error { return writeDocument(w, &d.model, d.format, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil
