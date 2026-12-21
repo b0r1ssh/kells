@@ -1,0 +1,85 @@
+package model
+
+// Block is a block of the body of a document: a *Paragraph or a *Table.
+type Block interface{ block() }
+
+// Paragraph is a paragraph of text, of a document or of a shape.
+type Paragraph struct {
+	Style  string // the name of its paragraph style, "" for the default one
+	Format ParagraphFormat
+	Runs   []Run
+	// List makes the paragraph an item of a list, at level ListLevel from
+	// 0. Restart, from 1, restarts the numbering of its level at it.
+	List      *List
+	ListLevel int
+	Restart   int
+}
+
+func (*Paragraph) block() {}
+
+// Text returns the text of the paragraph.
+func (p *Paragraph) Text() string {
+	if len(p.Runs) == 1 {
+		return p.Runs[0].Text
+	}
+	var b []byte
+	for _, r := range p.Runs {
+		b = append(b, r.Text...)
+	}
+	return string(b)
+}
+
+// Run is a piece of the text of a paragraph, of one formatting. Its text
+// holds tabs ("\t") and line breaks ("\n").
+type Run struct {
+	Text   string
+	Style  string // the name of its character style, "" for none
+	Format RunFormat
+	Link   string // the target of a hyperlink: a URL, or a path relative to the file
+	// Shape is a drawing of the paragraph, such as a picture, in place of
+	// text: in the line of the text, or anchored to the paragraph.
+	Shape *Shape
+	// Field is a value the office suite fills in, in place of text, such
+	// as the number of the page.
+	Field Field
+}
+
+// Field is a value an office suite fills in.
+type Field uint8
+
+// The fields.
+const (
+	NoField    Field = iota
+	PageNumber       // the number of the page
+	PageCount        // the number of pages of the document
+)
+
+// BlockParagraphs calls fn on each paragraph of blocks, in order, with
+// those of the cells of its tables, row by row.
+func BlockParagraphs(blocks []Block, fn func(p *Paragraph)) {
+	for _, b := range blocks {
+		switch b := b.(type) {
+		case *Paragraph:
+			fn(b)
+		case *Table:
+			for _, row := range b.Cells {
+				for _, c := range row {
+					for _, p := range c.Paragraphs {
+						fn(p)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Drawings calls fn on each drawing of the paragraphs of blocks, in order.
+func Drawings(blocks []Block, fn func(sh *Shape)) {
+	BlockParagraphs(blocks, func(p *Paragraph) {
+		for _, r := range p.Runs {
+			if r.Shape != nil {
+				fn(r.Shape)
+			}
+		}
+	})
+}

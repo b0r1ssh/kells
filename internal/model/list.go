@@ -36,35 +36,3 @@ type ListLevel struct {
 type List struct {
 	Levels [ListLevels]ListLevel
 }
-
-// Picture is a picture a file holds: its bytes, its type, and its size in
-// pixels.
-type Picture struct {
-	Data                    []byte
-	Type                    PictureType
-	PixelWidth, PixelHeight int
-}
-
-// PictureType is the format of a picture.
-type PictureType uint8
-
-// The picture types.
-const (
-	PNG PictureType = iota
-	JPEG
-	GIF
-)
-
-// Extension returns the file extension of the pictures of type t.
-func (t PictureType) Extension() string {
-	switch t {
-	case JPEG:
-		return "jpeg"
-	case GIF:
-		return "gif"
-	}
-	return "png"
-}
-
-// MediaType returns the media type of the pictures of type t.
-func (t PictureType) MediaType() string { return "image/" + t.Extension() }
