@@ -72,7 +72,7 @@ func (r *Run) SetLink(target string) { r.model().Link = target }
 // SetStyle gives the run the character style called name, whatever the
 // case, or, when name is "", none. It fails when the document has no such
 // style, and for the text of a text box, which has no styles.
-func (r *Run) SetStyle(name string) error {
+func (r *Run) SetStyle(name StyleName) error {
 	if name == "" {
 		r.model().Style = ""
 		return nil
@@ -80,7 +80,7 @@ func (r *Run) SetStyle(name string) error {
 	if r.doc == nil {
 		return fmt.Errorf("kells: the text of a text box has no styles")
 	}
-	s := r.doc.Style(name, model.CharacterStyle)
+	s := r.doc.Style(string(name), model.CharacterStyle)
 	if s == nil {
 		return fmt.Errorf("kells: no character style %q", name)
 	}
@@ -89,4 +89,4 @@ func (r *Run) SetStyle(name string) error {
 }
 
 // Style returns the name of the character style of the run, "" for none.
-func (r *Run) Style() string { return r.model().Style }
+func (r *Run) Style() StyleName { return StyleName(r.model().Style) }

@@ -16,7 +16,7 @@ func TestBuiltinStyles(t *testing.T) {
 	styles := doc.ParagraphStyles()
 	names := make([]string, 0, len(styles))
 	for _, s := range styles {
-		names = append(names, s.Name())
+		names = append(names, string(s.Name()))
 	}
 	want := "Normal|Heading 1|Heading 2|Heading 3|Heading 4|Heading 5|Heading 6|Heading 7|Heading 8|Heading 9|Title|Subtitle"
 	if got := strings.Join(names, "|"); got != want {
@@ -55,9 +55,9 @@ func TestBuiltinStyles(t *testing.T) {
 func TestStyleNames(t *testing.T) {
 	t.Parallel()
 
-	headings := []string{StyleHeading1, StyleHeading2, StyleHeading3, StyleHeading4, StyleHeading5, StyleHeading6, StyleHeading7, StyleHeading8, StyleHeading9}
+	headings := []StyleName{StyleHeading1, StyleHeading2, StyleHeading3, StyleHeading4, StyleHeading5, StyleHeading6, StyleHeading7, StyleHeading8, StyleHeading9}
 	for i, name := range headings {
-		if name != model.HeadingStyle(i+1) {
+		if name != StyleName(model.HeadingStyle(i+1)) {
 			t.Errorf("%q names no heading of level %d", name, i+1)
 		}
 	}
@@ -67,7 +67,7 @@ func TestStyleNames(t *testing.T) {
 	for _, format := range []Format{Docx, Odt} {
 		doc, _ := NewDocument(format)
 		p := doc.AddParagraph("text")
-		for _, name := range append([]string{StyleNormal, StyleTitle, StyleSubtitle}, headings...) {
+		for _, name := range append([]StyleName{StyleNormal, StyleTitle, StyleSubtitle}, headings...) {
 			if _, ok := doc.ParagraphStyle(name); !ok {
 				t.Errorf("%v: no style %q", format, name)
 			}
@@ -87,7 +87,7 @@ func TestHeadings(t *testing.T) {
 	doc, _ := NewDocument(Odt)
 	for _, tt := range []struct{ level, want int }{{1, 1}, {2, 2}, {9, 9}, {0, 1}, {-3, 1}, {12, 9}} {
 		p := doc.AddHeading("x", tt.level)
-		if p.HeadingLevel() != tt.want || p.Style() != model.HeadingStyle(tt.want) {
+		if p.HeadingLevel() != tt.want || p.Style() != StyleName(model.HeadingStyle(tt.want)) {
 			t.Errorf("AddHeading(%d): level %d, style %q", tt.level, p.HeadingLevel(), p.Style())
 		}
 	}
@@ -134,7 +134,7 @@ func TestCustomStyles(t *testing.T) {
 		t.Errorf("Code: font %q, based on %q", code.Font(), code.BasedOn())
 	}
 
-	for _, name := range []string{"", "  ", "quote box", "NORMAL", "code", "tab\tname"} {
+	for _, name := range []StyleName{"", "  ", "quote box", "NORMAL", "code", "tab\tname"} {
 		if _, err := doc.AddParagraphStyle(name); err == nil {
 			t.Errorf("AddParagraphStyle(%q) succeeded", name)
 		}
