@@ -388,7 +388,9 @@ func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, list *model.L
 				return nil // made to hold the watermark, which the writer adds back
 			}
 			if list != nil {
-				p.List, p.ListLevel, p.Restart = list, level, restart
+				// Lists nested deeper than the levels of the model stay at
+				// its last one, as Word keeps them.
+				p.List, p.ListLevel, p.Restart = list, min(level, model.ListLevels-1), restart
 				restart = 0
 			}
 			*blocks = append(*blocks, p)
