@@ -1,4 +1,4 @@
-// Package pptx writes the presentations of PowerPoint: pptx.
+// Package pptx writes and reads the presentations of PowerPoint: pptx.
 package pptx
 
 import (

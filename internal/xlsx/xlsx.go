@@ -1,4 +1,4 @@
-// Package xlsx writes the workbooks of Excel: xlsx.
+// Package xlsx writes and reads the workbooks of Excel: xlsx.
 package xlsx
 
 import (

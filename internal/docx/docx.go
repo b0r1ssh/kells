@@ -1,4 +1,4 @@
-// Package docx writes the documents of Word: docx.
+// Package docx writes and reads the documents of Word: docx.
 package docx
 
 import (

@@ -1,4 +1,4 @@
-// Package odp writes the presentations of LibreOffice Impress: odp.
+// Package odp writes and reads the presentations of LibreOffice Impress: odp.
 package odp
 
 import (

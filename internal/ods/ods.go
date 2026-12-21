@@ -1,4 +1,4 @@
-// Package ods writes the spreadsheets of LibreOffice Calc: ods.
+// Package ods writes and reads the spreadsheets of LibreOffice Calc: ods.
 package ods
 
 import (
