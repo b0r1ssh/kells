@@ -2,8 +2,9 @@ package model
 
 import "slices"
 
-// Clone returns a copy of s that shares nothing with it but its pictures,
-// which nothing changes: its shapes, their text and tables, its notes.
+// Clone returns a copy of s that shares nothing with it but its pictures
+// and what its file keeps, which nothing changes: its shapes, their text
+// and tables, its notes.
 func (s *Slide) Clone() *Slide {
 	c := *s
 	c.Shapes = make([]*Shape, len(s.Shapes))
