@@ -36,6 +36,10 @@ func (h *PasswordHash) Office() bool {
 	return false
 }
 
+func (h *PasswordHash) ODF() bool {
+	return h.Algorithm == HashPBKDF2
+}
+
 // OfficeHash returns the first hash of hs that docx, pptx and xlsx files
 // keep, nil for none.
 func OfficeHash(hs []PasswordHash) *PasswordHash {
@@ -52,7 +56,7 @@ func OfficeHash(hs []PasswordHash) *PasswordHash {
 // file converted loses one.
 func ODFHash(hs []PasswordHash) *PasswordHash {
 	for i := range hs {
-		if hs[i].Algorithm == HashPBKDF2 {
+		if hs[i].ODF() {
 			return &hs[i]
 		}
 	}
