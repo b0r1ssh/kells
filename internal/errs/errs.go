@@ -16,4 +16,7 @@ var (
 	// ErrTooLarge is returned for a file that exceeds the limits kells
 	// reads files with, such as a ZIP bomb.
 	ErrTooLarge = errors.New("file exceeds the limits")
+	// ErrPassword is returned for a file protected by a password, opened
+	// without it or with a wrong one.
+	ErrPassword = errors.New("wrong or missing password")
 )

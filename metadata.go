@@ -23,8 +23,9 @@ type FileMetadata struct {
 
 // Metadata reads the properties of the file at path, without reading its
 // content. The format of the file is found from its content, not from its
-// name: a docx file named "report.odt" is read as docx.
-func Metadata(path string) (FileMetadata, error) {
+// name: a docx file named "report.odt" is read as docx. A file protected
+// by a password opens with WithPassword.
+func Metadata(path string, opts ...Option) (FileMetadata, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return FileMetadata{}, fmt.Errorf("kells: %w", err)
@@ -34,7 +35,7 @@ func Metadata(path string) (FileMetadata, error) {
 	if err != nil {
 		return FileMetadata{}, fmt.Errorf("kells: %w", err)
 	}
-	md, err := readMetadata(f, fi.Size())
+	md, err := readMetadata(f, fi.Size(), optionsOf(opts))
 	if err != nil {
 		return FileMetadata{}, fmt.Errorf("kells: reading the metadata of %s: %w", path, err)
 	}
@@ -49,8 +50,8 @@ var (
 	compoundSignature = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 )
 
-func readMetadata(r io.ReaderAt, size int64) (FileMetadata, error) {
-	zr, format, err := openPackage(r, size)
+func readMetadata(r io.ReaderAt, size int64, o options) (FileMetadata, error) {
+	zr, format, _, err := openPackage(r, size, o.password)
 	if err != nil {
 		return FileMetadata{}, err
 	}

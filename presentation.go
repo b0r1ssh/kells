@@ -12,8 +12,9 @@ import (
 // Presentation is a slide show: Odp or Pptx, which kells writes and reads,
 // or Ppt, which it reads.
 type Presentation struct {
-	format Format
-	model  model.Presentation
+	format     Format
+	model      model.Presentation
+	protection protection
 }
 
 // NewPresentation returns an empty presentation in format, Odp or Pptx. Its
@@ -28,6 +29,17 @@ func NewPresentation(format Format) (*Presentation, error) {
 
 // Format returns the format of the presentation, the one it was created in.
 func (pres *Presentation) Format() Format { return pres.format }
+
+// SetPassword sets the password that Save and Write encrypt the
+// presentation with, as AgileAES256 does unless enc chooses another
+// encryption for the format it is saved in: each encryption applies to the
+// formats of its family. An empty password removes the protection. A
+// presentation opened with its password keeps it until SetPassword changes
+// it. kells does not encrypt odp files yet: saving one with a password
+// fails.
+func (pres *Presentation) SetPassword(password string, enc ...Encryption) {
+	pres.protection.set(password, enc)
+}
 
 // SetSlideSize sets the size of every slide of the presentation, from 1
 // to 56 inches each way, as PowerPoint allows, such as kells.Cm(25.4) by
@@ -110,7 +122,9 @@ func (pres *Presentation) Save(path string) error {
 		return err
 	}
 	dir := saveDir(path)
-	if err := saveFile(path, func(w io.Writer) error { return writePresentation(w, &pres.model, f, dir) }); err != nil {
+	if err := saveFile(path, func(w io.Writer) error {
+		return pres.protection.write(w, f, func(w io.Writer) error { return writePresentation(w, &pres.model, f, dir) })
+	}); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
 	return nil
@@ -121,7 +135,7 @@ func (pres *Presentation) Save(path string) error {
 // PowerPoint does not find: save the file with Save, or link to full paths
 // or URLs.
 func (pres *Presentation) Write(w io.Writer) error {
-	if err := writePresentation(w, &pres.model, pres.format, ""); err != nil {
+	if err := pres.protection.write(w, pres.format, func(w io.Writer) error { return writePresentation(w, &pres.model, pres.format, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil
