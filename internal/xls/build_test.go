@@ -109,3 +109,35 @@ func compound(t testing.TB, streams map[string][]byte) *cfb.Reader {
 	}
 	return c
 }
+
+// fontRec returns a FONT record of BIFF8 of the font name, of a size in
+// twentieths of a point, bold or not, italic or not, of the color icv.
+func fontRec(name string, size int, bold, italic bool, icv int) []byte {
+	weight, flags := 400, 0
+	if bold {
+		weight = 700
+	}
+	if italic {
+		flags = 0x02
+	}
+	return rec(recFont, le16(size, flags, icv, weight, 0), []byte{0, 0, 0, 0}, str8(name))
+}
+
+// xf8 returns an XF record of BIFF8 of the font, of the number format
+// General, of the alignment byte, and of the words of borders and fills
+// at 10, 14 and 18.
+func xf8(font int, align byte, w10, w14 uint32, w18 int) []byte {
+	return rec(recXF, le16(font, 0, 0), []byte{align, 0, 0, 0}, le32(w10, w14), le16(w18))
+}
+
+// xfExt returns an XFEXT record of the XF i, of the colors given as their
+// type of property, their kind of color, their value and their tint.
+func xfExt(i int, colors ...[4]uint32) []byte {
+	b := append(make([]byte, 12), le16(0, i, 0, len(colors))...)
+	for _, c := range colors {
+		b = append(b, le16(int(c[0]), 20, int(c[1]), int(c[3]))...)
+		b = append(b, le32(c[2])...)
+		b = append(b, make([]byte, 8)...)
+	}
+	return rec(recXFExt, b)
+}
