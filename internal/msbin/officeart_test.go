@@ -4,9 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	imgcolor "image/color"
 	"image/png"
 	"reflect"
+	"slices"
 	"testing"
+
+	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
 
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -151,26 +156,60 @@ func TestShapeRecords(t *testing.T) {
 	}
 }
 
+// encodedBMP returns m encoded as a BMP file.
+func encodedBMP(t *testing.T, m image.Image) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := bmp.Encode(&b, m); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
 func TestBlip(t *testing.T) {
 	t.Parallel()
 
 	pngData := testPNG(t, 3, 2)
+	var tiffData bytes.Buffer
+	if err := tiff.Encode(&tiffData, image.NewGray(image.Rect(0, 0, 3, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	// Bitmaps of 24 bits, of a palette of 256 grays and of two colors it
+	// states, which a DIB holds without the 14 bytes of the header of its
+	// file.
+	rgb := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	for i := range rgb.Pix {
+		rgb.Pix[i] = 0xFF
+	}
+	bmp24 := encodedBMP(t, rgb)
+	bmpGray := encodedBMP(t, image.NewGray(image.Rect(0, 0, 3, 2)))
+	bmp2 := encodedBMP(t, image.NewPaletted(image.Rect(0, 0, 3, 2), imgcolor.Palette{imgcolor.Black, imgcolor.White}))
+	dib := func(b []byte) []byte { return b[14:] }
 	uid := make([]byte, 16)
 	for _, tt := range []struct {
 		name string
 		blip []byte
-		ok   bool
+		typ  model.PictureType
+		data []byte // nil for no picture
 	}{
-		{"PNG", rec(0x6E0, recBlipPNG, uid, []byte{0xFF}, pngData), true},
-		{"PNG of two ids", rec(0x6E1, recBlipPNG, uid, uid, []byte{0xFF}, pngData), true},
-		{"JPEG of a PNG", rec(0x46A, recBlipJPEG, uid, []byte{0xFF}, pngData), true}, // the data say what it is
-		{"EMF", rec(0x3D4, 0xF01A, uid, make([]byte, 40)), false},
-		{"cut", rec(0x6E0, recBlipPNG, uid), false},
-		{"no picture", rec(0x6E0, recBlipPNG, uid, []byte{0xFF}, []byte("garbage")), false},
+		{"PNG", rec(0x6E0, recBlipPNG, uid, []byte{0xFF}, pngData), model.PNG, pngData},
+		{"PNG of two ids", rec(0x6E1, recBlipPNG, uid, uid, []byte{0xFF}, pngData), model.PNG, pngData},
+		{"JPEG of a PNG", rec(0x46A, recBlipJPEG, uid, []byte{0xFF}, pngData), model.PNG, pngData}, // the data say what it is
+		{"TIFF", rec(0x6E4, recBlipTIFF, uid, []byte{0xFF}, tiffData.Bytes()), model.TIFF, tiffData.Bytes()},
+		{"DIB of 24 bits", rec(0x7A8, recBlipDIB, uid, []byte{0xFF}, dib(bmp24)), model.BMP, bmp24},
+		{"DIB of grays", rec(0x7A9, recBlipDIB, uid, uid, []byte{0xFF}, dib(bmpGray)), model.BMP, bmpGray},
+		{"DIB of two colors", rec(0x7A8, recBlipDIB, uid, []byte{0xFF}, dib(bmp2)), model.BMP, bmp2},
+		{"EMF", rec(0x3D4, 0xF01A, uid, make([]byte, 40)), 0, nil},
+		{"cut", rec(0x6E0, recBlipPNG, uid), 0, nil},
+		{"no picture", rec(0x6E0, recBlipPNG, uid, []byte{0xFF}, []byte("garbage")), 0, nil},
+		{"DIB too short", rec(0x7A8, recBlipDIB, uid, []byte{0xFF}, dib(bmp24)[:39]), 0, nil},
+		{"DIB of a header past it", rec(0x7A8, recBlipDIB, uid, []byte{0xFF}, append(le.AppendUint32(nil, 999), dib(bmp24)[4:]...)), 0, nil},
+		{"DIB of colors past it", rec(0x7A8, recBlipDIB, uid, []byte{0xFF}, slices.Concat(dib(bmpGray)[:32], le.AppendUint32(nil, 1<<20), dib(bmpGray)[36:])), 0, nil},
+		{"DIB of masks", rec(0x7A8, recBlipDIB, uid, []byte{0xFF}, slices.Concat(dib(bmp24)[:16], le.AppendUint32(nil, 3), dib(bmp24)[20:])), 0, nil}, // BI_BITFIELDS, which package bmp does not read
 	} {
 		r, _, _ := ReadRecord(tt.blip, 0)
 		pic := Blip(r)
-		if (pic != nil) != tt.ok || pic != nil && (pic.Type != model.PNG || pic.PixelWidth != 3 || !bytes.Equal(pic.Data, pngData)) {
+		if (pic != nil) != (tt.data != nil) || pic != nil && (pic.Type != tt.typ || pic.PixelWidth != 3 || pic.PixelHeight != 2 || !bytes.Equal(pic.Data, tt.data)) {
 			t.Errorf("%s: %+v", tt.name, pic)
 		}
 	}
@@ -238,4 +277,24 @@ func TestFinishPicture(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
 		}
 	}
+}
+
+// FuzzBlip fuzzes the pictures of blips, of every type kells reads:
+// reading them may give none, never panic.
+func FuzzBlip(f *testing.F) {
+	var tiffData bytes.Buffer
+	if err := tiff.Encode(&tiffData, image.NewGray(image.Rect(0, 0, 3, 2)), nil); err != nil {
+		f.Fatal(err)
+	}
+	var bmpData bytes.Buffer
+	if err := bmp.Encode(&bmpData, image.NewGray(image.Rect(0, 0, 3, 2))); err != nil {
+		f.Fatal(err)
+	}
+	uid := make([]byte, 17)
+	f.Add(uint16(recBlipTIFF), append(slices.Clone(uid), tiffData.Bytes()...))
+	f.Add(uint16(recBlipDIB), append(slices.Clone(uid), bmpData.Bytes()[14:]...))
+	f.Add(uint16(recBlipPNG), append(slices.Clone(uid), testPNG(f, 3, 2)...))
+	f.Fuzz(func(t *testing.T, typ uint16, data []byte) {
+		_ = Blip(Record{Type: typ, Data: data})
+	})
 }

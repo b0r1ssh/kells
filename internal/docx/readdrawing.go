@@ -125,7 +125,7 @@ func attrNS(se xml.StartElement, local string) string {
 }
 
 // setPicture gives s the picture of the relationship id of the part, and
-// reports whether it is one kells takes: PNG, JPEG or GIF.
+// reports whether it is one kells takes: PNG, JPEG, GIF, TIFF, BMP or WebP.
 func (r *reader) setPicture(s *model.Shape, id string) bool {
 	rel := r.rels[id]
 	if rel.External || rel.Target == "" || r.zr.File(rel.Target) == nil {
