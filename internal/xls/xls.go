@@ -56,7 +56,25 @@ type reader struct {
 	defaultFont model.RunFormat
 	sheets      []boundSheet
 	active      int
+	// names are the defined names, comments their comments, by name;
+	// books, xti and extern5 the workbooks and sheets references to other
+	// sheets name, in BIFF8 and in BIFF5.
+	names    []name
+	comments map[string]string
+	books    []supBook
+	xti      []xti
+	extern5  []string
+	// budget is the most bytes of shared formulas still to write out for
+	// cells, and columns the most columns still to read, as in xlsx.
+	budget, columns int
 }
+
+// The bounds of what a workbook makes of its records, as in xlsx: a record
+// of a few bytes may make formulas or columns by the thousand.
+const (
+	maxShared  = 1 << 28
+	maxColumns = 1 << 22
+)
 
 // Read reads the workbook of the compound file c, a .xls file: its
 // properties, its sheets, in order, and the values of their cells.
@@ -132,7 +150,8 @@ func read(b []byte) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{}, formats: map[int]string{}}
+	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{}, formats: map[int]string{}, comments: map[string]string{},
+		budget: maxShared, columns: maxColumns}
 	end, encrypted := rd.globals()
 	if encrypted {
 		return nil, fmt.Errorf("xls files protected by a password: %w", errs.ErrUnsupported)
@@ -146,6 +165,7 @@ func read(b []byte) (*model.Workbook, error) {
 	next := end
 	read := map[int]bool{}
 	active := rd.active
+	byIndex := make([]*model.Sheet, len(rd.sheets)) // the sheets read, nil for those left out
 	for i, bs := range rd.sheets {
 		if bs.kind != sheetWorksheet {
 			continue // a chart, macros or Visual Basic, which kells does not read
@@ -160,7 +180,7 @@ func read(b []byte) (*model.Workbook, error) {
 		if u16(b, pos) == recBOF && !read[pos] {
 			read[pos] = true
 			var chart bool
-			next, chart = rd.readSheet(sh, pos)
+			next, chart = rd.readSheet(sh, i, pos)
 			if chart {
 				continue // a chart sheet its BOUNDSHEET record calls a worksheet
 			}
@@ -169,7 +189,9 @@ func read(b []byte) (*model.Workbook, error) {
 			rd.wb.Active = len(rd.wb.Sheets)
 		}
 		rd.wb.Sheets = append(rd.wb.Sheets, sh)
+		byIndex[i] = sh
 	}
+	rd.readNames(byIndex)
 	return rd.wb, nil
 }
 
@@ -177,6 +199,7 @@ func read(b []byte) (*model.Workbook, error) {
 // where their EOF record starts, and whether they hold a FILEPASS record.
 func (rd *reader) globals() (int, bool) {
 	encrypted := false
+	var cur *supBook
 	end := records(rd.b, 0, func(r *record) bool {
 		d := r.data
 		switch r.typ {
@@ -207,6 +230,19 @@ func (rd *reader) globals() (int, bool) {
 			rd.fonts = append(rd.fonts, rd.readFont(r))
 		case recPalette:
 			rd.readPalette(d)
+		case recSupBook:
+			rd.books = append(rd.books, rd.readSupBook(r))
+			cur = &rd.books[len(rd.books)-1]
+		case recExternSh:
+			rd.readExternSheet(r)
+		case recExternNm:
+			if rd.biff >= 8 {
+				rd.externName(r, cur)
+			}
+		case recName:
+			rd.readName(r)
+		case recNameCmt:
+			rd.readNameComment(r)
 		}
 		return true
 	})

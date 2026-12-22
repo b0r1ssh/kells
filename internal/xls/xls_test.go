@@ -48,23 +48,36 @@ type value struct {
 	v        any
 }
 
+// formulaOf is a formula read, and the value it gave when its file was
+// saved, as the tests compare them.
+type formulaOf struct {
+	text   string
+	result any
+}
+
+// valueOf returns the value of c as the tests compare it.
+func valueOf(c model.Cell) any {
+	switch c.Type {
+	case model.TextCell:
+		return c.Text
+	case model.NumberCell:
+		return c.Number
+	case model.BoolCell:
+		return c.Bool
+	case model.DateCell:
+		return c.Time
+	case model.FormulaCell:
+		return formulaOf{c.Text, valueOf(c.ResultValue())}
+	}
+	return nil
+}
+
 // values returns the cells of sh as values.
 func values(sh *model.Sheet) []value {
 	var out []value
 	for _, r := range sh.Rows {
 		for _, c := range r.Cells {
-			v := value{row: r.Index, col: c.Col, typ: c.Type}
-			switch c.Type {
-			case model.TextCell:
-				v.v = c.Text
-			case model.NumberCell:
-				v.v = c.Number
-			case model.BoolCell:
-				v.v = c.Bool
-			case model.DateCell:
-				v.v = c.Time
-			}
-			out = append(out, v)
+			out = append(out, value{row: r.Index, col: c.Col, typ: c.Type, v: valueOf(c)})
 		}
 	}
 	return out
@@ -88,8 +101,9 @@ func TestRead(t *testing.T) {
 	day := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 	want := []value{
 		{0, 0, model.TextCell, "Café"}, {0, 1, model.NumberCell, 3.5}, {0, 2, model.NumberCell, 42.0},
-		{0, 3, model.BoolCell, true}, {0, 4, model.DateCell, day}, {0, 5, model.DateCell, day.Add(18 * time.Hour)},
-		{1, 0, model.NumberCell, 7.0}, {1, 1, model.TextCell, "xy"}, {1, 2, model.TextCell, "#DIV/0!"}, {1, 3, model.BoolCell, true},
+		{0, 3, model.FormulaCell, formulaOf{"TRUE", true}}, {0, 4, model.DateCell, day}, {0, 5, model.DateCell, day.Add(18 * time.Hour)},
+		{1, 0, model.FormulaCell, formulaOf{"B1*2", 7.0}}, {1, 1, model.FormulaCell, formulaOf{`"x"&"y"`, "xy"}},
+		{1, 2, model.FormulaCell, formulaOf{"1/0", "#DIV/0!"}}, {1, 3, model.FormulaCell, formulaOf{"B1>1", true}},
 		{2, 0, model.TextCell, long}, {2, 1, model.TextCell, "日本語"},
 		{4, 0, model.NumberCell, -0.25},
 	}
@@ -436,7 +450,7 @@ func TestCursor(t *testing.T) {
 // FuzzRead fuzzes the reader with the Workbook stream of the files of
 // testdata: reading it may fail, never panic nor hang.
 func FuzzRead(f *testing.F) {
-	for _, name := range []string{"testdata/values.xls", "testdata/formats.xls"} {
+	for _, name := range []string{"testdata/values.xls", "testdata/formats.xls", "testdata/layout.xls"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			f.Fatal(err)
