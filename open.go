@@ -15,6 +15,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/odp"
 	"github.com/b0r1ssh/kells/internal/ods"
 	"github.com/b0r1ssh/kells/internal/odt"
+	"github.com/b0r1ssh/kells/internal/ppt"
 	"github.com/b0r1ssh/kells/internal/pptx"
 	"github.com/b0r1ssh/kells/internal/xlsx"
 	"github.com/b0r1ssh/kells/internal/zipx"
@@ -52,9 +53,9 @@ var (
 // Open reads the office file at path, whose kind is not known beforehand.
 // Its format is found from its content, not from its name: a docx file
 // named "report.odt" is read as docx. It reads documents, odt, docx and
-// doc, presentations, odp and pptx, and workbooks, ods and xlsx. A file
-// protected by a password opens with WithPassword, and is saved again with
-// it: a doc file, which kells does not write, as docx or odt.
+// doc, presentations, odp, pptx and ppt, and workbooks, ods and xlsx. A
+// file protected by a password opens with WithPassword, and is saved again
+// with it: a doc file, which kells does not write, as docx or odt.
 func Open(path string, opts ...Option) (File, error) {
 	o := optionsOf(opts)
 	var f File
@@ -140,8 +141,8 @@ func readDocument(of opened) (*Document, error) {
 	return &Document{format: of.format, model: *m, protection: of.prot}, nil
 }
 
-// OpenPresentation reads the presentation at path, odp or pptx, found from
-// its content, not from its name.
+// OpenPresentation reads the presentation at path, odp, pptx or ppt, found
+// from its content, not from its name.
 func OpenPresentation(path string, opts ...Option) (*Presentation, error) {
 	o := optionsOf(opts)
 	var pres *Presentation
@@ -153,8 +154,8 @@ func OpenPresentation(path string, opts ...Option) (*Presentation, error) {
 	return pres, err
 }
 
-// ReadPresentation reads the presentation of size bytes in r, odp or pptx,
-// found from its content.
+// ReadPresentation reads the presentation of size bytes in r, odp, pptx or
+// ppt, found from its content.
 func ReadPresentation(r io.ReaderAt, size int64, opts ...Option) (*Presentation, error) {
 	pres, err := readPresentationFrom(r, size, optionsOf(opts))
 	if err != nil {
@@ -184,6 +185,8 @@ func readPresentation(of opened) (*Presentation, error) {
 		m, err = pptx.Read(of.zr)
 	case Odp:
 		m, err = odp.Read(of.zr)
+	case Ppt:
+		m, err = ppt.Read(of.c)
 	default:
 		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
 	}

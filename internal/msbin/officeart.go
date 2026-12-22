@@ -15,8 +15,13 @@ const (
 	RecSpgrContainer   = 0xF003
 	RecSpContainer     = 0xF004
 	RecFBSE            = 0xF007
+	RecFSPGR           = 0xF009
 	RecFSP             = 0xF00A
 	RecFOPT            = 0xF00B
+	RecClientTextbox   = 0xF00D
+	RecChildAnchor     = 0xF00F
+	RecClientAnchor    = 0xF010
+	RecClientData      = 0xF011
 	RecSecondaryFOPT   = 0xF121
 	RecTertiaryFOPT    = 0xF122
 
@@ -116,13 +121,54 @@ func (p Prop) Text() string {
 	return string(utf16.Decode(u))
 }
 
+// isFOPT reports whether a record of type typ is a table of properties.
+func isFOPT(typ uint16) bool {
+	return typ == RecFOPT || typ == RecSecondaryFOPT || typ == RecTertiaryFOPT
+}
+
+// ShapeRecords returns the records of the SpContainer sp. Some writers
+// give a table of properties a length that covers the records after it:
+// those are returned after it, as the records of sp they are.
+func ShapeRecords(sp Record) []Record {
+	var out []Record
+	queue := sp.Children()
+	for len(queue) > 0 {
+		c := queue[0]
+		queue = queue[1:]
+		out = append(out, c)
+		if !isFOPT(c.Type) {
+			continue
+		}
+		if n := propsLen(c); n < len(c.Data) {
+			if more := (Record{Data: c.Data[n:]}).Children(); len(more) > 0 && more[0].Type >= 0xF000 {
+				queue = append(more, queue...)
+			}
+		}
+	}
+	return out
+}
+
+// propsLen returns the length of the properties of the table of
+// properties c: their identifiers and values, then the data of the complex
+// ones.
+func propsLen(c Record) int {
+	n := min(int(c.Instance), len(c.Data)/6)
+	end := 6 * n
+	for i := range n {
+		if le.Uint16(c.Data[6*i:])&0x8000 != 0 { // fComplex
+			end += int(min(int64(le.Uint32(c.Data[6*i+2:])), int64(len(c.Data)-end)))
+		}
+	}
+	return end
+}
+
 // ShapeProps returns the properties of the shape of the SpContainer sp:
 // those of its tables of properties, by identifier, the booleans that
 // several give merged.
 func ShapeProps(sp Record) map[uint16]Prop {
 	props := map[uint16]Prop{}
-	for _, c := range sp.Children() {
-		if c.Type != RecFOPT && c.Type != RecSecondaryFOPT && c.Type != RecTertiaryFOPT {
+	for _, c := range ShapeRecords(sp) {
+		if !isFOPT(c.Type) {
 			continue
 		}
 		// The identifiers and values, then the data of the complex ones,

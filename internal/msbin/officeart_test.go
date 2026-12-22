@@ -124,6 +124,33 @@ func TestShapeBooleans(t *testing.T) {
 	}
 }
 
+// TestShapeRecords checks a table of properties whose length covers the
+// records after it: they are records of the shape, and its properties
+// those of the table alone.
+func TestShapeRecords(t *testing.T) {
+	t.Parallel()
+
+	anchor := rec(0, RecClientAnchor, make([]byte, 8))
+	sp := rec(0, RecSpContainer,
+		rec(0, RecFSP, make([]byte, 8)),
+		rec(2, RecFOPT, fopt(PropFillColor, uint32(0x0000FF), PropDescription, utf16z("alt")), anchor),
+		rec(0, RecClientData),
+	)
+	r, _, _ := ReadRecord(sp, 0)
+	recs := ShapeRecords(r)
+	types := make([]uint16, 0, len(recs))
+	for _, c := range recs {
+		types = append(types, c.Type)
+	}
+	if want := []uint16{RecFSP, RecFOPT, RecClientAnchor, RecClientData}; !reflect.DeepEqual(types, want) {
+		t.Errorf("records %#x, want %#x", types, want)
+	}
+	props := ShapeProps(r)
+	if len(props) != 2 || props[PropFillColor].Value != 0x0000FF || props[PropDescription].Text() != "alt" {
+		t.Errorf("properties %+v", props)
+	}
+}
+
 func TestBlip(t *testing.T) {
 	t.Parallel()
 

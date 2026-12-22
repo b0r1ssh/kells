@@ -1,0 +1,332 @@
+// Package ppt reads PowerPoint 97 to 2003 presentations, .ppt files
+// ([MS-PPT], whose drawings follow [MS-ODRAW]), into the presentation
+// model. kells does not write them.
+//
+// A .ppt file is a compound file. Its PowerPoint Document stream is a
+// sequence of records; the Current User stream points to the last edit
+// of the file, whose persist directory, with those of the edits before
+// it, gives where each persist object, the document or a slide, is in
+// that stream. Each save may append an edit: the newest edit of an
+// object wins.
+//
+// Every offset and size read is checked, since the files are untrusted:
+// what a file damages is left out, never a panic.
+package ppt
+
+import (
+	"fmt"
+
+	"github.com/b0r1ssh/cfb"
+
+	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
+)
+
+const (
+	// The headerToken of a CurrentUserAtom, of a file plain or encrypted.
+	tokenPlain     = 0xE391C05F
+	tokenEncrypted = 0xF3D1C4DF
+
+	// maxEdits bounds the chain of edits, one per save.
+	maxEdits = 4096
+	// maxDepth bounds the nesting of groups of shapes.
+	maxDepth = 32
+)
+
+// emuPerMaster2 is twice the size of a master unit, 1/576 inch, in EMU,
+// which is not a whole number.
+const emuPerMaster2 = 3175
+
+// masterToEMU returns the length of v master units in EMU.
+func masterToEMU(v int64) int64 { return v * emuPerMaster2 / 2 }
+
+// errOld is the error of a file of PowerPoint 95 or older, a format of
+// its own.
+var errOld = fmt.Errorf("PowerPoint 95 and older files: %w", errs.ErrUnsupported)
+
+// reader holds the PowerPoint Document stream of a .ppt file, and what is
+// read of it.
+type reader struct {
+	doc []byte
+	// persist gives where each persist object is in doc, by its id.
+	persist map[uint32]int
+	// fonts are the fonts of the text, by their index; links the targets
+	// of the hyperlinks, by their id.
+	fonts []string
+	links map[uint32]string
+	// masters gives the persist id of each master, by its slide id, and
+	// schemes the color scheme of each master read, by its slide id.
+	masters map[uint32]uint32
+	schemes map[uint32][]model.Color
+	// firstNumber is the number of the first slide; hf the headers and
+	// footers of the slides that give none of their own.
+	firstNumber int
+	hf          headerFooter
+	// read are the persist ids of the slides read: a file may not list a
+	// slide twice, which would read it again for each time.
+	read map[uint32]bool
+	p    *model.Presentation
+}
+
+// Read reads the presentation of the compound file c, a .ppt file: its
+// properties, the size of its slides and its slides, in order, with their
+// shapes.
+func Read(c *cfb.Reader) (*model.Presentation, error) {
+	root := c.Root
+	// A file saved for both PowerPoint 95 and 97 keeps the streams of 97
+	// in a storage of their own.
+	if d := root.Find("PP97_DUALSTORAGE"); d != nil && d.IsStorage() {
+		root = d
+	}
+	doc, err := stream(root, "PowerPoint Document")
+	if err != nil {
+		return nil, err
+	}
+	cu, err := stream(root, "Current User")
+	if err == nil && cu == nil && root != c.Root {
+		cu, err = stream(c.Root, "Current User")
+	}
+	switch {
+	case err != nil:
+		return nil, err
+	case doc == nil && root.Find("PP40") != nil:
+		return nil, errOld
+	case doc == nil || cu == nil:
+		return nil, fmt.Errorf("no PowerPoint Document or Current User stream: %w", errs.ErrCorrupt)
+	}
+	p, err := read(doc, cu)
+	if err != nil {
+		return nil, err
+	}
+	p.Meta = msbin.Meta(c)
+	return p, nil
+}
+
+// read reads the presentation of the PowerPoint Document stream doc, of
+// the Current User stream cu.
+func read(doc, cu []byte) (*model.Presentation, error) {
+	rd := &reader{doc: doc, links: map[uint32]string{}, masters: map[uint32]uint32{},
+		schemes: map[uint32][]model.Color{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{}}
+	docRef, cryptRef, err := rd.currentEdit(cu)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := rd.object(cryptRef, rtCryptSession10Container); ok && cryptRef != 0 {
+		return nil, fmt.Errorf("ppt files protected by a password: %w", errs.ErrUnsupported)
+	}
+	d, ok := rd.object(docRef, rtDocument)
+	if !ok {
+		return nil, fmt.Errorf("no document: %w", errs.ErrCorrupt)
+	}
+	rd.readDocument(d)
+	return rd.p, nil
+}
+
+// stream returns the bytes of the stream name of the storage s, nil when
+// it has none.
+func stream(s *cfb.Entry, name string) ([]byte, error) {
+	e := s.Find(name)
+	if e == nil || e.Kind != cfb.KindStream {
+		return nil, nil
+	}
+	b, err := e.Bytes()
+	if err != nil {
+		return nil, fmt.Errorf("stream %s: %w: %w", name, errs.ErrCorrupt, err)
+	}
+	return b, nil
+}
+
+// currentEdit reads the Current User stream cu, then the persist
+// directories of the edits from the last one it points to. It returns the
+// persist ids of the document and of the encryption header, 0 for none.
+func (rd *reader) currentEdit(cu []byte) (docRef, cryptRef uint32, err error) {
+	cur, _, ok := readRecord(cu, 0)
+	if !ok || cur.Type != rtCurrentUserAtom || len(cur.Data) < 12 {
+		if len(cu) >= 4 && int64(u32(cu, 0))+4 == int64(len(cu)) {
+			return 0, 0, errOld // its Current User is a size and a name
+		}
+		return 0, 0, fmt.Errorf("no current user: %w", errs.ErrCorrupt)
+	}
+	// The token tells an encrypted file, but PowerPoint 2002 writes the
+	// plain one for them too: the last edit tells for sure.
+	if t := u32(cur.Data, 4); t != tokenPlain && t != tokenEncrypted {
+		return 0, 0, fmt.Errorf("current user of an unknown token: %w", errs.ErrCorrupt)
+	}
+	return rd.persistDirectory(int(u32(cur.Data, 8)))
+}
+
+// persistDirectory follows the chain of edits from the last one, at off,
+// and fills rd.persist. It returns the persist ids of the document and of
+// the encryption header the last edit gives, 0 for none.
+func (rd *reader) persistDirectory(off int) (docRef, cryptRef uint32, err error) {
+	rd.persist = map[uint32]int{}
+	seen := map[int]bool{}
+	low := len(rd.doc) // where the records of the edits read start
+	for n := range maxEdits {
+		ue, _, ok := readRecord(rd.doc, off)
+		if seen[off] || !ok || ue.Type != rtUserEditAtom || len(ue.Data) < 28 {
+			if n == 0 {
+				return 0, 0, fmt.Errorf("no edit at offset %d: %w", off, errs.ErrCorrupt)
+			}
+			// A damaged link to the previous edit. Each save appends its
+			// records to the stream, so the previous edit is the last one
+			// before the records of those read.
+			if off = rd.previousEdit(low); off < 0 || seen[off] {
+				break
+			}
+			ue, _, _ = readRecord(rd.doc, off)
+		}
+		seen[off] = true
+		low = min(low, off)
+		if n == 0 {
+			docRef = u32(ue.Data, 16)
+			if len(ue.Data) >= 32 {
+				cryptRef = u32(ue.Data, 28)
+			}
+		}
+		at := int(u32(ue.Data, 12))
+		dir, _, ok := readRecord(rd.doc, at)
+		if !ok || dir.Type != rtPersistDirectoryAtom {
+			if n == 0 {
+				return 0, 0, fmt.Errorf("no persist directory: %w", errs.ErrCorrupt)
+			}
+			break
+		}
+		low = min(low, at)
+		// Entries of ids from a first one, each a count and an id in a
+		// word, then the offsets of their objects.
+		for p := 0; p+4 <= len(dir.Data); {
+			v := u32(dir.Data, p)
+			id, count := v&0xFFFFF, int(v>>20)
+			p += 4
+			for i := 0; i < count && p+4 <= len(dir.Data); i++ {
+				o := int(u32(dir.Data, p))
+				if _, ok := rd.persist[id+uint32(i)]; !ok { // newer edits come first
+					rd.persist[id+uint32(i)] = o
+				}
+				low = min(low, o)
+				p += 4
+			}
+		}
+		prev := int(u32(ue.Data, 8))
+		if prev == 0 {
+			break
+		}
+		off = prev
+	}
+	return docRef, cryptRef, nil
+}
+
+// previousEdit returns the offset of the last edit that starts before
+// offset end and whose persist directory precedes it, or -1.
+func (rd *reader) previousEdit(end int) int {
+	b := rd.doc
+	for i := min(end, len(b)) - 8; i >= 0; i-- {
+		if u16(b, i) != 0 || u16(b, i+2) != rtUserEditAtom {
+			continue
+		}
+		if n := u32(b, i+4); (n != 28 && n != 32) || i+8+int(n) > len(b) {
+			continue
+		}
+		if dir := int(u32(b, i+20)); dir < i && u16(b, dir+2) == rtPersistDirectoryAtom {
+			return i
+		}
+	}
+	return -1
+}
+
+// object returns the persist object ref, if it is a record of type typ.
+func (rd *reader) object(ref uint32, typ uint16) (record, bool) {
+	off, ok := rd.persist[ref]
+	if !ok {
+		return record{}, false
+	}
+	r, _, ok := readRecord(rd.doc, off)
+	return r, ok && r.Type == typ
+}
+
+// readDocument reads the presentation of the document container d: the
+// size of its slides, its fonts, hyperlinks, headers and footers, then its
+// slides.
+func (rd *reader) readDocument(d record) {
+	var slides []listEntry
+	w, h := int64(5760), int64(4320) // 10 by 7.5 inches
+	for _, c := range d.Children() {
+		switch c.Type {
+		case rtDocumentAtom:
+			if x, y := i32(c.Data, 0), i32(c.Data, 4); x > 0 && y > 0 {
+				w, h = int64(x), int64(y)
+			}
+			if n := u16(c.Data, 32); n > 0 {
+				rd.firstNumber = int(n)
+			}
+		case rtSlideListWithText:
+			list := slideList(c)
+			switch c.Instance {
+			case 0:
+				slides = list
+			case 1:
+				for _, e := range list {
+					rd.masters[e.slideID] = e.ref
+				}
+			}
+		case rtEnvironment:
+			rd.readFonts(c)
+		case rtExternalObjectList:
+			rd.readLinks(c)
+		case rtHeadersFooters:
+			if c.Instance == 3 { // those of the slides; 4 are those of notes
+				rd.hf = readHeadersFooters(c, headerFooter{})
+			}
+		}
+	}
+	if w, h = masterToEMU(w), masterToEMU(h); w != model.DefaultSlideWidth || h != model.DefaultSlideHeight {
+		rd.p.SlideWidth, rd.p.SlideHeight = w, h
+	}
+	for i, e := range slides {
+		rd.p.Slides = append(rd.p.Slides, rd.slide(rd.firstNumber+i, e))
+	}
+}
+
+// readFonts reads the fonts of the environment env, by their index.
+func (rd *reader) readFonts(env record) {
+	fc, ok := env.Child(rtFontCollection)
+	if !ok {
+		return
+	}
+	for _, f := range fc.Children() {
+		if f.Type == rtFontEntityAtom {
+			rd.fonts = append(rd.fonts, utf16String(f.Data[:min(len(f.Data), 64)]))
+		}
+	}
+}
+
+// readLinks reads the targets of the hyperlinks of the list of external
+// objects list: a URL or a path, and where in it, after a #. The links to
+// a slide of the presentation, which have only a place, are left out.
+func (rd *reader) readLinks(list record) {
+	for _, h := range list.Children() {
+		if h.Type != rtExternalHyperlink {
+			continue
+		}
+		var id uint32
+		var target, location string
+		for _, c := range h.Children() {
+			switch {
+			case c.Type == rtExternalHyperlinkAtom:
+				id = u32(c.Data, 0)
+			case c.Type == rtCString && c.Instance == 1:
+				target = utf16String(c.Data)
+			case c.Type == rtCString && c.Instance == 3:
+				location = utf16String(c.Data)
+			}
+		}
+		if target != "" && location != "" {
+			target += "#" + location
+		}
+		if target != "" {
+			rd.links[id] = target
+		}
+	}
+}
