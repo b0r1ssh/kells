@@ -12,6 +12,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -22,7 +23,9 @@ import (
 // outline, a line with an arrowhead, a turned rectangle and a group of two
 // rectangles; then a slide of a title and content of three levels.
 // tables.ppt holds a table and two pictures; notes.ppt notes, a hidden
-// slide, backgrounds and layouts.
+// slide, backgrounds and layouts. password.ppt and readonly.ppt are files
+// encryptedFile builds, encrypted with "kells" and with the default
+// password of PowerPoint.
 
 func readFile(t *testing.T, path string) *model.Presentation {
 	t.Helper()
@@ -42,7 +45,8 @@ func readBytes(b []byte) (*model.Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Read(c)
+	p, _, err := Read(c, "")
+	return p, err
 }
 
 // texts returns the text of each paragraph of the shapes.
@@ -219,7 +223,7 @@ func TestReadBuilt(t *testing.T) {
 		slideListOf(1, persistAtom(3, 0x80000000)),
 		hf)
 	c := compound(t, builtFile(doc, [][]byte{slide(0x80000000, fMasterScheme, drawing(shapes...))}, [][]byte{master}))
-	p, err := Read(c)
+	p, _, err := Read(c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +318,7 @@ func TestReadTables(t *testing.T) {
 }
 
 // pngOf returns a PNG picture of w by h pixels.
-func pngOf(t *testing.T, w, h int) []byte {
+func pngOf(t testing.TB, w, h int) []byte {
 	t.Helper()
 	var b bytes.Buffer
 	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
@@ -341,7 +345,7 @@ func TestReadPictures(t *testing.T) {
 	}
 	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256)), dgg), [][]byte{slide(0, 0, drawing(shapes...))}, nil)
 	streams["Pictures"] = delayed
-	p, err := Read(compound(t, streams))
+	p, _, err := Read(compound(t, streams), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +394,7 @@ func TestReadTableBuilt(t *testing.T) {
 		line(0, 0, 10, 10))
 	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256))),
 		[][]byte{slide(0, 0, drawing(table, noCells))}, nil)
-	p, err := Read(compound(t, streams))
+	p, _, err := Read(compound(t, streams), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +505,7 @@ func TestReadMasters(t *testing.T) {
 		rec(rtMainMaster, 0, style(0, 1), style(1, 0), drawingOn(background(0x000000FF))),
 		slideOf(slTitleSlide, main, 0, 0, drawingOn(background(0x00FFFFFF))),
 	}
-	p, err := Read(compound(t, builtFile(doc, slides, masters)))
+	p, _, err := Read(compound(t, builtFile(doc, slides, masters)), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,6 +535,149 @@ func TestReadMasters(t *testing.T) {
 	}
 }
 
+// summaryOf returns the stream of summary information of the file of
+// testdata name.
+func summaryOf(t testing.TB, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := cfb.Open(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stream(c.Root, "\x05SummaryInformation")
+	if err != nil || s == nil {
+		t.Fatal("no summary information", err)
+	}
+	return s
+}
+
+// encryptedFile returns the streams of a .ppt file of a slide of a text
+// box and a picture, held in the Pictures stream, encrypted with password,
+// its properties encrypted unless plainProps: those of notes.ppt, those of
+// text.ppt left plain in their stream.
+func encryptedFile(t testing.TB, password string, plainProps bool) map[string][]byte {
+	t.Helper()
+	pic := pngBlip(pngOf(t, 2, 1))
+	held := fbse(pngBlip(pngOf(t, 1, 1)), 0) // an FBSE of the stream, which no shape shows
+	dgg := rec(rtDrawingGroup, 0, rec(0xF000, 0, rec(0xF001, 1, fbse(nil, uint32(len(held))))))
+	header := cryptoAPI(password, plainProps)
+	key, err := offcrypto.NewBinaryKey(header, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFile()
+	f.add(1, document(4320, 1, slideListOf(0, persistAtom(2, 256)), dgg))
+	f.add(2, slide(0, 0, drawing(
+		shape(sptTextBox, 0, anchor(0, 0, 100, 100), textbox("Secret")),
+		shape(sptPictureFrame, 0, anchor(0, 0, 100, 100), props(0x0104, 1)))))
+	f.add(3, rec(rtCryptSession10Container, 0, header))
+	f.encryptObjects(key, 3)
+	cu := currentUser(f.edit(3, 0))
+	return map[string][]byte{
+		"PowerPoint Document":    f.doc,
+		"Current User":           cu,
+		"Pictures":               encryptPictures(append(held, pic...), key),
+		"\x05SummaryInformation": summaryOf(t, "testdata/text.ppt"),
+		"EncryptedSummary":       encryptSummary(key, summaryOf(t, "testdata/notes.ppt")),
+	}
+}
+
+// TestReadPassword checks files encrypted with RC4 CryptoAPI, which
+// LibreOffice does not write: with a password, or with the default one of
+// PowerPoint, which opens without one.
+func TestReadPassword(t *testing.T) {
+	t.Parallel()
+
+	c := compound(t, encryptedFile(t, "kells", false))
+	p, protected, err := Read(c, "kells")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := p.Slides[0].Shapes
+	if !protected || len(got) != 2 || got[0].Paragraphs[0].Text() != "Secret" || got[1].Picture == nil || got[1].Picture.PixelWidth != 2 {
+		t.Fatalf("protected %v, shapes %+v", protected, got)
+	}
+	if p.Meta.Title != "Notes of kells" {
+		t.Errorf("title %q, want that of the EncryptedSummary stream", p.Meta.Title)
+	}
+	for _, pw := range []string{"", "other"} {
+		if _, _, err := Read(c, pw); !errors.Is(err, errs.ErrPassword) {
+			t.Errorf("read with %q: %v, want ErrPassword", pw, err)
+		}
+	}
+	if enc, err := IsEncrypted(c); !enc || err != nil {
+		t.Errorf("IsEncrypted: %v, %v", enc, err)
+	}
+	if m := Meta(c, "kells"); m.Title != "Notes of kells" {
+		t.Errorf("Meta with the password: %q", m.Title)
+	}
+	if m := Meta(c, "other"); m.Title != "Slides of kells" {
+		t.Errorf("Meta with another password: %q, want the plain one", m.Title)
+	}
+
+	// The default password, with which PowerPoint protects a file from
+	// changes: it opens with no password, or with any.
+	plain := compound(t, encryptedFile(t, defaultPassword, true))
+	for _, pw := range []string{"", "any"} {
+		p, protected, err := Read(plain, pw)
+		if err != nil || protected || p.Meta.Title != "Slides of kells" {
+			t.Errorf("default password, read with %q: %v, %v, %q", pw, protected, err, p.Meta.Title)
+		}
+	}
+	if m := Meta(plain, ""); m.Title != "Slides of kells" {
+		t.Errorf("Meta of the default password: %q", m.Title)
+	}
+
+	// A file not encrypted, and one IsEncrypted cannot read.
+	text, err := os.ReadFile("testdata/text.ppt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc, err := cfb.Open(bytes.NewReader(text), int64(len(text)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enc, err := IsEncrypted(tc); enc || err != nil {
+		t.Errorf("IsEncrypted of a plain file: %v, %v", enc, err)
+	}
+	if m := Meta(tc, "kells"); m.Title != "Slides of kells" {
+		t.Errorf("Meta of a plain file: %q", m.Title)
+	}
+	broken := compound(t, map[string][]byte{"PowerPoint Document": {1}, "Current User": {2}})
+	if _, err := IsEncrypted(broken); !errors.Is(err, errs.ErrCorrupt) {
+		t.Errorf("IsEncrypted of a damaged file: %v", err)
+	}
+	if m := Meta(broken, ""); m.Title != "" {
+		t.Errorf("Meta of a damaged file: %q", m.Title)
+	}
+}
+
+// TestDecryptPictures checks a Pictures stream damaged: what follows a
+// record that is no picture is left as it is.
+func TestDecryptPictures(t *testing.T) {
+	t.Parallel()
+
+	key, err := offcrypto.NewBinaryKey(cryptoAPI("kells", false), "kells")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := rec(0x1234, 0, []byte("rest"))
+	stream := bytes.Clone(other)
+	key.Cipher(0).XORKeyStream(stream[:8], stream[:8])
+	decryptPictures(stream, key)
+	if !bytes.Equal(stream, other) {
+		t.Errorf("% x, want % x", stream, other)
+	}
+	// An FBSE cut before its blip, then one whose blip is cut: no panic.
+	for _, cut := range []int{30, 50} {
+		b := encryptPictures(fbse(pngBlip(pngOf(t, 1, 1)), 0), key)
+		decryptPictures(b[:cut], key)
+	}
+}
+
 // TestPreviousEdit checks the edits of a file whose last edit lost its
 // link to the one before: the edit before the records of the last one
 // is read.
@@ -545,7 +692,7 @@ func TestPreviousEdit(t *testing.T) {
 	f.add(3, []byte("padding"))
 	last := f.edit(0, 7) // offset 7 holds no edit
 	c := compound(t, map[string][]byte{"PowerPoint Document": f.doc, "Current User": currentUser(last)})
-	p, err := Read(c)
+	p, _, err := Read(c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,10 +734,10 @@ func TestReadErrors(t *testing.T) {
 		{"unknown token", with("Current User", rec(rtCurrentUserAtom, 0, le32(0x14, 0x12345678, 0))), errs.ErrCorrupt},
 		{"no edit", with("Current User", currentUser(3)), errs.ErrCorrupt},
 		{"no persist directory", map[string][]byte{"PowerPoint Document": rec(rtUserEditAtom, 0, le32(0, 0, 0, 0, 1, 1, 1, 0)), "Current User": currentUser(0)}, errs.ErrCorrupt},
-		{"encrypted", map[string][]byte{"Current User": encryptedUser, "PowerPoint Document": encrypted.doc}, errs.ErrUnsupported},
+		{"encrypted in another way", map[string][]byte{"Current User": encryptedUser, "PowerPoint Document": encrypted.doc}, errs.ErrUnsupported},
 		{"no document", map[string][]byte{"Current User": noDocUser, "PowerPoint Document": noDoc.doc}, errs.ErrCorrupt},
 	} {
-		if _, err := Read(compound(t, tt.streams)); !errors.Is(err, tt.want) {
+		if _, _, err := Read(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
 		}
 	}
@@ -618,6 +765,8 @@ func TestParseStyles(t *testing.T) {
 // User streams of the files of testdata: reading them may fail, never
 // panic nor hang.
 func FuzzRead(f *testing.F) {
+	encrypted := encryptedFile(f, "kells", false)
+	f.Add(encrypted["PowerPoint Document"], encrypted["Current User"], encrypted["Pictures"])
 	for _, name := range []string{"testdata/text.ppt", "testdata/tables.ppt", "testdata/notes.ppt"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
@@ -633,6 +782,6 @@ func FuzzRead(f *testing.F) {
 		f.Add(doc, cu, pics)
 	}
 	f.Fuzz(func(t *testing.T, doc, cu, pics []byte) {
-		_, _ = read(doc, cu, pics) // errors are expected: only panics and hangs fail
+		_, _, _, _ = read(doc, cu, pics, "kells") // errors are expected: only panics and hangs fail
 	})
 }

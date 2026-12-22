@@ -435,3 +435,54 @@ func TestOpenDocPassword(t *testing.T) {
 		t.Errorf("saved as docx, read with its password: %v", err)
 	}
 }
+
+// TestOpenPptPassword checks .ppt files encrypted by PowerPoint: with a
+// password, saved again with it as pptx; with the default password of a
+// file protected from changes alone, which opens and is saved without one.
+func TestOpenPptPassword(t *testing.T) {
+	t.Parallel()
+
+	const path, readonly = "internal/ppt/testdata/password.ppt", "internal/ppt/testdata/readonly.ppt"
+	for _, p := range []string{path, readonly} {
+		if enc, err := IsEncrypted(p); !enc || err != nil {
+			t.Errorf("IsEncrypted(%s) = %v, %v", p, enc, err)
+		}
+	}
+	if enc, err := IsEncrypted("internal/ppt/testdata/text.ppt"); enc || err != nil {
+		t.Errorf("IsEncrypted of a plain .ppt file = %v, %v", enc, err)
+	}
+	if _, err := OpenPresentation(path); !errors.Is(err, ErrPassword) {
+		t.Errorf("opened without its password: %v", err)
+	}
+	if _, err := Open(path, WithPassword("other")); !errors.Is(err, ErrPassword) {
+		t.Errorf("opened with another password: %v", err)
+	}
+	pres, err := OpenPresentation(path, WithPassword("kells"))
+	check(t, err)
+	if shapes := pres.Slides()[0].Shapes(); len(shapes) != 2 || shapes[0].Text() != "Secret" {
+		t.Errorf("%d shapes", len(shapes))
+	}
+	if md, err := Metadata(path, WithPassword("kells")); err != nil || md.Format != Ppt || md.Properties.Title != "Notes of kells" {
+		t.Errorf("metadata %+v, %v", md, err)
+	}
+	if md, err := Metadata(path); err != nil || md.Properties.Title != "Slides of kells" {
+		t.Errorf("metadata without the password %+v, %v", md, err)
+	}
+	dir := t.TempDir()
+	pptx := filepath.Join(dir, "password.pptx")
+	check(t, pres.Save(pptx))
+	if enc, err := IsEncrypted(pptx); !enc || err != nil {
+		t.Errorf("saved as pptx: encrypted %v, %v", enc, err)
+	}
+	if _, err := OpenPresentation(pptx, WithPassword("kells")); err != nil {
+		t.Errorf("saved as pptx, read with its password: %v", err)
+	}
+
+	ro, err := OpenPresentation(readonly)
+	check(t, err)
+	plain := filepath.Join(dir, "readonly.pptx")
+	check(t, ro.Save(plain))
+	if enc, err := IsEncrypted(plain); enc || err != nil {
+		t.Errorf("protected from changes, saved as pptx: encrypted %v, %v", enc, err)
+	}
+}

@@ -9,6 +9,12 @@
 // that stream. Each save may append an edit: the newest edit of an
 // object wins.
 //
+// A file protected by a password is encrypted with RC4 CryptoAPI: each
+// persist object with the key of its id, each field of the pictures with
+// that of block 0, and the properties in the EncryptedSummary stream,
+// unless they stay plain. The edits, their persist directories and the
+// encryption header stay plain.
+//
 // Every offset and size read is checked, since the files are untrusted:
 // what a file damages is left out, never a panic.
 package ppt
@@ -18,6 +24,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
@@ -82,8 +89,12 @@ type reader struct {
 
 // Read reads the presentation of the compound file c, a .ppt file: its
 // properties, the size of its slides and its slides, in order, with their
-// shapes.
-func Read(c *cfb.Reader) (*model.Presentation, error) {
+// shapes. An encrypted file is decrypted with password, and Read reports
+// whether it needs it: a file PowerPoint encrypts with its default
+// password, as it protects a file from changes alone, opens without one.
+// A password that does not open the file gives an error matching
+// errs.ErrPassword.
+func Read(c *cfb.Reader, password string) (*model.Presentation, bool, error) {
 	root := c.Root
 	// A file saved for both PowerPoint 95 and 97 keeps the streams of 97
 	// in a storage of their own.
@@ -92,7 +103,7 @@ func Read(c *cfb.Reader) (*model.Presentation, error) {
 	}
 	doc, err := stream(root, "PowerPoint Document")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	cu, err := stream(root, "Current User")
 	if err == nil && cu == nil && root != c.Root {
@@ -100,41 +111,47 @@ func Read(c *cfb.Reader) (*model.Presentation, error) {
 	}
 	switch {
 	case err != nil:
-		return nil, err
+		return nil, false, err
 	case doc == nil && root.Find("PP40") != nil:
-		return nil, errOld
+		return nil, false, errOld
 	case doc == nil || cu == nil:
-		return nil, fmt.Errorf("no PowerPoint Document or Current User stream: %w", errs.ErrCorrupt)
+		return nil, false, fmt.Errorf("no PowerPoint Document or Current User stream: %w", errs.ErrCorrupt)
 	}
 	// A damaged Pictures stream loses the pictures, not the slides.
 	pics, _ := stream(root, "Pictures")
-	p, err := read(doc, cu, pics)
+	p, key, protected, err := read(doc, cu, pics, password)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	p.Meta = msbin.Meta(c)
-	return p, nil
+	p.Meta = key.Meta(c)
+	return p, protected, nil
 }
 
 // read reads the presentation of the PowerPoint Document stream doc, of
-// the Current User stream cu and the Pictures stream pics.
-func read(doc, cu, pics []byte) (*model.Presentation, error) {
+// the Current User stream cu and the Pictures stream pics, decrypted with
+// password when encrypted. It returns the key of an encrypted file, nil
+// for another, and whether it needs the password.
+func read(doc, cu, pics []byte, password string) (*model.Presentation, *offcrypto.BinaryKey, bool, error) {
 	rd := &reader{doc: doc, pics: pics, pictures: map[int]*model.Picture{}, links: map[uint32]string{}, masters: map[uint32]uint32{},
 		schemes: map[uint32][]model.Color{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{},
 		notesByID: map[uint32]listEntry{}, notesBySlide: map[uint32]listEntry{}}
 	docRef, cryptRef, err := rd.currentEdit(cu)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
-	if _, ok := rd.object(cryptRef, rtCryptSession10Container); ok && cryptRef != 0 {
-		return nil, fmt.Errorf("ppt files protected by a password: %w", errs.ErrUnsupported)
+	var key *offcrypto.BinaryKey
+	protected := false
+	if crypt, ok := rd.object(cryptRef, rtCryptSession10Container); ok && cryptRef != 0 {
+		if key, protected, err = rd.decrypt(crypt, cryptRef, password); err != nil {
+			return nil, nil, false, err
+		}
 	}
 	d, ok := rd.object(docRef, rtDocument)
 	if !ok {
-		return nil, fmt.Errorf("no document: %w", errs.ErrCorrupt)
+		return nil, nil, false, fmt.Errorf("no document: %w", errs.ErrCorrupt)
 	}
 	rd.readDocument(d)
-	return rd.p, nil
+	return rd.p, key, protected, nil
 }
 
 // stream returns the bytes of the stream name of the storage s, nil when
