@@ -3,6 +3,8 @@ package msbin
 import (
 	"testing"
 	"unicode/utf8"
+
+	"golang.org/x/text/encoding/charmap"
 )
 
 func TestDecode(t *testing.T) {
@@ -31,13 +33,19 @@ func TestDecode(t *testing.T) {
 		{CodePageUTF8, "日本語", "日本語"},
 		{CodePageUTF8, "\xe9t\xe9", "été"}, // not UTF-8: Windows-1252
 		{CodePageUTF16, "Z\x00o\x00\xeb\x00\x3d\xd8\x00\xde", "Zoë😀"},
-		{437, "\xe9", "é"}, // a code page kells does not know: Windows-1252
+		{437, "\x82", "é"},                    // DOS
+		{866, "\xaf", "п"},                    // DOS, Cyrillic
+		{20866, "\xd0", "п"},                  // KOI8-R
+		{28597, "\xe1", "α"},                  // ISO 8859-7
+		{51932, "\xa4\xa2", "あ"},              // EUC-JP
+		{54936, "\x81\x30\x81\x30", "\u0080"}, // GB18030, of four bytes
+		{936, "\x80", "€"},
+		{2, "\xe9", "é"}, // a code page kells does not know: Windows-1252
 		{0, "\xe9", "é"},
-		{1252, "a\x81b", "a\uFFFDb"},       // a byte the code page leaves out
-		{932, "\x80", "\uFFFD"},            // the same, of a double-byte code page
+		{1253, "a\xaab", "a\uFFFDb"},       // a byte the code page leaves out
 		{932, "a\x82", "a\uFFFD"},          // a lead byte at the end
 		{932, "\x82 \x82\xa0", "\uFFFD あ"}, // a lead byte before a byte that is no trail byte
-		{932, "\x85\x40", "\uFFFD@"},       // a pair the code page leaves out: its trail byte read again
+		{932, "\x85\x40", "\uFFFD"},        // a pair the code page leaves out
 		{936, "", ""},
 	} {
 		if got := Decode([]byte(tt.in), tt.cp); got != tt.want {
@@ -60,54 +68,6 @@ func TestUTF16(t *testing.T) {
 	}
 }
 
-// TestTables checks what Decode takes from the generated tables: no
-// control nor ASCII character from 0x80, a pair for each lead byte and
-// none for the other bytes.
-func TestTables(t *testing.T) {
-	t.Parallel()
-
-	for cp, single := range singleBytes {
-		for i, r := range single {
-			if r < 0xA0 {
-				t.Errorf("code page %d: byte %02X gives %U", cp, 0x80+i, r)
-			}
-		}
-	}
-	for cp, single := range doubleBytes {
-		pairs := pairsOf[cp]
-		if len(pairs) != 2*(lastLead-firstLead+1)*trails {
-			t.Errorf("code page %d: %d bytes of pairs", cp, len(pairs))
-			continue
-		}
-		for i, r := range single {
-			c := 0x80 + i
-			if r != 0 && r < 0xA0 {
-				t.Errorf("code page %d: byte %02X gives %U", cp, c, r)
-			}
-			if c < firstLead || c > lastLead {
-				if r == 0 {
-					t.Errorf("code page %d: byte %02X leads no pair", cp, c)
-				}
-				continue
-			}
-			n := 0
-			for trail := firstTrail; trail <= lastTrail; trail++ {
-				at := 2 * ((c-firstLead)*trails + trail - firstTrail)
-				p := rune(pairs[at]) | rune(pairs[at+1])<<8
-				switch {
-				case p != 0 && p < 0x80:
-					t.Errorf("code page %d: pair %02X%02X gives %U", cp, c, trail, p)
-				case p != 0:
-					n++
-				}
-			}
-			if (r == 0) != (n > 0) {
-				t.Errorf("code page %d: byte %02X gives %U and leads %d pairs", cp, c, r, n)
-			}
-		}
-	}
-}
-
 // FuzzDecode fuzzes Decode: whatever the bytes and the code page, it gives
 // UTF-8, a character for each byte of a single-byte code page.
 func FuzzDecode(f *testing.F) {
@@ -119,8 +79,18 @@ func FuzzDecode(f *testing.F) {
 		if !utf8.ValidString(s) {
 			t.Fatalf("code page %d: %q decoded as %q, not UTF-8", cp, b, s)
 		}
-		if _, ok := singleBytes[int(cp)]; ok && utf8.RuneCountInString(s) != len(b) {
+		if singleByte(int(cp)) && utf8.RuneCountInString(s) != len(b) {
 			t.Fatalf("code page %d: %d bytes decoded as %d characters", cp, len(b), utf8.RuneCountInString(s))
 		}
 	})
+}
+
+// singleByte reports whether Decode reads cp a character for each byte.
+func singleByte(cp int) bool {
+	if cp == CodePageUTF16 || cp == CodePageUTF8 {
+		return false
+	}
+	e, ok := codePages[cp]
+	_, single := e.(*charmap.Charmap)
+	return !ok || single
 }
