@@ -13,14 +13,20 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// testdata/text.doc is a document kells wrote as docx, which LibreOffice
-// saved as a Word 97 document: headings, formats of text and paragraphs,
-// lists, a link, a page break, styles of the user and fields of pages.
+// The files of testdata are documents kells wrote as docx, which
+// LibreOffice saved as Word 97 documents. text.doc holds
+// headings, formats of text and paragraphs, lists, a link, a page break,
+// styles of the user and fields of pages; tables.doc a table of merged
+// cells, borders and a fill, and pictures in the line of the text and
+// floating; bullets.doc a list of a picture bullet.
 
 // readTextDoc reads testdata/text.doc.
-func readTextDoc(t testing.TB) *model.Document {
+func readTextDoc(t testing.TB) *model.Document { return readTestdata(t, "text.doc") }
+
+// readTestdata reads the .doc file name of testdata.
+func readTestdata(t testing.TB, name string) *model.Document {
 	t.Helper()
-	b, err := os.ReadFile("testdata/text.doc")
+	b, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,9 +47,12 @@ func readBytes(b []byte) (*model.Document, error) {
 }
 
 // paragraphs returns the paragraphs of the body of d.
-func paragraphs(d *model.Document) []*model.Paragraph {
-	ps := make([]*model.Paragraph, 0, len(d.Body))
-	for _, b := range d.Body {
+func paragraphs(d *model.Document) []*model.Paragraph { return blockParagraphs(d.Body...) }
+
+// blockParagraphs returns the blocks, all paragraphs.
+func blockParagraphs(blocks ...model.Block) []*model.Paragraph {
+	ps := make([]*model.Paragraph, 0, len(blocks))
+	for _, b := range blocks {
 		ps = append(ps, b.(*model.Paragraph))
 	}
 	return ps
@@ -274,11 +283,13 @@ func TestReadErrors(t *testing.T) {
 // FuzzRead fuzzes the .doc files Read reads: it may not panic, whatever
 // the file.
 func FuzzRead(f *testing.F) {
-	b, err := os.ReadFile("testdata/text.doc")
-	if err != nil {
-		f.Fatal(err)
+	for _, name := range []string{"text.doc", "tables.doc", "bullets.doc"} {
+		b, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(b)
 	}
-	f.Add(b)
 	f.Add(compound(f, "WordDocument", fibOf(nFibWord97, 0)))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		_, _ = readBytes(b) // errors are expected: only panics and hangs fail

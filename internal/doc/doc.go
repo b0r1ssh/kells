@@ -32,8 +32,18 @@ type reader struct {
 	started map[int]bool
 	// secEnds are where the sections end.
 	secEnds map[int]bool
-	breaker model.Breaker
-	d       *model.Document
+	// bstore are the pictures of the drawing group, shapes the shapes of
+	// the drawing of the main text, by id, and anchors the FSPAs that
+	// anchor them, by the characters of their anchors.
+	bstore  []msbin.Record
+	shapes  map[uint32]msbin.Record
+	anchors map[int][]byte
+	// bullets are the pictures of the picture bullets, which the hidden
+	// characters from bulletFrom to bulletTo of the main text hold.
+	bullets              []*model.Picture
+	bulletFrom, bulletTo int
+	breaker              model.Breaker
+	d                    *model.Document
 }
 
 // Read reads the document of the compound file c, a .doc file.
@@ -80,7 +90,7 @@ func stream(c *cfb.Reader, name string) ([]byte, error) {
 }
 
 // read reads the document from its streams: its fonts, styles and lists,
-// then the paragraphs of its main text.
+// its pictures, then the paragraphs and tables of its main text.
 func (rd *reader) read() {
 	f := rd.fib
 	rd.fonts = readFonts(f.get(rd.tbl, fcSttbfFfn))
@@ -88,10 +98,12 @@ func (rd *reader) read() {
 	rd.styles, fonts = readStyles(f.get(rd.tbl, fcStshf))
 	rd.d.DefaultRun, rd.d.DefaultParagraph = rd.defaults(fonts)
 	rd.buildStyles()
-	rd.readLists()
 	rd.text = readText(f.get(rd.tbl, fcClx), rd.doc)
 	rd.papx = readFKPs(rd.doc, f.get(rd.tbl, fcPlcfBtePapx), true)
 	rd.chpx = readFKPs(rd.doc, f.get(rd.tbl, fcPlcfBteChpx), false)
+	rd.readArt()
+	rd.readBullets()
+	rd.readLists()
 	sections := newPLC(f.get(rd.tbl, fcPlcfSed), 12)
 	for i := range sections.n {
 		rd.secEnds[sections.cp(i+1)] = true

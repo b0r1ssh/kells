@@ -29,10 +29,11 @@ const maxFields = 64
 // field is a field read: its instruction until its separator, then its
 // result.
 type field struct {
-	instr  strings.Builder
-	result bool
-	link   string      // the target of a HYPERLINK field
-	kind   model.Field // a field of kells, which stands for its result
+	instr   strings.Builder
+	result  bool
+	link    string      // the target of a HYPERLINK field
+	picture string      // the picture an INCLUDEPICTURE field links to
+	kind    model.Field // a field of kells, which stands for its result
 }
 
 // story reads the paragraphs of a story, the characters start to end.
@@ -42,32 +43,44 @@ type story struct {
 	breaks []model.RunBreak // those of the paragraph read
 }
 
+// rawPara is a paragraph read, with what places it in tables: the
+// character that ends it, its sprms, which give those of its row to the
+// mark of the end of a row, and the breaks of its runs.
+type rawPara struct {
+	p      *model.Paragraph
+	x      paraState
+	mark   uint16 // 0 for none
+	sprms  []byte
+	breaks []model.RunBreak
+}
+
 // blocks returns the blocks of the characters start to end.
 func (s *story) blocks(start, end int) []model.Block {
 	rd := s.rd
 	start, end = max(start, 0), min(end, len(rd.text.chars))
-	var blocks []model.Block
+	var paras []*rawPara
 	from := start
 	for cp := start; cp < end; cp++ {
 		c := rd.text.chars[cp]
 		if c == paragraphMark || c == cellMark || c == sectionMark && rd.secEnds[cp+1] {
-			s.paragraph(&blocks, from, cp, true)
+			if !rd.hidden(from) || !rd.hidden(cp) { // not the paragraph of the picture bullets
+				paras = append(paras, s.paragraph(from, cp, c))
+			}
 			from = cp + 1
 		}
 	}
 	if from < end {
-		s.paragraph(&blocks, from, end, false)
+		paras = append(paras, s.paragraph(from, end, 0))
 	}
-	rd.breaker.End(&blocks)
-	return blocks
+	return rd.build(paras)
 }
 
-// paragraph adds to blocks the paragraph of the characters from to mark,
-// the character that ends it when marked.
-func (s *story) paragraph(blocks *[]model.Block, from, mark int, marked bool) {
+// paragraph reads the paragraph of the characters from to mark, the
+// character c that ends it, 0 for none.
+func (s *story) paragraph(from, mark int, c uint16) *rawPara {
 	rd := s.rd
 	at := mark
-	if !marked {
+	if c == 0 {
 		at = mark - 1
 	}
 	papx := props(rd.papx, rd.text.fc(at))
@@ -98,25 +111,23 @@ func (s *story) paragraph(blocks *[]model.Block, from, mark int, marked bool) {
 	if st == nil || st.kind != model.ParagraphStyle {
 		st = rd.style(istdNormal)
 	}
-	p := &model.Paragraph{}
-	var x paraState
+	rp := &rawPara{p: &model.Paragraph{}, mark: c, sprms: append(append([]byte(nil), papx...), prm...)}
 	var chain model.RunFormat
 	if st != nil {
-		p.Style, chain = st.name, st.chain
-		x.ilfo, x.hasIlfo, x.ilvl, x.hasIlvl = st.state.ilfo, st.state.hasIlfo, st.state.ilvl, st.state.hasIlvl
+		rp.p.Style, chain = st.name, st.chain
+		rp.x.ilfo, rp.x.hasIlfo, rp.x.ilvl, rp.x.hasIlvl = st.state.ilfo, st.state.hasIlfo, st.state.ilvl, st.state.hasIlvl
 	}
-	for _, g := range [][]byte{papx, prm} {
-		eachSprm(g, func(op uint16, arg []byte) { applyPara(&p.Format, &x, op, arg) })
+	eachSprm(rp.sprms, func(op uint16, arg []byte) { applyPara(&rp.p.Format, &rp.x, op, arg) })
+	if rp.x.ttp || rp.x.innerTtp {
+		return rp // the mark of the end of a row, which holds no text
 	}
-	if x.ttp || x.innerTtp {
-		return // the mark of the end of a row, which holds no text
+	if rp.x.hasIlfo {
+		rd.setList(rp.p, rp.x.ilfo, rp.x.ilvl)
 	}
-	if x.hasIlfo {
-		rd.setList(p, x.ilfo, x.ilvl)
-	}
-	s.breaks = s.breaks[:0]
-	s.runs(p, from, mark, chain)
-	rd.breaker.Add(blocks, p, s.breaks)
+	s.breaks = nil
+	s.runs(rp.p, from, mark, chain)
+	rp.breaks = s.breaks
+	return rp
 }
 
 // hugePapx returns the sprms that a sprmPHugePapx keeps in the Data
@@ -185,6 +196,15 @@ func visible(fields []*field) bool {
 	return true
 }
 
+// picture returns the picture the innermost field around the characters
+// read links to, an INCLUDEPICTURE field, "" for none.
+func (s *story) picture() string {
+	if n := len(s.fields); n > 0 {
+		return s.fields[n-1].picture
+	}
+	return ""
+}
+
 // link returns the target of the innermost HYPERLINK field around the
 // characters read, "" for none.
 func (s *story) link() string {
@@ -214,6 +234,9 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 		p.Runs = append(p.Runs, r)
 	}
 	for cp := from; cp < end; cp++ {
+		if rd.hidden(cp) {
+			continue
+		}
 		c := rd.text.chars[cp]
 		switch c {
 		case fieldBegin:
@@ -228,6 +251,7 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 				f := s.fields[n-1]
 				f.result = true
 				f.link, f.kind = fieldLink(f.instr.String()), fieldKind(f.instr.String())
+				f.picture = fieldPicture(f.instr.String())
 				if f.kind != model.NoField && visible(s.fields[:n-1]) {
 					fieldRun(f.kind)
 				}
@@ -271,6 +295,17 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 			buf = append(buf, 0x00AD) // an optional hyphen
 		case x.symFont >= 0 && c == 0x28:
 			buf = utf16.AppendRune(buf, rune(x.symChar))
+		case c == 0x01 && x.spec, c == 0x08 && x.spec:
+			var sh *model.Shape
+			if c == 0x01 {
+				sh = rd.inlinePicture(x, s.picture())
+			} else {
+				sh = rd.floatingPicture(cp)
+			}
+			if sh != nil {
+				flush()
+				p.Runs = append(p.Runs, model.Run{Shape: sh})
+			}
 		case c < 0x20:
 			// The marks of notes, comments and drawings, and other
 			// controls, which show no text.
@@ -324,6 +359,24 @@ func fieldLink(instr string) string {
 		return url + "#" + anchor
 	}
 	return url
+}
+
+// fieldPicture returns the picture the instruction of an INCLUDEPICTURE
+// field links to, "" for the other fields.
+func fieldPicture(instr string) string {
+	args := fieldArgs(instr)
+	if len(args) == 0 || !strings.EqualFold(args[0], "INCLUDEPICTURE") {
+		return ""
+	}
+	for i := 1; i < len(args); i++ {
+		switch a := args[i]; {
+		case strings.EqualFold(a, `\c`) && i+1 < len(args):
+			i++ // a converter
+		case !strings.HasPrefix(a, `\`):
+			return a
+		}
+	}
+	return ""
 }
 
 // fieldArgs splits the instruction of a field into its words, those in

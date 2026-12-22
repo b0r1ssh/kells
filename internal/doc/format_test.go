@@ -104,7 +104,7 @@ func TestApplyChar(t *testing.T) {
 	if f != want {
 		t.Errorf("format\n%+v\nwant\n%+v", f, want)
 	}
-	wantState := charState{istd: 12, spec: true, deleted: true, symFont: 9, symChar: 0xF0B7, shading: model.Some(model.Color(0xFF00FF)), ftc0: true}
+	wantState := charState{istd: 12, spec: true, deleted: true, symFont: 9, symChar: 0xF0B7, shading: model.Some(model.Color(0xFF00FF)), ftc0: true, picLoc: -1}
 	if x != wantState {
 		t.Errorf("state %+v, want %+v", x, wantState)
 	}

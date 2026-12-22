@@ -23,8 +23,9 @@ var numberStyles = map[byte]model.NumberStyle{
 }
 
 // readLevel reads the LVL at off of b, and returns it with where it ends
-// ([MS-DOC] 2.9.150).
-func readLevel(b []byte, off int) (model.ListLevel, int) {
+// ([MS-DOC] 2.9.150). A bullet of a picture takes one of the pictures of
+// the picture bullets.
+func (rd *reader) readLevel(b []byte, off int) (model.ListLevel, int) {
 	lv := model.ListLevel{Start: int(i32(b, off)), Style: model.NumDecimal}
 	if s, ok := numberStyles[u8(b, off+4)]; ok {
 		lv.Style = s
@@ -38,7 +39,20 @@ func readLevel(b []byte, off int) (model.ListLevel, int) {
 	if f.FirstLine.Value < 0 {
 		lv.Hanging = -f.FirstLine.Value
 	}
-	off += cbPapx + cbChpx
+	off += cbPapx
+	pic, picture := -1, false
+	eachSprm(slice(b, off, cbChpx), func(op uint16, arg []byte) {
+		switch op {
+		case sprmCPbiIBullet:
+			pic = int(i32(arg, 0))
+		case sprmCPbiGrf:
+			picture = u16(arg, 0)&1 != 0 // fPicBullet
+		}
+	})
+	if picture && lv.Style == model.NumBullet && pic >= 0 && pic < len(rd.bullets) {
+		lv.Picture = rd.bullets[pic]
+	}
+	off += cbChpx
 	// The label: the characters 0 to 8 stand for the numbers of the levels.
 	n := int(u16(b, off))
 	var label strings.Builder
@@ -70,7 +84,7 @@ func (rd *reader) readLists() {
 				count = 1
 			}
 			for j := 0; j < count && off < len(b); j++ {
-				l.Levels[j], off = readLevel(b, off)
+				l.Levels[j], off = rd.readLevel(b, off)
 			}
 			if id := i32(lstf, 0); byID[id] == nil {
 				byID[id] = l
@@ -97,7 +111,7 @@ func (rd *reader) readLists() {
 			off += 8
 			if flags&0x20 != 0 { // fFormatting: a level of its own, whose first number counts
 				var lv model.ListLevel
-				lv, off = readLevel(b, off)
+				lv, off = rd.readLevel(b, off)
 				start = lv.Start
 			}
 			if flags&0x10 != 0 { // fStartAt
