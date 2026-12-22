@@ -1,0 +1,206 @@
+package msbin
+
+import (
+	"unicode/utf16"
+
+	"github.com/b0r1ssh/kells/internal/model"
+)
+
+// The types of the OfficeArt records read ([MS-ODRAW] 2.2): the drawings
+// and pictures the binary formats share.
+const (
+	RecDggContainer    = 0xF000
+	RecBStoreContainer = 0xF001
+	RecDgContainer     = 0xF002
+	RecSpgrContainer   = 0xF003
+	RecSpContainer     = 0xF004
+	RecFBSE            = 0xF007
+	RecFSP             = 0xF00A
+	RecFOPT            = 0xF00B
+	RecSecondaryFOPT   = 0xF121
+	RecTertiaryFOPT    = 0xF122
+
+	recBlipJPEG     = 0xF01D
+	recBlipPNG      = 0xF01E
+	recBlipJPEGCMYK = 0xF02A
+)
+
+// The properties of shapes read ([MS-ODRAW] 2.3).
+const (
+	PropPib         = 0x0104 // the picture, from 1 in the pictures of the drawing group
+	PropPibName     = 0x0105 // where a picture linked to is
+	PropPibFlags    = 0x0106 // what PropPibName is
+	PropDescription = 0x0381 // the alternative text
+	PropGroupShape  = 0x03BF // the booleans of shapes, behind the text among them
+)
+
+// The booleans of PropGroupShape: each a bit of value, and a bit that
+// says it is set, 16 bits above.
+const (
+	BehindDocument = 1 << 5 // the shape is behind the text
+)
+
+// The flags of PropPibFlags.
+const (
+	PibDoNotSave  = 0x04 // the file keeps no copy of the picture
+	PibLinkToFile = 0x08 // the picture is linked to the file PropPibName names
+)
+
+// Record is an OfficeArt record: its instance and its type, then its body.
+type Record struct {
+	Instance uint16
+	Type     uint16
+	Data     []byte
+}
+
+// ReadRecord returns the record at off of b and where it ends; false when
+// b holds no record header there. A record longer than what b holds is
+// cut to it.
+func ReadRecord(b []byte, off int) (Record, int, bool) {
+	if off < 0 || off > len(b)-8 {
+		return Record{}, 0, false
+	}
+	start, end := off+8, len(b)
+	if n := int64(le.Uint32(b[off+4:])); n < int64(end-start) {
+		end = start + int(n)
+	}
+	return Record{Instance: le.Uint16(b[off:]) >> 4, Type: le.Uint16(b[off+2:]), Data: b[start:end]}, end, true
+}
+
+// Children returns the records the container r holds.
+func (r Record) Children() []Record {
+	var out []Record
+	for off := 0; ; {
+		c, next, ok := ReadRecord(r.Data, off)
+		if !ok {
+			return out
+		}
+		out = append(out, c)
+		off = next
+	}
+}
+
+// Child returns the first record of type typ the container r holds.
+func (r Record) Child(typ uint16) (Record, bool) {
+	for off := 0; ; {
+		c, next, ok := ReadRecord(r.Data, off)
+		if !ok {
+			return Record{}, false
+		}
+		if c.Type == typ {
+			return c, true
+		}
+		off = next
+	}
+}
+
+// Prop is a property of a shape: its value, and the data of a complex
+// property.
+type Prop struct {
+	Value   uint32
+	Complex []byte
+}
+
+// Text returns the complex property p as the UTF-16 text it holds, up to
+// its first NUL.
+func (p Prop) Text() string {
+	u := make([]uint16, 0, len(p.Complex)/2)
+	for i := 0; i+2 <= len(p.Complex); i += 2 {
+		c := le.Uint16(p.Complex[i:])
+		if c == 0 {
+			break
+		}
+		u = append(u, c)
+	}
+	return string(utf16.Decode(u))
+}
+
+// ShapeProps returns the properties of the shape of the SpContainer sp:
+// those of its tables of properties, by identifier, the booleans that
+// several give merged.
+func ShapeProps(sp Record) map[uint16]Prop {
+	props := map[uint16]Prop{}
+	for _, c := range sp.Children() {
+		if c.Type != RecFOPT && c.Type != RecSecondaryFOPT && c.Type != RecTertiaryFOPT {
+			continue
+		}
+		// The identifiers and values, then the data of the complex ones,
+		// in their order.
+		n := min(int(c.Instance), len(c.Data)/6)
+		extra := 6 * n
+		for i := range n {
+			id := le.Uint16(c.Data[6*i:])
+			p := Prop{Value: le.Uint32(c.Data[6*i+2:])}
+			if id&0x8000 != 0 { // fComplex
+				size := int(min(int64(p.Value), int64(len(c.Data)-extra)))
+				p.Complex = c.Data[extra : extra+size]
+				extra += size
+			}
+			id &= 0x3FFF
+			if old, ok := props[id]; ok && id&0x3F == 0x3F && p.Complex == nil && old.Complex == nil {
+				// The booleans another table of the shape gives: each
+				// table states those whose bits of use it sets.
+				use := p.Value >> 16
+				p.Value = old.Value&^(use|use<<16) | p.Value&(use|use<<16)
+			}
+			props[id] = p
+		}
+	}
+	return props
+}
+
+// ShapeID returns the identifier of the shape of the SpContainer sp, from
+// its FSP.
+func ShapeID(sp Record) (uint32, bool) {
+	f, ok := sp.Child(RecFSP)
+	if !ok || len(f.Data) < 4 {
+		return 0, false
+	}
+	return le.Uint32(f.Data), true
+}
+
+// Picture returns the picture of the OfficeArtFBSE fbse: the blip that
+// follows it, or the one at its offset of delay, the stream that keeps
+// the pictures of the file; nil for none, or one of a format kells does
+// not take ([MS-ODRAW] 2.2.32).
+func Picture(fbse Record, delay []byte) *model.Picture {
+	if fbse.Type != RecFBSE || len(fbse.Data) < 36 {
+		return nil
+	}
+	blip, _, ok := ReadRecord(fbse.Data, 36+int(fbse.Data[33]))
+	if !ok {
+		if off := le.Uint32(fbse.Data[28:]); off != 0xFFFFFFFF {
+			blip, _, ok = ReadRecord(delay, int(min(int64(off), int64(len(delay)))))
+		}
+	}
+	if !ok {
+		return nil
+	}
+	return Blip(blip)
+}
+
+// Blip returns the picture of the OfficeArtBlip record b, a PNG or a JPEG
+// picture after its ids, two when its instance is odd, and a byte; nil for
+// another ([MS-ODRAW] 2.2.23).
+func Blip(b Record) *model.Picture {
+	switch b.Type {
+	case recBlipPNG, recBlipJPEG, recBlipJPEGCMYK:
+	default:
+		return nil
+	}
+	skip := 16*(1+int(b.Instance&1)) + 1
+	if len(b.Data) <= skip {
+		return nil
+	}
+	pic, err := model.DecodePicture(b.Data[skip:])
+	if err != nil {
+		return nil
+	}
+	return pic
+}
+
+// Bool returns the boolean bit of the property p, of booleans, and
+// whether p sets it.
+func (p Prop) Bool(bit uint32) (on, set bool) {
+	return p.Value&bit != 0, p.Value&(bit<<16) != 0
+}
