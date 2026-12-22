@@ -261,7 +261,7 @@ func (r ref) shift(dr, dc int) string {
 		if r.absCol {
 			b.WriteByte('$')
 		}
-		b.WriteString(colName(r.col))
+		b.WriteString(ColName(r.col))
 	}
 	if r.hasRow {
 		if r.absRow {

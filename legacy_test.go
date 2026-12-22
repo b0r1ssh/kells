@@ -265,6 +265,64 @@ func TestOpenXlsFormats(t *testing.T) {
 	}
 }
 
+// TestOpenXlsLayout checks a .xls file of layout and formulas saved as
+// xlsx: its widths, heights, hidden rows and columns, merged cells, tab,
+// hyperlink, formulas, shared and array formulas, and names are read back.
+func TestOpenXlsLayout(t *testing.T) {
+	t.Parallel()
+
+	book, err := OpenWorkbook("internal/xls/testdata/layout.xls")
+	check(t, err)
+	xlsx := filepath.Join(t.TempDir(), "layout.xlsx")
+	check(t, book.Save(xlsx))
+	again, err := OpenWorkbook(xlsx)
+	check(t, err)
+	lay, ok1 := again.Sheet("Layout")
+	my, ok2 := again.Sheet("My Sheet")
+	if !ok1 || !ok2 {
+		t.Fatalf("sheets %v %v", ok1, ok2)
+	}
+	if got := lay.MergedCells(); !reflect.DeepEqual(got, []string{"A5:C6"}) {
+		t.Errorf("merged cells %q", got)
+	}
+	was, _ := book.Sheet("Layout")
+	wantW, _ := was.ColumnWidth("B")
+	if w, ok := lay.ColumnWidth("B"); !ok || w != wantW || w < Cm(4) || w > Cm(5) {
+		t.Errorf("width of B %v, %v, want %v", w, ok, wantW)
+	}
+	if h, ok := lay.RowHeight(2); !ok || h != Pt(28.35) {
+		t.Errorf("height of row 2 %v, %v", h, ok)
+	}
+	if !lay.ColumnHidden("C") || !lay.RowHidden(3) {
+		t.Errorf("hidden column C %v, row 3 %v", lay.ColumnHidden("C"), lay.RowHidden(3))
+	}
+	if c, ok := lay.TabColor(); !ok || c != RGB(0xFF, 0, 0) {
+		t.Errorf("tab %v, %v", c, ok)
+	}
+	if c, err := lay.Cell("A10"); err != nil || c.Text != "kells" || c.Link != "https://example.com/kells" {
+		t.Errorf("hyperlink %+v, %v", c, err)
+	}
+	for ref, want := range map[string]string{"B2": "A2*10", "D1": "Layout!B1*2", "D3": "Total*2"} {
+		if f, ok := my.CellFormula(ref); !ok || f != want {
+			t.Errorf("formula of %s %q, %v, want %q", ref, f, ok, want)
+		}
+	}
+	if rng, f, ok := my.ArrayFormula("C1"); !ok || rng != "C1:C2" || f != "A1:A2*2" {
+		t.Errorf("array formula %q %q %v", rng, f, ok)
+	}
+	names := make([]string, 0, len(again.model.Names))
+	for _, n := range again.model.Names {
+		scope := ""
+		if n.Sheet != nil {
+			scope = n.Sheet.Name + "/"
+		}
+		names = append(names, scope+n.Name+"="+n.Formula)
+	}
+	if want := []string{"Total='My Sheet'!$A$3", "Layout/Local=Layout!$A$1"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("names %q", names)
+	}
+}
+
 // TestOpenDoc checks a .doc file read: by each function that reads
 // documents, kept read-only, and saved as docx with what it holds.
 func TestOpenDoc(t *testing.T) {
