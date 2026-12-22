@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 )
 
@@ -32,4 +33,17 @@ type Meta struct {
 type Property struct {
 	Name  string
 	Value any
+}
+
+// SplitKeywords splits the keywords of a file that keeps them in one
+// string, which Word separates with semicolons and other programs with
+// commas.
+func SplitKeywords(s string) []string {
+	var keywords []string
+	for _, k := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' }) {
+		if k = strings.TrimSpace(k); k != "" {
+			keywords = append(keywords, k)
+		}
+	}
+	return keywords
 }
