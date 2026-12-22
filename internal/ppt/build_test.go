@@ -1,0 +1,184 @@
+package ppt
+
+import (
+	"bytes"
+	"encoding/binary"
+	"slices"
+	"testing"
+	"unicode/utf16"
+
+	"github.com/b0r1ssh/cfb"
+)
+
+// The records of the .ppt files the tests build: rec returns a record of
+// its type and instance, its body the concatenation of data; containers
+// have the version 0xF.
+
+func rec(typ, inst uint16, data ...[]byte) []byte {
+	body := bytes.Join(data, nil)
+	var ver uint16
+	if typ >= 0xF000 && typ <= 0xF004 || containerTypes[typ] {
+		ver = 0xF
+	}
+	b := make([]byte, 8, 8+len(body))
+	binary.LittleEndian.PutUint16(b, ver|inst<<4)
+	binary.LittleEndian.PutUint16(b[2:], typ)
+	binary.LittleEndian.PutUint32(b[4:], uint32(len(body)))
+	return append(b, body...)
+}
+
+// containerTypes are the types of the records of [MS-PPT] that hold
+// others, which the tests build.
+var containerTypes = map[uint16]bool{rtDocument: true, rtSlide: true, rtEnvironment: true, rtMainMaster: true,
+	rtExternalObjectList: true, rtDrawing: true, rtFontCollection: true, rtExternalHyperlink: true,
+	rtHeadersFooters: true, rtSlideListWithText: true, rtInteractiveInfo: true, rtCryptSession10Container: true}
+
+func le32(vs ...uint32) []byte {
+	b := make([]byte, 4*len(vs))
+	for i, v := range vs {
+		binary.LittleEndian.PutUint32(b[4*i:], v)
+	}
+	return b
+}
+
+func le16(vs ...uint16) []byte {
+	b := make([]byte, 2*len(vs))
+	for i, v := range vs {
+		binary.LittleEndian.PutUint16(b[2*i:], v)
+	}
+	return b
+}
+
+func utf16le(s string) []byte {
+	u := utf16.Encode([]rune(s))
+	return le16(u...)
+}
+
+// pptFile builds the PowerPoint Document stream of a .ppt file: its
+// persist objects, then an edit.
+type pptFile struct {
+	doc     []byte
+	persist map[uint32]int
+}
+
+func newFile() *pptFile { return &pptFile{persist: map[uint32]int{}} }
+
+// add appends the persist object r of id.
+func (f *pptFile) add(id uint32, r []byte) {
+	f.persist[id] = len(f.doc)
+	f.doc = append(f.doc, r...)
+}
+
+// edit appends an edit of the objects added since the last, its document
+// the object 1 and its encryption header cryptRef, after the edit at
+// prev, and returns where it starts.
+func (f *pptFile) edit(cryptRef uint32, prev int) int {
+	ids := make([]uint32, 0, len(f.persist))
+	for id := range f.persist {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	dir := make([]byte, 0, 8*len(ids))
+	for _, id := range ids {
+		dir = append(dir, le32(id|1<<20, uint32(f.persist[id]))...)
+	}
+	f.persist = map[uint32]int{}
+	at := len(f.doc)
+	f.doc = append(f.doc, rec(rtPersistDirectoryAtom, 0, dir)...)
+	ue := len(f.doc)
+	f.doc = append(f.doc, rec(rtUserEditAtom, 0, le32(0, 0x03000000, uint32(prev), uint32(at), 1, 100, 1, cryptRef))...)
+	return ue
+}
+
+// currentUser returns a Current User stream that points to the edit at
+// off, its token that of a plain file.
+func currentUser(off int) []byte {
+	return rec(rtCurrentUserAtom, 0, le32(0x14, tokenPlain, uint32(off)), le16(0, 0x03F4), []byte{3, 0}, le16(0))
+}
+
+// compound returns a compound file of the streams, by their names.
+func compound(t *testing.T, streams map[string][]byte) *cfb.Reader {
+	t.Helper()
+	root := cfb.NewRoot()
+	names := make([]string, 0, len(streams))
+	for name := range streams {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if err := root.AddStream(name, streams[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var b bytes.Buffer
+	if _, err := root.WriteTo(&b); err != nil {
+		t.Fatal(err)
+	}
+	c, err := cfb.Open(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// The records of drawings.
+
+// shape returns an SpContainer of the shape type typ and flags, its other
+// records those given.
+func shape(typ uint16, flags uint32, recs ...[]byte) []byte {
+	return rec(0xF004, 0, append([][]byte{rec(0xF00A, typ, le32(1025, flags|0x0A00))}, recs...)...)
+}
+
+// anchor returns a ClientAnchor of the rectangle, in master units.
+func anchor(left, top, right, bottom int16) []byte {
+	return rec(0xF010, 0, le16(uint16(top), uint16(left), uint16(right), uint16(bottom)))
+}
+
+// props returns an OfficeArtFOPT of the simple properties, given as pairs
+// of an id and a value.
+func props(pairs ...uint32) []byte {
+	var b []byte
+	for i := 0; i+1 < len(pairs); i += 2 {
+		b = append(b, le16(uint16(pairs[i]))...)
+		b = append(b, le32(pairs[i+1])...)
+	}
+	return rec(0xF00B, uint16(len(pairs)/2), b)
+}
+
+// drawing returns the PPDrawing of the shapes, after the shape of their
+// top group.
+func drawing(shapes ...[]byte) []byte {
+	top := rec(0xF004, 0, rec(0xF009, 0, le32(0, 0, 0, 0)), rec(0xF00A, 0, le32(1024, 0x0005)))
+	return rec(rtDrawing, 0, rec(0xF002, 0, rec(0xF003, 0, append([][]byte{top}, shapes...)...)))
+}
+
+// slide returns a SlideContainer of the master masterID and flags, its
+// other records those given.
+func slide(masterID uint32, flags uint16, recs ...[]byte) []byte {
+	atom := rec(rtSlideAtom, 0, le32(16), make([]byte, 8), le32(masterID, 0), le16(flags, 0))
+	return rec(rtSlide, 0, append([][]byte{atom}, recs...)...)
+}
+
+// slideList returns a SlideListWithText of instance inst, of the persist
+// ids and slide ids given as pairs, each followed by the records of texts.
+func slideListOf(inst uint16, entries ...[]byte) []byte {
+	return rec(rtSlideListWithText, inst, entries...)
+}
+
+func persistAtom(ref, slideID uint32) []byte {
+	return rec(rtSlidePersistAtom, 0, le32(ref, 0, 0, slideID, 0))
+}
+
+// styles returns a StyleTextPropAtom of one run of paragraphs, of the mask
+// and values pf, and of one run of characters, of the mask and values cf,
+// each over n characters.
+func styles(n uint32, level uint16, pf, cf []byte) []byte {
+	return rec(rtStyleTextPropAtom, 0, le32(n), le16(level), pf, le32(n), cf)
+}
+
+// document returns a DocumentContainer of a DocumentAtom of the slide size
+// and first number, then the records given.
+func document(w, h int32, first uint16, recs ...[]byte) []byte {
+	atom := rec(rtDocumentAtom, 0, le32(uint32(w), uint32(h), 0, 0, 0, 0, 0, 0), le16(first, 0), make([]byte, 4))
+	return rec(rtDocument, 0, append([][]byte{atom}, recs...)...)
+}

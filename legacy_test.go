@@ -140,13 +140,13 @@ func TestLegacyNotRead(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	path := filepath.Join(dir, "deck.ppt")
-	check(t, os.WriteFile(path, legacyFile(t, "PowerPoint Document"), 0o644))
-	if _, err := Open(path); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "ppt files") {
-		t.Errorf("Open: %v, want ErrUnsupported for ppt files", err)
+	path := filepath.Join(dir, "book.xls")
+	check(t, os.WriteFile(path, legacyFile(t, "Workbook"), 0o644))
+	if _, err := Open(path); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "xls files") {
+		t.Errorf("Open: %v, want ErrUnsupported for xls files", err)
 	}
-	if _, err := OpenPresentation(path); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("OpenPresentation: %v, want ErrUnsupported", err)
+	if _, err := OpenWorkbook(path); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("OpenWorkbook: %v, want ErrUnsupported", err)
 	}
 
 	// A compound file of another program.
@@ -217,6 +217,64 @@ func TestOpenDoc(t *testing.T) {
 	}
 	if p := again.Properties(); p.Title != "Text of kells" {
 		t.Errorf("saved as docx of properties %+v", p)
+	}
+}
+
+// TestOpenPpt checks a .ppt file read: by each function that reads
+// presentations, kept read-only, and saved as pptx with what it holds.
+func TestOpenPpt(t *testing.T) {
+	t.Parallel()
+
+	const path = "internal/ppt/testdata/text.ppt"
+	b, err := os.ReadFile(path)
+	check(t, err)
+	f, err := Open(path)
+	check(t, err)
+	pres, ok := f.(*Presentation)
+	if !ok || pres.Format() != Ppt {
+		t.Fatalf("Open gave a %T of format %v", f, f.Format())
+	}
+	if _, err := OpenPresentation(path); err != nil {
+		t.Errorf("OpenPresentation: %v", err)
+	}
+	if _, err := ReadPresentation(bytes.NewReader(b), int64(len(b))); err != nil {
+		t.Errorf("ReadPresentation: %v", err)
+	}
+	if _, err := OpenDocument(path); err == nil {
+		t.Errorf("OpenDocument read a presentation")
+	}
+	texts := func(pres *Presentation) []string {
+		var out []string
+		for _, s := range pres.Slides() {
+			for _, sh := range s.Shapes() {
+				out = append(out, sh.Text())
+			}
+		}
+		return out
+	}
+	want := texts(pres)
+	if len(pres.Slides()) != 2 || len(want) != 9 || want[1] != "Box" {
+		t.Fatalf("%d slides, texts %q", len(pres.Slides()), want)
+	}
+
+	// kells does not write .ppt files, but saves what it read in the
+	// formats it writes.
+	dir := t.TempDir()
+	if err := pres.Save(filepath.Join(dir, "same.ppt")); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("saved as ppt: %v", err)
+	}
+	pptx := filepath.Join(dir, "text.pptx")
+	check(t, pres.Save(pptx))
+	again, err := OpenPresentation(pptx)
+	check(t, err)
+	if got := texts(again); !reflect.DeepEqual(got, want) {
+		t.Errorf("saved as pptx\n%q\nwant\n%q", got, want)
+	}
+	if w, h := again.SlideSize(); w != 10080625 || h != 5670550 { // 28 by 15.75 cm, in master units
+		t.Errorf("saved as pptx of slides %v × %v", w, h)
+	}
+	if p := again.Properties(); p.Title != "Slides of kells" {
+		t.Errorf("saved as pptx of properties %+v", p)
 	}
 }
 
