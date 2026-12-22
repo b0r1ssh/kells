@@ -9,13 +9,19 @@
 //
 // Every offset and size read is checked, since the files are untrusted:
 // what a file damages is left out, never a panic.
+//
+// A file protected by a password is obfuscated with XOR, or encrypted with
+// RC4 or RC4 CryptoAPI, past the FILEPASS record of its globals: the
+// stream is decrypted before it is read.
 package xls
 
 import (
+	"bytes"
 	"fmt"
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
@@ -77,18 +83,20 @@ const (
 )
 
 // Read reads the workbook of the compound file c, a .xls file: its
-// properties, its sheets, in order, and the values of their cells.
-func Read(c *cfb.Reader) (*model.Workbook, error) {
+// properties, its sheets, in order, and their cells, decrypted with
+// password when it is protected, which it reports. A password that does
+// not open it gives an error matching errs.ErrPassword.
+func Read(c *cfb.Reader, password string) (*model.Workbook, bool, error) {
 	b, err := workbookStream(c)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	wb, err := read(b)
+	wb, key, protected, err := read(b, password)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	wb.Meta = msbin.Meta(c)
-	return wb, nil
+	wb.Meta = key.Meta(c)
+	return wb, protected, nil
 }
 
 // workbookStream returns the Workbook stream of c, or else its Book
@@ -144,18 +152,25 @@ func version(b []byte) (int, error) {
 }
 
 // read reads the workbook of the Workbook stream b: its globals, the
-// formats of its cells among them, then its sheets.
-func read(b []byte) (*model.Workbook, error) {
+// formats of its cells among them, then its sheets. A stream protected by
+// a password is decrypted with password, in a copy: read returns the key
+// of RC4, nil for XOR or none, and whether the file needs the password.
+func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, bool, error) {
 	biff, err := version(b)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
+	}
+	var key *offcrypto.BinaryKey
+	var protected bool
+	if fp := filePass(b); fp != nil {
+		b = bytes.Clone(b) // the compound file may share it
+		if key, protected, err = decrypt(b, fp, biff, password); err != nil {
+			return nil, nil, false, err
+		}
 	}
 	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{}, formats: map[int]string{}, comments: map[string]string{},
 		budget: maxShared, columns: maxColumns}
-	end, encrypted := rd.globals()
-	if encrypted {
-		return nil, fmt.Errorf("xls files protected by a password: %w", errs.ErrUnsupported)
-	}
+	end := rd.globals()
 	end += 4 + u16(b, end+2) // past the EOF record of the globals
 	// The first font is that of the cells of no other, as in xlsx.
 	rd.defaultFont = rd.font(0)
@@ -192,21 +207,17 @@ func read(b []byte) (*model.Workbook, error) {
 		byIndex[i] = sh
 	}
 	rd.readNames(byIndex)
-	return rd.wb, nil
+	return rd.wb, key, protected, nil
 }
 
 // globals reads the records of the globals of the workbook. It returns
-// where their EOF record starts, and whether they hold a FILEPASS record.
-func (rd *reader) globals() (int, bool) {
-	encrypted := false
+// where their EOF record starts.
+func (rd *reader) globals() int {
 	var cur *supBook
-	end := records(rd.b, 0, func(r *record) bool {
+	return records(rd.b, 0, func(r *record) bool {
 		d := r.data
 		switch r.typ {
 		case recEOF:
-			return false
-		case recFilePass:
-			encrypted = true
 			return false
 		case recCodePage:
 			rd.codepage = codePage(u16(d, 0))
@@ -246,7 +257,6 @@ func (rd *reader) globals() (int, bool) {
 		}
 		return true
 	})
-	return end, encrypted
 }
 
 // codePage returns the code page of Windows of the value of a CODEPAGE

@@ -133,8 +133,8 @@ func (k *BinaryKey) check(h func() hash.Hash, encVerifier, encHash []byte) (*Bin
 }
 
 // Cipher returns the RC4 cipher of a block, which each format numbers:
-// 512 bytes of a stream of a .doc or .xls file, a persist object of a .ppt
-// file.
+// 512 bytes of a stream of a .doc file, 1,024 of the Workbook stream of a
+// .xls file, a persist object of a .ppt file.
 func (k *BinaryKey) Cipher(block uint32) *rc4.Cipher {
 	var key []byte
 	if k.cryptoAPI {

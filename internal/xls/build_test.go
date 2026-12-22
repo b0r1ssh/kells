@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/b0r1ssh/cfb"
+
+	"github.com/b0r1ssh/kells/internal/model"
 )
 
 // The records of the Workbook streams the tests build.
@@ -83,6 +85,12 @@ func workbook(biff int, globals [][]byte, boundSheets func(pos []uint32) [][]byt
 	b := append(head, bytes.Join(boundSheets(pos), nil)...)
 	b = append(b, eof()...)
 	return append(b, bytes.Join(sheets, nil)...)
+}
+
+// readStream reads the workbook of the Workbook stream b, of no password.
+func readStream(b []byte) (*model.Workbook, error) {
+	wb, _, _, err := read(b, "")
+	return wb, err
 }
 
 // compound returns the compound file of the streams, by their names.

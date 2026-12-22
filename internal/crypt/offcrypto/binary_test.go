@@ -210,6 +210,57 @@ func TestXOR(t *testing.T) {
 	}
 }
 
+// TestExcelXOR checks the obfuscation of workbooks of Excel with the
+// FILEPASS record, the key and the verifier of the password "abc", of a
+// file Excel saved, and records of it: each byte XORed with the array
+// from the element of where its record ends, then turned left 3 bits.
+func TestExcelXOR(t *testing.T) {
+	t.Parallel()
+
+	const key, verifier = 0x514A, 0xCC1A
+	if got := xorKey([]byte("abc")); got != key {
+		t.Errorf("key %04X, want %04X", got, key)
+	}
+	a, ok := ExcelXOR("abc", key, verifier)
+	if !ok {
+		t.Fatal("abc does not open the file")
+	}
+	deobfuscate := func(raw []byte, end int) []byte {
+		out := make([]byte, len(raw))
+		for i, b := range raw {
+			v := b ^ a[(end+i)%16]
+			out[i] = v<<3 | v>>5
+		}
+		return out
+	}
+	for _, tt := range []struct {
+		raw  []byte
+		end  int
+		want []byte
+		name string
+	}{
+		{[]byte{0xCC, 0xD7}, 36, []byte{0xB0, 0x04}, "CODEPAGE"},
+		{[]byte{0x8B, 0x99, 0x9B, 0x75, 0x51, 0x10, 0x59, 0xD3, 0xDD, 0x74, 0x65, 0xA8, 0x7A, 0x2F, 0x05, 0x77, 0x9E, 0xD9}, 64,
+			[]byte{0xF0, 0x00, 0x78, 0x00, 0x5C, 0x3A, 0x09, 0x24, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x58, 0x02}, "WINDOW1"},
+	} {
+		if got := deobfuscate(tt.raw, tt.end); !bytes.Equal(got, tt.want) {
+			t.Errorf("%s % x, want % x", tt.name, got, tt.want)
+		}
+	}
+	for _, pw := range []string{"", "abd", "ABC"} {
+		if _, ok := ExcelXOR(pw, key, verifier); ok {
+			t.Errorf("%q opens the file", pw)
+		}
+	}
+	// Passwords of every length: the array holds them, then the padding.
+	for n := 1; n <= 15; n++ {
+		pw := []byte("0123456789abcdef")[:n]
+		if _, ok := ExcelXOR(string(pw), xorKey(pw), verifier1(pw)); !ok {
+			t.Errorf("a password of %d characters does not open its file", n)
+		}
+	}
+}
+
 // FuzzBinary fuzzes the encryption headers and EncryptedSummary streams
 // of binary files: reading them may not panic, whatever their bytes.
 func FuzzBinary(f *testing.F) {
