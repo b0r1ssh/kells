@@ -32,12 +32,12 @@ type reader struct {
 	started map[int]bool
 	// secEnds are where the sections end.
 	secEnds map[int]bool
-	// bstore are the pictures of the drawing group, shapes the shapes of
-	// the drawing of the main text, by id, and anchors the FSPAs that
-	// anchor them, by the characters of their anchors.
+	// bstore are the pictures of the drawing group, shapes those of the
+	// drawings of the main text and of the headers, by id, and anchors the
+	// FSPAs that anchor them, by the characters of their anchors.
 	bstore  []msbin.Record
-	shapes  map[uint32]msbin.Record
-	anchors map[int][]byte
+	shapes  [2]map[uint32]msbin.Record
+	anchors map[int]anchor
 	// bullets are the pictures of the picture bullets, which the hidden
 	// characters from bulletFrom to bulletTo of the main text hold.
 	bullets              []*model.Picture
@@ -90,7 +90,8 @@ func stream(c *cfb.Reader, name string) ([]byte, error) {
 }
 
 // read reads the document from its streams: its fonts, styles and lists,
-// its pictures, then the paragraphs and tables of its main text.
+// its pictures, its page setup, the paragraphs and tables of its main
+// text, then its headers and footers.
 func (rd *reader) read() {
 	f := rd.fib
 	rd.fonts = readFonts(f.get(rd.tbl, fcSttbfFfn))
@@ -104,12 +105,14 @@ func (rd *reader) read() {
 	rd.readArt()
 	rd.readBullets()
 	rd.readLists()
-	sections := newPLC(f.get(rd.tbl, fcPlcfSed), 12)
-	for i := range sections.n {
-		rd.secEnds[sections.cp(i+1)] = true
+	sections := rd.readSections()
+	for _, sec := range sections {
+		rd.secEnds[sec.end] = true
 	}
+	rd.d.Page = sections[len(sections)-1].page
 	s := &story{rd: rd}
 	rd.d.Body = s.blocks(0, f.ccpText)
+	rd.readHeaders(sections, f.ccpText+f.ccpFtn)
 }
 
 // defaults returns the formats paragraphs and runs start from, as Word

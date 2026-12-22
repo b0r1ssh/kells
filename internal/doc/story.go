@@ -41,6 +41,8 @@ type story struct {
 	rd     *reader
 	fields []*field
 	breaks []model.RunBreak // those of the paragraph read
+	// watermarked tells the paragraph read holds the watermark.
+	watermarked bool
 }
 
 // rawPara is a paragraph read, with what places it in tables: the
@@ -52,6 +54,7 @@ type rawPara struct {
 	mark   uint16 // 0 for none
 	sprms  []byte
 	breaks []model.RunBreak
+	skip   bool // a paragraph that is no text of the document
 }
 
 // blocks returns the blocks of the characters start to end.
@@ -124,9 +127,11 @@ func (s *story) paragraph(from, mark int, c uint16) *rawPara {
 	if rp.x.hasIlfo {
 		rd.setList(rp.p, rp.x.ilfo, rp.x.ilvl)
 	}
-	s.breaks = nil
+	s.breaks, s.watermarked = nil, false
 	s.runs(rp.p, from, mark, chain)
 	rp.breaks = s.breaks
+	// A paragraph made to hold the watermark, which the writers add back.
+	rp.skip = s.watermarked && len(rp.p.Runs) == 0
 	return rp
 }
 
@@ -300,7 +305,13 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 			if c == 0x01 {
 				sh = rd.inlinePicture(x, s.picture())
 			} else {
-				sh = rd.floatingPicture(cp)
+				var watermark string
+				if sh, watermark = rd.floating(cp); watermark != "" {
+					if rd.d.Watermark == "" {
+						rd.d.Watermark = watermark
+					}
+					s.watermarked = true
+				}
 			}
 			if sh != nil {
 				flush()

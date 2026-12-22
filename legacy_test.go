@@ -253,3 +253,31 @@ func TestOpenDocTables(t *testing.T) {
 		t.Errorf("%d pictures saved as docx, want 4", pictures)
 	}
 }
+
+// TestOpenDocPage checks a .doc file of a page setup, headers, footers
+// and a watermark saved as docx: they are read back.
+func TestOpenDocPage(t *testing.T) {
+	t.Parallel()
+
+	d, err := OpenDocument("internal/doc/testdata/page.doc")
+	check(t, err)
+	docx := filepath.Join(t.TempDir(), "page.docx")
+	check(t, d.Save(docx))
+	again, err := OpenDocument(docx)
+	check(t, err)
+	if w, ok := again.Watermark(); !ok || w != "DRAFT" {
+		t.Errorf("watermark %q, %v", w, ok)
+	}
+	if n, gap := again.Columns(); n != 2 || gap != Length(566*635) { // 566 twips
+		t.Errorf("%d columns, gap %v", n, gap)
+	}
+	for _, kind := range []HeaderKind{AllPages, FirstPage} {
+		h, ok := again.Header(kind)
+		if !ok || len(h.Paragraphs()) == 0 {
+			t.Errorf("no header of kind %v", kind)
+		}
+	}
+	if f, ok := again.Footer(AllPages); !ok || f.Paragraphs()[0].Text() != "Page  of " {
+		t.Errorf("footer %v", ok)
+	}
+}

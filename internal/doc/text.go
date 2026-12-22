@@ -93,6 +93,14 @@ func readText(clx, doc []byte) *text {
 	return t
 }
 
+// at returns the character at cp, 0 out of the text.
+func (t *text) at(cp int) uint16 {
+	if cp < 0 || cp >= len(t.chars) {
+		return 0
+	}
+	return t.chars[cp]
+}
+
 // piece returns the index of the piece that holds the character at cp, -1
 // for none.
 func (t *text) piece(cp int) int {

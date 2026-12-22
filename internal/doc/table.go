@@ -31,9 +31,9 @@ func (rd *reader) build(paras []*rawPara) []model.Block {
 }
 
 // add adds the paragraph rp to blocks, split at its breaks; not the mark
-// of the end of a row, which holds no text.
+// of the end of a row, which holds no text, nor a paragraph skipped.
 func (rd *reader) add(blocks *[]model.Block, rp *rawPara) {
-	if !rp.x.ttp && !rp.x.innerTtp {
+	if !rp.x.ttp && !rp.x.innerTtp && !rp.skip {
 		rd.breaker.Add(blocks, rp.p, rp.breaks)
 	}
 }
