@@ -41,11 +41,9 @@ type reader struct {
 	// attributes of w:rFonts.
 	theme map[string]string
 	// breaks are the page and column breaks of the runs of the paragraph
-	// read; pending is one that ended the last paragraph of pendingIn,
-	// for the paragraph after it.
-	breaks    []runBreak
-	pending   model.Break
-	pendingIn *[]model.Block
+	// read, which breaker splits it at.
+	breaks  []model.RunBreak
+	breaker model.Breaker
 	// styleLists gives the list and level of the paragraph styles that
 	// number their paragraphs, by ID; basedOn the style each style is
 	// based on.
@@ -111,7 +109,7 @@ func Read(zr *zipx.Reader) (*model.Document, error) {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("body") {
 				err := r.readBlocks(x, &r.d.Body)
-				r.endBreak(&r.d.Body)
+				r.breaker.End(&r.d.Body)
 				r.d.Body = dropSeparators(r.d.Body)
 				return err
 			}
@@ -485,9 +483,9 @@ func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.
 		if r.watermarked && isEmpty(p) {
 			return nil // made to hold the watermark, which the writer adds back
 		}
-		r.addParagraph(blocks, p)
+		r.breaker.Add(blocks, p, r.breaks)
 	case w("tbl"):
-		r.endBreak(blocks)
+		r.breaker.End(blocks)
 		t, err := r.readTable(x)
 		if err != nil {
 			return err
@@ -792,7 +790,7 @@ func (r *reader) setList(p *model.Paragraph, num numPr) {
 // readRun reads a w:r of p, of hyperlink target link: its format, then its
 // text, tabs and line breaks as "\t" and "\n", and its pictures, each a run
 // of its own; field codes and deleted text left out. Its page and column
-// breaks go to r.breaks, for addParagraph.
+// breaks go to r.breaks, for the breaker.
 func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error {
 	run := model.Run{Link: link}
 	var text strings.Builder
@@ -865,7 +863,7 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 				if attr(se, "type") == "column" {
 					kind = model.ColumnBreak
 				}
-				r.breaks = append(r.breaks, runBreak{at: len(p.Runs), kind: kind})
+				r.breaks = append(r.breaks, model.RunBreak{At: len(p.Runs), Kind: kind})
 			}
 		case w("cr"):
 			text.WriteByte('\n')
