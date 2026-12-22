@@ -130,7 +130,6 @@ func TestMetadataErrors(t *testing.T) {
 		{"text", write("a.docx", []byte("plain text")), ErrUnsupported},
 		{"empty", write("b.docx", nil), ErrUnsupported},
 		{"damaged compound file", write("c.doc", append(compoundSignature, make([]byte, 504)...)), ErrCorrupt},
-		{"Word 97 document", write("c2.doc", legacyDocument(t)), ErrUnsupported},
 		{"other zip", write("d.zip", other), ErrUnsupported},
 		{"drawing", write("e.odg", odg), ErrUnsupported},
 		{"cut zip", write("f.docx", append(append([]byte{}, zipSignature...), "garbage"...)), ErrCorrupt},

@@ -1,0 +1,166 @@
+package kells
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/b0r1ssh/cfb"
+)
+
+// propertySet returns a property set in Windows-1252, whose properties
+// are strings and dates, by identifier. The names of custom properties, a
+// dictionary, are given at 0.
+func propertySet(props map[uint32]any) []byte {
+	le := binary.LittleEndian
+	var ids, body []byte
+	head := 8 + 8*(len(props)+1)
+	add := func(id uint32, value []byte) {
+		ids = le.AppendUint32(le.AppendUint32(ids, id), uint32(head+len(body)))
+		body = append(body, value...)
+		for len(body)%4 != 0 {
+			body = append(body, 0)
+		}
+	}
+	add(1, []byte{0x02, 0, 0, 0, 0xE4, 0x04}) // VT_I2: the code page, 1252
+	for id := range uint32(32) {
+		switch v := props[id].(type) {
+		case string:
+			add(id, append(le.AppendUint32([]byte{0x1E, 0, 0, 0}, uint32(len(v)+1)), v+"\x00"...))
+		case time.Time:
+			add(id, le.AppendUint64([]byte{0x40, 0, 0, 0}, uint64(v.UnixNano()/100+116444736000000000)))
+		case []string: // a dictionary: the names of properties 2, 3…
+			d := le.AppendUint32(nil, uint32(len(v)))
+			for i, name := range v {
+				d = le.AppendUint32(le.AppendUint32(d, uint32(2+i)), uint32(len(name)+1))
+				d = append(d, name+"\x00"...)
+			}
+			add(id, d)
+		}
+	}
+	set := le.AppendUint32(le.AppendUint32(nil, uint32(head+len(body))), uint32(len(props)+1))
+	return append(append(set, ids...), body...)
+}
+
+// propertyStream returns a stream of the property sets, each after its
+// FMTID.
+func propertyStream(sets ...any) []byte {
+	le := binary.LittleEndian
+	n := len(sets) / 2
+	b := []byte{0xFE, 0xFF, 0, 0, 0x06, 0, 0x02, 0}
+	b = append(b, make([]byte, 16)...)
+	b = le.AppendUint32(b, uint32(n))
+	var body []byte
+	for i := 0; i < len(sets); i += 2 {
+		b = append(b, sets[i].(string)...)
+		b = le.AppendUint32(b, uint32(28+20*n+len(body)))
+		body = append(body, sets[i+1].([]byte)...)
+	}
+	return append(b, body...)
+}
+
+// The FMTIDs of the property sets, as stored.
+const (
+	fmtidSummary    = "\xE0\x85\x9F\xF2\xF9\x4F\x68\x10\xAB\x91\x08\x00\x2B\x27\xB3\xD9"
+	fmtidDocSummary = "\x02\xD5\xCD\xD5\x9C\x2E\x1B\x10\x93\x97\x08\x00\x2B\x2C\xF9\xAE"
+	fmtidUser       = "\x05\xD5\xCD\xD5\x9C\x2E\x1B\x10\x93\x97\x08\x00\x2B\x2C\xF9\xAE"
+)
+
+// legacyFile returns a compound file that holds the stream of content,
+// and property sets.
+func legacyFile(t testing.TB, content string) []byte {
+	t.Helper()
+	root := cfb.NewRoot()
+	check(t, root.AddStream(content, make([]byte, 64)))
+	check(t, root.AddStream("\x05SummaryInformation", propertyStream(fmtidSummary, propertySet(map[uint32]any{
+		2: "Q3 report", 4: "Boris", 5: "sales; 2026", 8: "Claire", 9: "7",
+		12: fullProperties.Created, 13: fullProperties.Modified, 18: "Microsoft Office Word",
+	}))))
+	check(t, root.AddStream("\x05DocumentSummaryInformation", propertyStream(
+		fmtidDocSummary, propertySet(map[uint32]any{2: "Finance", 15: "ACME"}),
+		fmtidUser, propertySet(map[uint32]any{0: []string{"Client"}, 2: "ACME & Co"}),
+	)))
+	var b bytes.Buffer
+	_, err := root.WriteTo(&b)
+	check(t, err)
+	return b.Bytes()
+}
+
+func TestMetadataLegacy(t *testing.T) {
+	t.Parallel()
+
+	want := Properties{
+		Title:          "Q3 report",
+		Author:         "Boris",
+		Keywords:       []string{"sales", "2026"},
+		Category:       "Finance",
+		Company:        "ACME",
+		Created:        fullProperties.Created,
+		Modified:       fullProperties.Modified,
+		LastModifiedBy: "Claire",
+		Revision:       7,
+		Application:    "Microsoft Office Word",
+	}
+	dir := t.TempDir()
+	for _, tt := range []struct {
+		content string
+		want    Format
+	}{
+		{"WordDocument", Doc},
+		{"PowerPoint Document", Ppt},
+		{"Workbook", Xls},
+		{"Book", Xls}, // Excel 5 and 95
+	} {
+		// Named as another format: the format comes from the content.
+		path := filepath.Join(dir, strings.ReplaceAll(tt.content, " ", "")+".docx")
+		check(t, os.WriteFile(path, legacyFile(t, tt.content), 0o644))
+		md, err := Metadata(path)
+		if err != nil {
+			t.Errorf("%s: %v", tt.content, err)
+			continue
+		}
+		if md.Format != tt.want || !reflect.DeepEqual(md.Properties, want) {
+			t.Errorf("%s: %v, %+v\nwant %v, %+v", tt.content, md.Format, md.Properties, tt.want, want)
+		}
+		if c := md.CustomProperties; len(c) != 1 || c[0] != (CustomProperty{"Client", "ACME & Co"}) {
+			t.Errorf("%s: custom properties %+v", tt.content, c)
+		}
+	}
+}
+
+// TestLegacyNotRead checks that the legacy binary files, whose properties
+// alone kells reads, give ErrUnsupported, named by their format.
+func TestLegacyNotRead(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "deck.ppt")
+	check(t, os.WriteFile(path, legacyFile(t, "PowerPoint Document"), 0o644))
+	if _, err := Open(path); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "ppt files") {
+		t.Errorf("Open: %v, want ErrUnsupported for ppt files", err)
+	}
+	if _, err := OpenPresentation(path); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("OpenPresentation: %v, want ErrUnsupported", err)
+	}
+
+	// A compound file of another program.
+	root := cfb.NewRoot()
+	check(t, root.AddStream("Contents", []byte("drawing")))
+	var b bytes.Buffer
+	_, err := root.WriteTo(&b)
+	check(t, err)
+	other := filepath.Join(dir, "drawing.doc")
+	check(t, os.WriteFile(other, b.Bytes(), 0o644))
+	if _, err := Metadata(other); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "not an office file") {
+		t.Errorf("Metadata of another compound file: %v", err)
+	}
+	if _, err := Open(other); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Open of another compound file: %v", err)
+	}
+}

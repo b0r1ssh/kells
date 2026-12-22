@@ -164,7 +164,7 @@ func readCore(x *xmlx.Reader, m *model.Meta) error {
 		case xml.Name{Space: NSDC, Local: "creator"}:
 			m.Author = text
 		case xml.Name{Space: NSCore, Local: "keywords"}:
-			m.Keywords = splitKeywords(text)
+			m.Keywords = model.SplitKeywords(text)
 		case xml.Name{Space: NSDC, Local: "description"}:
 			m.Description = text
 		case xml.Name{Space: NSCore, Local: "category"}:
@@ -182,18 +182,6 @@ func readCore(x *xmlx.Reader, m *model.Meta) error {
 		}
 		return nil
 	})
-}
-
-// splitKeywords splits the keywords of a file, which Word separates with
-// semicolons and other programs with commas.
-func splitKeywords(s string) []string {
-	var keywords []string
-	for _, k := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' }) {
-		if k = strings.TrimSpace(k); k != "" {
-			keywords = append(keywords, k)
-		}
-	}
-	return keywords
 }
 
 // count parses a count, 0 when it is not one.

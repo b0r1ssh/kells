@@ -38,7 +38,7 @@ func isEncrypted(r io.ReaderAt, size int64) (bool, error) {
 			return false, err
 		}
 		if !offcrypto.IsEncrypted(c) {
-			return false, fmt.Errorf("legacy binary files are not read yet: %w", ErrUnsupported)
+			return false, unreadCompound(c)
 		}
 		return true, nil
 	case !bytes.HasPrefix(head[:n], zipSignature):
