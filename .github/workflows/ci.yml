@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   test:
-    name: Go 1.24 on ${{ matrix.os }}
+    name: Go on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -27,7 +27,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: 1.24
+          go-version-file: go.mod
           cache: true
 
       - name: Show Go version

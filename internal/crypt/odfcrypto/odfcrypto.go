@@ -158,9 +158,7 @@ func decryptParts(zr *zipx.Reader, m *manifest, list []*entry, password string) 
 	work := make(chan *part)
 	var wg sync.WaitGroup
 	for range min(runtime.GOMAXPROCS(0), max(len(parts), 1)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for p := range work {
 				s := start
 				switch {
@@ -178,7 +176,7 @@ func decryptParts(zr *zipx.Reader, m *manifest, list []*entry, password string) 
 				}
 				p.err = err
 			}
-		}()
+		})
 	}
 	for _, p := range parts {
 		work <- p

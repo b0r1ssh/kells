@@ -115,9 +115,7 @@ func encrypt(w io.Writer, pkg []byte, password string, scheme Scheme, rnd io.Rea
 	work := make(chan *job)
 	var wg sync.WaitGroup
 	for range min(runtime.GOMAXPROCS(0), max(len(jobs), 1)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for j := range work {
 				compressed := deflate(j.plain)
 				sum := sha256.Sum256(compressed[:min(len(compressed), 1024)])
@@ -137,7 +135,7 @@ func encrypt(w io.Writer, pkg []byte, password string, scheme Scheme, rnd io.Rea
 				j.cipher = data
 				j.data = []byte(m.encryptionData(sum[:], j.iv, j.salt, c.iterations))
 			}
-		}()
+		})
 	}
 	for _, j := range jobs {
 		work <- j
