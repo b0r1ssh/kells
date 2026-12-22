@@ -1,0 +1,124 @@
+package msbin
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
+)
+
+// scheme is a color scheme of eight colors, those of the tests.
+var scheme = []model.Color{0xFFFFFF, 0x000000, 0x808080, 0x000000, 0x00FF00, 0x112233, 0x0000FF, 0xFF00FF}
+
+// simple returns the simple properties of the pairs of an id and a value.
+func simple(pairs ...uint32) map[uint16]Prop {
+	out := map[uint16]Prop{}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out[uint16(pairs[i])] = Prop{Value: pairs[i+1]}
+	}
+	return out
+}
+
+func TestColor(t *testing.T) {
+	t.Parallel()
+
+	props := simple(PropFillColor, 0x08000004, PropLineColor, 0x00336699, PropLineBools, Lined<<16)
+	for _, tt := range []struct {
+		v    uint32
+		want model.Color
+	}{
+		{0x00563412, 0x123456},        // red, green and blue
+		{0x08000006, 0x0000FF},        // the scheme
+		{0x01000005, 0x112233},        // the palette, as the scheme
+		{0x08000009, 0},               // out of the scheme
+		{0x100000F0, 0x00FF00},        // the fill color, of the scheme
+		{0x100000F1, 0x00FF00},        // the line color of a shape without line: its fill color
+		{0x100000F2, 0x996633},        // the line color
+		{0x100000F7, 0x00FF00},        // the fill color of a shape filled by default
+		{0x10000005, 0xFFFFFF},        // the highlight of the system
+		{0x10000016, 0xC0C0C0},        // its 3D light
+		{0x108001F2, 0x4C3319},        // darkened by half
+		{0x108002F2, 0xCBB198},        // lightened by half
+		{0x108003F2, 0xFFE6B3},        // gray added
+		{0x108004F2, 0x190000},        // gray subtracted
+		{0x108005F2, 0x001A4D},        // subtracted from gray
+		{0x108006F2, 0xFF0000},        // black or white
+		{0x10008000 | 0xF2, 0x6F6F6F}, // gray
+		{0x10004000 | 0xF2, 0x6699CC}, // inverted
+		{0x100000F3, 0},               // a color kells does not know
+	} {
+		if got := Color(tt.v, props, scheme); got != tt.want {
+			t.Errorf("Color(%#x) = %06X, want %06X", tt.v, uint32(got), uint32(tt.want))
+		}
+	}
+	// A color that refers to itself ends.
+	loop := simple(PropFillColor, 0x100000F0)
+	if got := Color(0x100000F0, loop, scheme); got != 0 {
+		t.Errorf("color of a loop %06X", uint32(got))
+	}
+	// The line color of a shape lined by default; the fill color of a
+	// shape unfilled.
+	if got := Color(0x100000F1, simple(PropLineColor, 0x00FF0000), nil); got != 0x0000FF {
+		t.Errorf("line color %06X", uint32(got))
+	}
+	if got := Color(0x100000F7, simple(PropFillBools, Filled<<16, PropLineColor, 0x000000FF), nil); got != 0xFF0000 {
+		t.Errorf("line color of an unfilled shape %06X", uint32(got))
+	}
+}
+
+func TestPaint(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name          string
+		props         map[uint16]Prop
+		filled, lined bool
+		want          model.Shape
+	}{
+		{"defaults of a drawn shape", nil, true, true,
+			model.Shape{HasFill: true, Fill: 0xFFFFFF, HasLine: true, Line: 0, LineWidth: 9525}},
+		{"defaults of a text box", nil, false, false, model.Shape{}},
+		{"set", simple(PropFillBools, Filled|Filled<<16, PropFillColor, 0x000000FF, PropLineBools, Lined|Lined<<16,
+			PropLineColor, 0x08000006, PropLineWidth, 25400, PropLineStartArrowhead, 2, PropLineEndArrowhead, 7), false, false,
+			model.Shape{HasFill: true, Fill: 0xFF0000, HasLine: true, Line: 0x0000FF, LineWidth: 25400,
+				HeadEnd: model.StealthArrowhead, TailEnd: model.OpenArrowhead}},
+		{"unset", simple(PropFillBools, Filled<<16, PropLineBools, Lined<<16), true, true, model.Shape{}},
+		{"background", simple(PropFillType, fillBackground), true, false, model.Shape{}},
+		{"outline of no width, unknown arrowhead", simple(PropLineWidth, 0, PropLineEndArrowhead, 99), false, true,
+			model.Shape{HasLine: true, LineWidth: model.Pixel}},
+		{"outline too wide", simple(PropLineWidth, 1<<31), false, true, model.Shape{HasLine: true, LineWidth: maxLineWidth}},
+	} {
+		var sh model.Shape
+		Paint(&sh, tt.props, scheme, tt.filled, tt.lined)
+		if !reflect.DeepEqual(sh, tt.want) {
+			t.Errorf("%s: %+v, want %+v", tt.name, sh, tt.want)
+		}
+	}
+}
+
+func TestTurns(t *testing.T) {
+	t.Parallel()
+
+	minus := int32(-90)
+	minus90 := uint32(minus << 16)
+	r := model.Rect{X: 100, Y: 200, Width: 40, Height: 20}
+	for _, tt := range []struct {
+		props map[uint16]Prop
+		turns int
+		want  model.Rect
+	}{
+		{nil, 0, r},
+		{simple(PropRotation, 30<<16), 0, r},
+		{simple(PropRotation, 90<<16), 1, model.Rect{X: 110, Y: 190, Width: 20, Height: 40}},
+		{simple(PropRotation, 180<<16), 2, r},
+		{simple(PropRotation, minus90), 3, model.Rect{X: 110, Y: 190, Width: 20, Height: 40}},
+		{map[uint16]Prop{PropRotation: {Complex: []byte{1}}}, 0, r},
+	} {
+		if got := QuarterTurns(tt.props); got != tt.turns {
+			t.Errorf("QuarterTurns(%v) = %d, want %d", tt.props, got, tt.turns)
+		}
+		if got := Unturned(r, tt.props); got != tt.want {
+			t.Errorf("Unturned(%v) = %+v, want %+v", tt.props, got, tt.want)
+		}
+	}
+}
