@@ -27,9 +27,12 @@ const (
 	rtDocumentAtom            = 0x03E9
 	rtSlide                   = 0x03EE
 	rtSlideAtom               = 0x03EF
+	rtNotes                   = 0x03F0
+	rtNotesAtom               = 0x03F1
 	rtEnvironment             = 0x03F2
 	rtSlidePersistAtom        = 0x03F3
 	rtMainMaster              = 0x03F8
+	rtSlideShowSlideInfoAtom  = 0x03F9
 	rtExternalObjectList      = 0x0409
 	rtDrawingGroup            = 0x040B
 	rtDrawing                 = 0x040C
@@ -42,6 +45,7 @@ const (
 	rtTextHeaderAtom          = 0x0F9F
 	rtTextCharsAtom           = 0x0FA0
 	rtStyleTextPropAtom       = 0x0FA1
+	rtTxMasterStyleAtom       = 0x0FA3
 	rtTextRulerAtom           = 0x0FA6
 	rtTextBytesAtom           = 0x0FA8
 	rtTextSpecialInfoAtom     = 0x0FAA

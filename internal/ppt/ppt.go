@@ -68,8 +68,14 @@ type reader struct {
 	// footers of the slides that give none of their own.
 	firstNumber int
 	hf          headerFooter
-	// read are the persist ids of the slides read: a file may not list a
-	// slide twice, which would read it again for each time.
+	// notesByID gives the notes of the slides, by the id of their notes,
+	// and notesBySlide by the id of the slide they state.
+	notesByID, notesBySlide map[uint32]listEntry
+	// firstMaster is the master of the first slide, whose text styles give
+	// the fonts of the theme.
+	firstMaster uint32
+	// read are the persist ids of the slides and notes read: a file may
+	// not list one twice, which would read it again for each time.
 	read map[uint32]bool
 	p    *model.Presentation
 }
@@ -114,7 +120,8 @@ func Read(c *cfb.Reader) (*model.Presentation, error) {
 // the Current User stream cu and the Pictures stream pics.
 func read(doc, cu, pics []byte) (*model.Presentation, error) {
 	rd := &reader{doc: doc, pics: pics, pictures: map[int]*model.Picture{}, links: map[uint32]string{}, masters: map[uint32]uint32{},
-		schemes: map[uint32][]model.Color{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{}}
+		schemes: map[uint32][]model.Color{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{},
+		notesByID: map[uint32]listEntry{}, notesBySlide: map[uint32]listEntry{}}
 	docRef, cryptRef, err := rd.currentEdit(cu)
 	if err != nil {
 		return nil, err
@@ -277,6 +284,8 @@ func (rd *reader) readDocument(d record) {
 				for _, e := range list {
 					rd.masters[e.slideID] = e.ref
 				}
+			case 2:
+				rd.listNotes(list)
 			}
 		case rtEnvironment:
 			rd.readFonts(c)
@@ -300,6 +309,69 @@ func (rd *reader) readDocument(d record) {
 	for i, e := range slides {
 		rd.p.Slides = append(rd.p.Slides, rd.slide(rd.firstNumber+i, e))
 	}
+	rd.readThemeFonts()
+}
+
+// readThemeFonts reads the fonts of the theme: those the text styles of
+// the master of the first slide give the first level of titles and of
+// bodies, none when they are those of PowerPoint.
+func (rd *reader) readThemeFonts() {
+	m, ok := rd.mainMaster(rd.firstMaster)
+	if !ok {
+		return
+	}
+	font := func(inst uint16) string {
+		a, ok := childInstance(m, rtTxMasterStyleAtom, inst)
+		if !ok || u16(a.Data, 0) == 0 { // no level
+			return ""
+		}
+		var pf pfRun
+		off, ok := readPF(a.Data, 2, &pf)
+		var cf cfRun
+		if _, read := readCF(a.Data, off, &cf); !ok || !read || cf.mask&cfTypeface == 0 || int(cf.font) >= len(rd.fonts) {
+			return ""
+		}
+		return rd.fonts[cf.font]
+	}
+	if f := font(0); f != model.DefaultHeadingFont {
+		rd.p.HeadingFont = f
+	}
+	if f := font(1); f != model.DefaultBodyFont {
+		rd.p.BodyFont = f
+	}
+}
+
+// mainMaster returns the main master of the master whose slide id is id:
+// itself, or the one a master of title slides follows.
+func (rd *reader) mainMaster(id uint32) (record, bool) {
+	ref, ok := rd.masters[id]
+	if !ok {
+		return record{}, false
+	}
+	if m, ok := rd.object(ref, rtMainMaster); ok {
+		return m, true
+	}
+	if t, ok := rd.object(ref, rtSlide); ok {
+		if a, ok := t.Child(rtSlideAtom); ok {
+			if main, ok := rd.masters[u32(a.Data, 12)]; ok {
+				return rd.object(main, rtMainMaster)
+			}
+		}
+	}
+	return record{}, false
+}
+
+// master returns the master whose slide id is id: a main master, or a
+// master of title slides.
+func (rd *reader) master(id uint32) (record, bool) {
+	ref, ok := rd.masters[id]
+	if !ok {
+		return record{}, false
+	}
+	if m, ok := rd.object(ref, rtMainMaster); ok {
+		return m, true
+	}
+	return rd.object(ref, rtSlide)
 }
 
 // picture returns the picture i, from 1, of the drawing group: nil for

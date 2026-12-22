@@ -11,6 +11,7 @@ const (
 	PropRotation           = 0x0004 // the rotation, in degrees clockwise, a 16.16 fixed point number
 	PropFillType           = 0x0180
 	PropFillColor          = 0x0181
+	PropFillBlip           = 0x0186 // the picture of a fill, from 1 in the pictures of the drawing group
 	PropFillBools          = 0x01BF // the booleans of the fill, Filled among them
 	PropLineColor          = 0x01C0
 	PropLineWidth          = 0x01CB // in EMU

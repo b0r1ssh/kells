@@ -37,12 +37,39 @@ const (
 
 // The types of placeholders read (PlaceholderEnum).
 const (
+	ptMasterTitle       = 0x01
+	ptMasterBody        = 0x02
+	ptMasterCenterTitle = 0x03
+	ptMasterSubTitle    = 0x04
 	ptMasterNotesImage  = 0x05
 	ptMasterDate        = 0x07
 	ptMasterSlideNumber = 0x08
 	ptMasterFooter      = 0x09
+	ptMasterHeader      = 0x0A
 	ptNotesImage        = 0x0B
+	ptTitle             = 0x0D
+	ptBody              = 0x0E
+	ptCenterTitle       = 0x0F
+	ptSubTitle          = 0x10
+	ptVerticalTitle     = 0x11
+	ptVerticalBody      = 0x12
+	ptObject            = 0x13
+	ptVerticalObject    = 0x19
 )
+
+// roleOf returns the role of the placeholders of type pt in the model:
+// none for those of footers and of objects to insert.
+func roleOf(pt int) model.Placeholder {
+	switch pt {
+	case ptTitle, ptCenterTitle, ptVerticalTitle, ptMasterTitle, ptMasterCenterTitle:
+		return model.TitlePlaceholder
+	case ptSubTitle, ptMasterSubTitle:
+		return model.SubtitlePlaceholder
+	case ptBody, ptVerticalBody, ptObject, ptVerticalObject, ptMasterBody:
+		return model.ContentPlaceholder
+	}
+	return model.NoPlaceholder
+}
 
 // scope is what the shapes of a slide are read with.
 type scope struct {
@@ -52,6 +79,65 @@ type scope struct {
 	texts  []textGroup   // the text of the placeholders of PowerPoint 97
 	used   map[int]bool  // the texts of texts read, each by one placeholder
 	hf     headerFooter  // the headers and footers, for their fields
+	// The placeholders read: of a title, centered or not, of a subtitle,
+	// of content, which give the layout of the slide.
+	title, centered, subtitle, content bool
+}
+
+// layout returns the layout of the slide of the placeholders read and of
+// the SlideLayoutType geom, as pptx gives it: content makes the layout of
+// a title and content, whatever the type of the title; a subtitle, a
+// centered title or the layout of a title slide that of a title slide.
+func (sc *scope) layout(geom uint32) model.Layout {
+	switch {
+	case sc.content:
+		return model.TitleContentLayout
+	case sc.subtitle || sc.centered || geom == slTitleSlide:
+		return model.TitleLayout
+	case sc.title:
+		return model.TitleContentLayout
+	}
+	return model.BlankLayout
+}
+
+// The types of fills read of backgrounds, a picture tiled or stretched.
+const (
+	fillTexture = 2
+	fillPicture = 3
+)
+
+// background gives slide s the background of the drawing dr, the fill of
+// its shape of background: its picture, or its color, a gradient its
+// first color and a pattern its color, as pptx reads them; none for a
+// picture in a format kells does not take. It reports whether the drawing
+// has one.
+func (sc *scope) background(dr record, s *model.Slide) bool {
+	dg, ok := dr.Child(msbin.RecDgContainer)
+	if !ok {
+		return false
+	}
+	for _, c := range dg.Children() {
+		if c.Type != msbin.RecSpContainer {
+			continue
+		}
+		bg := parseSp(c)
+		if bg.flags&fspBackground == 0 {
+			continue
+		}
+		if t := bg.props[msbin.PropFillType]; t.Value == fillTexture || t.Value == fillPicture {
+			if b, ok := bg.props[msbin.PropFillBlip]; ok && b.Complex == nil {
+				s.BackgroundPicture = sc.rd.picture(int(b.Value))
+				return true
+			}
+		}
+		var look model.Shape
+		msbin.Paint(&look, bg.props, sc.scheme, true, false)
+		if look.HasFill {
+			s.BackgroundColor = model.Some(look.Fill)
+		}
+		return true
+	}
+	return false
 }
 
 // sp is a shape, an OfficeArtSpContainer, decoded.
@@ -98,12 +184,13 @@ func parseSp(c record) *sp {
 						s.ph = pt
 					}
 				case rtRoundTripHFPlaceholder:
-					// PowerPoint 2007 writes the date, the footer and the
-					// number of a slide as text boxes, marked with the
-					// placeholder of the master they stand for.
+					// PowerPoint 2007 writes the date, the footer, the
+					// header and the number of a slide or of notes as text
+					// boxes, marked with the placeholder of the master they
+					// stand for.
 					switch pt := int(u8(d.Data, 0)); {
 					case len(d.Data) == 0:
-					case pt == ptMasterDate, pt == ptMasterSlideNumber, pt == ptMasterFooter:
+					case pt == ptMasterDate, pt == ptMasterSlideNumber, pt == ptMasterFooter, pt == ptMasterHeader:
 						hfph = pt
 					}
 				case rtExObjRefAtom:
@@ -271,10 +358,11 @@ func (sc *scope) group(g record, m space, depth int) []*model.Shape {
 }
 
 // shape returns the shape s, placed in the space m: a picture, a line, a
-// text box, an ellipse, or a rectangle, which the shapes the model does
-// not draw are, with their text. It returns nil for what shows nothing,
-// deleted shapes and empty placeholders, for pictures in a format kells
-// does not take, and for embedded objects.
+// text box, a placeholder among them, an ellipse, or a rectangle, which
+// the shapes the model does not draw are, with their text. It returns nil
+// for what shows nothing, deleted shapes, empty footers and placeholders
+// of objects to insert, for pictures in a format kells does not take, and
+// for embedded objects.
 func (sc *scope) shape(s *sp, m space) *model.Shape {
 	frame, ok := s.frame(m)
 	if !ok || s.flags&(fspDeleted|fspBackground) != 0 || s.ole || s.ph == ptNotesImage || s.ph == ptMasterNotesImage {
@@ -311,10 +399,24 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		sh.HasFill, sh.Fill = false, 0
 		return sh
 	case s.ph != -1:
-		if len(paras) == 0 {
-			return nil // an empty placeholder shows only a prompt, while editing
+		switch role := roleOf(s.ph); {
+		case role != model.NoPlaceholder:
+			// A placeholder of the layout, empty or not, as pptx reads it.
+			sh.Kind, sh.Placeholder = model.TextBoxShape, role
+			sc.title = sc.title || role == model.TitlePlaceholder
+			sc.centered = sc.centered || s.ph == ptCenterTitle || s.ph == ptMasterCenterTitle
+			sc.subtitle = sc.subtitle || role == model.SubtitlePlaceholder
+			sc.content = sc.content || role == model.ContentPlaceholder
+			if role != model.ContentPlaceholder {
+				for _, p := range paras {
+					p.ListLevel = 0 // the level of content only
+				}
+			}
+		case len(paras) == 0:
+			return nil // a footer left empty, or an object to insert, shows only while editing
+		default:
+			sh.Kind = model.TextBoxShape // a footer: a text box of the text it shows
 		}
-		sh.Kind = model.TextBoxShape
 	case s.typ == sptTextBox:
 		sh.Kind = model.TextBoxShape
 	case gtext != "" && len(paras) == 0:

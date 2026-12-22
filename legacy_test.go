@@ -307,6 +307,37 @@ func TestOpenPptTables(t *testing.T) {
 	}
 }
 
+// TestOpenPptNotes checks a .ppt file of notes, a hidden slide,
+// backgrounds and layouts saved as pptx: they are read back.
+func TestOpenPptNotes(t *testing.T) {
+	t.Parallel()
+
+	pres, err := OpenPresentation("internal/ppt/testdata/notes.ppt")
+	check(t, err)
+	pptx := filepath.Join(t.TempDir(), "notes.pptx")
+	check(t, pres.Save(pptx))
+	again, err := OpenPresentation(pptx)
+	check(t, err)
+	if h, b := again.ThemeFonts(); h != "Arial" || b != "Arial" {
+		t.Errorf("fonts %q %q", h, b)
+	}
+	slides := again.Slides()
+	if len(slides) != 3 {
+		t.Fatalf("%d slides", len(slides))
+	}
+	title, _ := slides[0].Title()
+	subtitle, _ := slides[0].Subtitle()
+	if slides[0].Layout() != TitleLayout || title != "Kells" || subtitle != "Notes and layouts" || slides[0].Notes() != "Say hello\nThen go on" {
+		t.Errorf("title slide %v %q %q, notes %q", slides[0].Layout(), title, subtitle, slides[0].Notes())
+	}
+	if c, ok := slides[1].BackgroundColor(); !slides[1].Hidden() || !ok || c != RGB(0xCC, 0, 0) {
+		t.Errorf("hidden slide %v, background %v %v", slides[1].Hidden(), c, ok)
+	}
+	if b, ok := slides[2].BackgroundPicture(); !ok || len(b) == 0 {
+		t.Errorf("background picture of %d bytes", len(b))
+	}
+}
+
 // TestOpenDocTables checks a .doc file of a table and pictures saved as
 // docx: the table keeps its cells and merges, the pictures their bytes.
 func TestOpenDocTables(t *testing.T) {
