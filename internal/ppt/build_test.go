@@ -176,9 +176,46 @@ func styles(n uint32, level uint16, pf, cf []byte) []byte {
 	return rec(rtStyleTextPropAtom, 0, le32(n), le16(level), pf, le32(n), cf)
 }
 
-// document returns a DocumentContainer of a DocumentAtom of the slide size
-// and first number, then the records given.
-func document(w, h int32, first uint16, recs ...[]byte) []byte {
-	atom := rec(rtDocumentAtom, 0, le32(uint32(w), uint32(h), 0, 0, 0, 0, 0, 0), le16(first, 0), make([]byte, 4))
+// document returns a DocumentContainer of a DocumentAtom of slides 10
+// inches wide and h master units high, and of the first number, then the
+// records given.
+func document(h int32, first uint16, recs ...[]byte) []byte {
+	atom := rec(rtDocumentAtom, 0, le32(5760, uint32(h), 0, 0, 0, 0, 0, 0), le16(first, 0), make([]byte, 4))
 	return rec(rtDocument, 0, append([][]byte{atom}, recs...)...)
+}
+
+// group returns an SpgrContainer of the space l, t, r, b, of the
+// properties of its own shape and anchor, and of the shapes given.
+func group(space [4]int32, own []byte, shapes ...[]byte) []byte {
+	self := rec(0xF004, 0, rec(0xF009, 0, le32(uint32(space[0]), uint32(space[1]), uint32(space[2]), uint32(space[3]))),
+		rec(0xF00A, 0, le32(1030, 0x0201)), own)
+	return rec(0xF003, 0, append([][]byte{self}, shapes...)...)
+}
+
+// childAnchor returns the ChildAnchor of a shape of a group, in the space
+// of the group.
+func childAnchor(l, t, r, b int32) []byte {
+	return rec(0xF00F, 0, le32(uint32(l), uint32(t), uint32(r), uint32(b)))
+}
+
+// textbox returns a ClientTextbox of the text s.
+func textbox(s string) []byte {
+	return rec(0xF00D, 0, rec(rtTextHeaderAtom, 0, le32(4)), rec(rtTextCharsAtom, 0, utf16le(s)))
+}
+
+// fbse returns an OfficeArtFBSE of a PNG picture: the blip after it, or,
+// when blip is nil, the offset delay of its blip in the Pictures stream.
+func fbse(blip []byte, delay uint32) []byte {
+	head := make([]byte, 36)
+	head[0], head[1] = 6, 6 // PNG
+	if blip != nil {
+		delay = 0xFFFFFFFF
+	}
+	binary.LittleEndian.PutUint32(head[28:], delay)
+	return rec(0xF007, 6, head, blip)
+}
+
+// pngBlip returns an OfficeArtBlipPNG of the PNG picture b.
+func pngBlip(b []byte) []byte {
+	return rec(0xF01E, 0x6E0, make([]byte, 17), b)
 }

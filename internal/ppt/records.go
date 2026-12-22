@@ -31,6 +31,7 @@ const (
 	rtSlidePersistAtom        = 0x03F3
 	rtMainMaster              = 0x03F8
 	rtExternalObjectList      = 0x0409
+	rtDrawingGroup            = 0x040B
 	rtDrawing                 = 0x040C
 	rtRoundTripHFPlaceholder  = 0x0420
 	rtFontCollection          = 0x07D5

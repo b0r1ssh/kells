@@ -240,7 +240,8 @@ func (sc *scope) members(g record, m space, depth int) []*model.Shape {
 }
 
 // group returns the shapes of the group g, placed in the space m: the
-// model has no groups, so they are placed on the slide.
+// table it stores, or its shapes, placed on the slide, as the model has
+// no groups.
 func (sc *scope) group(g record, m space, depth int) []*model.Shape {
 	kids := shapesOf(g)
 	if len(kids) == 0 || kids[0].Type != msbin.RecSpContainer {
@@ -261,26 +262,38 @@ func (sc *scope) group(g record, m space, depth int) []*model.Shape {
 	if self.hasGroup {
 		inner = m.inner(frame, self.group)
 	}
+	if p, ok := self.props[propTableProperties]; ok && p.Complex == nil && p.Value&1 != 0 {
+		if t := sc.table(self, kids[1:], frame, inner); t != nil {
+			return []*model.Shape{t}
+		}
+	}
 	return sc.members(g, inner, depth)
 }
 
-// shape returns the shape s, placed in the space m: a line, a text box,
-// an ellipse, or a rectangle, which the shapes the model does not draw
-// are, with their text. It returns nil for what shows nothing, deleted
-// shapes and empty placeholders, and for pictures and embedded objects.
+// shape returns the shape s, placed in the space m: a picture, a line, a
+// text box, an ellipse, or a rectangle, which the shapes the model does
+// not draw are, with their text. It returns nil for what shows nothing,
+// deleted shapes and empty placeholders, for pictures in a format kells
+// does not take, and for embedded objects.
 func (sc *scope) shape(s *sp, m space) *model.Shape {
 	frame, ok := s.frame(m)
-	if !ok || s.flags&(fspDeleted|fspBackground) != 0 {
-		return nil
-	}
-	if _, picture := s.props[msbin.PropPib]; picture || s.ole || s.typ == sptPictureFrame ||
-		s.ph == ptNotesImage || s.ph == ptMasterNotesImage {
+	if !ok || s.flags&(fspDeleted|fspBackground) != 0 || s.ole || s.ph == ptNotesImage || s.ph == ptMasterNotesImage {
 		return nil
 	}
 	sh := &model.Shape{
 		Frame: msbin.Unturned(frame, s.props),
 		FlipH: s.flags&fspFlipH != 0, FlipV: s.flags&fspFlipV != 0,
 		Alt: s.props[msbin.PropDescription].Text(),
+	}
+	if pib, picture := s.props[msbin.PropPib]; picture || s.typ == sptPictureFrame {
+		// A picture, held in the file or linked to, with its outline.
+		sh.Kind = model.PictureShape
+		if pib.Complex == nil {
+			sh.Picture = sc.rd.picture(int(pib.Value))
+		}
+		msbin.Paint(sh, s.props, sc.scheme, false, false)
+		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
+		return msbin.FinishPicture(sh, s.props, "")
 	}
 	paras := sc.textOf(s)
 	gtext := s.props[msbin.PropGText].Text()
