@@ -17,7 +17,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/b0r1ssh/kells/internal/crypt/argon2"
+	"golang.org/x/crypto/argon2"
+
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 	"github.com/b0r1ssh/kells/internal/zipx"

@@ -290,6 +290,7 @@ func TestManifestErrors(t *testing.T) {
 		"argon2 memory":   head + argon(`loext:argon2-iterations="3" loext:argon2-memory="524289" loext:argon2-lanes="4"`) + tail,
 		"argon2 passes":   head + argon(`loext:argon2-iterations="33" loext:argon2-memory="64" loext:argon2-lanes="4"`) + tail,
 		"argon2 lanes":    head + argon(`loext:argon2-iterations="3" loext:argon2-memory="64" loext:argon2-lanes="0"`) + tail,
+		"argon2 per lane": head + argon(`loext:argon2-iterations="3" loext:argon2-memory="31" loext:argon2-lanes="4"`) + tail,
 		"key size":        head + cbc + `<manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:iteration-count="1" manifest:salt="AA==" manifest:key-size="20"/>` + tail,
 		"bad base64":      head + cbc + `<manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:iteration-count="1" manifest:salt="!"/>` + tail,
 		"cut in an entry": head + cbc,
