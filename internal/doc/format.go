@@ -1,0 +1,251 @@
+package doc
+
+import (
+	"github.com/b0r1ssh/kells/internal/lcid"
+	"github.com/b0r1ssh/kells/internal/model"
+)
+
+// twips returns v twips as a length of the model.
+func twips(v int) model.Opt[int64] { return model.Some(int64(v) * model.Twip) }
+
+// icoColors are the colors of the ico indexes of Word 97, from 1: 0 is
+// the automatic color.
+var icoColors = [...]model.Color{
+	0x000000, 0x0000FF, 0x00FFFF, 0x00FF00, 0xFF00FF, 0xFF0000, 0xFFFF00, 0xFFFFFF,
+	0x000080, 0x008080, 0x008000, 0x800080, 0x800000, 0x808000, 0x808080, 0xC0C0C0,
+}
+
+// ico returns the color of the ico index i, not set for the automatic
+// color and out of range.
+func ico(i int) model.Opt[model.Color] {
+	if i < 1 || i > len(icoColors) {
+		return model.Opt[model.Color]{}
+	}
+	return model.Some(icoColors[i-1])
+}
+
+// colorRef returns the COLORREF at off of b, not set for the automatic
+// color.
+func colorRef(b []byte, off int) model.Opt[model.Color] {
+	if len(b) < off+4 || b[off+3] == 0xFF {
+		return model.Opt[model.Color]{}
+	}
+	return model.Some(model.Color(b[off])<<16 | model.Color(b[off+1])<<8 | model.Color(b[off+2]))
+}
+
+// paraState is what the sprms of a paragraph say beyond its format: its
+// list, its heading level, and whether it ends a row of a table.
+type paraState struct {
+	ilfo, ilvl       int
+	hasIlfo, hasIlvl bool
+	outline          int  // 1 to 9; 0 for none
+	ttp, innerTtp    bool // the mark of the end of a row, of a nested table for innerTtp
+}
+
+// applyPara applies the paragraph sprm op of operand arg to f and x.
+func applyPara(f *model.ParagraphFormat, x *paraState, op uint16, arg []byte) {
+	switch op {
+	case sprmPJc80, sprmPJc:
+		switch u8(arg, 0) {
+		case 0:
+			f.Align = model.Some(model.AlignLeft)
+		case 1:
+			f.Align = model.Some(model.AlignCenter)
+		case 2:
+			f.Align = model.Some(model.AlignRight)
+		default: // justified, distributed and the kashidas
+			f.Align = model.Some(model.AlignJustify)
+		}
+	case sprmPDxaLeft, sprmPDxaLeft80:
+		f.IndentLeft = twips(int(i16(arg, 0)))
+	case sprmPDxaRight, sprmPDxaRight80:
+		f.IndentRight = twips(int(i16(arg, 0)))
+	case sprmPDxaLeft1, sprmPDxaLeft180:
+		f.FirstLine = twips(int(i16(arg, 0)))
+	case sprmPDyaBefore:
+		f.SpaceBefore = twips(int(u16(arg, 0)))
+	case sprmPDyaAfter:
+		f.SpaceAfter = twips(int(u16(arg, 0)))
+	case sprmPDyaLine:
+		// An LSPD: a multiple of a 240th of a line, or a height in twips,
+		// exact when negative.
+		v := int(i16(arg, 0))
+		switch {
+		case i16(arg, 2) != 0:
+			f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(max(v, 0)) / 240})
+		case v < 0:
+			f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: int64(-v) * model.Twip})
+		default:
+			f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineAtLeast, Height: int64(v) * model.Twip})
+		}
+	case sprmPFKeep:
+		f.KeepTogether = model.Some(u8(arg, 0) != 0)
+	case sprmPFKeepFollow:
+		f.KeepWithNext = model.Some(u8(arg, 0) != 0)
+	case sprmPFPageBreakBefore:
+		if u8(arg, 0) != 0 {
+			f.BreakBefore = model.Some(model.PageBreak)
+		} else {
+			f.BreakBefore = model.Some(model.NoBreak)
+		}
+	case sprmPFBiDi:
+		f.RightToLeft = model.Some(u8(arg, 0) != 0)
+	case sprmPOutLvl:
+		x.outline = 0
+		if v := int(u8(arg, 0)); v <= 8 {
+			x.outline = v + 1
+		}
+	case sprmPIlfo:
+		x.ilfo, x.hasIlfo = int(i16(arg, 0)), true
+	case sprmPIlvl:
+		x.ilvl, x.hasIlvl = int(u8(arg, 0)), true
+	case sprmPFTtp:
+		x.ttp = u8(arg, 0) != 0
+	case sprmPFInnerTtp:
+		x.innerTtp = u8(arg, 0) != 0
+	}
+}
+
+// charState is what the sprms of characters say beyond their format.
+type charState struct {
+	istd    int // the character style, -1 for none
+	spec    bool
+	deleted bool // a deletion tracked, which kells leaves out
+	// symFont and symChar are the font and the character of a symbol,
+	// symFont -1 for none.
+	symFont int
+	symChar uint16
+	shading model.Opt[model.Color] // read as a highlight when the text has none
+	ftc0    bool                   // the font of Latin text is set
+}
+
+func newCharState() charState { return charState{istd: -1, symFont: -1} }
+
+// toggle returns the value of the toggle operand v: off, on, as its style
+// says (0x80), or the reverse of what it says (0x81), styled.
+func toggle(v byte, styled model.Opt[bool]) model.Opt[bool] {
+	switch v {
+	case 0:
+		return model.Some(false)
+	case 0x80:
+		return model.Opt[bool]{}
+	case 0x81:
+		return model.Some(!styled.Value)
+	}
+	return model.Some(true)
+}
+
+// underlines are the underlines of the values of kul, those kells has not
+// as the nearest; an unknown one is single.
+var underlines = map[byte]model.Underline{
+	0: model.UnderlineNone, 1: model.UnderlineSingle, 2: model.UnderlineSingle, 3: model.UnderlineDouble,
+	4: model.UnderlineDotted, 6: model.UnderlineThick, 7: model.UnderlineDashed, 9: model.UnderlineDashed,
+	10: model.UnderlineDotted, 11: model.UnderlineWavy, 20: model.UnderlineDotted, 23: model.UnderlineDashed,
+	25: model.UnderlineDashed, 26: model.UnderlineDotted, 27: model.UnderlineWavy, 39: model.UnderlineDashed,
+	43: model.UnderlineWavy, 55: model.UnderlineDashed,
+}
+
+// applyChar applies the character sprm op of operand arg to f and x;
+// styled is the format the styles give the text, which toggles reverse.
+func (rd *reader) applyChar(f *model.RunFormat, x *charState, op uint16, arg []byte, styled *model.RunFormat) {
+	v := u8(arg, 0)
+	switch op {
+	case sprmCFBold:
+		f.Bold = toggle(v, styled.Bold)
+	case sprmCFItalic:
+		f.Italic = toggle(v, styled.Italic)
+	case sprmCFStrike, sprmCFDStrike:
+		if t := toggle(v, styled.Strike); t.Value || !f.Strike.Set {
+			f.Strike = t
+		}
+	case sprmCFCaps:
+		f.Caps = toggle(v, styled.Caps)
+	case sprmCFSmallCaps:
+		f.SmallCaps = toggle(v, styled.SmallCaps)
+	case sprmCKul:
+		u, ok := underlines[v]
+		if !ok {
+			u = model.UnderlineSingle
+		}
+		f.Underline = model.Some(u)
+	case sprmCHps:
+		if hps := int64(u16(arg, 0)); hps > 0 {
+			f.Size = model.Some(hps * model.HalfPoint)
+		}
+	case sprmCIco:
+		f.Color = ico(int(v))
+	case sprmCCv:
+		f.Color = colorRef(arg, 0)
+	case sprmCHighlight:
+		f.Highlight = ico(int(v))
+	case sprmCShd80:
+		x.shading = shd80(u16(arg, 0))
+	case sprmCShd:
+		x.shading = shd(arg)
+	case sprmCIss:
+		switch v {
+		case 1:
+			f.VertAlign = model.Some(model.Superscript)
+		case 2:
+			f.VertAlign = model.Some(model.Subscript)
+		default:
+			f.VertAlign = model.Some(model.Baseline)
+		}
+	case sprmCDxaSpace:
+		f.LetterSpacing = twips(int(i16(arg, 0)))
+	case sprmCRgFtc0:
+		f.Font, x.ftc0 = rd.fontName(int(u16(arg, 0))), true
+	case sprmCRgFtc1:
+		f.EastAsianFont = rd.fontName(int(u16(arg, 0)))
+	case sprmCRgFtc2:
+		if !x.ftc0 {
+			f.Font = rd.fontName(int(u16(arg, 0)))
+		}
+	case sprmCFtcBi:
+		f.ComplexFont = rd.fontName(int(u16(arg, 0)))
+	case sprmCRgLid0_80, sprmCRgLid0:
+		if id := u16(arg, 0); id != 0 && id != 0x0400 {
+			f.Language = lcid.Tag(id)
+		}
+	case sprmCIstd:
+		x.istd = int(u16(arg, 0))
+	case sprmCSymbol:
+		x.symFont, x.symChar = int(u16(arg, 0)), u16(arg, 2)
+	case sprmCFSpec:
+		x.spec = v != 0
+	case sprmCFRMarkDel:
+		x.deleted = v != 0
+	case sprmCPlain:
+		// The format of the styles alone.
+		*f, x.ftc0 = model.RunFormat{}, false
+	}
+}
+
+// shd80 returns the color behind text of a Shd80, not set for none.
+func shd80(v uint16) model.Opt[model.Color] {
+	fore, back, pattern := int(v&0x1F), int(v>>5&0x1F), v>>10
+	switch {
+	case v == 0xFFFF: // none
+	case pattern == 0: // clear: the color behind
+		return ico(back)
+	case pattern == 1: // solid: the color in front
+		return ico(fore)
+	}
+	return model.Opt[model.Color]{}
+}
+
+// shd returns the color behind text of a SHDOperand, not set for none.
+func shd(arg []byte) model.Opt[model.Color] {
+	if len(arg) >= 11 && arg[0] == 10 {
+		arg = arg[1:]
+	}
+	switch {
+	case len(arg) < 10:
+		return model.Opt[model.Color]{}
+	case u16(arg, 8) == 1: // solid: the color in front
+		return colorRef(arg, 0)
+	case u16(arg, 8) == 0:
+		return colorRef(arg, 4)
+	}
+	return model.Opt[model.Color]{}
+}

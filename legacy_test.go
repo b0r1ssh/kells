@@ -164,3 +164,58 @@ func TestLegacyNotRead(t *testing.T) {
 		t.Errorf("Open of another compound file: %v", err)
 	}
 }
+
+// TestOpenDoc checks a .doc file read: by each function that reads
+// documents, kept read-only, and saved as docx with what it holds.
+func TestOpenDoc(t *testing.T) {
+	t.Parallel()
+
+	const path = "internal/doc/testdata/text.doc"
+	b, err := os.ReadFile(path)
+	check(t, err)
+	f, err := Open(path)
+	check(t, err)
+	d, ok := f.(*Document)
+	if !ok || d.Format() != Doc {
+		t.Fatalf("Open gave a %T of format %v", f, f.Format())
+	}
+	if _, err := OpenDocument(path); err != nil {
+		t.Errorf("OpenDocument: %v", err)
+	}
+	if _, err := ReadDocument(bytes.NewReader(b), int64(len(b))); err != nil {
+		t.Errorf("ReadDocument: %v", err)
+	}
+	if _, err := OpenWorkbook(path); err == nil {
+		t.Errorf("OpenWorkbook read a document")
+	}
+	if ps := d.Paragraphs(); len(ps) != 14 || ps[0].Text() != "Café au lait" {
+		t.Errorf("%d paragraphs, the first %q", len(ps), ps[0].Text())
+	}
+
+	// kells does not write .doc files, but saves what it read in the
+	// formats it writes.
+	dir := t.TempDir()
+	if err := d.Save(filepath.Join(dir, "same.doc")); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("saved as doc: %v", err)
+	}
+	if err := d.Write(&bytes.Buffer{}); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("written as doc: %v", err)
+	}
+	docx := filepath.Join(dir, "text.docx")
+	check(t, d.Save(docx))
+	again, err := OpenDocument(docx)
+	check(t, err)
+	texts, want := make([]string, 0, len(again.Paragraphs())), make([]string, 0, len(d.Paragraphs()))
+	for _, p := range again.Paragraphs() {
+		texts = append(texts, p.Text())
+	}
+	for _, p := range d.Paragraphs() {
+		want = append(want, p.Text())
+	}
+	if !reflect.DeepEqual(texts, want) {
+		t.Errorf("saved as docx\n%q\nwant\n%q", texts, want)
+	}
+	if p := again.Properties(); p.Title != "Text of kells" {
+		t.Errorf("saved as docx of properties %+v", p)
+	}
+}

@@ -1,0 +1,119 @@
+// Package doc reads Word 97 to 2003 documents, .doc files ([MS-DOC]),
+// into the document model. kells does not write them.
+//
+// Every offset and size read is checked, since the files are untrusted:
+// what a file damages is left out, never a panic.
+package doc
+
+import (
+	"fmt"
+
+	"github.com/b0r1ssh/cfb"
+
+	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
+)
+
+// reader holds the streams of a .doc file, and what is read of them.
+type reader struct {
+	doc, tbl []byte // the WordDocument and table streams
+	data     []byte // the Data stream
+	fib      *fib
+	text     *text
+	fonts    []string
+	styles   []style
+	// papx and chpx are the formats of the paragraphs and of the
+	// characters, by where the WordDocument stream stores them.
+	papx, chpx []fkpRange
+	// lfos are the list format overrides, from 1; started tells those
+	// whose first item was read.
+	lfos    []lfo
+	started map[int]bool
+	// secEnds are where the sections end.
+	secEnds map[int]bool
+	breaker model.Breaker
+	d       *model.Document
+}
+
+// Read reads the document of the compound file c, a .doc file.
+func Read(c *cfb.Reader) (*model.Document, error) {
+	rd := &reader{d: &model.Document{Meta: msbin.Meta(c)}, started: map[int]bool{}, secEnds: map[int]bool{}}
+	var err error
+	if rd.doc, err = stream(c, "WordDocument"); err != nil {
+		return nil, err
+	}
+	if rd.doc == nil {
+		return nil, fmt.Errorf("no WordDocument stream: %w", errs.ErrCorrupt)
+	}
+	if rd.fib, err = readFIB(rd.doc); err != nil {
+		return nil, err
+	}
+	if rd.fib.encrypted {
+		return nil, fmt.Errorf("doc files protected by a password: %w", errs.ErrUnsupported)
+	}
+	table := "0Table"
+	if rd.fib.table1 {
+		table = "1Table"
+	}
+	if rd.tbl, err = stream(c, table); err != nil {
+		return nil, err
+	}
+	if rd.data, err = stream(c, "Data"); err != nil {
+		return nil, err
+	}
+	rd.read()
+	return rd.d, nil
+}
+
+// stream returns the bytes of the stream name of c, nil when it has none.
+func stream(c *cfb.Reader, name string) ([]byte, error) {
+	e := c.Root.Find(name)
+	if e == nil || e.Kind != cfb.KindStream {
+		return nil, nil
+	}
+	b, err := e.Bytes()
+	if err != nil {
+		return nil, fmt.Errorf("stream %s: %w: %w", name, errs.ErrCorrupt, err)
+	}
+	return b, nil
+}
+
+// read reads the document from its streams: its fonts, styles and lists,
+// then the paragraphs of its main text.
+func (rd *reader) read() {
+	f := rd.fib
+	rd.fonts = readFonts(f.get(rd.tbl, fcSttbfFfn))
+	var fonts [4]int
+	rd.styles, fonts = readStyles(f.get(rd.tbl, fcStshf))
+	rd.d.DefaultRun, rd.d.DefaultParagraph = rd.defaults(fonts)
+	rd.buildStyles()
+	rd.readLists()
+	rd.text = readText(f.get(rd.tbl, fcClx), rd.doc)
+	rd.papx = readFKPs(rd.doc, f.get(rd.tbl, fcPlcfBtePapx), true)
+	rd.chpx = readFKPs(rd.doc, f.get(rd.tbl, fcPlcfBteChpx), false)
+	sections := newPLC(f.get(rd.tbl, fcPlcfSed), 12)
+	for i := range sections.n {
+		rd.secEnds[sections.cp(i+1)] = true
+	}
+	s := &story{rd: rd}
+	rd.d.Body = s.blocks(0, f.ccpText)
+}
+
+// defaults returns the formats paragraphs and runs start from, as Word
+// sets them in a .doc file: text of 10 points in the default fonts of the
+// stylesheet, fonts, paragraphs of single lines without space around.
+func (rd *reader) defaults(fonts [4]int) (model.RunFormat, model.ParagraphFormat) {
+	run := model.RunFormat{
+		Font:          rd.fontName(fonts[0]),
+		EastAsianFont: rd.fontName(fonts[1]),
+		ComplexFont:   rd.fontName(fonts[3]),
+		Size:          model.Some(int64(10 * model.Point)),
+	}
+	para := model.ParagraphFormat{
+		SpaceBefore: model.Some(int64(0)),
+		SpaceAfter:  model.Some(int64(0)),
+		LineSpacing: model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: 1}),
+	}
+	return run, para
+}
