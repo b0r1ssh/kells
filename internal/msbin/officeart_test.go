@@ -211,3 +211,31 @@ func TestPicture(t *testing.T) {
 		t.Errorf("children %+v", got)
 	}
 }
+
+func TestFinishPicture(t *testing.T) {
+	t.Parallel()
+
+	pic := &model.Picture{Type: model.PNG}
+	for _, tt := range []struct {
+		name    string
+		picture *model.Picture
+		props   map[uint16]Prop
+		link    string
+		want    *model.Shape
+	}{
+		{"held", pic, nil, "", &model.Shape{Picture: pic}},
+		{"held, of a link that keeps it", pic, nil, "a.png", &model.Shape{Picture: pic}},
+		{"linked", nil, nil, "a.png", &model.Shape{PictureLink: "a.png"}},
+		{"linked by its shape", pic, map[uint16]Prop{
+			PropPibFlags:    {Value: PibLinkToFile | PibDoNotSave},
+			PropPibName:     {Complex: utf16z("b.png")},
+			PropDescription: {Complex: utf16z("alt")},
+		}, "", &model.Shape{PictureLink: "b.png", Alt: "alt"}},
+		{"neither", nil, nil, "", nil},
+	} {
+		got := FinishPicture(&model.Shape{Picture: tt.picture}, tt.props, tt.link)
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
+		}
+	}
+}

@@ -278,6 +278,35 @@ func TestOpenPpt(t *testing.T) {
 	}
 }
 
+// TestOpenPptTables checks a .ppt file of a table and pictures saved as
+// pptx: the table keeps its cells and merges, the pictures their bytes.
+func TestOpenPptTables(t *testing.T) {
+	t.Parallel()
+
+	pres, err := OpenPresentation("internal/ppt/testdata/tables.ppt")
+	check(t, err)
+	pptx := filepath.Join(t.TempDir(), "tables.pptx")
+	check(t, pres.Save(pptx))
+	again, err := OpenPresentation(pptx)
+	check(t, err)
+	shapes := again.Slides()[0].Shapes()
+	if len(shapes) != 3 || shapes[0].Kind() != TableFrame {
+		t.Fatalf("%d shapes", len(shapes))
+	}
+	tbl, ok := shapes[0].Table()
+	if !ok || tbl.Rows() != 3 || tbl.Columns() != 3 {
+		t.Fatalf("table %v", ok)
+	}
+	if rows, cols := tbl.CellSpan(1, 1); rows != 1 || cols != 2 {
+		t.Errorf("A1 spans %d by %d, want 1 by 2", rows, cols)
+	}
+	for _, sh := range shapes[1:] {
+		if b, ok := sh.Picture(); !ok || len(b) == 0 {
+			t.Errorf("picture saved as pptx of %d bytes", len(b))
+		}
+	}
+}
+
 // TestOpenDocTables checks a .doc file of a table and pictures saved as
 // docx: the table keeps its cells and merges, the pictures their bytes.
 func TestOpenDocTables(t *testing.T) {

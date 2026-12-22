@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // cellTexts returns the texts of the paragraphs of the cells of t.
@@ -257,28 +256,6 @@ func TestBorderStyle(t *testing.T) {
 func TestPictureLinks(t *testing.T) {
 	t.Parallel()
 
-	pic := &model.Picture{Type: model.PNG}
-	for _, tt := range []struct {
-		name    string
-		picture *model.Picture
-		props   map[uint16]msbin.Prop
-		link    string
-		want    *model.Shape
-	}{
-		{"held", pic, nil, "", &model.Shape{Picture: pic}},
-		{"held, of an INCLUDEPICTURE field that keeps it", pic, nil, "a.png", &model.Shape{Picture: pic}},
-		{"linked", nil, nil, "a.png", &model.Shape{PictureLink: "a.png"}},
-		{"linked by its shape", pic, map[uint16]msbin.Prop{
-			msbin.PropPibFlags: {Value: msbin.PibLinkToFile | msbin.PibDoNotSave},
-			msbin.PropPibName:  {Complex: []byte{'b', 0, '.', 0, 'p', 0, 'n', 0, 'g', 0}},
-		}, "", &model.Shape{PictureLink: "b.png"}},
-		{"neither", nil, nil, "", nil},
-	} {
-		got := finishPicture(&model.Shape{Picture: tt.picture}, tt.props, tt.link)
-		if !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
-		}
-	}
 	for instr, want := range map[string]string{
 		` INCLUDEPICTURE "C:\\pics\\a b.png" \* MERGEFORMAT \d `: `C:\pics\a b.png`,
 		`INCLUDEPICTURE \c "PNG" "x.png"`:                        "x.png",

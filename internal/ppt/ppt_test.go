@@ -3,6 +3,8 @@ package ppt
 import (
 	"bytes"
 	"errors"
+	"image"
+	"image/png"
 	"maps"
 	"os"
 	"reflect"
@@ -19,6 +21,7 @@ import (
 // superscript, a rectangle filled and outlined, an ellipse without
 // outline, a line with an arrowhead, a turned rectangle and a group of two
 // rectangles; then a slide of a title and content of three levels.
+// tables.ppt holds a table and two pictures.
 
 func readFile(t *testing.T, path string) *model.Presentation {
 	t.Helper()
@@ -200,7 +203,7 @@ func TestReadBuilt(t *testing.T) {
 	hf := rec(rtHeadersFooters, 3, rec(rtHeadersFootersAtom, 0, le16(0, hfUserDate|1<<5)),
 		rec(rtCString, 0, utf16le("1 May")), rec(rtCString, 2, utf16le("Kells")))
 	master := rec(rtMainMaster, 0, rec(rtColorSchemeAtom, 1, le32(0xFFFFFF, 0x000000, 0x808080, 0x000000, 0x00FF00, 0, 0xFF0000, 0)))
-	doc := document(5760, 3240, 5,
+	doc := document(3240, 5,
 		slideListOf(0,
 			persistAtom(2, 256),
 			rec(rtTextHeaderAtom, 0, le32(0)),
@@ -237,6 +240,174 @@ func TestReadBuilt(t *testing.T) {
 	}
 }
 
+// TestReadTables checks testdata/tables.ppt, which LibreOffice saved: a
+// table of 3 by 3 cells, two merged ranges, a cell filled and the bottom
+// borders of its first row, then a PNG picture and a JPEG picture.
+func TestReadTables(t *testing.T) {
+	t.Parallel()
+
+	shapes := readFile(t, "testdata/tables.ppt").Slides[0].Shapes
+	if len(shapes) != 3 {
+		t.Fatalf("%d shapes", len(shapes))
+	}
+	tb := shapes[0]
+	if tb.Kind != model.TableShape || tb.Table == nil || tb.Frame != (model.Rect{X: 720725, Y: 360363, Width: 5400675, Height: 1624012}) {
+		t.Fatalf("table %+v", tb)
+	}
+	tbl := tb.Table
+	got := make([][]string, 0, len(tbl.Cells))
+	for _, row := range tbl.Cells {
+		var r []string
+		for _, c := range row {
+			text := ""
+			for _, p := range c.Paragraphs {
+				text += p.Text()
+			}
+			r = append(r, text)
+		}
+		got = append(got, r)
+	}
+	if want := [][]string{{"Merged", "", "C1"}, {"A2", "B2", "Tall"}, {"A3", "B3", ""}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("cells %q, want %q", got, want)
+	}
+	if want := []model.CellRange{{Top: 0, Left: 0, Bottom: 0, Right: 1}, {Top: 1, Left: 2, Bottom: 2, Right: 2}}; !reflect.DeepEqual(tbl.Merges, want) {
+		t.Errorf("merges %+v", tbl.Merges)
+	}
+	if !reflect.DeepEqual(tbl.ColumnWidths, []int64{2520103, 1440286, 1440286}) {
+		t.Errorf("widths %v", tbl.ColumnWidths)
+	}
+	if f := tbl.Cells[1][1].Fill; f != model.Some(model.Color(0xFFCC00)) {
+		t.Errorf("fill of B2 %+v", f)
+	}
+	red := model.Border{Style: model.BorderMedium, Color: 0xFF0000}
+	if c := tbl.Cells[0][2]; c.Bottom != red || c.Top != (model.Border{}) || tbl.Cells[1][2].Top != red {
+		t.Errorf("borders of C1 %+v, of C2 %+v", c, tbl.Cells[1][2])
+	}
+	for i, want := range []struct {
+		typ  model.PictureType
+		w, h int
+	}{{model.PNG, 4, 3}, {model.JPEG, 5, 2}} {
+		sh := shapes[1+i]
+		if sh.Kind != model.PictureShape || sh.Picture == nil || sh.Picture.Type != want.typ ||
+			sh.Picture.PixelWidth != want.w || sh.Picture.PixelHeight != want.h || sh.Frame.Width != 1439863 {
+			t.Errorf("picture %d %+v %+v", i, sh, sh.Picture)
+		}
+	}
+}
+
+// pngOf returns a PNG picture of w by h pixels.
+func pngOf(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestReadPictures checks the pictures of a drawing group, held in it or
+// in the Pictures stream, linked pictures, and those left out.
+func TestReadPictures(t *testing.T) {
+	t.Parallel()
+
+	delayed := pngBlip(pngOf(t, 3, 2))
+	dgg := rec(rtDrawingGroup, 0, rec(0xF000, 0, rec(0xF001, 2, fbse(pngBlip(pngOf(t, 2, 1)), 0), fbse(nil, 0))))
+	shapes := [][]byte{
+		shape(sptPictureFrame, 0, anchor(0, 0, 100, 100), props(0x0104, 1)),
+		shape(sptPictureFrame, 0, anchor(0, 0, 100, 100), props(0x0104, 2, 0x01FF, 0x00080008, 0x01C0, 0x000000FF)),
+		// The same picture again, shared.
+		shape(1, 0, anchor(0, 0, 100, 100), props(0x0104, 1)),
+		// Linked, and a picture the drawing group has not.
+		shape(sptPictureFrame, 0, anchor(0, 0, 100, 100), rec(0xF00B, 2, le16(0x0106), le32(linkedPicture), le16(0x8105), le32(18), utf16le("logo.png\x00"))),
+		shape(sptPictureFrame, 0, anchor(0, 0, 100, 100), props(0x0104, 3)),
+	}
+	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256)), dgg), [][]byte{slide(0, 0, drawing(shapes...))}, nil)
+	streams["Pictures"] = delayed
+	p, err := Read(compound(t, streams))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := p.Slides[0].Shapes
+	if len(got) != 4 {
+		t.Fatalf("%d shapes", len(got))
+	}
+	if a, b := got[0].Picture, got[1].Picture; a == nil || a.PixelWidth != 2 || b == nil || b.PixelWidth != 3 || got[2].Picture != a {
+		t.Errorf("pictures %+v %+v %+v", a, b, got[2].Picture)
+	}
+	if o := got[1]; !o.HasLine || o.Line != 0xFF0000 || o.HasFill {
+		t.Errorf("outline of the picture %+v", o)
+	}
+	if l := got[3]; l.Picture != nil || l.PictureLink != "logo.png" {
+		t.Errorf("linked picture %+v", l)
+	}
+}
+
+// linkedPicture are the flags of a picture linked to a file it does not keep.
+const linkedPicture = 0x0C
+
+// TestReadTableBuilt checks a table rebuilt from its group: a merged
+// range, a cell off the table placed in the free cell of its column,
+// borders of each style, and a group that makes no table.
+func TestReadTableBuilt(t *testing.T) {
+	t.Parallel()
+
+	line := func(l, tp, r, b int32, more ...uint32) []byte {
+		return shape(sptLine, 0, childAnchor(l, tp, r, b), props(append([]uint32{0x01C0, 0}, more...)...))
+	}
+	cell := func(l, tp, r, b int32, text string, more ...uint32) []byte {
+		return shape(1, 0, childAnchor(l, tp, r, b), textbox(text), props(append([]uint32{0x01BF, 0x00100000}, more...)...))
+	}
+	table := group([4]int32{0, 0, 300, 200}, append(props(propTableProperties, 1), anchor(0, 0, 300, 200)...),
+		cell(0, 0, 100, 100, "A1"),
+		cell(100, 0, 300, 100, "BC1", 0x01BF, 0x00100010, 0x0181, 0x000000FF),
+		cell(0, 100, 100, 200, "A2"),
+		cell(100, 100, 200, 200, "B2"),
+		cell(200, 500, 300, 600, "C2"), // off the table
+		line(0, 100, 300, 100, propLineDashing, 2, 0x01CB, 25400, 0x01C0, 0x000000FF),
+		line(100, 0, 100, 200, propLineDashing, 1),
+		line(200, 100, 200, 200, propLineStyle, 1),
+		line(0, 0, 300, 0, 0x01FF, 0x00080000), // not drawn
+	)
+	noCells := group([4]int32{0, 0, 10, 10}, append(props(propTableProperties, 1), anchor(400, 0, 410, 10)...),
+		line(0, 0, 10, 10))
+	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256))),
+		[][]byte{slide(0, 0, drawing(table, noCells))}, nil)
+	p, err := Read(compound(t, streams))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := p.Slides[0].Shapes
+	if len(got) != 2 || got[0].Kind != model.TableShape || got[1].Kind != model.LineShape {
+		t.Fatalf("shapes %+v", got)
+	}
+	tbl := got[0].Table
+	if len(tbl.Cells) != 2 || tbl.Columns() != 3 || tbl.ColumnWidths != nil {
+		t.Fatalf("table of %d by %d, widths %v", len(tbl.Cells), tbl.Columns(), tbl.ColumnWidths)
+	}
+	text := func(r, c int) string {
+		s := ""
+		for _, p := range tbl.Cells[r][c].Paragraphs {
+			s += p.Text()
+		}
+		return s
+	}
+	if text(0, 0) != "A1" || text(0, 1) != "BC1" || text(1, 2) != "C2" || tbl.Cells[0][1].Fill != model.Some(model.Color(0xFF0000)) ||
+		tbl.Cells[0][0].Fill.Set {
+		t.Errorf("cells %+v", tbl.Cells)
+	}
+	if !reflect.DeepEqual(tbl.Merges, []model.CellRange{{Top: 0, Left: 1, Bottom: 0, Right: 2}}) {
+		t.Errorf("merges %+v", tbl.Merges)
+	}
+	dotted := model.Border{Style: model.BorderDotted, Color: 0xFF0000}
+	dashed := model.Border{Style: model.BorderDashed}
+	double := model.Border{Style: model.BorderDouble}
+	c := tbl.Cells
+	if c[0][0].Bottom != dotted || c[1][2].Top != dotted || c[0][0].Top != (model.Border{}) ||
+		c[0][0].Right != dashed || c[1][1].Left != dashed || c[1][1].Right != double || c[1][2].Left != double || c[0][1].Right != (model.Border{}) {
+		t.Errorf("borders %+v", c)
+	}
+}
+
 // TestPreviousEdit checks the edits of a file whose last edit lost its
 // link to the one before: the edit before the records of the last one
 // is read.
@@ -244,7 +415,7 @@ func TestPreviousEdit(t *testing.T) {
 	t.Parallel()
 
 	f := newFile()
-	f.add(1, document(5760, 4320, 1, slideListOf(0, persistAtom(2, 256))))
+	f.add(1, document(4320, 1, slideListOf(0, persistAtom(2, 256))))
 	f.add(2, slide(0, 0, drawing(shape(sptTextBox, 0, anchor(0, 0, 100, 100),
 		rec(0xF00D, 0, rec(rtTextHeaderAtom, 0, le32(4)), rec(rtTextCharsAtom, 0, utf16le("old")))))))
 	f.edit(0, 0)
@@ -263,7 +434,7 @@ func TestPreviousEdit(t *testing.T) {
 func TestReadErrors(t *testing.T) {
 	t.Parallel()
 
-	doc := document(5760, 4320, 1)
+	doc := document(4320, 1)
 	good := builtFile(doc, nil, nil)
 	with := func(name string, b []byte) map[string][]byte {
 		m := maps.Clone(good)
@@ -324,7 +495,7 @@ func TestParseStyles(t *testing.T) {
 // User streams of the files of testdata: reading them may fail, never
 // panic nor hang.
 func FuzzRead(f *testing.F) {
-	for _, name := range []string{"testdata/text.ppt"} {
+	for _, name := range []string{"testdata/text.ppt", "testdata/tables.ppt"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			f.Fatal(err)
@@ -335,9 +506,10 @@ func FuzzRead(f *testing.F) {
 		}
 		doc, _ := stream(c.Root, "PowerPoint Document")
 		cu, _ := stream(c.Root, "Current User")
-		f.Add(doc, cu)
+		pics, _ := stream(c.Root, "Pictures")
+		f.Add(doc, cu, pics)
 	}
-	f.Fuzz(func(t *testing.T, doc, cu []byte) {
-		_, _ = read(doc, cu) // errors are expected: only panics and hangs fail
+	f.Fuzz(func(t *testing.T, doc, cu, pics []byte) {
+		_, _ = read(doc, cu, pics) // errors are expected: only panics and hangs fail
 	})
 }

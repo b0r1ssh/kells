@@ -45,10 +45,15 @@ func masterToEMU(v int64) int64 { return v * emuPerMaster2 / 2 }
 // its own.
 var errOld = fmt.Errorf("PowerPoint 95 and older files: %w", errs.ErrUnsupported)
 
-// reader holds the PowerPoint Document stream of a .ppt file, and what is
-// read of it.
+// reader holds the PowerPoint Document and Pictures streams of a .ppt
+// file, and what is read of them.
 type reader struct {
-	doc []byte
+	doc, pics []byte
+	// bstore are the pictures of the drawing group, and pictures those
+	// read of them, by their index from 1: a picture several shapes show
+	// is read once, and shared, as pictures are.
+	bstore   []record
+	pictures map[int]*model.Picture
 	// persist gives where each persist object is in doc, by its id.
 	persist map[uint32]int
 	// fonts are the fonts of the text, by their index; links the targets
@@ -95,7 +100,9 @@ func Read(c *cfb.Reader) (*model.Presentation, error) {
 	case doc == nil || cu == nil:
 		return nil, fmt.Errorf("no PowerPoint Document or Current User stream: %w", errs.ErrCorrupt)
 	}
-	p, err := read(doc, cu)
+	// A damaged Pictures stream loses the pictures, not the slides.
+	pics, _ := stream(root, "Pictures")
+	p, err := read(doc, cu, pics)
 	if err != nil {
 		return nil, err
 	}
@@ -104,9 +111,9 @@ func Read(c *cfb.Reader) (*model.Presentation, error) {
 }
 
 // read reads the presentation of the PowerPoint Document stream doc, of
-// the Current User stream cu.
-func read(doc, cu []byte) (*model.Presentation, error) {
-	rd := &reader{doc: doc, links: map[uint32]string{}, masters: map[uint32]uint32{},
+// the Current User stream cu and the Pictures stream pics.
+func read(doc, cu, pics []byte) (*model.Presentation, error) {
+	rd := &reader{doc: doc, pics: pics, pictures: map[int]*model.Picture{}, links: map[uint32]string{}, masters: map[uint32]uint32{},
 		schemes: map[uint32][]model.Color{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{}}
 	docRef, cryptRef, err := rd.currentEdit(cu)
 	if err != nil {
@@ -275,6 +282,12 @@ func (rd *reader) readDocument(d record) {
 			rd.readFonts(c)
 		case rtExternalObjectList:
 			rd.readLinks(c)
+		case rtDrawingGroup:
+			if dgg, ok := c.Child(msbin.RecDggContainer); ok {
+				if store, ok := dgg.Child(msbin.RecBStoreContainer); ok {
+					rd.bstore = store.Children()
+				}
+			}
 		case rtHeadersFooters:
 			if c.Instance == 3 { // those of the slides; 4 are those of notes
 				rd.hf = readHeadersFooters(c, headerFooter{})
@@ -287,6 +300,20 @@ func (rd *reader) readDocument(d record) {
 	for i, e := range slides {
 		rd.p.Slides = append(rd.p.Slides, rd.slide(rd.firstNumber+i, e))
 	}
+}
+
+// picture returns the picture i, from 1, of the drawing group: nil for
+// none, or one in a format kells does not take.
+func (rd *reader) picture(i int) *model.Picture {
+	if i < 1 || i > len(rd.bstore) {
+		return nil
+	}
+	pic, ok := rd.pictures[i]
+	if !ok {
+		pic = msbin.Picture(rd.bstore[i-1], rd.pics)
+		rd.pictures[i] = pic
+	}
+	return pic
 }
 
 // readFonts reads the fonts of the environment env, by their index.
