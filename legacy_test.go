@@ -134,19 +134,20 @@ func TestMetadataLegacy(t *testing.T) {
 	}
 }
 
-// TestLegacyNotRead checks that the legacy binary files, whose properties
-// alone kells reads, give ErrUnsupported, named by their format.
+// TestLegacyNotRead checks the compound files kells does not read: a
+// legacy binary file whose stream is damaged, and a compound file of
+// another program.
 func TestLegacyNotRead(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "book.xls")
 	check(t, os.WriteFile(path, legacyFile(t, "Workbook"), 0o644))
-	if _, err := Open(path); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "xls files") {
-		t.Errorf("Open: %v, want ErrUnsupported for xls files", err)
+	if _, err := Open(path); !errors.Is(err, ErrCorrupt) {
+		t.Errorf("Open of a damaged xls file: %v, want ErrCorrupt", err)
 	}
-	if _, err := OpenWorkbook(path); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("OpenWorkbook: %v, want ErrUnsupported", err)
+	if _, err := OpenWorkbook(path); !errors.Is(err, ErrCorrupt) {
+		t.Errorf("OpenWorkbook of a damaged xls file: %v, want ErrCorrupt", err)
 	}
 
 	// A compound file of another program.
@@ -162,6 +163,68 @@ func TestLegacyNotRead(t *testing.T) {
 	}
 	if _, err := Open(other); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Open of another compound file: %v", err)
+	}
+}
+
+// TestOpenXls checks a .xls file read: by each function that reads
+// workbooks, kept read-only, and saved as xlsx with what it holds.
+func TestOpenXls(t *testing.T) {
+	t.Parallel()
+
+	const path = "internal/xls/testdata/values.xls"
+	b, err := os.ReadFile(path)
+	check(t, err)
+	f, err := Open(path)
+	check(t, err)
+	book, ok := f.(*Workbook)
+	if !ok || book.Format() != Xls {
+		t.Fatalf("Open gave a %T of format %v", f, f.Format())
+	}
+	if _, err := OpenWorkbook(path); err != nil {
+		t.Errorf("OpenWorkbook: %v", err)
+	}
+	if _, err := ReadWorkbook(bytes.NewReader(b), int64(len(b))); err != nil {
+		t.Errorf("ReadWorkbook: %v", err)
+	}
+	if _, err := OpenPresentation(path); err == nil {
+		t.Errorf("OpenPresentation read a workbook")
+	}
+	if enc, err := IsEncrypted(path); enc || err != nil {
+		t.Errorf("IsEncrypted = %v, %v", enc, err)
+	}
+	texts := func(wb *Workbook) []string {
+		out := make([]string, 0, 6*len(wb.Sheets()))
+		for _, sh := range wb.Sheets() {
+			for _, ref := range []string{"A1", "B1", "E1", "B2", "C2", "B3"} {
+				text, _ := sh.CellText(ref)
+				out = append(out, text)
+			}
+		}
+		return out
+	}
+	want := texts(book)
+	if len(want) != 18 || want[0] != "Café" || want[5] != "日本語" {
+		t.Fatalf("texts %q", want)
+	}
+
+	// kells does not write .xls files, but saves what it read in the
+	// formats it writes.
+	dir := t.TempDir()
+	if err := book.Save(filepath.Join(dir, "same.xls")); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("saved as xls: %v", err)
+	}
+	xlsx := filepath.Join(dir, "values.xlsx")
+	check(t, book.Save(xlsx))
+	again, err := OpenWorkbook(xlsx)
+	check(t, err)
+	if got := texts(again); !reflect.DeepEqual(got, want) {
+		t.Errorf("saved as xlsx\n%q\nwant\n%q", got, want)
+	}
+	if p := again.Properties(); p.Title != "Values of kells" {
+		t.Errorf("saved as xlsx of properties %+v", p)
+	}
+	if sh, ok := again.Sheet("Hidden"); !ok || !sh.Hidden() {
+		t.Errorf("the hidden sheet saved as xlsx: %v", ok)
 	}
 }
 

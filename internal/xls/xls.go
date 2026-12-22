@@ -1,0 +1,298 @@
+// Package xls reads the workbooks of .xls files, those of Excel 97 to
+// 2003 (BIFF8) and of Excel 5 and 95 (BIFF5 and BIFF7), into the workbook
+// model ([MS-XLS]). kells does not write them.
+//
+// The Workbook stream of a .xls file, Book for Excel 5 and 95, is a
+// sequence of records: the globals of the workbook, then the substream of
+// each sheet, each from its BOF record to its EOF record. A record holds
+// at most 8,224 bytes, the CONTINUE records after it the rest.
+//
+// Every offset and size read is checked, since the files are untrusted:
+// what a file damages is left out, never a panic.
+package xls
+
+import (
+	"fmt"
+
+	"github.com/b0r1ssh/cfb"
+
+	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
+	"github.com/b0r1ssh/kells/internal/numfmt"
+)
+
+// The kinds of sheets of a BOUNDSHEET record.
+const (
+	sheetWorksheet = 0 // or a dialog sheet
+	sheetMacro     = 1
+	sheetChart     = 2
+	sheetModule    = 6 // of Visual Basic
+)
+
+// boundSheet is a sheet as the globals of the workbook list it.
+type boundSheet struct {
+	pos    int // where its substream starts
+	name   string
+	hidden bool
+	kind   int
+}
+
+// xf is the format of a cell, an XF record: what B4a reads of it, its
+// number format.
+type xf struct {
+	format int // the id of its number format
+}
+
+// reader reads the Workbook stream of a .xls file.
+type reader struct {
+	b        []byte
+	biff     int // 8 for Excel 97 and later, 5 for Excel 5 and 95
+	codepage int
+	wb       *model.Workbook
+	// strings are the strings the cells share, formats the number formats
+	// of the workbook by their id, and xfs the formats of the cells.
+	strings []string
+	formats map[int]string
+	xfs     []xf
+	sheets  []boundSheet
+	active  int
+}
+
+// Read reads the workbook of the compound file c, a .xls file: its
+// properties, its sheets, in order, and the values of their cells.
+func Read(c *cfb.Reader) (*model.Workbook, error) {
+	b, err := workbookStream(c)
+	if err != nil {
+		return nil, err
+	}
+	wb, err := read(b)
+	if err != nil {
+		return nil, err
+	}
+	wb.Meta = msbin.Meta(c)
+	return wb, nil
+}
+
+// workbookStream returns the Workbook stream of c, or else its Book
+// stream, which Excel 5 and 95 write.
+func workbookStream(c *cfb.Reader) ([]byte, error) {
+	for _, name := range []string{"Workbook", "Book"} {
+		e := c.Root.Find(name)
+		if e == nil || e.Kind != cfb.KindStream {
+			continue
+		}
+		b, err := e.Bytes()
+		if err != nil {
+			return nil, fmt.Errorf("stream %s: %w: %w", name, errs.ErrCorrupt, err)
+		}
+		return b, nil
+	}
+	return nil, fmt.Errorf("no Workbook stream: %w", errs.ErrCorrupt)
+}
+
+// IsEncrypted reports whether the .xls file of the compound file c is
+// encrypted: whether its globals hold a FILEPASS record.
+func IsEncrypted(c *cfb.Reader) (bool, error) {
+	b, err := workbookStream(c)
+	if err != nil {
+		return false, err
+	}
+	if _, err := version(b); err != nil {
+		return false, err
+	}
+	encrypted := false
+	records(b, 0, func(r *record) bool {
+		encrypted = r.typ == recFilePass
+		return !encrypted && r.typ != recEOF
+	})
+	return encrypted, nil
+}
+
+// version returns the version of BIFF of the Workbook stream b, from its
+// first BOF record: 8, or 5 for Excel 5 and 95.
+func version(b []byte) (int, error) {
+	switch u16(b, 0) {
+	case recBOF:
+		if v := u16(b, 4); v >= 0x0600 || v == 0 {
+			return 8, nil
+		} else if v >= 0x0500 {
+			return 5, nil
+		}
+	case recBOF2, recBOF3, recBOF4:
+	default:
+		return 0, fmt.Errorf("a Workbook stream without BOF record: %w", errs.ErrCorrupt)
+	}
+	return 0, fmt.Errorf("files of Excel 4 and older: %w", errs.ErrUnsupported)
+}
+
+// read reads the workbook of the Workbook stream b: its globals, then its
+// sheets.
+func read(b []byte) (*model.Workbook, error) {
+	biff, err := version(b)
+	if err != nil {
+		return nil, err
+	}
+	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{}, formats: map[int]string{}}
+	end, encrypted := rd.globals()
+	if encrypted {
+		return nil, fmt.Errorf("xls files protected by a password: %w", errs.ErrUnsupported)
+	}
+	end += 4 + u16(b, end+2) // past the EOF record of the globals
+	// The sheets, where their BOUNDSHEET records say they start, or one
+	// after the other after the globals when they say none.
+	next := end
+	read := map[int]bool{}
+	active := rd.active
+	for i, bs := range rd.sheets {
+		if bs.kind != sheetWorksheet {
+			continue // a chart, macros or Visual Basic, which kells does not read
+		}
+		pos := bs.pos
+		if pos <= 0 || u16(b, pos) != recBOF {
+			pos = next
+		}
+		sh := &model.Sheet{Name: bs.name, Hidden: bs.hidden}
+		// A substream is read once, whatever the sheets that say they
+		// start there.
+		if u16(b, pos) == recBOF && !read[pos] {
+			read[pos] = true
+			var chart bool
+			next, chart = rd.readSheet(sh, pos)
+			if chart {
+				continue // a chart sheet its BOUNDSHEET record calls a worksheet
+			}
+		}
+		if i == active {
+			rd.wb.Active = len(rd.wb.Sheets)
+		}
+		rd.wb.Sheets = append(rd.wb.Sheets, sh)
+	}
+	return rd.wb, nil
+}
+
+// globals reads the records of the globals of the workbook. It returns
+// where their EOF record starts, and whether they hold a FILEPASS record.
+func (rd *reader) globals() (int, bool) {
+	encrypted := false
+	end := records(rd.b, 0, func(r *record) bool {
+		d := r.data
+		switch r.typ {
+		case recEOF:
+			return false
+		case recFilePass:
+			encrypted = true
+			return false
+		case recCodePage:
+			rd.codepage = codePage(u16(d, 0))
+		case recDateMode:
+			rd.wb.Date1904 = u16(d, 0) != 0
+		case recWindow1:
+			rd.active = u16(d, 10)
+		case recBoundSht:
+			bs := boundSheet{pos: int(u32(d, 0)), hidden: u8(d, 4)&3 != 0, kind: u8(d, 5)}
+			bs.name = rd.shortString(newCursor(r, 6))
+			rd.sheets = append(rd.sheets, bs)
+		case recSST:
+			rd.readSST(r)
+		case recFormat:
+			rd.readFormat(r)
+		case recXF:
+			rd.xfs = append(rd.xfs, xf{format: u16(d, 2)})
+		}
+		return true
+	})
+	return end, encrypted
+}
+
+// codePage returns the code page of Windows of the value of a CODEPAGE
+// record: those of Excel for the Mac and for Windows that Excel 5 writes
+// apart.
+func codePage(v int) int {
+	switch v {
+	case 0x8000:
+		return 10000 // Mac Roman
+	case 0x8001:
+		return 1252
+	}
+	return v
+}
+
+// decode returns the text of the bytes b of a file of Excel 5 or 95, in
+// its code page.
+func (rd *reader) decode(b []byte) string { return msbin.Decode(b, rd.codepage) }
+
+// shortString reads a string whose count of characters is a byte, as the
+// names of sheets are: a ShortXLUnicodeString in BIFF8.
+func (rd *reader) shortString(c *cursor) string {
+	n := c.u8()
+	if rd.biff < 8 {
+		return rd.decode(c.bytes(n))
+	}
+	return c.chars(n, c.u8()&1 != 0)
+}
+
+// string16 reads a string whose count of characters is a word: an
+// XLUnicodeString in BIFF8, the runs of formatting and the phonetic data
+// of a rich one skipped.
+func (rd *reader) string16(c *cursor) string {
+	n := c.u16()
+	if rd.biff < 8 {
+		return rd.decode(c.bytes(n))
+	}
+	return richString(c, n)
+}
+
+// richString reads the flags and the characters of an
+// XLUnicodeRichExtendedString of n characters, its runs of formatting and
+// its phonetic data skipped.
+func richString(c *cursor, n int) string {
+	flags := c.u8()
+	runs, ext := 0, 0
+	if flags&0x08 != 0 {
+		runs = c.u16()
+	}
+	if flags&0x04 != 0 {
+		ext = int(int32(c.u32()))
+	}
+	s := c.chars(n, flags&1 != 0)
+	c.skip(4*runs + max(ext, 0))
+	return s
+}
+
+// readSST reads the table of the strings the cells share ([MS-XLS]
+// 2.4.265).
+func (rd *reader) readSST(r *record) {
+	c := newCursor(r, 8)
+	n := int(u32(r.data, 4))
+	n = min(n, c.left()/3+1) // a string takes three bytes at least
+	rd.strings = make([]string, 0, max(n, 0))
+	for i := 0; i < n && !c.bad; i++ {
+		rd.strings = append(rd.strings, richString(c, c.u16()))
+	}
+}
+
+// readFormat reads a FORMAT record: a number format and its id.
+func (rd *reader) readFormat(r *record) {
+	id := u16(r.data, 0)
+	c := newCursor(r, 2)
+	if rd.biff < 8 {
+		rd.formats[id] = rd.decode(c.bytes(c.u8()))
+		return
+	}
+	rd.formats[id] = rd.string16(c)
+}
+
+// isDate reports whether the cells of the XF of index i show dates: the
+// number format of the XF is one of dates.
+func (rd *reader) isDate(i int) bool {
+	if i < 0 || i >= len(rd.xfs) {
+		return false
+	}
+	id := rd.xfs[i].format
+	code, ok := rd.formats[id]
+	if !ok {
+		code = numfmt.Builtin(id)
+	}
+	return numfmt.IsDate(code)
+}
