@@ -2,6 +2,7 @@ package binx
 
 import (
 	"testing"
+	"unicode/utf16"
 )
 
 func TestReads(t *testing.T) {
@@ -33,9 +34,12 @@ func TestUTF16(t *testing.T) {
 
 	for _, tt := range []struct{ in, want string }{
 		{"", ""},
-		{"a\x00b", "a"},              // an odd byte at the end
-		{"\x3d\xd8a\x00", "\uFFFDa"}, // a surrogate alone
-		{"\xff\xfea\x00", "\uFEFFa"}, // a byte order mark, which the text keeps
+		{"a\x00b", "a"},                      // an odd byte at the end
+		{"\x3d\xd8a\x00", "\uFFFDa"},         // a surrogate alone
+		{"\xff\xfea\x00", "\uFEFFa"},         // a byte order mark, which the text keeps
+		{"\x3d\xd8\x00\xde", "😀"},            // a pair
+		{"\x30\xdf\x30\xdf", "\uFFFD\uFFFD"}, // two low surrogates, each alone
+		{"a\x00\x3d\xd8", "a\uFFFD"},         // a high surrogate at the end
 	} {
 		if got := UTF16([]byte(tt.in)); got != tt.want {
 			t.Errorf("%q decoded as %q, want %q", tt.in, got, tt.want)
@@ -59,4 +63,20 @@ func TestUTF16(t *testing.T) {
 			t.Errorf("%q encoded as % x, want % x", tt.in, got, tt.want)
 		}
 	}
+}
+
+// FuzzUTF16 fuzzes the UTF-16 of binx against unicode/utf16: decoding
+// gives the text utf16.Decode gives of the units, and encoding then
+// decoding a string gives its characters, utf8.RuneError for a byte that
+// is not UTF-8.
+func FuzzUTF16(f *testing.F) {
+	f.Add([]byte("\x3d\xd8a\x00\x00\xde\x3d\xd8\x00\xde\x30\xdf\x30\xdf\x3d\xd8"), "Zoë😀\xff\xed\xa0\x80")
+	f.Fuzz(func(t *testing.T, b []byte, s string) {
+		if got, want := UTF16(b), string(utf16.Decode(Units(b))); got != want {
+			t.Fatalf("% x decoded as %q, want %q", b, got, want)
+		}
+		if got, want := UTF16(EncodeUTF16(s)), string([]rune(s)); got != want {
+			t.Fatalf("%q encoded and decoded as %q, want %q", s, got, want)
+		}
+	})
 }

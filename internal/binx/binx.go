@@ -7,8 +7,9 @@ package binx
 import (
 	"encoding/binary"
 	"math"
-
-	"golang.org/x/text/encoding/unicode"
+	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 var le = binary.LittleEndian
@@ -69,34 +70,46 @@ func Units(b []byte) []uint16 {
 	return u
 }
 
-// utf16LE is UTF-16 in little endian, as the binary formats write it: a
-// byte order mark is a character, U+FEFF, as they keep it.
-var utf16LE = unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM)
-
 // UTF16 returns the text of b in UTF-16 in little endian, but an odd byte
-// at its end; a surrogate alone gives utf8.RuneError.
+// at its end; a surrogate alone gives utf8.RuneError. A byte order mark
+// is a character, U+FEFF, as the binary formats keep it.
 func UTF16(b []byte) string {
-	s, _ := utf16LE.NewDecoder().Bytes(b[:len(b)&^1]) // what it cannot decode gives utf8.RuneError, not an error
-	return string(s)
+	var s strings.Builder
+	s.Grow(len(b) / 2)
+	for i := 0; i+1 < len(b); i += 2 {
+		r := rune(le.Uint16(b[i:]))
+		if utf16.IsSurrogate(r) {
+			// A pair, or a surrogate alone: utf8.RuneError.
+			if r = utf16.DecodeRune(r, rune(U16(b, i+2))); r != utf8.RuneError {
+				i += 2
+			}
+		}
+		s.WriteRune(r)
+	}
+	return s.String()
 }
 
 // UTF16Z returns the text of b in UTF-16 in little endian, as UTF16 does,
 // up to its first NUL.
 func UTF16Z(b []byte) string {
-	n := len(b) &^ 1
-	for i := 0; i < n; i += 2 {
+	for i := 0; i+1 < len(b); i += 2 {
 		if b[i] == 0 && b[i+1] == 0 {
-			n = i
-			break
+			return UTF16(b[:i])
 		}
 	}
-	s, _ := utf16LE.NewDecoder().Bytes(b[:n])
-	return string(s)
+	return UTF16(b)
 }
 
 // EncodeUTF16 returns s in UTF-16 in little endian, the bytes of s that
 // are not UTF-8 as utf8.RuneError.
 func EncodeUTF16(s string) []byte {
-	b, _ := utf16LE.NewEncoder().Bytes([]byte(s)) // it replaces, never fails
+	b := make([]byte, 0, 2*len(s))
+	for _, r := range s { // a byte that is not UTF-8 is utf8.RuneError
+		if r1, r2 := utf16.EncodeRune(r); r1 != utf8.RuneError {
+			b = le.AppendUint16(le.AppendUint16(b, uint16(r1)), uint16(r2))
+			continue
+		}
+		b = le.AppendUint16(b, uint16(r))
+	}
 	return b
 }
