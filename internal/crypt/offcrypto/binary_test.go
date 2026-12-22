@@ -11,8 +11,8 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/errs"
-	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 var (
@@ -22,7 +22,7 @@ var (
 
 // rc4Header returns the encryption header of RC4 of password.
 func rc4Header(password string) []byte {
-	k := &BinaryKey{bits: 128, base: rc4Base(testSalt, msbin.EncodeUTF16(password)), plainProps: true}
+	k := &BinaryKey{bits: 128, base: rc4Base(testSalt, binx.EncodeUTF16(password)), plainProps: true}
 	c := k.Cipher(0)
 	enc := make([]byte, 16+md5.Size)
 	c.XORKeyStream(enc, append(append([]byte{}, testVerifier...), digest(md5.New, testVerifier)...))
@@ -35,12 +35,12 @@ func rc4Header(password string) []byte {
 // password "kells", of keys of bits, its outer flags those given, and its
 // key.
 func cryptoAPIHeader(bits int, outer uint32) ([]byte, *BinaryKey) {
-	k := &BinaryKey{cryptoAPI: true, bits: bits, base: digest(sha1.New, testSalt, msbin.EncodeUTF16("kells"))}
+	k := &BinaryKey{cryptoAPI: true, bits: bits, base: digest(sha1.New, testSalt, binx.EncodeUTF16("kells"))}
 	c := k.Cipher(0)
 	enc := make([]byte, 16+sha1.Size)
 	c.XORKeyStream(enc, append(append([]byte{}, testVerifier...), digest(sha1.New, testVerifier)...))
 	le := binary.LittleEndian
-	csp := msbin.EncodeUTF16("Microsoft Enhanced Cryptographic Provider v1.0\x00")
+	csp := binx.EncodeUTF16("Microsoft Enhanced Cryptographic Provider v1.0\x00")
 	b := []byte{4, 0, 2, 0}
 	b = le.AppendUint32(b, outer)
 	b = le.AppendUint32(b, uint32(32+len(csp)))

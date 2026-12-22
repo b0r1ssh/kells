@@ -3,6 +3,7 @@ package xls
 import (
 	"math"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -39,7 +40,7 @@ func (sr *sheetReader) layout(r *record) bool {
 	case recDefColW:
 		// Eight characters is the width of the columns of Excel; a
 		// STANDARDWIDTH record says it more closely.
-		if base := u16(d, 0); base > 0 && base < 256 && !sr.stdWidth {
+		if base := int(binx.U16(d, 0)); base > 0 && base < 256 && !sr.stdWidth {
 			px := math.Ceil((float64(base)*7+5)/8) * 8
 			if w := int64(px) * model.Pixel; !isDefaultWidth(w) {
 				sr.width = w
@@ -49,27 +50,27 @@ func (sr *sheetReader) layout(r *record) bool {
 		// Of the characters Excel shows, without the margins of 5 pixels
 		// the widths of columns count: 8.43 is 64 pixels.
 		sr.stdWidth, sr.width = true, 0
-		if w := colWidth(float64(u16(d, 0))/256 + 5.0/7); !isDefaultWidth(w) {
+		if w := colWidth(float64(int(binx.U16(d, 0)))/256 + 5.0/7); !isDefaultWidth(w) {
 			sr.width = w
 		}
 	case recDefRowH:
 		// The height of rows follows their content unless it is custom.
-		if h := u16(d, 2); u16(d, 0)&0x01 != 0 && h > 0 && h < 8192 {
+		if h := int(binx.U16(d, 2)); int(binx.U16(d, 0))&0x01 != 0 && h > 0 && h < 8192 {
 			sr.height = twips(h)
 		}
 	case recMerge:
-		n := u16(d, 0)
+		n := int(binx.U16(d, 0))
 		for k, p := 0, 2; k < n && p+8 <= len(d); k, p = k+1, p+8 {
-			m := model.CellRange{Top: u16(d, p), Bottom: u16(d, p+2), Left: u16(d, p+4), Right: u16(d, p+6)}
+			m := model.CellRange{Top: int(binx.U16(d, p)), Bottom: int(binx.U16(d, p+2)), Left: int(binx.U16(d, p+4)), Right: int(binx.U16(d, p+6))}
 			if m.Top <= m.Bottom && m.Left <= m.Right && (m.Top != m.Bottom || m.Left != m.Right) &&
 				m.Bottom < model.MaxRows && m.Right < model.MaxColumns {
 				sr.sh.Merges = append(sr.sh.Merges, m)
 			}
 		}
 	case recWindow2:
-		sr.frozen = u16(d, 0)&0x0008 != 0
+		sr.frozen = int(binx.U16(d, 0))&0x0008 != 0
 	case recPane:
-		sr.pane = [2]int{u16(d, 0), u16(d, 2)}
+		sr.pane = [2]int{int(binx.U16(d, 0)), int(binx.U16(d, 2))}
 	case recSheetExt:
 		sr.readSheetExt(d)
 	default:
@@ -85,16 +86,16 @@ func (sr *sheetReader) readRow(d []byte) {
 	if len(d) < 16 {
 		return
 	}
-	row := u16(d, 0)
-	flags := u16(d, 12)
+	row := int(binx.U16(d, 0))
+	flags := int(binx.U16(d, 12))
 	h := sr.height
 	if flags&0x40 != 0 { // fUnsynced: a custom height
-		h = twips(u16(d, 6) & 0x7FFF)
+		h = twips(int(binx.U16(d, 6)) & 0x7FFF)
 	}
 	hidden := flags&0x20 != 0
 	format := uint32(0)
 	if flags&0x80 != 0 { // fGhostDirty: a format of its own
-		format = sr.format(u16(d, 14)&0x0FFF, &model.Cell{})
+		format = sr.format(int(binx.U16(d, 14))&0x0FFF, &model.Cell{})
 	}
 	if h > 0 || hidden || format != 0 {
 		sr.rowLayout[row] = model.Row{Index: row, Height: h, Hidden: hidden, Format: format}
@@ -109,9 +110,9 @@ func (sr *sheetReader) readColumn(d []byte) {
 		return
 	}
 	// Excel writes the last column of the grid, IV, as 256.
-	first, last := u16(d, 0), min(u16(d, 2), lastColumn)
-	flags := u16(d, 8)
-	c := model.Column{Width: colWidth(float64(u16(d, 4)) / 256), Format: sr.format(u16(d, 6), &model.Cell{}), Hidden: flags&0x01 != 0}
+	first, last := int(binx.U16(d, 0)), min(int(binx.U16(d, 2)), lastColumn)
+	flags := int(binx.U16(d, 8))
+	c := model.Column{Width: colWidth(float64(int(binx.U16(d, 4))) / 256), Format: sr.format(int(binx.U16(d, 6)), &model.Cell{}), Hidden: flags&0x01 != 0}
 	if flags&0x02 == 0 && isDefaultWidth(c.Width) { // not fUserSet
 		c.Width = 0
 	}
@@ -138,13 +139,13 @@ func (sr *sheetReader) readColumn(d []byte) {
 // readSheetExt reads the color of the tab of the sheet ([MS-XLS] 2.4.264):
 // of Excel 2007 when it states one, else of the palette.
 func (sr *sheetReader) readSheetExt(d []byte) {
-	if cb := u32(d, 12); cb >= 0x28 && len(d) >= 40 {
-		if c, ok := sr.extColor(extColor{kind: int(u32(d, 24)), value: u32(d, 28), tint: f64(d, 32)}); ok {
+	if cb := binx.U32(d, 12); cb >= 0x28 && len(d) >= 40 {
+		if c, ok := sr.extColor(extColor{kind: int(binx.U32(d, 24)), value: binx.U32(d, 28), tint: binx.F64(d, 32)}); ok {
 			sr.sh.TabColor = model.Some(c)
 			return
 		}
 	}
-	if c, ok := sr.color(int(u32(d, 16) & 0x7F)); ok {
+	if c, ok := sr.color(int(binx.U32(d, 16) & 0x7F)); ok {
 		sr.sh.TabColor = model.Some(c)
 	}
 }

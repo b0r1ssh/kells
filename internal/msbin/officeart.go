@@ -1,6 +1,7 @@
 package msbin
 
 import (
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -109,7 +110,7 @@ type Prop struct {
 
 // Text returns the complex property p as the UTF-16 text it holds, up to
 // its first NUL.
-func (p Prop) Text() string { return UTF16Z(p.Complex) }
+func (p Prop) Text() string { return binx.UTF16Z(p.Complex) }
 
 // isFOPT reports whether a record of type typ is a table of properties.
 func isFOPT(typ uint16) bool {

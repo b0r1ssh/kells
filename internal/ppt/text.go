@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"unicode/utf16"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/lcid"
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -22,7 +23,7 @@ func textGroups(recs []record) []textGroup {
 	for _, r := range recs {
 		switch {
 		case r.Type == rtTextHeaderAtom:
-			out = append(out, textGroup{typ: u32(r.Data, 0)})
+			out = append(out, textGroup{typ: binx.U32(r.Data, 0)})
 		case len(out) > 0:
 			g := &out[len(out)-1]
 			g.recs = append(g.recs, r)
@@ -37,7 +38,7 @@ func (g *textGroup) chars() []uint16 {
 	for _, r := range g.recs {
 		switch r.Type {
 		case rtTextCharsAtom:
-			return units(r.Data)
+			return binx.Units(r.Data)
 		case rtTextBytesAtom: // the low bytes of UTF-16 code units
 			u := make([]uint16, len(r.Data))
 			for i, c := range r.Data {
@@ -130,14 +131,14 @@ type siRun struct {
 func readSI(b []byte, limit int) []siRun {
 	var out []siRun
 	for off := 0; off+8 <= len(b) && len(out) < limit; {
-		r := siRun{count: int(min(u32(b, off), uint32(limit)))}
-		m := u32(b, off+4)
+		r := siRun{count: int(min(binx.U32(b, off), uint32(limit)))}
+		m := binx.U32(b, off+4)
 		off += 8
 		if m&0x1 != 0 { // spellInfo
 			off += 2
 		}
 		if m&0x2 != 0 {
-			r.lang = u16(b, off)
+			r.lang = binx.U16(b, off)
 			off += 2
 		}
 		for _, f := range []struct {
@@ -149,7 +150,7 @@ func readSI(b []byte, limit int) []siRun {
 			}
 		}
 		if m&0x200 != 0 { // smart tags: a count, then their indexes
-			off += 4 + 4*int(min(u32(b, off), uint32(len(b))))
+			off += 4 + 4*int(min(binx.U32(b, off), uint32(len(b))))
 		}
 		if off > len(b) {
 			break
@@ -168,7 +169,7 @@ func readPF(b []byte, off int, r *pfRun) (int, bool) {
 	if off > len(b)-4 {
 		return off, false
 	}
-	m := u32(b, off)
+	m := binx.U32(b, off)
 	off += 4
 	r.mask = m
 	skip := func(mask uint32, n int) {
@@ -178,13 +179,13 @@ func readPF(b []byte, off int, r *pfRun) (int, bool) {
 	}
 	read := func(mask uint32, dst *uint16) {
 		if m&mask != 0 {
-			*dst = u16(b, off)
+			*dst = binx.U16(b, off)
 			off += 2
 		}
 	}
 	signed := func(mask uint32, dst *int16) {
 		if m&mask != 0 {
-			*dst = i16(b, off)
+			*dst = binx.I16(b, off)
 			off += 2
 		}
 	}
@@ -201,7 +202,7 @@ func readPF(b []byte, off int, r *pfRun) (int, bool) {
 	signed(pfIndent, &r.indent)
 	skip(pfDefaultTab, 2)
 	if m&pfTabStops != 0 {
-		off += 2 + 4*int(u16(b, off))
+		off += 2 + 4*int(binx.U16(b, off))
 	}
 	skip(pfFontAlign, 2)
 	skip(pfWrapFlags, 2)
@@ -215,12 +216,12 @@ func readCF(b []byte, off int, r *cfRun) (int, bool) {
 	if off > len(b)-4 {
 		return off, false
 	}
-	m := u32(b, off)
+	m := binx.U32(b, off)
 	off += 4
 	r.mask = m
 	read := func(mask uint32, dst *uint16) {
 		if m&mask != 0 {
-			*dst = u16(b, off)
+			*dst = binx.U16(b, off)
 			off += 2
 		}
 	}
@@ -230,7 +231,7 @@ func readCF(b []byte, off int, r *cfRun) (int, bool) {
 	read(cfANSI, new(uint16))
 	read(cfSymbol, new(uint16))
 	if m&cfSize != 0 {
-		r.size = i16(b, off)
+		r.size = binx.I16(b, off)
 		off += 2
 	}
 	if m&cfColor != 0 {
@@ -240,7 +241,7 @@ func readCF(b []byte, off int, r *cfRun) (int, bool) {
 		off += 4
 	}
 	if m&cfPosition != 0 {
-		r.pos = i16(b, off)
+		r.pos = binx.I16(b, off)
 		off += 2
 	}
 	if m&cfPP10Ext != 0 {
@@ -285,7 +286,7 @@ func parseStyles(b []byte, n int) ([]pfRun, []cfRun) {
 func parseRuns(b []byte, want int) (pfs []pfRun, cfs []cfRun, covered bool, end int) {
 	off, pfTotal, cfTotal := 0, 0, 0
 	for pfTotal < want && off+6 <= len(b) {
-		r := pfRun{count: int(u32(b, off)), level: u16(b, off+4)}
+		r := pfRun{count: int(binx.U32(b, off)), level: binx.U16(b, off+4)}
 		next, ok := readPF(b, off+6, &r)
 		if !ok {
 			return pfs, cfs, false, off
@@ -295,7 +296,7 @@ func parseRuns(b []byte, want int) (pfs []pfRun, cfs []cfRun, covered bool, end 
 		off = next
 	}
 	for cfTotal < want && off+4 <= len(b) {
-		r := cfRun{count: int(u32(b, off))}
+		r := cfRun{count: int(binx.U32(b, off))}
 		next, ok := readCF(b, off+4, &r)
 		if !ok {
 			return pfs, cfs, false, off
@@ -343,7 +344,7 @@ func rulerOf(g *textGroup) ruler {
 			continue
 		}
 		b := rec.Data
-		m := u32(b, 0)
+		m := binx.U32(b, 0)
 		off := 4
 		if m&0x1 != 0 { // defaultTabSize
 			off += 2
@@ -352,15 +353,15 @@ func rulerOf(g *textGroup) ruler {
 			off += 2
 		}
 		if m&0x4 != 0 { // tabs: a count, then the position and type of each
-			off += 2 + 4*int(u16(b, off))
+			off += 2 + 4*int(binx.U16(b, off))
 		}
 		for i := range 5 {
 			if m&(0x8<<i) != 0 {
-				r.margin[i], r.hasMargin[i] = i16(b, off), off+2 <= len(b)
+				r.margin[i], r.hasMargin[i] = binx.I16(b, off), off+2 <= len(b)
 				off += 2
 			}
 			if m&(0x100<<i) != 0 {
-				r.indent[i], r.hasIndent[i] = i16(b, off), off+2 <= len(b)
+				r.indent[i], r.hasIndent[i] = binx.I16(b, off), off+2 <= len(b)
 				off += 2
 			}
 		}
@@ -405,17 +406,17 @@ func (sc *scope) paragraphs(g *textGroup) []*model.Paragraph {
 			w.sis = readSI(r.Data, len(w.text)+1)
 		case rtInteractiveInfo:
 			link = ""
-			if a, ok := r.Child(rtInteractiveInfoAtom); ok && r.Instance == 0 && u8(a.Data, 8) == actionHyperlink {
-				link = sc.rd.links[u32(a.Data, 4)]
+			if a, ok := r.Child(rtInteractiveInfoAtom); ok && r.Instance == 0 && binx.U8(a.Data, 8) == actionHyperlink {
+				link = sc.rd.links[binx.U32(a.Data, 4)]
 			}
 		case rtTextInteractiveInfoAtom:
 			if r.Instance == 0 && link != "" {
-				w.links = append(w.links, span{int(i32(r.Data, 0)), int(i32(r.Data, 4)), link})
+				w.links = append(w.links, span{int(binx.I32(r.Data, 0)), int(binx.I32(r.Data, 4)), link})
 			}
 			link = ""
 		case rtSlideNumberMetaCharAtom, rtDateTimeMetaCharAtom, rtGenericDateMetaCharAtom,
 			rtHeaderMetaCharAtom, rtFooterMetaCharAtom, rtRTFDateTimeMetaCharAtom:
-			w.fields[int(i32(r.Data, 0))] = r.Type
+			w.fields[int(binx.I32(r.Data, 0))] = r.Type
 		}
 	}
 	counts := func(n int, count func(int) int) []int {

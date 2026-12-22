@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -11,10 +12,10 @@ import (
 // then each FFN after its size less one, its name from its byte 40, in
 // UTF-16 ([MS-DOC] 2.9.84).
 func readFonts(b []byte) []string {
-	n := int(u16(b, 0))
+	n := int(binx.U16(b, 0))
 	var names []string
 	for i, off := 0, 4; i < n && off < len(b); i++ {
-		ffn := slice(b, off, int(b[off])+1)
+		ffn := binx.Bytes(b, off, int(b[off])+1)
 		name := ""
 		if len(ffn) > 40 {
 			u := ffn[40:]
@@ -22,7 +23,7 @@ func readFonts(b []byte) []string {
 			for end+1 < len(u) && (u[end] != 0 || u[end+1] != 0) {
 				end += 2
 			}
-			name = utf16At(u, 0, end/2)
+			name = binx.UTF16(binx.Bytes(u, 0, end))
 		}
 		names = append(names, name)
 		off += int(b[off]) + 1
@@ -76,21 +77,21 @@ type style struct {
 // ([MS-DOC] 2.9.271). It returns the default fonts of its Stshi: those of
 // Latin, East Asian, other and complex scripts, -1 for none.
 func readStyles(b []byte) ([]style, [4]int) {
-	cbStshi := int(u16(b, 0))
-	stshi := slice(b, 2, cbStshi)
-	cstd, cbBase := int(u16(stshi, 0)), int(u16(stshi, 2))
+	cbStshi := int(binx.U16(b, 0))
+	stshi := binx.Bytes(b, 2, cbStshi)
+	cstd, cbBase := int(binx.U16(stshi, 0)), int(binx.U16(stshi, 2))
 	if cbBase == 0 {
 		cbBase = 10
 	}
-	fonts := [4]int{int(u16(stshi, 12)), int(u16(stshi, 14)), int(u16(stshi, 16)), -1}
+	fonts := [4]int{int(binx.U16(stshi, 12)), int(binx.U16(stshi, 14)), int(binx.U16(stshi, 16)), -1}
 	if cbStshi >= 20 {
-		fonts[3] = int(u16(stshi, 18))
+		fonts[3] = int(binx.U16(stshi, 18))
 	}
 	var styles []style
 	for i, off := 0, 2+cbStshi; i < cstd && off+2 <= len(b); i++ {
-		cb := int(u16(b, off))
+		cb := int(binx.U16(b, off))
 		var s style
-		if std := slice(b, off+2, cb); len(std) >= 10 {
+		if std := binx.Bytes(b, off+2, cb); len(std) >= 10 {
 			s = readSTD(std, cbBase)
 		}
 		styles = append(styles, s)
@@ -102,17 +103,17 @@ func readStyles(b []byte) ([]style, [4]int) {
 // readSTD reads an STD, whose StdfBase, and StdfPost2000 when there is
 // one, take cbBase bytes.
 func readSTD(std []byte, cbBase int) style {
-	s := style{ok: true, sti: int(u16(std, 0) & 0xFFF), base: int(u16(std, 2) >> 4), next: int(u16(std, 4) >> 4)}
-	stk, cupx := u16(std, 2)&0xF, int(u16(std, 4)&0xF)
+	s := style{ok: true, sti: int(binx.U16(std, 0) & 0xFFF), base: int(binx.U16(std, 2) >> 4), next: int(binx.U16(std, 4) >> 4)}
+	stk, cupx := binx.U16(std, 2)&0xF, int(binx.U16(std, 4)&0xF)
 	off := cbBase
-	n := int(u16(std, off))
-	s.name = utf16At(std, off+2, n)
+	n := int(binx.U16(std, off))
+	s.name = binx.UTF16(binx.Bytes(std, off+2, 2*n))
 	off += 2 + 2*n + 2
 	// The UPXs, each after its size, padded to an even size.
 	var upx [][]byte
 	for i := 0; i < cupx && off+2 <= len(std); i++ {
-		cb := int(u16(std, off))
-		upx = append(upx, slice(std, off+2, cb))
+		cb := int(binx.U16(std, off))
+		upx = append(upx, binx.Bytes(std, off+2, cb))
 		off += 2 + cb
 		off += off & 1
 	}

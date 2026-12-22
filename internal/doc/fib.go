@@ -3,6 +3,7 @@ package doc
 import (
 	"fmt"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/errs"
 )
 
@@ -45,36 +46,36 @@ type fib struct {
 // readFIB reads the FIB at the start of the WordDocument stream b.
 func readFIB(b []byte) (*fib, error) {
 	switch {
-	case len(b) >= 4 && (u16(b, 0) == 0xA5DC || u16(b, 0) == 0xA699):
+	case len(b) >= 4 && (binx.U16(b, 0) == 0xA5DC || binx.U16(b, 0) == 0xA699):
 		return nil, fmt.Errorf("documents of Word 6 and 95: %w", errs.ErrUnsupported)
-	case len(b) < 34 || u16(b, 0) != 0xA5EC:
+	case len(b) < 34 || binx.U16(b, 0) != 0xA5EC:
 		return nil, fmt.Errorf("no Word document: %w", errs.ErrCorrupt)
 	}
-	f := &fib{nFib: u16(b, 2)}
-	flags := u16(b, 10)
+	f := &fib{nFib: binx.U16(b, 2)}
+	flags := binx.U16(b, 10)
 	f.encrypted = flags&0x0100 != 0
 	f.table1 = flags&0x0200 != 0
 	f.obfuscated = flags&0x8000 != 0
-	f.lKey = u32(b, 14)
+	f.lKey = binx.U32(b, 14)
 	if f.nFib < nFibWord97 {
 		return nil, fmt.Errorf("documents of Word 6 and 95: %w", errs.ErrUnsupported)
 	}
 	// FibRgW97, then FibRgLw97, then FibRgFcLcb, each after its count.
 	off := 32
-	off += 2 + 2*int(u16(b, off))
-	cslw := int(u16(b, off))
+	off += 2 + 2*int(binx.U16(b, off))
+	cslw := int(binx.U16(b, off))
 	lw := off + 2
 	off = lw + 4*cslw
 	if cslw > 3 {
-		f.ccpText = max(0, int(i32(b, lw+4*3)))
+		f.ccpText = max(0, int(binx.I32(b, lw+4*3)))
 	}
 	if cslw > 4 {
-		f.ccpFtn = max(0, int(i32(b, lw+4*4)))
+		f.ccpFtn = max(0, int(binx.I32(b, lw+4*4)))
 	}
-	n := int(u16(b, off))
+	n := int(binx.U16(b, off))
 	off += 2
 	for i := 0; i < n && off+8*i+8 <= len(b); i++ {
-		f.fcLcb = append(f.fcLcb, [2]uint32{u32(b, off+8*i), u32(b, off+8*i+4)})
+		f.fcLcb = append(f.fcLcb, [2]uint32{binx.U32(b, off+8*i), binx.U32(b, off+8*i+4)})
 	}
 	return f, nil
 }

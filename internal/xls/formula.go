@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/formula"
 )
 
@@ -207,13 +208,13 @@ func (d *decoder) decode() (string, bool) {
 			if b == nil {
 				return "", false
 			}
-			d.push(strconv.Itoa(u16(b, 0)))
+			d.push(strconv.Itoa(int(binx.U16(b, 0))))
 		case ptgNum:
 			b := d.take(8)
 			if b == nil {
 				return "", false
 			}
-			d.push(numberText(f64(b, 0)))
+			d.push(numberText(binx.F64(b, 0)))
 		default:
 			// ptgExp and ptgTbl only start formulas, which the cells read;
 			// the extended tokens of formulas of labels, of Excel 97, are
@@ -235,7 +236,7 @@ func (d *decoder) attr() bool {
 	if b == nil {
 		return false
 	}
-	flags, data := b[0], u16(b, 1)
+	flags, data := b[0], int(binx.U16(b, 1))
 	if flags&0x04 != 0 { // tAttrChoose: the offsets of its choices
 		if d.take(2*(data+1)) == nil {
 			return false
@@ -287,7 +288,7 @@ func (d *decoder) operand(base byte, b8 bool) bool {
 		if b == nil {
 			return false
 		}
-		f, ok := functions[u16(b, 0)]
+		f, ok := functions[int(binx.U16(b, 0))]
 		if !ok || f.args < 0 {
 			return false
 		}
@@ -297,7 +298,7 @@ func (d *decoder) operand(base byte, b8 bool) bool {
 		if b == nil {
 			return false
 		}
-		n, tab := int(b[0]&0x7F), u16(b, 1)
+		n, tab := int(b[0]&0x7F), int(binx.U16(b, 1))
 		if tab&0x8000 != 0 {
 			return false // a command of a macro sheet
 		}
@@ -328,13 +329,13 @@ func (d *decoder) operand(base byte, b8 bool) bool {
 			if b == nil {
 				return false
 			}
-			idx = int(u32(b, 0))
+			idx = int(binx.U32(b, 0))
 		} else {
 			b := d.take(14)
 			if b == nil {
 				return false
 			}
-			idx = u16(b, 0)
+			idx = int(binx.U16(b, 0))
 		}
 		if idx < 1 || idx > len(rd.names) {
 			d.push("#NAME?")
@@ -483,7 +484,7 @@ func (d *decoder) array() (string, bool) {
 			case 0x00:
 				x.skip(8)
 			case 0x01:
-				b.WriteString(numberText(f64(x.bytes(8), 0)))
+				b.WriteString(numberText(binx.F64(x.bytes(8), 0)))
 			case 0x02:
 				var s string
 				if d.rd.biff >= 8 {
@@ -523,14 +524,14 @@ func (d *decoder) cell(b8, rel bool) (r, c int, rowRel, colRel, ok bool) {
 		if b == nil {
 			return 0, 0, false, false, false
 		}
-		r, c, rowRel, colRel = d.loc8(u16(b, 0), u16(b, 2), rel)
+		r, c, rowRel, colRel = d.loc8(int(binx.U16(b, 0)), int(binx.U16(b, 2)), rel)
 		return r, c, rowRel, colRel, true
 	}
 	b := d.take(3)
 	if b == nil {
 		return 0, 0, false, false, false
 	}
-	r, c, rowRel, colRel = d.loc5(u16(b, 0), int(b[2]), rel)
+	r, c, rowRel, colRel = d.loc5(int(binx.U16(b, 0)), int(b[2]), rel)
 	return r, c, rowRel, colRel, true
 }
 
@@ -574,15 +575,15 @@ func (d *decoder) area(b8, rel bool) (string, bool) {
 		if b == nil {
 			return "", false
 		}
-		r0, c0, rr0, cr0 = d.loc8(u16(b, 0), u16(b, 4), rel)
-		r1, c1, rr1, cr1 = d.loc8(u16(b, 2), u16(b, 6), rel)
+		r0, c0, rr0, cr0 = d.loc8(int(binx.U16(b, 0)), int(binx.U16(b, 4)), rel)
+		r1, c1, rr1, cr1 = d.loc8(int(binx.U16(b, 2)), int(binx.U16(b, 6)), rel)
 	} else {
 		b := d.take(6)
 		if b == nil {
 			return "", false
 		}
-		r0, c0, rr0, cr0 = d.loc5(u16(b, 0), int(b[4]), rel)
-		r1, c1, rr1, cr1 = d.loc5(u16(b, 2), int(b[5]), rel)
+		r0, c0, rr0, cr0 = d.loc5(int(binx.U16(b, 0)), int(b[4]), rel)
+		r1, c1, rr1, cr1 = d.loc5(int(binx.U16(b, 2)), int(b[5]), rel)
 	}
 	return d.areaText(r0, c0, r1, c1, rr0, cr0, rr1, cr1), true
 }
@@ -611,13 +612,13 @@ func (d *decoder) ref3d(base byte, b8 bool) bool {
 		if b == nil {
 			return false
 		}
-		prefix, ok = d.sheetPrefix(u16(b, 0))
+		prefix, ok = d.sheetPrefix(int(binx.U16(b, 0)))
 	} else {
 		b := d.take(14)
 		if b == nil {
 			return false
 		}
-		prefix, ok = d.sheetPrefix5(int(int16(u16(b, 0))), int(int16(u16(b, 10))), int(int16(u16(b, 12))))
+		prefix, ok = d.sheetPrefix5(int(int16(int(binx.U16(b, 0)))), int(int16(int(binx.U16(b, 10)))), int(int16(int(binx.U16(b, 12)))))
 	}
 	var text string
 	switch base {
@@ -678,7 +679,7 @@ func (d *decoder) nameX(b8 bool) (string, bool) {
 		if b == nil {
 			return "", false
 		}
-		idx := u16(b, 10)
+		idx := int(binx.U16(b, 10))
 		if idx >= 1 && idx <= len(rd.names) {
 			return rd.names[idx-1].text, true
 		}
@@ -688,7 +689,7 @@ func (d *decoder) nameX(b8 bool) (string, bool) {
 	if b == nil {
 		return "", false
 	}
-	ixti, idx := u16(b, 0), u16(b, 2)
+	ixti, idx := int(binx.U16(b, 0)), int(binx.U16(b, 2))
 	if ixti >= len(rd.xti) {
 		return "#NAME?", true
 	}

@@ -3,6 +3,7 @@ package xls
 import (
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 )
@@ -62,16 +63,16 @@ var officeTheme = [...]model.Color{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x4F8
 // the format of a cell keeps beside the default font.
 func (rd *reader) readFont(r *record) font {
 	d := r.data
-	flags := u16(d, 2)
+	flags := int(binx.U16(d, 2))
 	f := model.RunFormat{
 		Italic: model.Some(flags&0x02 != 0),
 		Strike: model.Some(flags&0x08 != 0),
-		Bold:   model.Some(u16(d, 6) >= 700),
+		Bold:   model.Some(int(binx.U16(d, 6)) >= 700),
 	}
-	if size := int64(u16(d, 0)); size > 0 {
+	if size := int64(int(binx.U16(d, 0))); size > 0 {
 		f.Size = model.Some(size * model.Twip)
 	}
-	switch u8(d, 10) {
+	switch int(binx.U8(d, 10)) {
 	case 0x01, 0x21: // single, single accounting
 		f.Underline = model.Some(model.UnderlineSingle)
 	case 0x02, 0x22:
@@ -80,7 +81,7 @@ func (rd *reader) readFont(r *record) font {
 		f.Underline = model.Some(model.UnderlineNone)
 	}
 	f.Font = rd.shortString(newCursor(r, 14))
-	return font{f: f, icv: u16(d, 4)}
+	return font{f: f, icv: int(binx.U16(d, 4))}
 }
 
 // font returns font i of the FONT records, which number them without 4,
@@ -104,7 +105,7 @@ func (rd *reader) font(i int) model.RunFormat {
 // readPalette reads the PALETTE record: the colors 8 to 63 of the
 // workbook.
 func (rd *reader) readPalette(d []byte) {
-	n := min(u16(d, 0), 56)
+	n := min(int(binx.U16(d, 0)), 56)
 	rd.palette = make([]model.Color, 0, n)
 	for i := range n {
 		p := 2 + 4*i
@@ -148,25 +149,25 @@ func (rd *reader) extColor(e extColor) (model.Color, bool) {
 
 // readXF reads an XF record ([MS-XLS] 2.4.353), of BIFF8 or of BIFF5.
 func (rd *reader) readXF(d []byte) xf {
-	x := xf{font: u16(d, 0), format: u16(d, 2)}
-	b := u8(d, 6)
+	x := xf{font: int(binx.U16(d, 0)), format: int(binx.U16(d, 2))}
+	b := int(binx.U8(d, 6))
 	x.hAlign, x.wrap, x.vAlign = b&7, b&8 != 0, b>>4&7
 	if rd.biff >= 8 {
-		w := u32(d, 10)
+		w := binx.U32(d, 10)
 		x.border = [4]int{int(w & 0xF), int(w >> 4 & 0xF), int(w >> 8 & 0xF), int(w >> 12 & 0xF)}
 		x.borderColor[0], x.borderColor[1] = int(w>>16&0x7F), int(w>>23&0x7F)
-		w = u32(d, 14)
+		w = binx.U32(d, 14)
 		x.borderColor[2], x.borderColor[3] = int(w&0x7F), int(w>>7&0x7F)
 		x.pattern = int(w >> 26 & 0x3F)
-		w2 := u16(d, 18)
+		w2 := int(binx.U16(d, 18))
 		x.fore, x.back = w2&0x7F, w2>>7&0x7F
 		return x
 	}
-	w := u32(d, 8)
+	w := binx.U32(d, 8)
 	x.fore, x.back = int(w&0x7F), int(w>>7&0x7F)
 	x.pattern = int(w >> 16 & 0x3F)
 	x.border[3], x.borderColor[3] = int(w>>22&7), int(w>>25&0x7F)
-	w = u32(d, 12)
+	w = binx.U32(d, 12)
 	x.border[2], x.border[0], x.border[1] = int(w&7), int(w>>3&7), int(w>>6&7)
 	x.borderColor[2], x.borderColor[0], x.borderColor[1] = int(w>>9&0x7F), int(w>>16&0x7F), int(w>>23&0x7F)
 	return x
@@ -175,14 +176,14 @@ func (rd *reader) readXF(d []byte) xf {
 // readXFExt reads an XFEXT record: the colors of Excel 2007 of an XF
 // record ([MS-XLS] 2.4.355).
 func (rd *reader) readXFExt(d []byte) {
-	i := u16(d, 14)
+	i := int(binx.U16(d, 14))
 	if i >= len(rd.xfs) {
 		return
 	}
 	x := &rd.xfs[i]
-	n := u16(d, 18)
+	n := int(binx.U16(d, 18))
 	for p, k := 20, 0; k < n && p+4 <= len(d); k++ {
-		typ, cb := u16(d, p), u16(d, p+2)
+		typ, cb := int(binx.U16(d, p)), int(binx.U16(d, p+2))
 		if cb < 4 || p+cb > len(d) {
 			break
 		}
@@ -192,7 +193,7 @@ func (rd *reader) readXFExt(d []byte) {
 				if x.ext == nil {
 					x.ext = map[int]extColor{}
 				}
-				x.ext[typ] = extColor{kind: u16(d, p+4), value: u32(d, p+8), tint: float64(int16(u16(d, p+6))) / 32767}
+				x.ext[typ] = extColor{kind: int(binx.U16(d, p+4)), value: binx.U32(d, p+8), tint: float64(int16(int(binx.U16(d, p+6)))) / 32767}
 			}
 		}
 		p += cb

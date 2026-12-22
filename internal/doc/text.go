@@ -5,6 +5,8 @@ import (
 	"sort"
 
 	"golang.org/x/text/encoding/charmap"
+
+	"github.com/b0r1ssh/kells/internal/binx"
 )
 
 // piece is a piece of the piece table: the characters cp to cpEnd, stored
@@ -44,21 +46,21 @@ func readText(clx, doc []byte) *text {
 	var plcPcd []byte
 	for off := 0; off < len(clx); {
 		if clx[off] == 1 { // a Prc: its grpprl after its size
-			n := max(int(i16(clx, off+1)), 0)
-			t.grpprls = append(t.grpprls, slice(clx, off+3, n))
+			n := max(int(binx.I16(clx, off+1)), 0)
+			t.grpprls = append(t.grpprls, binx.Bytes(clx, off+3, n))
 			off += 3 + n
 			continue
 		}
 		if clx[off] == 2 { // the Pcdt
-			plcPcd = slice(clx, off+5, int(u32(clx, off+1)))
+			plcPcd = binx.Bytes(clx, off+5, int(binx.U32(clx, off+1)))
 		}
 		break
 	}
 	p := newPLC(plcPcd, 8)
 	for i := range p.n {
 		d := p.data(i)
-		fc := u32(d, 2)
-		pc := piece{cp: p.cp(i), cpEnd: p.cp(i + 1), fc: int(fc & 0x3FFFFFFF), compressed: fc&0x40000000 != 0, prm: u16(d, 6)}
+		fc := binx.U32(d, 2)
+		pc := piece{cp: p.cp(i), cpEnd: p.cp(i + 1), fc: int(fc & 0x3FFFFFFF), compressed: fc&0x40000000 != 0, prm: binx.U16(d, 6)}
 		width := 2
 		if pc.compressed {
 			pc.fc, width = pc.fc/2, 1

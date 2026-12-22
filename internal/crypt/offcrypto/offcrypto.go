@@ -21,8 +21,8 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/errs"
-	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // DefaultPassword is the password Office encrypts a file with when it
@@ -153,7 +153,7 @@ func encrypt(w io.Writer, pkg []byte, password string, rnd io.Reader, count int)
 
 	// The key of the package, and its verifier, encrypted with keys from
 	// the password.
-	h := spin(newHash, pwSalt, msbin.EncodeUTF16(password), count)
+	h := spin(newHash, pwSalt, binx.EncodeUTF16(password), count)
 	keyFor := func(block []byte) []byte { return fit(digest(newHash, h, block), keyBits/8) }
 	encInput, err := cbc(keyFor(blockVerifierInput), pwSalt, verifier, true)
 	if err != nil {
@@ -202,7 +202,7 @@ func addDataSpaces(root *cfb.Storage) error {
 	var version, dsMap, dsInfo, primary bytes.Buffer
 	u32 := func(b *bytes.Buffer, v uint32) { b.Write(le32(v)) }
 	str := func(b *bytes.Buffer, s string) { // a UNICODE-LP-P4, padded to 4 bytes
-		u := msbin.EncodeUTF16(s)
+		u := binx.EncodeUTF16(s)
 		u32(b, uint32(len(u)))
 		b.Write(u)
 		if len(u)%4 != 0 {

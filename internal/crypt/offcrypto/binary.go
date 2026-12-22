@@ -12,6 +12,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
@@ -52,7 +53,7 @@ func NewBinaryKey(info []byte, password string) (*BinaryKey, error) {
 	}
 	le := binary.LittleEndian
 	major, minor := le.Uint16(info), le.Uint16(info[2:])
-	pw := msbin.EncodeUTF16(password)
+	pw := binx.EncodeUTF16(password)
 	switch {
 	case major == 1 && minor == 1: // RC4: a salt, the verifier and its MD5
 		if len(info) < 52 {

@@ -14,8 +14,8 @@ import (
 	"encoding/binary"
 	"hash"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // Count is the number of iterations Office and LibreOffice hash with.
@@ -31,7 +31,7 @@ const maxCount = 10_000_000
 func Office(newHash func() hash.Hash, password string, salt []byte, count int) []byte {
 	h := newHash()
 	h.Write(salt)
-	h.Write(msbin.EncodeUTF16(password))
+	h.Write(binx.EncodeUTF16(password))
 	sum := h.Sum(nil)
 	var it [4]byte
 	for i := range count {

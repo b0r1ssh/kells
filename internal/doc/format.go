@@ -1,6 +1,7 @@
 package doc
 
 import (
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/lcid"
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -60,7 +61,7 @@ func (x *paraState) depth() int {
 func applyPara(f *model.ParagraphFormat, x *paraState, op uint16, arg []byte) {
 	switch op {
 	case sprmPJc80, sprmPJc:
-		switch u8(arg, 0) {
+		switch binx.U8(arg, 0) {
 		case 0:
 			f.Align = model.Some(model.AlignLeft)
 		case 1:
@@ -71,21 +72,21 @@ func applyPara(f *model.ParagraphFormat, x *paraState, op uint16, arg []byte) {
 			f.Align = model.Some(model.AlignJustify)
 		}
 	case sprmPDxaLeft, sprmPDxaLeft80:
-		f.IndentLeft = twips(int(i16(arg, 0)))
+		f.IndentLeft = twips(int(binx.I16(arg, 0)))
 	case sprmPDxaRight, sprmPDxaRight80:
-		f.IndentRight = twips(int(i16(arg, 0)))
+		f.IndentRight = twips(int(binx.I16(arg, 0)))
 	case sprmPDxaLeft1, sprmPDxaLeft180:
-		f.FirstLine = twips(int(i16(arg, 0)))
+		f.FirstLine = twips(int(binx.I16(arg, 0)))
 	case sprmPDyaBefore:
-		f.SpaceBefore = twips(int(u16(arg, 0)))
+		f.SpaceBefore = twips(int(binx.U16(arg, 0)))
 	case sprmPDyaAfter:
-		f.SpaceAfter = twips(int(u16(arg, 0)))
+		f.SpaceAfter = twips(int(binx.U16(arg, 0)))
 	case sprmPDyaLine:
 		// An LSPD: a multiple of a 240th of a line, or a height in twips,
 		// exact when negative.
-		v := int(i16(arg, 0))
+		v := int(binx.I16(arg, 0))
 		switch {
-		case i16(arg, 2) != 0:
+		case binx.I16(arg, 2) != 0:
 			f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(max(v, 0)) / 240})
 		case v < 0:
 			f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: int64(-v) * model.Twip})
@@ -93,37 +94,37 @@ func applyPara(f *model.ParagraphFormat, x *paraState, op uint16, arg []byte) {
 			f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineAtLeast, Height: int64(v) * model.Twip})
 		}
 	case sprmPFKeep:
-		f.KeepTogether = model.Some(u8(arg, 0) != 0)
+		f.KeepTogether = model.Some(binx.U8(arg, 0) != 0)
 	case sprmPFKeepFollow:
-		f.KeepWithNext = model.Some(u8(arg, 0) != 0)
+		f.KeepWithNext = model.Some(binx.U8(arg, 0) != 0)
 	case sprmPFPageBreakBefore:
-		if u8(arg, 0) != 0 {
+		if binx.U8(arg, 0) != 0 {
 			f.BreakBefore = model.Some(model.PageBreak)
 		} else {
 			f.BreakBefore = model.Some(model.NoBreak)
 		}
 	case sprmPFBiDi:
-		f.RightToLeft = model.Some(u8(arg, 0) != 0)
+		f.RightToLeft = model.Some(binx.U8(arg, 0) != 0)
 	case sprmPOutLvl:
 		x.outline = 0
-		if v := int(u8(arg, 0)); v <= 8 {
+		if v := int(binx.U8(arg, 0)); v <= 8 {
 			x.outline = v + 1
 		}
 	case sprmPIlfo:
-		x.ilfo, x.hasIlfo = int(i16(arg, 0)), true
+		x.ilfo, x.hasIlfo = int(binx.I16(arg, 0)), true
 	case sprmPIlvl:
-		x.ilvl, x.hasIlvl = int(u8(arg, 0)), true
+		x.ilvl, x.hasIlvl = int(binx.U8(arg, 0)), true
 	case sprmPFInTable:
-		x.inTable = u8(arg, 0) != 0
+		x.inTable = binx.U8(arg, 0) != 0
 	case sprmPItap:
-		x.itap, x.hasItap = int(i32(arg, 0)), true
+		x.itap, x.hasItap = int(binx.I32(arg, 0)), true
 	case sprmPDtap:
-		x.itap += int(i32(arg, 0))
+		x.itap += int(binx.I32(arg, 0))
 		x.hasItap = true
 	case sprmPFTtp:
-		x.ttp = u8(arg, 0) != 0
+		x.ttp = binx.U8(arg, 0) != 0
 	case sprmPFInnerTtp:
-		x.innerTtp = u8(arg, 0) != 0
+		x.innerTtp = binx.U8(arg, 0) != 0
 	}
 }
 
@@ -174,7 +175,7 @@ var underlines = map[byte]model.Underline{
 // applyChar applies the character sprm op of operand arg to f and x;
 // styled is the format the styles give the text, which toggles reverse.
 func (rd *reader) applyChar(f *model.RunFormat, x *charState, op uint16, arg []byte, styled *model.RunFormat) {
-	v := u8(arg, 0)
+	v := binx.U8(arg, 0)
 	switch op {
 	case sprmCFBold:
 		f.Bold = toggle(v, styled.Bold)
@@ -195,7 +196,7 @@ func (rd *reader) applyChar(f *model.RunFormat, x *charState, op uint16, arg []b
 		}
 		f.Underline = model.Some(u)
 	case sprmCHps:
-		if hps := int64(u16(arg, 0)); hps > 0 {
+		if hps := int64(binx.U16(arg, 0)); hps > 0 {
 			f.Size = model.Some(hps * model.HalfPoint)
 		}
 	case sprmCIco:
@@ -205,7 +206,7 @@ func (rd *reader) applyChar(f *model.RunFormat, x *charState, op uint16, arg []b
 	case sprmCHighlight:
 		f.Highlight = ico(int(v))
 	case sprmCShd80:
-		x.shading = shd80(u16(arg, 0))
+		x.shading = shd80(binx.U16(arg, 0))
 	case sprmCShd:
 		x.shading = shd(arg)
 	case sprmCIss:
@@ -218,31 +219,31 @@ func (rd *reader) applyChar(f *model.RunFormat, x *charState, op uint16, arg []b
 			f.VertAlign = model.Some(model.Baseline)
 		}
 	case sprmCDxaSpace:
-		f.LetterSpacing = twips(int(i16(arg, 0)))
+		f.LetterSpacing = twips(int(binx.I16(arg, 0)))
 	case sprmCRgFtc0:
-		f.Font, x.ftc0 = rd.fontName(int(u16(arg, 0))), true
+		f.Font, x.ftc0 = rd.fontName(int(binx.U16(arg, 0))), true
 	case sprmCRgFtc1:
-		f.EastAsianFont = rd.fontName(int(u16(arg, 0)))
+		f.EastAsianFont = rd.fontName(int(binx.U16(arg, 0)))
 	case sprmCRgFtc2:
 		if !x.ftc0 {
-			f.Font = rd.fontName(int(u16(arg, 0)))
+			f.Font = rd.fontName(int(binx.U16(arg, 0)))
 		}
 	case sprmCFtcBi:
-		f.ComplexFont = rd.fontName(int(u16(arg, 0)))
+		f.ComplexFont = rd.fontName(int(binx.U16(arg, 0)))
 	case sprmCRgLid0_80, sprmCRgLid0:
-		if id := u16(arg, 0); id != 0 && id != 0x0400 {
+		if id := binx.U16(arg, 0); id != 0 && id != 0x0400 {
 			f.Language = lcid.Tag(id)
 		}
 	case sprmCIstd:
-		x.istd = int(u16(arg, 0))
+		x.istd = int(binx.U16(arg, 0))
 	case sprmCSymbol:
-		x.symFont, x.symChar = int(u16(arg, 0)), u16(arg, 2)
+		x.symFont, x.symChar = int(binx.U16(arg, 0)), binx.U16(arg, 2)
 	case sprmCFSpec:
 		x.spec = v != 0
 	case sprmCFRMarkDel:
 		x.deleted = v != 0
 	case sprmCPicLocation:
-		x.picLoc = int(min(int64(u32(arg, 0)), 1<<31-1))
+		x.picLoc = int(min(int64(binx.U32(arg, 0)), 1<<31-1))
 	case sprmCFData:
 		x.data = v != 0
 	case sprmCFOle2:
@@ -274,9 +275,9 @@ func shd(arg []byte) model.Opt[model.Color] {
 	switch {
 	case len(arg) < 10:
 		return model.Opt[model.Color]{}
-	case u16(arg, 8) == 1: // solid: the color in front
+	case binx.U16(arg, 8) == 1: // solid: the color in front
 		return colorRef(arg, 0)
-	case u16(arg, 8) == 0:
+	case binx.U16(arg, 8) == 0:
 		return colorRef(arg, 4)
 	}
 	return model.Opt[model.Color]{}

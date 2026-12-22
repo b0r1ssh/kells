@@ -21,6 +21,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -137,9 +138,9 @@ func IsEncrypted(c *cfb.Reader) (bool, error) {
 // version returns the version of BIFF of the Workbook stream b, from its
 // first BOF record: 8, or 5 for Excel 5 and 95.
 func version(b []byte) (int, error) {
-	switch u16(b, 0) {
+	switch int(binx.U16(b, 0)) {
 	case recBOF:
-		if v := u16(b, 4); v >= 0x0600 || v == 0 {
+		if v := int(binx.U16(b, 4)); v >= 0x0600 || v == 0 {
 			return 8, nil
 		} else if v >= 0x0500 {
 			return 5, nil
@@ -171,7 +172,7 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{}, formats: map[int]string{}, comments: map[string]string{},
 		budget: maxShared, columns: maxColumns}
 	end := rd.globals()
-	end += 4 + u16(b, end+2) // past the EOF record of the globals
+	end += 4 + int(binx.U16(b, end+2)) // past the EOF record of the globals
 	// The first font is that of the cells of no other, as in xlsx.
 	rd.defaultFont = rd.font(0)
 	rd.wb.SetFont(rd.defaultFont)
@@ -186,13 +187,13 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 			continue // a chart, macros or Visual Basic, which kells does not read
 		}
 		pos := bs.pos
-		if pos <= 0 || u16(b, pos) != recBOF {
+		if pos <= 0 || int(binx.U16(b, pos)) != recBOF {
 			pos = next
 		}
 		sh := &model.Sheet{Name: bs.name, Hidden: bs.hidden}
 		// A substream is read once, whatever the sheets that say they
 		// start there.
-		if u16(b, pos) == recBOF && !read[pos] {
+		if int(binx.U16(b, pos)) == recBOF && !read[pos] {
 			read[pos] = true
 			var chart bool
 			next, chart = rd.readSheet(sh, i, pos)
@@ -220,13 +221,13 @@ func (rd *reader) globals() int {
 		case recEOF:
 			return false
 		case recCodePage:
-			rd.codepage = codePage(u16(d, 0))
+			rd.codepage = codePage(int(binx.U16(d, 0)))
 		case recDateMode:
-			rd.wb.Date1904 = u16(d, 0) != 0
+			rd.wb.Date1904 = int(binx.U16(d, 0)) != 0
 		case recWindow1:
-			rd.active = u16(d, 10)
+			rd.active = int(binx.U16(d, 10))
 		case recBoundSht:
-			bs := boundSheet{pos: int(u32(d, 0)), hidden: u8(d, 4)&3 != 0, kind: u8(d, 5)}
+			bs := boundSheet{pos: int(binx.U32(d, 0)), hidden: int(binx.U8(d, 4))&3 != 0, kind: int(binx.U8(d, 5))}
 			bs.name = rd.shortString(newCursor(r, 6))
 			rd.sheets = append(rd.sheets, bs)
 		case recSST:
@@ -318,7 +319,7 @@ func richString(c *cursor, n int) string {
 // 2.4.265).
 func (rd *reader) readSST(r *record) {
 	c := newCursor(r, 8)
-	n := int(u32(r.data, 4))
+	n := int(binx.U32(r.data, 4))
 	n = min(n, c.left()/3+1) // a string takes three bytes at least
 	rd.strings = make([]string, 0, max(n, 0))
 	for i := 0; i < n && !c.bad; i++ {
@@ -328,7 +329,7 @@ func (rd *reader) readSST(r *record) {
 
 // readFormat reads a FORMAT record: a number format and its id.
 func (rd *reader) readFormat(r *record) {
-	id := u16(r.data, 0)
+	id := int(binx.U16(r.data, 0))
 	c := newCursor(r, 2)
 	if rd.biff < 8 {
 		rd.formats[id] = rd.decode(c.bytes(c.u8()))

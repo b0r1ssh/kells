@@ -6,6 +6,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -59,14 +60,14 @@ func filePass(b []byte) *record {
 func decrypt(b []byte, fp *record, biff int, password string) (*offcrypto.BinaryKey, bool, error) {
 	from := fp.pos + 4 + len(fp.data) // the records past FILEPASS
 	d := fp.data
-	if biff < 8 || u16(d, 0) == 0 { // XOR obfuscation
+	if biff < 8 || int(binx.U16(d, 0)) == 0 { // XOR obfuscation
 		if biff >= 8 {
 			d = d[min(2, len(d)):]
 		}
 		if len(d) < 4 {
 			return nil, false, fmt.Errorf("FILEPASS record too short: %w", errs.ErrCorrupt)
 		}
-		key, verifier := uint16(u16(d, 0)), uint16(u16(d, 2))
+		key, verifier := uint16(int(binx.U16(d, 0))), uint16(int(binx.U16(d, 2)))
 		for _, pw := range tries(password) {
 			if a, ok := offcrypto.ExcelXOR(pw, key, verifier); ok {
 				deobfuscate(b, from, a)
@@ -112,7 +113,7 @@ func passwordError(password string) error {
 // record starts with.
 func encrypted(b []byte, from int, each func(start, first, end int)) {
 	for p := from; p+4 <= len(b); {
-		typ, n := uint16(u16(b, p)), u16(b, p+2)
+		typ, n := uint16(int(binx.U16(b, p))), int(binx.U16(b, p+2))
 		start, end := p+4, min(len(b), p+4+n)
 		switch {
 		case plainRecord(typ):
@@ -176,7 +177,7 @@ func Meta(c *cfb.Reader, password string) model.Meta {
 		return msbin.Meta(c)
 	}
 	fp := filePass(b)
-	if fp == nil || u16(fp.data, 0) == 0 {
+	if fp == nil || int(binx.U16(fp.data, 0)) == 0 {
 		return msbin.Meta(c)
 	}
 	for _, pw := range tries(password) {

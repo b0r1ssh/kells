@@ -1,8 +1,8 @@
 package ppt
 
 import (
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // listEntry is a slide or a master of a list of slides, with the text its
@@ -20,11 +20,11 @@ func slideList(c record) []listEntry {
 	for _, r := range c.Children() {
 		switch {
 		case r.Type == rtSlidePersistAtom:
-			out = append(out, listEntry{ref: u32(r.Data, 0), slideID: u32(r.Data, 12)})
+			out = append(out, listEntry{ref: binx.U32(r.Data, 0), slideID: binx.U32(r.Data, 12)})
 		case len(out) == 0:
 		case r.Type == rtTextHeaderAtom:
 			e := &out[len(out)-1]
-			e.texts = append(e.texts, textGroup{typ: u32(r.Data, 0)})
+			e.texts = append(e.texts, textGroup{typ: binx.U32(r.Data, 0)})
 		default:
 			if e := &out[len(out)-1]; len(e.texts) > 0 {
 				g := &e.texts[len(e.texts)-1]
@@ -54,13 +54,13 @@ func readHeadersFooters(c record, hf headerFooter) headerFooter {
 	for _, s := range c.Children() {
 		switch {
 		case s.Type == rtHeadersFootersAtom && len(s.Data) >= 4:
-			hf.flags = u16(s.Data, 2)
+			hf.flags = binx.U16(s.Data, 2)
 		case s.Type == rtCString && s.Instance == 0:
-			hf.date = msbin.UTF16Z(s.Data)
+			hf.date = binx.UTF16Z(s.Data)
 		case s.Type == rtCString && s.Instance == 1:
-			hf.header = msbin.UTF16Z(s.Data)
+			hf.header = binx.UTF16Z(s.Data)
 		case s.Type == rtCString && s.Instance == 2:
-			hf.footer = msbin.UTF16Z(s.Data)
+			hf.footer = binx.UTF16Z(s.Data)
 		}
 	}
 	return hf
@@ -145,12 +145,12 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	for _, c := range rec.Children() {
 		switch c.Type {
 		case rtSlideAtom:
-			geom, masterID, notesID, flags = u32(c.Data, 0), u32(c.Data, 12), u32(c.Data, 16), u16(c.Data, 20)
+			geom, masterID, notesID, flags = binx.U32(c.Data, 0), binx.U32(c.Data, 12), binx.U32(c.Data, 16), binx.U16(c.Data, 20)
 			if rd.firstMaster == 0 {
 				rd.firstMaster = masterID
 			}
 		case rtSlideShowSlideInfoAtom:
-			s.Hidden = u16(c.Data, 10)&fHidden != 0
+			s.Hidden = binx.U16(c.Data, 10)&fHidden != 0
 		case rtDrawing:
 			drawing, hasDrawing = c, true
 		case rtColorSchemeAtom:

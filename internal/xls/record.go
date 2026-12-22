@@ -107,37 +107,6 @@ func records(b []byte, off int, each func(r *record) bool) int {
 	return max(off, 0)
 }
 
-// The reads of little-endian values, checked: out of b they give 0, so
-// that a damaged file gives what it holds.
-
-func u8(b []byte, off int) int {
-	if off < 0 || off >= len(b) {
-		return 0
-	}
-	return int(b[off])
-}
-
-func u16(b []byte, off int) int {
-	if off < 0 || off > len(b)-2 {
-		return 0
-	}
-	return int(binary.LittleEndian.Uint16(b[off:]))
-}
-
-func u32(b []byte, off int) uint32 {
-	if off < 0 || off > len(b)-4 {
-		return 0
-	}
-	return binary.LittleEndian.Uint32(b[off:])
-}
-
-func f64(b []byte, off int) float64 {
-	if off < 0 || off > len(b)-8 {
-		return 0
-	}
-	return math.Float64frombits(binary.LittleEndian.Uint64(b[off:]))
-}
-
 // rk returns the number of the RK value v ([MS-XLS] 2.5.217): a float of
 // which only the high 30 bits are kept, or an integer, divided by 100 when
 // its lowest bit is set.

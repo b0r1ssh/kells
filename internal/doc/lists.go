@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -26,27 +27,27 @@ var numberStyles = map[byte]model.NumberStyle{
 // ([MS-DOC] 2.9.150). A bullet of a picture takes one of the pictures of
 // the picture bullets.
 func (rd *reader) readLevel(b []byte, off int) (model.ListLevel, int) {
-	lv := model.ListLevel{Start: int(i32(b, off)), Style: model.NumDecimal}
-	if s, ok := numberStyles[u8(b, off+4)]; ok {
+	lv := model.ListLevel{Start: int(binx.I32(b, off)), Style: model.NumDecimal}
+	if s, ok := numberStyles[binx.U8(b, off+4)]; ok {
 		lv.Style = s
 	}
-	cbChpx, cbPapx := int(u8(b, off+24)), int(u8(b, off+25))
+	cbChpx, cbPapx := int(binx.U8(b, off+24)), int(binx.U8(b, off+25))
 	off += 28
 	var f model.ParagraphFormat
 	var x paraState
-	eachSprm(slice(b, off, cbPapx), func(op uint16, arg []byte) { applyPara(&f, &x, op, arg) })
+	eachSprm(binx.Bytes(b, off, cbPapx), func(op uint16, arg []byte) { applyPara(&f, &x, op, arg) })
 	lv.Indent = f.IndentLeft.Value
 	if f.FirstLine.Value < 0 {
 		lv.Hanging = -f.FirstLine.Value
 	}
 	off += cbPapx
 	pic, picture := -1, false
-	eachSprm(slice(b, off, cbChpx), func(op uint16, arg []byte) {
+	eachSprm(binx.Bytes(b, off, cbChpx), func(op uint16, arg []byte) {
 		switch op {
 		case sprmCPbiIBullet:
-			pic = int(i32(arg, 0))
+			pic = int(binx.I32(arg, 0))
 		case sprmCPbiGrf:
-			picture = u16(arg, 0)&1 != 0 // fPicBullet
+			picture = binx.U16(arg, 0)&1 != 0 // fPicBullet
 		}
 	})
 	if picture && lv.Style == model.NumBullet && pic >= 0 && pic < len(rd.bullets) {
@@ -54,13 +55,13 @@ func (rd *reader) readLevel(b []byte, off int) (model.ListLevel, int) {
 	}
 	off += cbChpx
 	// The label: the characters 0 to 8 stand for the numbers of the levels.
-	n := int(u16(b, off))
+	n := int(binx.U16(b, off))
 	var label strings.Builder
 	for i := range n {
-		if c := u16(b, off+2+2*i); c <= 8 {
+		if c := binx.U16(b, off+2+2*i); c <= 8 {
 			label.WriteString("%" + strconv.Itoa(int(c)+1))
 		} else {
-			label.WriteString(utf16At(b, off+2+2*i, 1))
+			label.WriteString(binx.UTF16(binx.Bytes(b, off+2+2*i, 2)))
 		}
 	}
 	lv.Text = label.String()
@@ -74,19 +75,19 @@ func (rd *reader) readLevel(b []byte, off int) (model.ListLevel, int) {
 func (rd *reader) readLists() {
 	byID := map[int32]*model.List{}
 	if b := rd.fib.from(rd.tbl, fcPlfLst); b != nil {
-		n := int(u16(b, 0))
+		n := int(binx.U16(b, 0))
 		off := 2 + 28*n
 		for i := 0; i < n && 2+28*i+28 <= len(b); i++ {
 			lstf := b[2+28*i:]
 			l := &model.List{}
 			count := model.ListLevels
-			if u8(lstf, 26)&1 != 0 { // fSimpleList
+			if binx.U8(lstf, 26)&1 != 0 { // fSimpleList
 				count = 1
 			}
 			for j := 0; j < count && off < len(b); j++ {
 				l.Levels[j], off = rd.readLevel(b, off)
 			}
-			if id := i32(lstf, 0); byID[id] == nil {
+			if id := binx.I32(lstf, 0); byID[id] == nil {
 				byID[id] = l
 			}
 			rd.d.Lists = append(rd.d.Lists, l)
@@ -96,17 +97,17 @@ func (rd *reader) readLists() {
 	if b == nil {
 		return
 	}
-	n := min(int(u32(b, 0)), (len(b)-4)/16)
+	n := min(int(binx.U32(b, 0)), (len(b)-4)/16)
 	off := 4 + 16*n // the LFOData, one an LFO
 	for i := range max(n, 0) {
 		f := b[4+16*i:]
-		o := lfo{list: byID[i32(f, 0)], restarts: map[int]int{}}
+		o := lfo{list: byID[binx.I32(f, 0)], restarts: map[int]int{}}
 		off += 4 // its cp
-		for range int(u8(f, 12)) {
+		for range int(binx.U8(f, 12)) {
 			if off+8 > len(b) {
 				break
 			}
-			start, flags := int(i32(b, off)), u32(b, off+4)
+			start, flags := int(binx.I32(b, off)), binx.U32(b, off+4)
 			level := int(flags & 0xF)
 			off += 8
 			if flags&0x20 != 0 { // fFormatting: a level of its own, whose first number counts

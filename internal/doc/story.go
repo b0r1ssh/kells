@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -89,7 +90,7 @@ func (s *story) paragraph(from, mark int, c uint16) *rawPara {
 	papx := props(rd.papx, rd.text.fc(at))
 	istd := istdNormal
 	if len(papx) >= 2 {
-		istd, papx = int(u16(papx, 0)), rd.hugePapx(papx[2:])
+		istd, papx = int(binx.U16(papx, 0)), rd.hugePapx(papx[2:])
 	}
 	prm := rd.text.prm(at)
 	// A sprmPIstd gives the paragraph its style anew: the sprms of its
@@ -102,7 +103,7 @@ func (s *story) paragraph(from, mark int, c uint16) *rawPara {
 				break
 			}
 			if op == sprmPIstd {
-				istd = int(u16(g, data))
+				istd = int(binx.U16(g, data))
 				if i == 0 {
 					papx = g[data+size:]
 				}
@@ -142,8 +143,8 @@ func (rd *reader) hugePapx(grpprl []byte) []byte {
 	if len(grpprl) < 6 || le.Uint16(grpprl) != sprmPHugePapx {
 		return grpprl
 	}
-	at := int(u32(grpprl, 2))
-	return slice(rd.data, at+2, int(u16(rd.data, at)))
+	at := int(binx.U32(grpprl, 2))
+	return binx.Bytes(rd.data, at+2, int(binx.U16(rd.data, at)))
 }
 
 // runs reads the runs of the characters from to end into p; styled is the
@@ -166,7 +167,7 @@ func (s *story) runs(p *model.Paragraph, from, end int, styled model.RunFormat) 
 		for _, g := range [][]byte{chpx, prm} {
 			eachSprm(g, func(op uint16, arg []byte) {
 				if op == sprmCIstd {
-					x.istd = int(u16(arg, 0))
+					x.istd = int(binx.U16(arg, 0))
 				}
 			})
 		}
