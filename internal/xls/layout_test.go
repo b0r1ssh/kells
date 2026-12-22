@@ -236,7 +236,7 @@ func TestReadLayoutBuilt(t *testing.T) {
 			boundSheetRec(pos[2], 0, sheetWorksheet, "C"),
 		}
 	}, sheetA, sheetB, sheetC)
-	wb, err := read(b)
+	wb, err := readStream(b)
 	if err != nil {
 		t.Fatal(err)
 	}

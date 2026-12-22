@@ -20,8 +20,9 @@ import (
 // IsEncrypted reports whether the file at path is protected by a
 // password: a docx, pptx or xlsx file encrypted by Office, an odt, odp or
 // ods file whose parts are encrypted, a doc file encrypted or obfuscated by
-// Word, or a ppt file encrypted by PowerPoint. A file Office protected
-// without a password, which it opens without asking, counts as encrypted.
+// Word, a ppt file encrypted by PowerPoint, or an xls file encrypted or
+// obfuscated by Excel. A file Office protected without a password, which
+// it opens without asking, counts as encrypted.
 func IsEncrypted(path string) (bool, error) {
 	var enc bool
 	err := readFile(path, func(r io.ReaderAt, size int64) error {

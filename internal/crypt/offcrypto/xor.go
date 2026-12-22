@@ -7,8 +7,8 @@ import (
 )
 
 // The XOR obfuscation of binary documents ([MS-OFFCRYPTO] 2.3.7), which
-// Word keeps for files of older versions: neither encryption nor a hash,
-// but a 16-byte array the password gives, XORed with the data.
+// Word and Excel keep for files of older versions: neither encryption nor
+// a hash, but a 16-byte array the password gives, XORed with the data.
 
 // padArray pads a password of less than 15 characters.
 var padArray = [15]byte{0xBB, 0xFF, 0xFF, 0xBA, 0xFF, 0xFF, 0xB9, 0x80, 0x00, 0xBE, 0x0F, 0x00, 0xBF, 0x0F, 0x00}
@@ -135,4 +135,42 @@ func WordDeobfuscate(b []byte, from int, a [16]byte) {
 			b[i] ^= k
 		}
 	}
+}
+
+// excelXORArray returns the obfuscation array of the password pw, of 1 to
+// 15 bytes, and of the XOR key key (CreateXorArray_Method1): the bytes of
+// the password then of the padding, each XORed with a byte of the key,
+// high and low in turn from the end of the password, and turned.
+func excelXORArray(pw []byte, key uint16) [16]byte {
+	high, low := byte(key>>8), byte(key)
+	var a [16]byte
+	i := len(pw)
+	if i%2 == 1 {
+		a[i] = ror(padArray[0] ^ high)
+		i--
+		a[i] = ror(pw[len(pw)-1] ^ low)
+	}
+	for i > 0 {
+		i--
+		a[i] = ror(pw[i] ^ high)
+		i--
+		a[i] = ror(pw[i] ^ low)
+	}
+	for i, pad := 15, 15-len(pw); pad > 0; i, pad = i-2, pad-2 {
+		a[i] = ror(padArray[pad] ^ high)
+		a[i-1] = ror(padArray[pad-1] ^ low)
+	}
+	return a
+}
+
+// ExcelXOR returns the obfuscation array of password for a workbook whose
+// FILEPASS record states the XOR key key and the verifier verifier
+// ([MS-XLS] 2.4.117); false when the password does not open it.
+func ExcelXOR(password string, key, verifier uint16) ([16]byte, bool) {
+	for _, pw := range passwordBytes(password) {
+		if len(pw) > 0 && verifier1(pw) == verifier {
+			return excelXORArray(pw, key), true
+		}
+	}
+	return [16]byte{}, false
 }

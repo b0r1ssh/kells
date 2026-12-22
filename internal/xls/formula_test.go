@@ -225,7 +225,7 @@ func TestReadFormulas(t *testing.T) {
 			boundSheetRec(pos[3], 0, sheetChart, "Chart"),
 		}
 	}, bytes.Join(rows, nil), shared, other, chart)
-	wb, err := read(b)
+	wb, err := readStream(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestReadFormulasBIFF5(t *testing.T) {
 			rec(recBoundSht, le32(pos[1]), []byte{0, 0}, str5("Лист2")),
 		}
 	}, bytes.Join(rows, nil), bytes.Join([][]byte{bof(5, 0x0010), eof()}, nil))
-	wb, err := read(b)
+	wb, err := readStream(b)
 	if err != nil {
 		t.Fatal(err)
 	}

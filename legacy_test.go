@@ -323,6 +323,52 @@ func TestOpenXlsLayout(t *testing.T) {
 	}
 }
 
+// TestOpenXlsPassword checks .xls files encrypted with RC4: with a
+// password, saved again with it as xlsx; with the default password of
+// Excel, which opens and is saved without one.
+func TestOpenXlsPassword(t *testing.T) {
+	t.Parallel()
+
+	const path, def = "internal/xls/testdata/password.xls", "internal/xls/testdata/default.xls"
+	for _, p := range []string{path, def} {
+		if enc, err := IsEncrypted(p); !enc || err != nil {
+			t.Errorf("IsEncrypted(%s) = %v, %v", p, enc, err)
+		}
+	}
+	if _, err := OpenWorkbook(path); !errors.Is(err, ErrPassword) {
+		t.Errorf("opened without its password: %v", err)
+	}
+	if _, err := Open(path, WithPassword("other")); !errors.Is(err, ErrPassword) {
+		t.Errorf("opened with another password: %v", err)
+	}
+	book, err := OpenWorkbook(path, WithPassword("kells"))
+	check(t, err)
+	sh := book.Sheets()[0]
+	if text, _ := sh.CellText("A1"); text != "Café" {
+		t.Errorf("A1 %q", text)
+	}
+	if md, err := Metadata(path, WithPassword("kells")); err != nil || md.Format != Xls || md.Properties.Title != "Values of kells" {
+		t.Errorf("metadata %+v, %v", md, err)
+	}
+	dir := t.TempDir()
+	xlsx := filepath.Join(dir, "password.xlsx")
+	check(t, book.Save(xlsx))
+	if enc, err := IsEncrypted(xlsx); !enc || err != nil {
+		t.Errorf("saved as xlsx: encrypted %v, %v", enc, err)
+	}
+	if _, err := OpenWorkbook(xlsx, WithPassword("kells")); err != nil {
+		t.Errorf("saved as xlsx, read with its password: %v", err)
+	}
+
+	plainBook, err := OpenWorkbook(def)
+	check(t, err)
+	plain := filepath.Join(dir, "default.xlsx")
+	check(t, plainBook.Save(plain))
+	if enc, err := IsEncrypted(plain); enc || err != nil {
+		t.Errorf("of the default password, saved as xlsx: encrypted %v, %v", enc, err)
+	}
+}
+
 // TestOpenDoc checks a .doc file read: by each function that reads
 // documents, kept read-only, and saved as docx with what it holds.
 func TestOpenDoc(t *testing.T) {

@@ -34,7 +34,7 @@ func readFile(t *testing.T, path string) *model.Workbook {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wb, err := Read(c)
+	wb, _, err := Read(c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestReadBIFF5(t *testing.T) {
 			rec(recBoundSht, le32(pos[1]), []byte{0, 0}, str5("Лист2")),
 		}
 	}, sheet1, sheet2)
-	wb, err := Read(compound(t, map[string][]byte{"Book": b}))
+	wb, _, err := Read(compound(t, map[string][]byte{"Book": b}), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestReadRecords(t *testing.T) {
 			boundSheetRec(0, 2, sheetWorksheet, "Very hidden"), // no place: after the last read
 		}
 	}, sheet, chart, bytes.Join([][]byte{bof(8, 0x0010), rec(recNumber, cell(0, 0, 0), float(3)), eof()}, nil))
-	wb, err := read(b)
+	wb, err := readStream(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestReadFormatsBuilt(t *testing.T) {
 	b := workbook(8, globals, func(pos []uint32) [][]byte {
 		return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "Formats")}
 	}, bytes.Join(cells, nil))
-	wb, err := read(b)
+	wb, err := readStream(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestReadFormatsBuilt(t *testing.T) {
 	b5 := workbook(5, [][]byte{font5, xf5}, func(pos []uint32) [][]byte {
 		return [][]byte{rec(recBoundSht, le32(pos[0]), []byte{0, 0}, []byte{1, 'A'})}
 	}, bytes.Join([][]byte{bof(5, 0x0010), rec(recNumber, cell(0, 0, 0), float(1)), eof()}, nil))
-	wb5, err := read(b5)
+	wb5, err := readStream(b5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,9 +398,9 @@ func TestReadErrors(t *testing.T) {
 		{"no BOF", map[string][]byte{"Workbook": rec(recEOF)}, errs.ErrCorrupt},
 		{"Excel 4", map[string][]byte{"Workbook": rec(recBOF4, le16(0, 0x10))}, errs.ErrUnsupported},
 		{"Excel 3 by its version", map[string][]byte{"Workbook": rec(recBOF, le16(0x0300, 5))}, errs.ErrUnsupported},
-		{"encrypted", map[string][]byte{"Workbook": encrypted}, errs.ErrUnsupported},
+		{"encrypted", map[string][]byte{"Workbook": encrypted}, errs.ErrPassword},
 	} {
-		if _, err := Read(compound(t, tt.streams)); !errors.Is(err, tt.want) {
+		if _, _, err := Read(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
 		}
 	}
@@ -450,7 +450,7 @@ func TestCursor(t *testing.T) {
 // FuzzRead fuzzes the reader with the Workbook stream of the files of
 // testdata: reading it may fail, never panic nor hang.
 func FuzzRead(f *testing.F) {
-	for _, name := range []string{"testdata/values.xls", "testdata/formats.xls", "testdata/layout.xls"} {
+	for _, name := range []string{"testdata/values.xls", "testdata/formats.xls", "testdata/layout.xls", "testdata/password.xls"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			f.Fatal(err)
@@ -466,6 +466,6 @@ func FuzzRead(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_, _ = read(b) // errors are expected: only panics and hangs fail
+		_, _, _, _ = read(b, "kells") // errors are expected: only panics and hangs fail
 	})
 }
