@@ -68,8 +68,8 @@ func (s *Slide) SetBackgroundColor(c Color) {
 func (s *Slide) BackgroundColor() (Color, bool) { return color(s.model.BackgroundColor) }
 
 // SetBackgroundPicture fills the background of the slide with picture, a
-// PNG, JPEG or GIF stretched over the slide, in place of the white of its
-// master or of the color it has. It fails for data that is no such
+// PNG, JPEG, GIF, TIFF, BMP or WebP stretched over the slide, in place of
+// the white of its master or of the color it has. It fails for data that is no such
 // picture.
 func (s *Slide) SetBackgroundPicture(picture []byte) error {
 	pic, err := decodePicture(picture)

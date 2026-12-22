@@ -8,6 +8,10 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 )
 
 // PictureType is the format of a picture.
@@ -18,6 +22,9 @@ const (
 	PNG PictureType = iota
 	JPEG
 	GIF
+	TIFF
+	BMP
+	WebP
 )
 
 // Extension returns the file extension of the pictures of type t.
@@ -27,6 +34,12 @@ func (t PictureType) Extension() string {
 		return "jpeg"
 	case GIF:
 		return "gif"
+	case TIFF:
+		return "tiff"
+	case BMP:
+		return "bmp"
+	case WebP:
+		return "webp"
 	}
 	return "png"
 }
@@ -36,10 +49,11 @@ func (t PictureType) MediaType() string { return "image/" + t.Extension() }
 
 // pictureTypes are the picture formats kells takes, by the name package
 // image gives them.
-var pictureTypes = map[string]PictureType{"png": PNG, "jpeg": JPEG, "gif": GIF}
+var pictureTypes = map[string]PictureType{"png": PNG, "jpeg": JPEG, "gif": GIF, "tiff": TIFF, "bmp": BMP, "webp": WebP}
 
-// ErrNotPicture is the error of data that is no PNG, JPEG nor GIF picture.
-var ErrNotPicture = errors.New("not a PNG, JPEG or GIF picture")
+// ErrNotPicture is the error of data that is no picture of a format kells
+// takes: PNG, JPEG, GIF, TIFF, BMP or WebP.
+var ErrNotPicture = errors.New("not a PNG, JPEG, GIF, TIFF, BMP or WebP picture")
 
 // Picture is a picture a file holds: its bytes, its type, and its size in
 // pixels.
@@ -49,8 +63,8 @@ type Picture struct {
 	PixelWidth, PixelHeight int
 }
 
-// DecodePicture returns a copy of data, a PNG, JPEG or GIF picture, with
-// its type and its size in pixels.
+// DecodePicture returns a copy of data, a PNG, JPEG, GIF, TIFF, BMP or
+// WebP picture, with its type and its size in pixels.
 func DecodePicture(data []byte) (*Picture, error) {
 	cfg, kind, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {

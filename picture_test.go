@@ -8,6 +8,9 @@ import (
 	"image/jpeg"
 	"strings"
 	"testing"
+
+	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
 )
 
 func TestPictures(t *testing.T) {
@@ -200,6 +203,70 @@ func TestPicturesWritten(t *testing.T) {
 				if !strings.Contains(string(got[name]), w) {
 					t.Errorf("%v: %s lacks\n%s\nin\n%s", format, name, w, got[name])
 				}
+			}
+		}
+	}
+}
+
+// TestPictureFormats checks the pictures of TIFF, BMP and WebP, which the
+// standard library does not read: added to slides and to documents of
+// each format, written with their media type, and read back.
+func TestPictureFormats(t *testing.T) {
+	t.Parallel()
+
+	var tiffData, bmpData bytes.Buffer
+	img := image.NewGray(image.Rect(0, 0, 3, 2))
+	check(t, tiff.Encode(&tiffData, img, nil))
+	check(t, bmp.Encode(&bmpData, img))
+	// A picture of 3 by 2 pixels cwebp encoded, lossless.
+	webpData := []byte("RIFF&\x00\x00\x00WEBPVP8L\x19\x00\x00\x00/\x02@\x00\x00\x1f0P\xf3/ (\xf2\x7f\xb4\xf9\x0fn\"09\x11\xfd\x8f\x00\x00")
+	for ext, data := range map[string][]byte{"tiff": tiffData.Bytes(), "bmp": bmpData.Bytes(), "webp": webpData} {
+		for _, format := range []Format{Pptx, Odp, Docx, Odt} {
+			var b bytes.Buffer
+			if format == Pptx || format == Odp {
+				pres, _ := NewPresentation(format)
+				sh, err := pres.AddSlide().AddPicture(Rect{}, data)
+				check(t, err)
+				if sh.Frame() != (Rect{Width: 3 * 9525, Height: 2 * 9525}) {
+					t.Errorf("%s in %v: frame %+v", ext, format, sh.Frame())
+				}
+				check(t, pres.Write(&b))
+			} else {
+				doc, _ := NewDocument(format)
+				_, err := doc.AddParagraph("").AddPicture(Rect{}, data)
+				check(t, err)
+				check(t, doc.Write(&b))
+			}
+			parts, names := readZip(t, b.Bytes())
+			var part string
+			for _, n := range names {
+				if strings.HasSuffix(n, "."+ext) {
+					part = n
+				}
+			}
+			index := parts["[Content_Types].xml"]
+			if format == Odp || format == Odt {
+				index = parts["META-INF/manifest.xml"]
+			}
+			if part == "" || !bytes.Equal(parts[part], data) || !strings.Contains(string(index), `"image/`+ext+`"`) {
+				t.Errorf("%s in %v: part %q, media type in\n%s", ext, format, part, index)
+			}
+
+			var shapes []*Shape
+			if format == Pptx || format == Odp {
+				pres, err := ReadPresentation(bytes.NewReader(b.Bytes()), int64(b.Len()))
+				check(t, err)
+				shapes = pres.Slides()[0].Shapes()
+			} else {
+				doc, err := ReadDocument(bytes.NewReader(b.Bytes()), int64(b.Len()))
+				check(t, err)
+				shapes = doc.Paragraphs()[0].Shapes()
+			}
+			if len(shapes) != 1 {
+				t.Fatalf("%s in %v read back: %d shapes", ext, format, len(shapes))
+			}
+			if got, ok := shapes[0].Picture(); !ok || !bytes.Equal(got, data) {
+				t.Errorf("%s in %v read back without its picture", ext, format)
 			}
 		}
 	}
