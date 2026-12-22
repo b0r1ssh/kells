@@ -1,8 +1,6 @@
 package msbin
 
 import (
-	"encoding/binary"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding"
@@ -11,6 +9,7 @@ import (
 	"golang.org/x/text/encoding/korean"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
+	"golang.org/x/text/encoding/unicode"
 )
 
 // The code pages of Unicode, which property sets name like the others.
@@ -96,12 +95,31 @@ func Decode(b []byte, cp int) string {
 	return string(s)
 }
 
+// utf16LE is UTF-16 in little endian, as the binary formats write it: a
+// byte order mark is a character, U+FEFF, as they keep it.
+var utf16LE = unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM)
+
 // UTF16 returns the text of b in UTF-16 in little endian, but an odd byte
 // at its end; a surrogate alone gives utf8.RuneError.
 func UTF16(b []byte) string {
-	u := make([]uint16, len(b)/2)
-	for i := range u {
-		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	s, _ := utf16LE.NewDecoder().Bytes(b[:len(b)&^1]) // what it cannot decode gives utf8.RuneError, not an error
+	return string(s)
+}
+
+// UTF16Z returns the text of b in UTF-16 in little endian, as UTF16 does,
+// up to its first NUL.
+func UTF16Z(b []byte) string {
+	for i := 0; i+1 < len(b); i += 2 {
+		if b[i] == 0 && b[i+1] == 0 {
+			return UTF16(b[:i])
+		}
 	}
-	return string(utf16.Decode(u))
+	return UTF16(b)
+}
+
+// EncodeUTF16 returns s in UTF-16 in little endian, the bytes of s that
+// are not UTF-8 as utf8.RuneError.
+func EncodeUTF16(s string) []byte {
+	b, _ := utf16LE.NewEncoder().Bytes([]byte(s)) // it replaces, never fails
+	return b
 }

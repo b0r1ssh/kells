@@ -2,9 +2,9 @@ package xls
 
 import (
 	"bytes"
-	"encoding/binary"
 	"strings"
-	"unicode/utf16"
+
+	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // The classes of the monikers of hyperlinks ([MS-OSHARED] 2.3.7).
@@ -30,7 +30,7 @@ func (rd *reader) parseLink(r *record) (string, bool) {
 			c.bad = true
 			return ""
 		}
-		return utf16z(c.bytes(2 * n))
+		return msbin.UTF16Z(c.bytes(2 * n))
 	}
 	if flags&0x10 != 0 { // hlstmfHasDisplayName
 		str()
@@ -67,7 +67,7 @@ func (rd *reader) moniker(c *cursor) string {
 		if n < 0 || n > 2*maxChars {
 			return ""
 		}
-		return utf16z(c.bytes(n))
+		return msbin.UTF16Z(c.bytes(n))
 	case bytes.Equal(class, fileMoniker):
 		up := c.u16()
 		n := int(c.u32())
@@ -80,24 +80,10 @@ func (rd *reader) moniker(c *cursor) string {
 			k := int(c.u32())
 			c.skip(2) // usKeyValue
 			if k > 0 && k <= 2*maxChars {
-				path = utf16z(c.bytes(k))
+				path = msbin.UTF16Z(c.bytes(k))
 			}
 		}
 		return strings.Repeat("../", min(up, 64)) + strings.ReplaceAll(path, `\`, "/")
 	}
 	return ""
-}
-
-// utf16z returns the text of the little-endian UTF-16 b, up to its first
-// NUL.
-func utf16z(b []byte) string {
-	u := make([]uint16, 0, len(b)/2)
-	for i := 0; i+1 < len(b); i += 2 {
-		v := binary.LittleEndian.Uint16(b[i:])
-		if v == 0 {
-			break
-		}
-		u = append(u, v)
-	}
-	return string(utf16.Decode(u))
 }

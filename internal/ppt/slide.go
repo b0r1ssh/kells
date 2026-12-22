@@ -1,6 +1,9 @@
 package ppt
 
-import "github.com/b0r1ssh/kells/internal/model"
+import (
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
+)
 
 // listEntry is a slide or a master of a list of slides, with the text its
 // placeholders refer to.
@@ -53,11 +56,11 @@ func readHeadersFooters(c record, hf headerFooter) headerFooter {
 		case s.Type == rtHeadersFootersAtom && len(s.Data) >= 4:
 			hf.flags = u16(s.Data, 2)
 		case s.Type == rtCString && s.Instance == 0:
-			hf.date = utf16String(s.Data)
+			hf.date = msbin.UTF16Z(s.Data)
 		case s.Type == rtCString && s.Instance == 1:
-			hf.header = utf16String(s.Data)
+			hf.header = msbin.UTF16Z(s.Data)
 		case s.Type == rtCString && s.Instance == 2:
-			hf.footer = utf16String(s.Data)
+			hf.footer = msbin.UTF16Z(s.Data)
 		}
 	}
 	return hf
