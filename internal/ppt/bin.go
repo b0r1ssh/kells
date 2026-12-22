@@ -1,9 +1,6 @@
 package ppt
 
-import (
-	"encoding/binary"
-	"unicode/utf16"
-)
+import "encoding/binary"
 
 var le = binary.LittleEndian
 
@@ -41,17 +38,4 @@ func units(b []byte) []uint16 {
 		u[i] = le.Uint16(b[2*i:])
 	}
 	return u
-}
-
-// utf16String returns the little-endian UTF-16 text of b, up to its first
-// NUL.
-func utf16String(b []byte) string {
-	u := units(b)
-	for i, c := range u {
-		if c == 0 {
-			u = u[:i]
-			break
-		}
-	}
-	return string(utf16.Decode(u))
 }

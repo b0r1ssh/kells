@@ -52,7 +52,7 @@ func NewBinaryKey(info []byte, password string) (*BinaryKey, error) {
 	}
 	le := binary.LittleEndian
 	major, minor := le.Uint16(info), le.Uint16(info[2:])
-	pw := utf16le(password)
+	pw := msbin.EncodeUTF16(password)
 	switch {
 	case major == 1 && minor == 1: // RC4: a salt, the verifier and its MD5
 		if len(info) < 52 {

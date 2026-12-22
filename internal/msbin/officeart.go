@@ -1,8 +1,6 @@
 package msbin
 
 import (
-	"unicode/utf16"
-
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -109,17 +107,7 @@ type Prop struct {
 
 // Text returns the complex property p as the UTF-16 text it holds, up to
 // its first NUL.
-func (p Prop) Text() string {
-	u := make([]uint16, 0, len(p.Complex)/2)
-	for i := 0; i+2 <= len(p.Complex); i += 2 {
-		c := le.Uint16(p.Complex[i:])
-		if c == 0 {
-			break
-		}
-		u = append(u, c)
-	}
-	return string(utf16.Decode(u))
-}
+func (p Prop) Text() string { return UTF16Z(p.Complex) }
 
 // isFOPT reports whether a record of type typ is a table of properties.
 func isFOPT(typ uint16) bool {

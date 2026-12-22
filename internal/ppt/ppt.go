@@ -413,7 +413,7 @@ func (rd *reader) readFonts(env record) {
 	}
 	for _, f := range fc.Children() {
 		if f.Type == rtFontEntityAtom {
-			rd.fonts = append(rd.fonts, utf16String(f.Data[:min(len(f.Data), 64)]))
+			rd.fonts = append(rd.fonts, msbin.UTF16Z(f.Data[:min(len(f.Data), 64)]))
 		}
 	}
 }
@@ -433,9 +433,9 @@ func (rd *reader) readLinks(list record) {
 			case c.Type == rtExternalHyperlinkAtom:
 				id = u32(c.Data, 0)
 			case c.Type == rtCString && c.Instance == 1:
-				target = utf16String(c.Data)
+				target = msbin.UTF16Z(c.Data)
 			case c.Type == rtCString && c.Instance == 3:
-				location = utf16String(c.Data)
+				location = msbin.UTF16Z(c.Data)
 			}
 		}
 		if target != "" && location != "" {

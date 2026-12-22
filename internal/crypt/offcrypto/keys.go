@@ -9,9 +9,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash"
-	"unicode/utf16"
 
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // The block keys of Agile encryption ([MS-OFFCRYPTO] 2.3.4.11 to
@@ -34,16 +34,6 @@ var errIntegrity = fmt.Errorf("the encrypted package fails its integrity check: 
 
 // errShort reports an encrypted package shorter than its size says.
 var errShort = fmt.Errorf("encrypted package cut short: %w", errs.ErrCorrupt)
-
-// utf16le returns the password as Office hashes it.
-func utf16le(password string) []byte {
-	u := utf16.Encode([]rune(password))
-	b := make([]byte, 2*len(u))
-	for i, c := range u {
-		binary.LittleEndian.PutUint16(b[2*i:], c)
-	}
-	return b
-}
 
 func le32(v uint32) []byte {
 	return binary.LittleEndian.AppendUint32(nil, v)
@@ -115,7 +105,7 @@ func padBlock(b []byte) []byte {
 // the verifier of the file: a password that does not open it gives an
 // error matching errs.ErrPassword.
 func (in *info) key(password string) ([]byte, error) {
-	pw := utf16le(password)
+	pw := msbin.EncodeUTF16(password)
 	if in.kind == agile {
 		return in.agileKey(pw)
 	}

@@ -2,7 +2,8 @@ package doc
 
 import (
 	"encoding/binary"
-	"unicode/utf16"
+
+	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 var le = binary.LittleEndian
@@ -45,15 +46,10 @@ func slice(b []byte, off, n int) []byte {
 // utf16At returns the text of the n code units of UTF-16 at off of b, those
 // of them b holds.
 func utf16At(b []byte, off, n int) string {
-	if n <= 0 || off < 0 {
+	if n <= 0 || off < 0 || off >= len(b) {
 		return ""
 	}
-	n = min(n, (len(b)-off)/2)
-	u := make([]uint16, max(n, 0))
-	for i := range u {
-		u[i] = le.Uint16(b[off+2*i:])
-	}
-	return string(utf16.Decode(u))
+	return msbin.UTF16(b[off:min(len(b), off+2*n)])
 }
 
 // plc is a PLC ([MS-DOC] 2.2.2): n+1 character positions, then n data of
