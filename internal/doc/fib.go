@@ -11,10 +11,12 @@ import (
 const (
 	fcStshf       = 1
 	fcPlcfSed     = 6
+	fcPlcfHdd     = 11
 	fcPlcfBteChpx = 12
 	fcPlcfBtePapx = 13
 	fcSttbfFfn    = 15
 	fcPlcfFldMom  = 16
+	fcDop         = 31
 	fcClx         = 33
 	fcPlfLst      = 73
 	fcPlfLfo      = 74
@@ -29,8 +31,9 @@ type fib struct {
 	// The flags of FibBase.
 	encrypted, obfuscated bool
 	table1                bool // the table stream is 1Table, not 0Table
-	// ccpText is the length of the main text, in characters.
-	ccpText int
+	// ccpText and ccpFtn are the lengths of the main text and of the
+	// footnotes, in characters: the text of the headers comes after them.
+	ccpText, ccpFtn int
 	// fcLcb are the offsets and sizes of the structures of the table
 	// stream.
 	fcLcb [][2]uint32
@@ -60,6 +63,9 @@ func readFIB(b []byte) (*fib, error) {
 	off = lw + 4*cslw
 	if cslw > 3 {
 		f.ccpText = max(0, int(i32(b, lw+4*3)))
+	}
+	if cslw > 4 {
+		f.ccpFtn = max(0, int(i32(b, lw+4*4)))
 	}
 	n := int(u16(b, off))
 	off += 2

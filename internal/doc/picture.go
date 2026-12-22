@@ -8,8 +8,16 @@ import (
 // The structures of the table stream that place drawings.
 const (
 	fcPlcSpaMom = 40 // the anchors of the floating shapes of the main text
+	fcPlcSpaHdr = 41 // those of the headers and footers
 	fcDggInfo   = 50 // the OfficeArt content: pictures and drawings
 )
+
+// anchor is the FSPA of a floating shape, and the drawing of its shape: 0
+// for the main text, 1 for the headers and footers.
+type anchor struct {
+	fspa    []byte
+	drawing int
+}
 
 // The mapping modes of a PICF that keep an OfficeArt shape, the second
 // after the name of the picture ([MS-DOC] 2.9.158).
@@ -22,9 +30,10 @@ const (
 const maxArtDepth = 16
 
 // readArt reads the OfficeArt content of the document: the pictures of the
-// drawing group, then the drawing of the main text, each drawing after a
-// byte, 0 for the main text, 1 for the headers; and the anchors of the
-// floating shapes of the main text, by their characters.
+// drawing group, then its drawings, each after a byte, 0 for the main
+// text, 1 for the headers; and the anchors of the floating shapes, by
+// their characters, those of the headers after the main text and the
+// footnotes.
 func (rd *reader) readArt() {
 	b := rd.fib.get(rd.tbl, fcDggInfo)
 	dgg, off, ok := msbin.ReadRecord(b, 0)
@@ -41,23 +50,26 @@ func (rd *reader) readArt() {
 			break
 		}
 		off = next
-		if dg.Type == msbin.RecDgContainer && label == 0 {
+		if dg.Type == msbin.RecDgContainer && label <= 1 {
 			if root, ok := dg.Child(msbin.RecSpgrContainer); ok {
-				rd.shapes = map[uint32]msbin.Record{}
-				rd.indexShapes(root, 0)
+				rd.shapes[label] = map[uint32]msbin.Record{}
+				rd.indexShapes(root, rd.shapes[label], 0)
 			}
 		}
 	}
-	anchors := newPLC(rd.fib.get(rd.tbl, fcPlcSpaMom), 26)
-	rd.anchors = map[int][]byte{}
-	for i := range anchors.n {
-		rd.anchors[anchors.cp(i)] = anchors.data(i)
+	rd.anchors = map[int]anchor{}
+	for drawing, at := range [2]struct{ fc, base int }{{fcPlcSpaMom, 0}, {fcPlcSpaHdr, rd.fib.ccpText + rd.fib.ccpFtn}} {
+		anchors := newPLC(rd.fib.get(rd.tbl, at.fc), 26)
+		for i := range anchors.n {
+			rd.anchors[at.base+anchors.cp(i)] = anchor{fspa: anchors.data(i), drawing: drawing}
+		}
 	}
 }
 
-// indexShapes indexes the shapes of the group grp by their ids, not the
-// groups, nor the first shape of a group, which is the group itself.
-func (rd *reader) indexShapes(grp msbin.Record, depth int) {
+// indexShapes indexes the shapes of the group grp into shapes by their
+// ids, not the groups, nor the first shape of a group, which is the group
+// itself.
+func (rd *reader) indexShapes(grp msbin.Record, shapes map[uint32]msbin.Record, depth int) {
 	if depth > maxArtDepth {
 		return
 	}
@@ -65,10 +77,10 @@ func (rd *reader) indexShapes(grp msbin.Record, depth int) {
 		switch c.Type {
 		case msbin.RecSpContainer:
 			if id, ok := msbin.ShapeID(c); ok && i > 0 {
-				rd.shapes[id] = c
+				shapes[id] = c
 			}
 		case msbin.RecSpgrContainer:
-			rd.indexShapes(c, depth+1)
+			rd.indexShapes(c, shapes, depth+1)
 		}
 	}
 }
@@ -159,23 +171,28 @@ func finishPicture(sh *model.Shape, props map[uint16]msbin.Prop, link string) *m
 	return sh
 }
 
-// floatingPicture returns the floating picture of the 0x08 character at cp
-// of the main text: the shape its FSPA anchors, at its offsets, with its
-// wrap; nil for none, as for a shape that is no picture, which come in a
-// later step.
-func (rd *reader) floatingPicture(cp int) *model.Shape {
-	f, ok := rd.anchors[cp]
+// floating returns the floating picture of the 0x08 character at cp: the
+// shape its FSPA anchors, at its offsets, with its wrap; or the text of
+// the WordArt it anchors, which is the watermark of the document, as Word
+// writes watermarks. It returns neither for another shape, which comes in
+// a later step.
+func (rd *reader) floating(cp int) (*model.Shape, string) {
+	a, ok := rd.anchors[cp]
+	f := a.fspa
 	if !ok || len(f) < 26 {
-		return nil
+		return nil, ""
 	}
-	sp, ok := rd.shapes[u32(f, 0)]
+	sp, ok := rd.shapes[a.drawing][u32(f, 0)]
 	if !ok {
-		return nil
+		return nil, ""
 	}
 	props := msbin.ShapeProps(sp)
+	if text := props[msbin.PropGText].Text(); text != "" {
+		return nil, text
+	}
 	pib, ok := props[msbin.PropPib]
 	if !ok {
-		return nil
+		return nil, ""
 	}
 	left, top, right, bottom := int64(i32(f, 4)), int64(i32(f, 8)), int64(i32(f, 12)), int64(i32(f, 16))
 	sh := &model.Shape{
@@ -196,5 +213,5 @@ func (rd *reader) floatingPicture(cp int) *model.Shape {
 	case flags>>5&0xF == 3:
 		sh.Wrap = model.WrapInFront
 	}
-	return finishPicture(sh, props, "")
+	return finishPicture(sh, props, ""), ""
 }

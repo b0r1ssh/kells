@@ -27,6 +27,7 @@ const (
 
 // The properties of shapes read ([MS-ODRAW] 2.3).
 const (
+	PropGText       = 0x00C0 // the text of WordArt
 	PropPib         = 0x0104 // the picture, from 1 in the pictures of the drawing group
 	PropPibName     = 0x0105 // where a picture linked to is
 	PropPibFlags    = 0x0106 // what PropPibName is

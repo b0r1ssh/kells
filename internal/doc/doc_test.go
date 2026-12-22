@@ -18,7 +18,8 @@ import (
 // headings, formats of text and paragraphs, lists, a link, a page break,
 // styles of the user and fields of pages; tables.doc a table of merged
 // cells, borders and a fill, and pictures in the line of the text and
-// floating; bullets.doc a list of a picture bullet.
+// floating; bullets.doc a list of a picture bullet; page.doc a page setup,
+// headers and footers, their fields and picture, and a watermark.
 
 // readTextDoc reads testdata/text.doc.
 func readTextDoc(t testing.TB) *model.Document { return readTestdata(t, "text.doc") }
@@ -283,7 +284,7 @@ func TestReadErrors(t *testing.T) {
 // FuzzRead fuzzes the .doc files Read reads: it may not panic, whatever
 // the file.
 func FuzzRead(f *testing.F) {
-	for _, name := range []string{"text.doc", "tables.doc", "bullets.doc"} {
+	for _, name := range []string{"text.doc", "tables.doc", "bullets.doc", "page.doc"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)
