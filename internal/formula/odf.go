@@ -408,7 +408,7 @@ func absolute(r string) string {
 func absRef(s string) string {
 	var r ref
 	if rest, ok := parseColPart(s, &r); ok && rest == "" {
-		return "$" + colName(r.col)
+		return "$" + ColName(r.col)
 	}
 	if parseRowPart(s, &r) {
 		return "$" + strconv.Itoa(r.row+1)
@@ -535,8 +535,8 @@ func IsLogical(f string) bool {
 	return logicalFunctions[strings.ToUpper(f[:j])]
 }
 
-// colName returns the letters of column c, from 0: A for 0, AA for 26.
-func colName(c int) string {
+// ColName returns the letters of column c, from 0: A for 0, AA for 26.
+func ColName(c int) string {
 	if c < 0 {
 		return ""
 	}
