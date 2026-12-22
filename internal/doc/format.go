@@ -34,12 +34,26 @@ func colorRef(b []byte, off int) model.Opt[model.Color] {
 }
 
 // paraState is what the sprms of a paragraph say beyond its format: its
-// list, its heading level, and whether it ends a row of a table.
+// list, its heading level, and its place in tables.
 type paraState struct {
 	ilfo, ilvl       int
 	hasIlfo, hasIlvl bool
-	outline          int  // 1 to 9; 0 for none
+	outline          int // 1 to 9; 0 for none
+	inTable          bool
+	itap             int // how deep in tables, when hasItap
+	hasItap          bool
 	ttp, innerTtp    bool // the mark of the end of a row, of a nested table for innerTtp
+}
+
+// depth returns how deep in tables the paragraph is, 0 out of them.
+func (x *paraState) depth() int {
+	switch {
+	case x.hasItap:
+		return max(x.itap, 0)
+	case x.inTable:
+		return 1
+	}
+	return 0
 }
 
 // applyPara applies the paragraph sprm op of operand arg to f and x.
@@ -99,6 +113,13 @@ func applyPara(f *model.ParagraphFormat, x *paraState, op uint16, arg []byte) {
 		x.ilfo, x.hasIlfo = int(i16(arg, 0)), true
 	case sprmPIlvl:
 		x.ilvl, x.hasIlvl = int(u8(arg, 0)), true
+	case sprmPFInTable:
+		x.inTable = u8(arg, 0) != 0
+	case sprmPItap:
+		x.itap, x.hasItap = int(i32(arg, 0)), true
+	case sprmPDtap:
+		x.itap += int(i32(arg, 0))
+		x.hasItap = true
 	case sprmPFTtp:
 		x.ttp = u8(arg, 0) != 0
 	case sprmPFInnerTtp:
@@ -117,9 +138,14 @@ type charState struct {
 	symChar uint16
 	shading model.Opt[model.Color] // read as a highlight when the text has none
 	ftc0    bool                   // the font of Latin text is set
+	// picLoc is where the Data stream keeps the picture of the text, -1
+	// for nowhere; data tells the data of a form field there, ole2 an
+	// OLE object, which kells does not read yet.
+	picLoc     int
+	data, ole2 bool
 }
 
-func newCharState() charState { return charState{istd: -1, symFont: -1} }
+func newCharState() charState { return charState{istd: -1, symFont: -1, picLoc: -1} }
 
 // toggle returns the value of the toggle operand v: off, on, as its style
 // says (0x80), or the reverse of what it says (0x81), styled.
@@ -215,6 +241,12 @@ func (rd *reader) applyChar(f *model.RunFormat, x *charState, op uint16, arg []b
 		x.spec = v != 0
 	case sprmCFRMarkDel:
 		x.deleted = v != 0
+	case sprmCPicLocation:
+		x.picLoc = int(min(int64(u32(arg, 0)), 1<<31-1))
+	case sprmCFData:
+		x.data = v != 0
+	case sprmCFOle2:
+		x.ole2 = v != 0
 	case sprmCPlain:
 		// The format of the styles alone.
 		*f, x.ftc0 = model.RunFormat{}, false

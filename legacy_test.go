@@ -219,3 +219,37 @@ func TestOpenDoc(t *testing.T) {
 		t.Errorf("saved as docx of properties %+v", p)
 	}
 }
+
+// TestOpenDocTables checks a .doc file of a table and pictures saved as
+// docx: the table keeps its cells and merges, the pictures their bytes.
+func TestOpenDocTables(t *testing.T) {
+	t.Parallel()
+
+	d, err := OpenDocument("internal/doc/testdata/tables.doc")
+	check(t, err)
+	docx := filepath.Join(t.TempDir(), "tables.docx")
+	check(t, d.Save(docx))
+	again, err := OpenDocument(docx)
+	check(t, err)
+	tables := again.Tables()
+	if len(tables) != 1 || tables[0].Rows() != 3 || tables[0].Columns() != 3 {
+		t.Fatalf("tables %d", len(tables))
+	}
+	if rows, cols := tables[0].CellSpan(1, 1); rows != 1 || cols != 2 {
+		t.Errorf("A1 spans %d by %d, want 1 by 2", rows, cols)
+	}
+	if rows, cols := tables[0].CellSpan(2, 3); rows != 2 || cols != 1 {
+		t.Errorf("C2 spans %d by %d, want 2 by 1", rows, cols)
+	}
+	pictures := 0
+	for _, p := range again.Paragraphs() {
+		for _, sh := range p.Shapes() {
+			if b, ok := sh.Picture(); ok && len(b) > 0 {
+				pictures++
+			}
+		}
+	}
+	if pictures != 4 {
+		t.Errorf("%d pictures saved as docx, want 4", pictures)
+	}
+}

@@ -1,0 +1,307 @@
+package doc
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
+)
+
+// cellTexts returns the texts of the paragraphs of the cells of t.
+func cellTexts(t *model.Table) [][][]string {
+	out := make([][][]string, len(t.Cells))
+	for r, row := range t.Cells {
+		out[r] = make([][]string, len(row))
+		for c, cell := range row {
+			for _, p := range cell.Paragraphs {
+				out[r][c] = append(out[r][c], p.Text())
+			}
+		}
+	}
+	return out
+}
+
+func TestReadTable(t *testing.T) {
+	t.Parallel()
+
+	d := readTestdata(t, "tables.doc")
+	if len(d.Body) != 6 {
+		t.Fatalf("%d blocks, want 6", len(d.Body))
+	}
+	if p, ok := d.Body[0].(*model.Paragraph); !ok || p.Text() != "Before the table" {
+		t.Errorf("first block %+v", d.Body[0])
+	}
+	tb, ok := d.Body[1].(*model.Table)
+	if !ok {
+		t.Fatalf("second block %T", d.Body[1])
+	}
+	if p, ok := d.Body[2].(*model.Paragraph); !ok || p.Text() != "After the table" {
+		t.Errorf("block after the table %+v", d.Body[2])
+	}
+
+	want := [][][]string{
+		{{"A1"}, nil, {"C1"}},
+		{{"A2"}, {"B2"}, {"C2"}},
+		{{"A3"}, {"B3", "second paragraph"}, nil}, // C3 merged into C2
+	}
+	if got := cellTexts(tb); !reflect.DeepEqual(got, want) {
+		t.Errorf("cells\n%q\nwant\n%q", got, want)
+	}
+	if want := []model.CellRange{{Top: 0, Left: 0, Bottom: 0, Right: 1}, {Top: 1, Left: 2, Bottom: 2, Right: 2}}; !reflect.DeepEqual(tb.Merges, want) {
+		t.Errorf("merges %+v, want %+v", tb.Merges, want)
+	}
+	// 3, 4 and 5 cm, as twips.
+	if want := []int64{1701 * model.Twip, 2267 * model.Twip, 2836 * model.Twip}; !reflect.DeepEqual(tb.ColumnWidths, want) {
+		t.Errorf("widths %v, want %v", tb.ColumnWidths, want)
+	}
+	red := model.Border{Style: model.BorderDouble, Color: 0xFF0000}
+	a2 := tb.Cells[1][0]
+	if a2.Fill != model.Some(model.Color(0xFFFF00)) || a2.Top != red || a2.Bottom != red || a2.Left != red || a2.Right != red {
+		t.Errorf("A2 %+v", a2)
+	}
+	thin := model.Border{Style: model.BorderThin}
+	if c := tb.Cells[2][1]; c.Fill.Set || c.Top != thin || c.Bottom != thin {
+		t.Errorf("B3 %+v", c)
+	}
+	// The cells merged with the one above have no border between them.
+	if c := tb.Cells[1][2]; c.Bottom != (model.Border{}) {
+		t.Errorf("C2 of bottom %+v", c.Bottom)
+	}
+}
+
+func TestReadPictures(t *testing.T) {
+	t.Parallel()
+
+	ps := blockParagraphs(readTestdata(t, "tables.doc").Body[2:]...)
+	shapes := func(p *model.Paragraph) []*model.Shape {
+		var out []*model.Shape
+		for _, r := range p.Runs {
+			if r.Shape != nil {
+				out = append(out, r.Shape)
+			}
+		}
+		return out
+	}
+	inline := shapes(ps[1])
+	if len(inline) != 2 {
+		t.Fatalf("%d pictures in the line of the text, want 2", len(inline))
+	}
+	for i, tt := range []struct {
+		typ           model.PictureType
+		width, height int
+		frame         model.Rect
+	}{
+		{model.PNG, 40, 20, model.Rect{Width: 1134 * model.Twip, Height: 567 * model.Twip}},
+		{model.JPEG, 30, 30, model.Rect{Width: 850 * model.Twip, Height: 850 * model.Twip}},
+	} {
+		sh := inline[i]
+		switch {
+		case sh.Kind != model.PictureShape || sh.Wrap != model.WrapInline || sh.Picture == nil:
+			t.Errorf("picture %d: %+v", i, sh)
+		case sh.Picture.Type != tt.typ || sh.Picture.PixelWidth != tt.width || sh.Picture.PixelHeight != tt.height:
+			t.Errorf("picture %d of type %v, %d by %d", i, sh.Picture.Type, sh.Picture.PixelWidth, sh.Picture.PixelHeight)
+		case sh.Frame != tt.frame:
+			t.Errorf("picture %d of frame %+v, want %+v", i, sh.Frame, tt.frame)
+		}
+	}
+
+	float := shapes(ps[2])
+	if len(float) != 1 || float[0].Wrap != model.WrapSquare || float[0].Picture == nil || float[0].Picture.PixelWidth != 60 {
+		t.Fatalf("floating picture %+v", float)
+	}
+	// 4 and 1 cm from where it is anchored, 3 by 2 cm.
+	if want := (model.Rect{X: 2268 * model.Twip, Y: 567 * model.Twip, Width: 1700 * model.Twip, Height: 1133 * model.Twip}); float[0].Frame != want {
+		t.Errorf("floating picture of frame %+v, want %+v", float[0].Frame, want)
+	}
+	if behind := shapes(ps[3]); len(behind) != 1 || behind[0].Wrap != model.WrapBehind {
+		t.Errorf("picture behind the text %+v", behind)
+	}
+}
+
+// TestReadPictureBullets checks testdata/bullets.doc, a list of a picture
+// bullet: its picture, which the hidden paragraph of the picture bullets
+// holds, is the bullet of its level, not a picture of the text.
+func TestReadPictureBullets(t *testing.T) {
+	t.Parallel()
+
+	d := readTestdata(t, "bullets.doc")
+	ps := paragraphs(d)
+	texts := make([]string, 0, len(ps))
+	for _, p := range ps {
+		texts = append(texts, p.Text())
+	}
+	if want := []string{"first", "second", "after"}; !reflect.DeepEqual(texts, want) {
+		t.Fatalf("paragraphs %q, want %q", texts, want)
+	}
+	l := ps[0].List
+	if l == nil || ps[1].List != l || ps[2].List != nil {
+		t.Fatalf("lists %p, %p, %p", ps[0].List, ps[1].List, ps[2].List)
+	}
+	if pic := l.Levels[0].Picture; pic == nil || pic.Type != model.PNG || pic.PixelWidth != 16 {
+		t.Errorf("bullet picture %+v", pic)
+	}
+	n := 0
+	model.Drawings(d.Body, func(*model.Shape) { n++ })
+	if n != 0 {
+		t.Errorf("%d pictures in the text", n)
+	}
+}
+
+func TestReadTap(t *testing.T) {
+	t.Parallel()
+
+	// tc80 returns a TC80 of flags, whose borders are brcs, Brc80s.
+	tc80 := func(flags uint16, brcs ...[]byte) []byte {
+		b := le.AppendUint16(nil, flags)
+		b = append(b, 0, 0) // its width
+		for i := range 4 {
+			if i < len(brcs) {
+				b = append(b, brcs[i]...)
+			} else {
+				b = append(b, 0, 0, 0, 0)
+			}
+		}
+		return b
+	}
+	thickRed := []byte{24, 1, 6, 0} // 3 points, single, red
+	defTable := []byte{3}           // three cells
+	for _, x := range []int16{0, 1000, 2000, 3000} {
+		defTable = le.AppendUint16(defTable, uint16(x))
+	}
+	defTable = append(defTable, tc80(0x41, thickRed)...) // vertRestart, firstMerged
+	defTable = append(defTable, tc80(0x22)...)           // vertMerge, merged
+	defTable = append(defTable, 1, 2, 3)                 // a cut TC80
+	brc := func(cv uint32, width, typ byte) []byte {
+		return append(le.AppendUint32(nil, cv), width, typ, 0, 0)
+	}
+	borders := make([]byte, 0, 48)
+	for range 6 {
+		borders = append(borders, brc(0xFF0000, 4, 6)...) // dotted blue: a COLORREF is 0x00BBGGRR
+	}
+	g := grpprl(
+		sprm(sprmTDefTable, append(le.AppendUint16(nil, uint16(len(defTable)+1)), defTable...)...),
+		sprm(sprmTDxaGapHalf, 100, 0), sprm(sprmTDxaLeft, 0, 0),
+		sprm(sprmTTableBorders, append([]byte{48}, borders...)...),
+		sprm(sprmTSetBrc, append([]byte{11, 1, 3, 0x02}, brc(0xFF0000, 12, 3)...)...),   // cells 1 and 2: left, double
+		sprm(sprmTSetBrc80, append([]byte{7, 0, 1, 0x01}, 0xFF, 0xFF, 0xFF, 0xFF)...),   // none: left as it is
+		sprm(sprmTDefTableShd80, 4, 0x06, 0x04, 0x02, 0x04),                             // solid red, then solid blue
+		sprm(sprmTDefTableShd2nd, append([]byte{10}, make([]byte, 10)...)...),           // the 23rd cell, out of the table
+		sprm(sprmTSetShd, append([]byte{12, 2, 3}, 0, 0, 0, 0, 0, 0xFF, 0, 0, 0, 0)...), // cell 2: clear green
+		sprm(sprmTVertMerge, 2, 1, 3),                                                   // the second cell restarts a vertical merge
+	)
+	tp := readTap(g)
+	if want := []int{-100, 1000, 2000, 3000}; !reflect.DeepEqual(tp.centers, want) { // the gap moves the first edge
+		t.Errorf("edges %v, want %v", tp.centers, want)
+	}
+	blue := model.Border{Style: model.BorderDotted, Color: 0x0000FF}
+	for i, b := range tp.borders {
+		if b != blue {
+			t.Errorf("border %d of the table %+v", i, b)
+		}
+	}
+	c0, c1, c2 := tp.tcs[0], tp.tcs[1], tp.tcs[2]
+	if !c0.vertRestart || !c0.firstMerged || !c0.hasBorder[0] || c0.borders[0] != (model.Border{Style: model.BorderThick, Color: 0xFF0000}) {
+		t.Errorf("first cell %+v", c0)
+	}
+	if !c1.vertMerge || !c1.vertRestart || !c1.merged || c1.borders[1] != (model.Border{Style: model.BorderDouble, Color: 0x0000FF}) || !c2.hasBorder[1] {
+		t.Errorf("second cell %+v", c1)
+	}
+	if c0.fill != model.Some(model.Color(0xFF0000)) || c1.fill != model.Some(model.Color(0x0000FF)) || c2.fill != model.Some(model.Color(0x00FF00)) {
+		t.Errorf("fills %+v, %+v, %+v", c0.fill, c1.fill, c2.fill)
+	}
+	if len(tp.tcs) > 23 {
+		t.Errorf("%d cells, past those of the table", len(tp.tcs))
+	}
+	tp = readTap(sprm(sprmTTableBorders80, append([]byte{24}, repeat(6, []byte{8, 7, 2, 0})...)...))
+	if tp.borders[5] != (model.Border{Style: model.BorderDashed, Color: 0x0000FF}) {
+		t.Errorf("Brc80 border %+v", tp.borders[5])
+	}
+}
+
+// repeat returns b n times.
+func repeat(n int, b []byte) []byte {
+	out := make([]byte, 0, n*len(b))
+	for range n {
+		out = append(out, b...)
+	}
+	return out
+}
+
+func TestBorderStyle(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		typ, width byte
+		want       model.BorderStyle
+	}{
+		{0, 8, model.NoBorder}, {0xFF, 8, model.NoBorder}, {1, 4, model.BorderThin}, {1, 12, model.BorderMedium},
+		{1, 24, model.BorderThick}, {3, 4, model.BorderDouble}, {13, 4, model.BorderDouble}, {6, 4, model.BorderDotted},
+		{22, 4, model.BorderDashed}, {20, 30, model.BorderThick},
+	} {
+		if got := borderStyle(tt.typ, tt.width); got != tt.want {
+			t.Errorf("brcType %d of width %d read as %v, want %v", tt.typ, tt.width, got, tt.want)
+		}
+	}
+	if _, ok := brc80([]byte{1, 2}); ok {
+		t.Errorf("a cut Brc80 sets a border")
+	}
+	if _, ok := brc(make([]byte, 8)); ok {
+		t.Errorf("a Brc of zeros sets a border")
+	}
+	if b, ok := brc([]byte{0, 0, 0, 0xFF, 8, 1, 0, 0}); !ok || b != (model.Border{Style: model.BorderThin}) {
+		t.Errorf("a Brc of the automatic color %+v, %v", b, ok)
+	}
+}
+
+func TestPictureLinks(t *testing.T) {
+	t.Parallel()
+
+	pic := &model.Picture{Type: model.PNG}
+	for _, tt := range []struct {
+		name    string
+		picture *model.Picture
+		props   map[uint16]msbin.Prop
+		link    string
+		want    *model.Shape
+	}{
+		{"held", pic, nil, "", &model.Shape{Picture: pic}},
+		{"held, of an INCLUDEPICTURE field that keeps it", pic, nil, "a.png", &model.Shape{Picture: pic}},
+		{"linked", nil, nil, "a.png", &model.Shape{PictureLink: "a.png"}},
+		{"linked by its shape", pic, map[uint16]msbin.Prop{
+			msbin.PropPibFlags: {Value: msbin.PibLinkToFile | msbin.PibDoNotSave},
+			msbin.PropPibName:  {Complex: []byte{'b', 0, '.', 0, 'p', 0, 'n', 0, 'g', 0}},
+		}, "", &model.Shape{PictureLink: "b.png"}},
+		{"neither", nil, nil, "", nil},
+	} {
+		got := finishPicture(&model.Shape{Picture: tt.picture}, tt.props, tt.link)
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
+		}
+	}
+	for instr, want := range map[string]string{
+		` INCLUDEPICTURE "C:\\pics\\a b.png" \* MERGEFORMAT \d `: `C:\pics\a b.png`,
+		`INCLUDEPICTURE \c "PNG" "x.png"`:                        "x.png",
+		`INCLUDEPICTURE \d`:                                      "",
+		` HYPERLINK "x" `:                                        "",
+	} {
+		if got := fieldPicture(instr); got != want {
+			t.Errorf("%q links to %q, want %q", instr, got, want)
+		}
+	}
+}
+
+func TestHugePapx(t *testing.T) {
+	t.Parallel()
+
+	inData := grpprl(sprm(sprmPJc, 1), sprm(sprmPFKeep, 1))
+	data := append(append([]byte("xx"), le.AppendUint16(nil, uint16(len(inData)))...), inData...)
+	rd := &reader{data: data}
+	if got := rd.hugePapx(sprm(sprmPHugePapx, 2, 0, 0, 0)); !reflect.DeepEqual(got, inData) {
+		t.Errorf("huge PAPX % x, want % x", got, inData)
+	}
+	other := sprm(sprmPJc, 2)
+	if got := rd.hugePapx(other); !reflect.DeepEqual(got, other) {
+		t.Errorf("another grpprl % x", got)
+	}
+}
