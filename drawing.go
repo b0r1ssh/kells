@@ -40,10 +40,10 @@ func (p *Paragraph) addDrawing(sh *model.Shape) (*Shape, error) {
 	return &Shape{model: sh, doc: p.doc}, nil
 }
 
-// AddPicture adds a picture, PNG, JPEG or GIF, at the end of the
-// paragraph, in the line of its text, of the size of frame: of the size of
-// the picture, 96 pixels an inch, when frame has neither width nor height,
-// and in proportion when it has one. SetWrap makes it float at the
+// AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP or WebP, at the end
+// of the paragraph, in the line of its text, of the size of frame: of the
+// size of the picture, 96 pixels an inch, when frame has neither width nor
+// height, and in proportion when it has one. SetWrap makes it float at the
 // position of frame. It fails in the paragraphs of slides, which take
 // Slide.AddPicture.
 func (p *Paragraph) AddPicture(frame Rect, picture []byte) (*Shape, error) {

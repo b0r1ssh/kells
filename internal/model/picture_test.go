@@ -10,7 +10,13 @@ import (
 	"image/png"
 	"io"
 	"testing"
+
+	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
 )
+
+// webpPicture is a picture of 3 by 2 pixels cwebp encoded, lossless.
+var webpPicture = []byte("\x52\x49\x46\x46\x26\x00\x00\x00\x57\x45\x42\x50\x56\x50\x38\x4c\x19\x00\x00\x00\x2f\x02\x40\x00\x00\x1f\x30\x50\xf3\x2f\x20\x28\xf2\x7f\xb4\xf9\x0f\x6e\x22\x30\x39\x11\xfd\x8f\x00\x00")
 
 func TestPictureType(t *testing.T) {
 	t.Parallel()
@@ -22,7 +28,10 @@ func TestPictureType(t *testing.T) {
 		{PNG, "png", "image/png"},
 		{JPEG, "jpeg", "image/jpeg"},
 		{GIF, "gif", "image/gif"},
-		{PictureType(9), "png", "image/png"}, // a type kells does not know
+		{TIFF, "tiff", "image/tiff"},
+		{BMP, "bmp", "image/bmp"},
+		{WebP, "webp", "image/webp"},
+		{PictureType(99), "png", "image/png"}, // a type kells does not know
 	} {
 		if got := tt.t.Extension(); got != tt.extension {
 			t.Errorf("type %d has the extension %q, want %q", tt.t, got, tt.extension)
@@ -55,6 +64,9 @@ func TestDecodePicture(t *testing.T) {
 		{encoded(t, png.Encode), PNG},
 		{encoded(t, func(w io.Writer, m image.Image) error { return jpeg.Encode(w, m, nil) }), JPEG},
 		{encoded(t, func(w io.Writer, m image.Image) error { return gif.Encode(w, m, nil) }), GIF},
+		{encoded(t, func(w io.Writer, m image.Image) error { return tiff.Encode(w, m, nil) }), TIFF},
+		{encoded(t, bmp.Encode), BMP},
+		{webpPicture, WebP},
 	} {
 		data := bytes.Clone(tt.data)
 		p, err := DecodePicture(data)

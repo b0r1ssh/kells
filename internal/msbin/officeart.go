@@ -27,6 +27,8 @@ const (
 
 	recBlipJPEG     = 0xF01D
 	recBlipPNG      = 0xF01E
+	recBlipDIB      = 0xF01F
+	recBlipTIFF     = 0xF029
 	recBlipJPEGCMYK = 0xF02A
 )
 
@@ -226,12 +228,13 @@ func Picture(fbse Record, delay []byte) *model.Picture {
 	return Blip(blip)
 }
 
-// Blip returns the picture of the OfficeArtBlip record b, a PNG or a JPEG
-// picture after its ids, two when its instance is odd, and a byte; nil for
-// another ([MS-ODRAW] 2.2.23).
+// Blip returns the picture of the OfficeArtBlip record b, a PNG, JPEG,
+// TIFF or DIB picture after its ids, two when its instance is odd, and a
+// byte; nil for another ([MS-ODRAW] 2.2.23). A DIB, a bitmap without the
+// header of its file, is a BMP picture.
 func Blip(b Record) *model.Picture {
 	switch b.Type {
-	case recBlipPNG, recBlipJPEG, recBlipJPEGCMYK:
+	case recBlipPNG, recBlipJPEG, recBlipJPEGCMYK, recBlipTIFF, recBlipDIB:
 	default:
 		return nil
 	}
@@ -239,11 +242,48 @@ func Blip(b Record) *model.Picture {
 	if len(b.Data) <= skip {
 		return nil
 	}
-	pic, err := model.DecodePicture(b.Data[skip:])
+	data := b.Data[skip:]
+	if b.Type == recBlipDIB {
+		if data = bmpOfDIB(data); data == nil {
+			return nil
+		}
+	}
+	pic, err := model.DecodePicture(data)
 	if err != nil {
 		return nil
 	}
 	return pic
+}
+
+// bmpOfDIB returns the BMP file of the device-independent bitmap dib: dib
+// after the header of a file, which says where its pixels start, past its
+// header and its colors; nil for a header too short.
+func bmpOfDIB(dib []byte) []byte {
+	if len(dib) < 40 {
+		return nil
+	}
+	size, bits := le.Uint32(dib), le.Uint16(dib[14:])
+	if size < 40 || int64(size) > int64(len(dib)) {
+		return nil
+	}
+	// The colors it states; those of all its values for a bitmap of a
+	// palette that states none.
+	colors := le.Uint32(dib[32:])
+	if colors == 0 && bits <= 8 {
+		colors = 1 << bits
+	}
+	offset := 14 + int64(size) + 4*int64(colors)
+	if le.Uint32(dib[16:]) == 3 && size == 40 { // the masks of BI_BITFIELDS
+		offset += 12
+	}
+	if offset > 14+int64(len(dib)) {
+		return nil
+	}
+	b := make([]byte, 14, 14+len(dib))
+	b[0], b[1] = 'B', 'M'
+	le.PutUint32(b[2:], uint32(len(b)+len(dib)))
+	le.PutUint32(b[10:], uint32(offset))
+	return append(b, dib...)
 }
 
 // FinishPicture gives the picture shape sh its alternative text and its

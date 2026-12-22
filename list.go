@@ -137,10 +137,11 @@ func (l *List) Bullet(level int) (string, bool) {
 	return lv.Text, true
 }
 
-// SetPictureBullet labels the items of level with a picture, PNG, JPEG or
-// GIF. Word and LibreOffice size picture bullets themselves, about as high
-// as the text: Word from the size of the text, LibreOffice 0.279 cm high.
-// Applications that cannot show it show a bullet.
+// SetPictureBullet labels the items of level with a picture, PNG, JPEG,
+// GIF, TIFF, BMP or WebP. Word and LibreOffice size picture bullets
+// themselves, about as high as the text: Word from the size of the text,
+// LibreOffice 0.279 cm high. Applications that cannot show it show a
+// bullet.
 func (l *List) SetPictureBullet(level int, picture []byte) error {
 	lv, err := l.level(level)
 	if err != nil {
