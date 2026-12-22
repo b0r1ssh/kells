@@ -7,6 +7,7 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/docx"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/pptx"
@@ -22,9 +23,11 @@ type FileMetadata struct {
 }
 
 // Metadata reads the properties of the file at path, without reading its
-// content. The format of the file is found from its content, not from its
-// name: a docx file named "report.odt" is read as docx. A file protected
-// by a password opens with WithPassword.
+// content: an odt, docx, odp, pptx, ods or xlsx file, or a legacy binary
+// file, doc, ppt or xls, from its property sets. The format of the file is
+// found from its content, not from its name: a docx file named
+// "report.odt" is read as docx. A file protected by a password opens with
+// WithPassword.
 func Metadata(path string, opts ...Option) (FileMetadata, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -51,17 +54,14 @@ var (
 )
 
 func readMetadata(r io.ReaderAt, size int64, o options) (FileMetadata, error) {
-	zr, format, _, err := openPackage(r, size, o.password)
+	format, c, err := openLegacy(r, size)
 	if err != nil {
 		return FileMetadata{}, err
 	}
 	var m model.Meta
-	if isODF(format) {
-		m, err = odf.ReadMeta(zr)
-	} else {
-		m, err = opc.ReadProperties(zr)
-	}
-	if err != nil {
+	if c != nil {
+		m = msbin.Meta(c)
+	} else if m, format, err = packageMeta(r, size, o.password); err != nil {
 		return FileMetadata{}, err
 	}
 	return FileMetadata{
@@ -69,6 +69,22 @@ func readMetadata(r io.ReaderAt, size int64, o options) (FileMetadata, error) {
 		Properties:       propertiesOf(&m),
 		CustomProperties: customOf(&m),
 	}, nil
+}
+
+// packageMeta reads the properties of the package of size bytes in r,
+// and its format.
+func packageMeta(r io.ReaderAt, size int64, password string) (model.Meta, Format, error) {
+	zr, format, _, err := openPackage(r, size, password)
+	if err != nil {
+		return model.Meta{}, 0, err
+	}
+	var m model.Meta
+	if isODF(format) {
+		m, err = odf.ReadMeta(zr)
+	} else {
+		m, err = opc.ReadProperties(zr)
+	}
+	return m, format, err
 }
 
 // detect returns the format of the office file in zr, from its content:

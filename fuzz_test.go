@@ -28,6 +28,7 @@ func FuzzMetadata(f *testing.F) {
 		}
 	}
 	f.Add(legacyDocument(f))
+	f.Add(legacyFile(f, "WordDocument"))
 	f.Add(encryptedSeed(f))
 	f.Add(encryptedODFSeed(f))
 	f.Fuzz(func(t *testing.T, data []byte) {

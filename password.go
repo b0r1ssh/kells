@@ -149,7 +149,7 @@ func decrypt(r io.ReaderAt, size int64, password string) ([]byte, string, error)
 		return nil, "", err
 	}
 	if !offcrypto.IsEncrypted(c) {
-		return nil, "", fmt.Errorf("legacy binary files are not read yet: %w", ErrUnsupported)
+		return nil, "", unreadCompound(c)
 	}
 	used := password
 	if used == "" {
