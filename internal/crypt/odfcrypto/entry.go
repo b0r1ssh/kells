@@ -17,8 +17,9 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/crypto/blowfish" //nolint:staticcheck // the cipher of ODF 1.0 and 1.1, read only
+
 	"github.com/b0r1ssh/kells/internal/crypt/argon2"
-	"github.com/b0r1ssh/kells/internal/crypt/blowfish"
 	"github.com/b0r1ssh/kells/internal/errs"
 )
 
@@ -271,8 +272,10 @@ func (e *entry) decrypt(data, key []byte, starOfficeSum bool) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = bytes.Clone(data)
-		blowfish.DecryptCFB(c, e.iv, out)
+		// CFB with feedback of whole blocks, 64 bits, as ODF 1.0 and 1.1
+		// encrypt: deprecated for new systems, read here only.
+		out = make([]byte, len(data))
+		cipher.NewCFBDecrypter(c, e.iv).XORKeyStream(out, data) //nolint:staticcheck // the mode of ODF 1.0 and 1.1
 	case cipherCBC:
 		block, err := aes.NewCipher(key)
 		if err != nil {
