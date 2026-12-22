@@ -17,6 +17,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/odt"
 	"github.com/b0r1ssh/kells/internal/ppt"
 	"github.com/b0r1ssh/kells/internal/pptx"
+	"github.com/b0r1ssh/kells/internal/xls"
 	"github.com/b0r1ssh/kells/internal/xlsx"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
@@ -53,11 +54,11 @@ var (
 // Open reads the office file at path, whose kind is not known beforehand.
 // Its format is found from its content, not from its name: a docx file
 // named "report.odt" is read as docx. It reads documents, odt, docx and
-// doc, presentations, odp, pptx and ppt, and workbooks, ods and xlsx. A
-// file protected by a password opens with WithPassword, and is saved again
-// with it: a doc or ppt file, which kells does not write, as docx or odt,
-// pptx or odp. A ppt file PowerPoint protects from changes alone opens
-// without a password, and is saved again without one.
+// doc, presentations, odp, pptx and ppt, and workbooks, ods, xlsx and
+// xls. A file protected by a password opens with WithPassword, and is
+// saved again with it: a doc or ppt file, which kells does not write, as
+// docx or odt, pptx or odp. A ppt file PowerPoint protects from changes
+// alone opens without a password, and is saved again without one.
 func Open(path string, opts ...Option) (File, error) {
 	o := optionsOf(opts)
 	var f File
@@ -202,8 +203,8 @@ func readPresentation(of opened) (*Presentation, error) {
 	return &Presentation{format: of.format, model: *m, protection: of.prot}, nil
 }
 
-// OpenWorkbook reads the workbook at path, ods or xlsx, found from its
-// content, not from its name.
+// OpenWorkbook reads the workbook at path, ods, xlsx or xls, found from
+// its content, not from its name.
 func OpenWorkbook(path string, opts ...Option) (*Workbook, error) {
 	o := optionsOf(opts)
 	var book *Workbook
@@ -215,8 +216,8 @@ func OpenWorkbook(path string, opts ...Option) (*Workbook, error) {
 	return book, err
 }
 
-// ReadWorkbook reads the workbook of size bytes in r, ods or xlsx, found
-// from its content.
+// ReadWorkbook reads the workbook of size bytes in r, ods, xlsx or xls,
+// found from its content.
 func ReadWorkbook(r io.ReaderAt, size int64, opts ...Option) (*Workbook, error) {
 	book, err := readWorkbookFrom(r, size, optionsOf(opts))
 	if err != nil {
@@ -246,6 +247,8 @@ func readWorkbook(of opened) (*Workbook, error) {
 		m, err = xlsx.Read(of.zr)
 	case Ods:
 		m, err = ods.Read(of.zr)
+	case Xls:
+		m, err = xls.Read(of.c)
 	default:
 		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
 	}

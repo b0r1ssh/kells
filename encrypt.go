@@ -13,6 +13,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/doc"
 	"github.com/b0r1ssh/kells/internal/ppt"
+	"github.com/b0r1ssh/kells/internal/xls"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
@@ -47,6 +48,8 @@ func isEncrypted(r io.ReaderAt, size int64) (bool, error) {
 			return doc.IsEncrypted(c)
 		case legacyFormat(c) == Ppt:
 			return ppt.IsEncrypted(c)
+		case legacyFormat(c) == Xls:
+			return xls.IsEncrypted(c)
 		}
 		return false, unreadCompound(c)
 	case !bytes.HasPrefix(head[:n], zipSignature):

@@ -1,0 +1,318 @@
+package xls
+
+import (
+	"bytes"
+	"errors"
+	"math"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/b0r1ssh/cfb"
+
+	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/model"
+)
+
+// The files of testdata, which LibreOffice saved: values.xls holds a
+// sheet of a text, numbers, a boolean, a date and a time, formulas of a
+// number, a string, an error and a boolean, a long text the SST splits
+// over CONTINUE records, a text of Japanese and a negative number; a
+// hidden sheet; and a third sheet.
+
+func readFile(t *testing.T, path string) *model.Workbook {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := cfb.Open(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb, err := Read(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wb
+}
+
+// value is a cell read, as the tests compare them.
+type value struct {
+	row, col int
+	typ      model.CellType
+	v        any
+}
+
+// values returns the cells of sh as values.
+func values(sh *model.Sheet) []value {
+	var out []value
+	for _, r := range sh.Rows {
+		for _, c := range r.Cells {
+			v := value{row: r.Index, col: c.Col, typ: c.Type}
+			switch c.Type {
+			case model.TextCell:
+				v.v = c.Text
+			case model.NumberCell:
+				v.v = c.Number
+			case model.BoolCell:
+				v.v = c.Bool
+			case model.DateCell:
+				v.v = c.Time
+			}
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func TestRead(t *testing.T) {
+	t.Parallel()
+
+	wb := readFile(t, "testdata/values.xls")
+	if wb.Meta.Title != "Values of kells" || wb.Date1904 || wb.Active != 0 || len(wb.Sheets) != 3 {
+		t.Fatalf("workbook %+v", wb)
+	}
+	names := make([]string, 0, len(wb.Sheets))
+	for _, sh := range wb.Sheets {
+		names = append(names, sh.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"Values", "Hidden", "Second"}) || wb.Sheets[0].Hidden || !wb.Sheets[1].Hidden {
+		t.Errorf("sheets %q, hidden %v %v", names, wb.Sheets[0].Hidden, wb.Sheets[1].Hidden)
+	}
+	long := "long " + strings.Repeat("é", 4000) + " " + strings.Repeat("a", 5000) + " end"
+	day := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	want := []value{
+		{0, 0, model.TextCell, "Café"}, {0, 1, model.NumberCell, 3.5}, {0, 2, model.NumberCell, 42.0},
+		{0, 3, model.BoolCell, true}, {0, 4, model.DateCell, day}, {0, 5, model.DateCell, day.Add(18 * time.Hour)},
+		{1, 0, model.NumberCell, 7.0}, {1, 1, model.TextCell, "xy"}, {1, 2, model.TextCell, "#DIV/0!"}, {1, 3, model.BoolCell, true},
+		{2, 0, model.TextCell, long}, {2, 1, model.TextCell, "日本語"},
+		{4, 0, model.NumberCell, -0.25},
+	}
+	if got := values(wb.Sheets[0]); !reflect.DeepEqual(got, want) {
+		t.Errorf("cells\n%v\nwant\n%v", got, want)
+	}
+	if got := values(wb.Sheets[1]); !reflect.DeepEqual(got, []value{{0, 0, model.TextCell, "secret"}}) {
+		t.Errorf("hidden sheet %v", got)
+	}
+}
+
+// cp1251 returns the text s in Windows-1251, of Cyrillic.
+func cp1251(s string) []byte {
+	var b []byte
+	for _, r := range s {
+		switch {
+		case r < 0x80:
+			b = append(b, byte(r))
+		case r >= 'А' && r <= 'я':
+			b = append(b, byte(r-'А'+0xC0))
+		}
+	}
+	return b
+}
+
+// TestReadBIFF5 checks a workbook of Excel 95, which LibreOffice no longer
+// writes: its strings of 8 bits in the code page of the workbook, its
+// number formats and the string a formula gives.
+func TestReadBIFF5(t *testing.T) {
+	t.Parallel()
+
+	str5 := func(s string) []byte { b := cp1251(s); return append([]byte{byte(len(b))}, b...) }
+	label5 := func(s string) []byte { b := cp1251(s); return append(le16(len(b)), b...) }
+	xf5 := func(format int) []byte { return rec(recXF, le16(0, format), make([]byte, 12)) }
+	globals := [][]byte{
+		rec(recCodePage, le16(1251)),
+		rec(recWindow1, make([]byte, 10), le16(1), make([]byte, 6)),
+		rec(recFormat, le16(164), str5("dd/mm/yy")),
+		xf5(0), xf5(164),
+	}
+	sheet1 := bytes.Join([][]byte{
+		bof(5, 0x0010),
+		rec(recLabel, cell(0, 0, 0), label5("Привет")),
+		rec(recNumber, cell(0, 1, 1), float(46378)),
+		eof(),
+	}, nil)
+	sheet2 := bytes.Join([][]byte{
+		bof(5, 0x0010),
+		rec(recFormula, cell(0, 0, 0), []byte{0, 0, 0, 0, 0, 0, 0xFF, 0xFF}, le16(0), le32(0), le16(0)),
+		rec(recString, label5("итог")),
+		eof(),
+	}, nil)
+	b := workbook(5, globals, func(pos []uint32) [][]byte {
+		return [][]byte{
+			rec(recBoundSht, le32(pos[0]), []byte{0, 0}, str5("Лист1")),
+			rec(recBoundSht, le32(pos[1]), []byte{0, 0}, str5("Лист2")),
+		}
+	}, sheet1, sheet2)
+	wb, err := Read(compound(t, map[string][]byte{"Book": b}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wb.Sheets) != 2 || wb.Sheets[0].Name != "Лист1" || wb.Active != 1 {
+		t.Fatalf("sheets %+v, active %d", wb.Sheets, wb.Active)
+	}
+	want := []value{{0, 0, model.TextCell, "Привет"}, {0, 1, model.DateCell, time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)}}
+	if got := values(wb.Sheets[0]); !reflect.DeepEqual(got, want) {
+		t.Errorf("cells %v, want %v", got, want)
+	}
+	if got := values(wb.Sheets[1]); !reflect.DeepEqual(got, []value{{0, 0, model.TextCell, "итог"}}) {
+		t.Errorf("formula %v", got)
+	}
+}
+
+// TestReadRecords checks the records of cells of every kind, and what a
+// damaged file or one of Excel holds that LibreOffice does not write.
+func TestReadRecords(t *testing.T) {
+	t.Parallel()
+
+	formula := func(row, col int, result []byte) []byte {
+		return rec(recFormula, cell(row, col, 0), result, le16(0), le32(0), le16(0))
+	}
+	special := func(typ, v byte) []byte { return []byte{typ, 0, v, 0, 0, 0, 0xFF, 0xFF} }
+	sheet := bytes.Join([][]byte{
+		bof(8, 0x0010),
+		rec(recMulRK, cell(0, 1, 0), le32(2<<2|2), le16(0), le32(12345<<2|3), le16(2)),
+		rec(recRK, cell(0, 0, 0), le32(uint32(math.Float64bits(1.5)>>32))),
+		rec(recBoolErr, cell(1, 0, 0), []byte{0x2A, 1}),
+		rec(recBoolErr, cell(1, 1, 0), []byte{0x99, 1}), // an error kells does not know
+		rec(recBoolErr, cell(1, 2, 0), []byte{0, 0}),
+		rec(recNumber, cell(2, 0, 0), float(math.NaN())),
+		rec(recNumber, cell(2, 1, 0), float(9)),
+		rec(recNumber, cell(2, 1, 0), float(10)), // the same cell again: the last wins
+		rec(recLabelSST, cell(3, 0, 0), le32(1)),
+		rec(recLabelSST, cell(3, 1, 0), le32(9)), // a string the SST has not
+		rec(recLabel, cell(4, 0, 0), xlstr("label")),
+		rec(recNumber, le16(5, 20000, 0), float(1)), // a column out of the model
+		formula(6, 0, special(1, 1)),
+		formula(6, 1, special(2, 0x07)),
+		formula(6, 2, special(3, 0)),
+		rec(recString, xlstr("orphan")), // after a formula of no string
+		// A chart in the sheet, whose records are skipped.
+		bof(8, 0x0020), rec(recNumber, cell(7, 0, 0), float(99)), eof(),
+		eof(),
+	}, nil)
+	chart := bytes.Join([][]byte{bof(8, 0x0020), rec(recNumber, cell(0, 0, 0), float(1)), eof()}, nil)
+	sst := rec(recSST, le32(2, 2), xlstr("zero"), xlstr("one"))
+	b := workbook(8, [][]byte{sst, rec(recDateMode, le16(1))}, func(pos []uint32) [][]byte {
+		return [][]byte{
+			boundSheetRec(pos[0], 0, sheetWorksheet, "Cells"),
+			boundSheetRec(pos[0], 0, sheetWorksheet, "Again"),  // the same substream, read once
+			boundSheetRec(pos[1], 0, sheetWorksheet, "Chart"),  // a chart it calls a worksheet
+			boundSheetRec(pos[1], 0, sheetMacro, "Macros"),     // left out
+			boundSheetRec(0, 2, sheetWorksheet, "Very hidden"), // no place: after the last read
+		}
+	}, sheet, chart, bytes.Join([][]byte{bof(8, 0x0010), rec(recNumber, cell(0, 0, 0), float(3)), eof()}, nil))
+	wb, err := read(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(wb.Sheets))
+	for _, sh := range wb.Sheets {
+		names = append(names, sh.Name)
+	}
+	if !wb.Date1904 || !reflect.DeepEqual(names, []string{"Cells", "Again", "Very hidden"}) || !wb.Sheets[2].Hidden {
+		t.Fatalf("sheets %q, date1904 %v", names, wb.Date1904)
+	}
+	want := []value{
+		{0, 0, model.NumberCell, 1.5}, {0, 1, model.NumberCell, 2.0}, {0, 2, model.NumberCell, 123.45},
+		{1, 0, model.TextCell, "#N/A"}, {1, 1, model.TextCell, "#VALUE!"}, {1, 2, model.BoolCell, false},
+		{2, 0, model.NoValue, nil}, {2, 1, model.NumberCell, 10.0},
+		{3, 0, model.TextCell, "one"}, {4, 0, model.TextCell, "label"},
+		{6, 0, model.BoolCell, true}, {6, 1, model.TextCell, "#DIV/0!"}, {6, 2, model.NoValue, nil},
+	}
+	if got := values(wb.Sheets[0]); !reflect.DeepEqual(got, want) {
+		t.Errorf("cells\n%v\nwant\n%v", got, want)
+	}
+	if got := values(wb.Sheets[1]); len(got) != 0 {
+		t.Errorf("the substream read again %v", got)
+	}
+	if got := values(wb.Sheets[2]); !reflect.DeepEqual(got, []value{{0, 0, model.NumberCell, 3.0}}) {
+		t.Errorf("sheet after the last %v", got)
+	}
+}
+
+func TestReadErrors(t *testing.T) {
+	t.Parallel()
+
+	sheets := func(pos []uint32) [][]byte { return nil }
+	encrypted := workbook(8, [][]byte{rec(recFilePass, le16(0, 0, 0))}, sheets)
+	for _, tt := range []struct {
+		name    string
+		streams map[string][]byte
+		want    error
+	}{
+		{"no workbook stream", map[string][]byte{"Other": {1}}, errs.ErrCorrupt},
+		{"no BOF", map[string][]byte{"Workbook": rec(recEOF)}, errs.ErrCorrupt},
+		{"Excel 4", map[string][]byte{"Workbook": rec(recBOF4, le16(0, 0x10))}, errs.ErrUnsupported},
+		{"Excel 3 by its version", map[string][]byte{"Workbook": rec(recBOF, le16(0x0300, 5))}, errs.ErrUnsupported},
+		{"encrypted", map[string][]byte{"Workbook": encrypted}, errs.ErrUnsupported},
+	} {
+		if _, err := Read(compound(t, tt.streams)); !errors.Is(err, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
+		}
+	}
+	for _, tt := range []struct {
+		name   string
+		stream []byte
+		want   bool
+	}{
+		{"encrypted", encrypted, true},
+		{"plain", workbook(8, nil, sheets), false},
+	} {
+		if enc, err := IsEncrypted(compound(t, map[string][]byte{"Workbook": tt.stream})); enc != tt.want || err != nil {
+			t.Errorf("IsEncrypted of %s: %v, %v", tt.name, enc, err)
+		}
+	}
+	if _, err := IsEncrypted(compound(t, map[string][]byte{"Workbook": {1, 2}})); !errors.Is(err, errs.ErrCorrupt) {
+		t.Errorf("IsEncrypted of a damaged stream: %v", err)
+	}
+	if _, err := IsEncrypted(compound(t, map[string][]byte{"Other": {1, 2}})); !errors.Is(err, errs.ErrCorrupt) {
+		t.Errorf("IsEncrypted without stream: %v", err)
+	}
+}
+
+// TestCursor checks strings split over CONTINUE records, each part of its
+// characters stored on one byte or two.
+func TestCursor(t *testing.T) {
+	t.Parallel()
+
+	r := &record{data: []byte{3, 0, 0, 'a'}, more: [][]byte{{1, 'b', 0}, {0, 'c'}}}
+	c := newCursor(r, 0)
+	if s := richString(c, c.u16()); s != "abc" || c.bad {
+		t.Errorf("%q, bad %v", s, c.bad)
+	}
+	if s := c.chars(2, false); s != "" || !c.bad {
+		t.Errorf("past the end %q, bad %v", s, c.bad)
+	}
+	c = newCursor(r, 0)
+	if b := c.bytes(9); len(b) != 9 || c.bad {
+		t.Errorf("bytes %v, bad %v", b, c.bad)
+	}
+	c.skip(1)
+	if !c.bad || c.u32() != 0 {
+		t.Error("skipped past the end")
+	}
+}
+
+// FuzzRead fuzzes the reader with the Workbook stream of the files of
+// testdata: reading it may fail, never panic nor hang.
+func FuzzRead(f *testing.F) {
+	b, err := os.ReadFile("testdata/values.xls")
+	if err != nil {
+		f.Fatal(err)
+	}
+	c, err := cfb.Open(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		f.Fatal(err)
+	}
+	s, err := workbookStream(c)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(s)
+	f.Fuzz(func(t *testing.T, b []byte) {
+		_, _ = read(b) // errors are expected: only panics and hangs fail
+	})
+}
