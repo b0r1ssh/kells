@@ -17,9 +17,9 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/blowfish" //nolint:staticcheck // the cipher of ODF 1.0 and 1.1, read only
 
-	"github.com/b0r1ssh/kells/internal/crypt/argon2"
 	"github.com/b0r1ssh/kells/internal/errs"
 )
 
@@ -153,6 +153,9 @@ func parseEntry(d *xml.Decoder, se xml.StartElement, path string) (*entry, error
 		l, err := param("argon2-lanes", maxArgonThreads)
 		if err != nil {
 			return nil, err
+		}
+		if m < 8*l { // RFC 9106, section 3.1: 8 KiB a lane at least
+			return nil, fmt.Errorf("argon2-memory of %d KiB for %d lanes: %w", m, l, errManifest)
 		}
 		e.argonTime, e.argonMemory, e.argonLanes = uint32(t), uint32(m), uint8(l)
 	default:
