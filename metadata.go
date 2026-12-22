@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/b0r1ssh/kells/internal/doc"
 	"github.com/b0r1ssh/kells/internal/docx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
@@ -27,7 +28,8 @@ type FileMetadata struct {
 // file, doc, ppt or xls, from its property sets. The format of the file is
 // found from its content, not from its name: a docx file named
 // "report.odt" is read as docx. A file protected by a password opens with
-// WithPassword.
+// WithPassword; a doc file keeps its properties plain, but those Word
+// encrypts with it.
 func Metadata(path string, opts ...Option) (FileMetadata, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -59,10 +61,15 @@ func readMetadata(r io.ReaderAt, size int64, o options) (FileMetadata, error) {
 		return FileMetadata{}, err
 	}
 	var m model.Meta
-	if c != nil {
+	switch {
+	case c != nil && format == Doc:
+		m = doc.Meta(c, o.password)
+	case c != nil:
 		m = msbin.Meta(c)
-	} else if m, format, err = packageMeta(r, size, o.password); err != nil {
-		return FileMetadata{}, err
+	default:
+		if m, format, err = packageMeta(r, size, o.password); err != nil {
+			return FileMetadata{}, err
+		}
 	}
 	return FileMetadata{
 		Format:           format,
