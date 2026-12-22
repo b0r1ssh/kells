@@ -76,24 +76,6 @@ func (rd *reader) rereadFIB() error {
 	return nil
 }
 
-// meta returns the properties of the compound file c, encrypted with key:
-// those its EncryptedSummary stream holds when its properties are
-// encrypted too, else those of its streams of properties.
-func meta(c *cfb.Reader, key *offcrypto.BinaryKey) model.Meta {
-	if key == nil || key.PlainProperties() {
-		return msbin.Meta(c)
-	}
-	b, err := stream(c, offcrypto.SummaryStream)
-	if err != nil || b == nil {
-		return msbin.Meta(c)
-	}
-	summary, docSummary, err := key.DecryptSummary(b)
-	if err != nil {
-		return msbin.Meta(c)
-	}
-	return msbin.MetaOf(summary, docSummary)
-}
-
 // IsEncrypted reports whether the .doc file of the compound file c is
 // protected by a password: encrypted or obfuscated.
 func IsEncrypted(c *cfb.Reader) (bool, error) {
@@ -131,5 +113,5 @@ func Meta(c *cfb.Reader, password string) model.Meta {
 	if err != nil {
 		return msbin.Meta(c)
 	}
-	return meta(c, key)
+	return key.Meta(c)
 }
