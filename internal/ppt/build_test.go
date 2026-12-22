@@ -152,11 +152,34 @@ func drawing(shapes ...[]byte) []byte {
 	return rec(rtDrawing, 0, rec(0xF002, 0, rec(0xF003, 0, append([][]byte{top}, shapes...)...)))
 }
 
-// slide returns a SlideContainer of the master masterID and flags, its
-// other records those given.
+// slide returns a SlideContainer of a blank slide of the master masterID
+// and flags, its other records those given.
 func slide(masterID uint32, flags uint16, recs ...[]byte) []byte {
-	atom := rec(rtSlideAtom, 0, le32(16), make([]byte, 8), le32(masterID, 0), le16(flags, 0))
+	return slideOf(16, masterID, 0, flags, recs...)
+}
+
+// slideOf returns a SlideContainer of the layout geom, the master
+// masterID, the notes notesID and flags, its other records those given.
+func slideOf(geom, masterID, notesID uint32, flags uint16, recs ...[]byte) []byte {
+	atom := rec(rtSlideAtom, 0, le32(geom), make([]byte, 8), le32(masterID, notesID), le16(flags, 0))
 	return rec(rtSlide, 0, append([][]byte{atom}, recs...)...)
+}
+
+// drawingOn returns the PPDrawing of the shapes, on the background bg.
+func drawingOn(bg []byte, shapes ...[]byte) []byte {
+	top := rec(0xF004, 0, rec(0xF009, 0, le32(0, 0, 0, 0)), rec(0xF00A, 0, le32(1024, 0x0005)))
+	return rec(rtDrawing, 0, rec(0xF002, 0, rec(0xF003, 0, append([][]byte{top}, shapes...)...), bg))
+}
+
+// background returns the shape of a background of the fill color c, an
+// OfficeArtCOLORREF.
+func background(c uint32) []byte {
+	return shape(1, fspBackground, props(0x0181, c))
+}
+
+// placeholder returns the ClientData of a placeholder of type pt.
+func placeholder(pt byte) []byte {
+	return rec(0xF011, 0, rec(rtPlaceholderAtom, 0, le32(0), []byte{pt, 0}, le16(0)))
 }
 
 // slideList returns a SlideListWithText of instance inst, of the persist

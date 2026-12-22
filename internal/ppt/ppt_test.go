@@ -21,7 +21,8 @@ import (
 // superscript, a rectangle filled and outlined, an ellipse without
 // outline, a line with an arrowhead, a turned rectangle and a group of two
 // rectangles; then a slide of a title and content of three levels.
-// tables.ppt holds a table and two pictures.
+// tables.ppt holds a table and two pictures; notes.ppt notes, a hidden
+// slide, backgrounds and layouts.
 
 func readFile(t *testing.T, path string) *model.Presentation {
 	t.Helper()
@@ -137,6 +138,10 @@ func TestRead(t *testing.T) {
 	if !reflect.DeepEqual(levels, []int{0, 1, 2, 0}) {
 		t.Errorf("levels %v", levels)
 	}
+	if content[0].Placeholder != model.TitlePlaceholder || content[1].Placeholder != model.ContentPlaceholder ||
+		p.Slides[1].Layout != model.TitleContentLayout || p.Slides[0].Layout != model.BlankLayout {
+		t.Errorf("placeholders %v %v, layouts %v %v", content[0].Placeholder, content[1].Placeholder, p.Slides[0].Layout, p.Slides[1].Layout)
+	}
 	if f := content[1].Paragraphs[1].Format; f.IndentLeft != model.Some(int64(863600)) || f.FirstLine != model.Some(int64(-323850)) {
 		t.Errorf("indents of the second level %+v", f)
 	}
@@ -183,8 +188,9 @@ func TestReadBuilt(t *testing.T) {
 		// The outline text again: left empty, it is left out.
 		shape(sptTextBox, 0, anchor(0, 0, 576, 144), rec(0xF00D, 0, rec(rtOutlineTextRefAtom, 0, le32(0))),
 			rec(0xF011, 0, rec(rtPlaceholderAtom, 0, le32(0), []byte{0x0D, 0}, le16(0)))),
-		// An empty placeholder, a deleted shape, the background, a
-		// picture and the image of a slide on notes: left out.
+		// An empty placeholder of the body; then left out, a deleted
+		// shape, the background, pictures and the image of a slide on
+		// notes.
 		shape(sptTextBox, 0, anchor(0, 0, 10, 10), rec(0xF011, 0, rec(rtPlaceholderAtom, 0, le32(0), []byte{0x0E, 0}, le16(0)))),
 		shape(1, fspDeleted, anchor(0, 0, 10, 10)),
 		shape(1, fspBackground, anchor(0, 0, 10, 10)),
@@ -224,18 +230,30 @@ func TestReadBuilt(t *testing.T) {
 		t.Fatalf("slides %+v", p.Slides)
 	}
 	got := p.Slides[0].Shapes
-	if want := [][]string{{"Title"}, {"No 5 of Kells, 1 May\ncafé"}, {"Foot"}, {"Big", "Art"}, nil, nil}; !reflect.DeepEqual(texts(got), want) {
+	if want := [][]string{{"Title"}, {"No 5 of Kells, 1 May\ncafé"}, nil, nil, {"Foot"}, {"Big", "Art"}, nil, nil}; !reflect.DeepEqual(texts(got), want) {
 		t.Fatalf("texts %q, want %q", texts(got), want)
+	}
+	// The title, its text read once, the body left empty, and the footer
+	// of PowerPoint 2007, which is no placeholder of the model.
+	roles := make([]model.Placeholder, 0, len(got))
+	for _, sh := range got {
+		roles = append(roles, sh.Placeholder)
+	}
+	if want := []model.Placeholder{model.TitlePlaceholder, 0, model.TitlePlaceholder, model.ContentPlaceholder, 0, 0, 0, 0}; !reflect.DeepEqual(roles, want) {
+		t.Errorf("placeholders %v, want %v", roles, want)
+	}
+	if p.Slides[0].Layout != model.TitleContentLayout {
+		t.Errorf("layout %v", p.Slides[0].Layout)
 	}
 	para := got[1].Paragraphs[0]
 	if f := para.Runs[0].Format; len(para.Runs) != 1 || !f.Bold.Value || f.Size != model.Some(int64(20*model.Point)) ||
 		f.Color != model.Some(model.Color(0x0000FF)) || f.Language != "en-US" || para.Format.Align != model.Some(model.AlignCenter) {
 		t.Errorf("formats of the fields %+v", para)
 	}
-	if l := got[4]; l.Kind != model.LineShape || !l.FlipH || l.Frame != (model.Rect{X: 158750, Y: 158750, Width: 158750, Height: 31750}) {
+	if l := got[6]; l.Kind != model.LineShape || !l.FlipH || l.Frame != (model.Rect{X: 158750, Y: 158750, Width: 158750, Height: 31750}) {
 		t.Errorf("turned connector %+v", l)
 	}
-	if r := got[5]; r.Kind != model.RectangleShape || !r.HasFill || r.Fill != 0x00FF00 || r.HasLine {
+	if r := got[7]; r.Kind != model.RectangleShape || !r.HasFill || r.Fill != 0x00FF00 || r.HasLine {
 		t.Errorf("shape of the scheme %+v", r)
 	}
 }
@@ -408,6 +426,111 @@ func TestReadTableBuilt(t *testing.T) {
 	}
 }
 
+// TestReadNotes checks testdata/notes.ppt, which LibreOffice saved: a
+// title slide with notes, a slide of a title alone, hidden, on red, and a
+// blank slide on a picture.
+func TestReadNotes(t *testing.T) {
+	t.Parallel()
+
+	p := readFile(t, "testdata/notes.ppt")
+	if p.HeadingFont != "Arial" || p.BodyFont != "Arial" || len(p.Slides) != 3 {
+		t.Fatalf("fonts %q %q, %d slides", p.HeadingFont, p.BodyFont, len(p.Slides))
+	}
+	title, hidden, blank := p.Slides[0], p.Slides[1], p.Slides[2]
+	notes := make([]string, 0, len(title.Notes))
+	for _, n := range title.Notes {
+		notes = append(notes, n.Text())
+	}
+	if title.Layout != model.TitleLayout || len(title.Shapes) != 2 || title.Shapes[0].Placeholder != model.TitlePlaceholder ||
+		title.Shapes[1].Placeholder != model.SubtitlePlaceholder || !reflect.DeepEqual(notes, []string{"Say hello", "Then go on"}) {
+		t.Errorf("title slide %+v, notes %q", title, notes)
+	}
+	if hidden.Layout != model.TitleContentLayout || !hidden.Hidden || hidden.BackgroundColor != model.Some(model.Color(0xCC0000)) || title.Hidden {
+		t.Errorf("hidden slide %+v", hidden)
+	}
+	if bg := blank.BackgroundPicture; blank.Layout != model.BlankLayout || bg == nil || bg.PixelWidth != 4 || blank.BackgroundColor.Set {
+		t.Errorf("blank slide %+v", blank)
+	}
+}
+
+// TestReadMasters checks what the masters give the slides, which
+// LibreOffice does not write: the fonts of the theme of a master of title
+// slides, from its main master; backgrounds of masters, white or not,
+// that slides show; notes found by the id of their slide, the placeholder
+// of their body alone.
+func TestReadMasters(t *testing.T) {
+	t.Parallel()
+
+	const main, titles = 0x80000000, 0x80000001
+	font := func(name string) []byte {
+		b := make([]byte, 68)
+		copy(b, utf16le(name))
+		return rec(rtFontEntityAtom, 0, b)
+	}
+	style := func(inst uint16, font uint16) []byte {
+		return rec(rtTxMasterStyleAtom, inst, le16(1), le32(0), le32(cfTypeface), le16(font))
+	}
+	info := rec(rtSlideShowSlideInfoAtom, 0, le32(0, 0), []byte{0, 0}, le16(fHidden), make([]byte, 4))
+	notes := func(slideID uint32, shapes ...[]byte) []byte {
+		return rec(rtNotes, 0, rec(rtNotesAtom, 0, le32(slideID, 0)), drawing(shapes...))
+	}
+	doc := document(4320, 1,
+		rec(rtEnvironment, 0, rec(rtFontCollection, 0, font("Calibri"), font("Georgia"))),
+		slideListOf(0, persistAtom(2, 256), persistAtom(3, 257), persistAtom(4, 258)),
+		slideListOf(1, persistAtom(7, main), persistAtom(8, titles)),
+		slideListOf(2, persistAtom(5, 0x100), persistAtom(6, 0x101), persistAtom(5, 0x102)))
+	slides := [][]byte{
+		// Hidden, of a title layout without placeholders, on the white
+		// of its master of titles, which it does not show; its notes by
+		// their id.
+		slideOf(slTitleSlide, titles, 0x100, 0, info),
+		// The red of its master in place of its own blue; a centered
+		// title; its notes by the id of the slide.
+		slideOf(16, main, 0, fMasterBackground, drawingOn(background(0x00FF0000),
+			shape(sptTextBox, 0, anchor(0, 0, 100, 100), textbox("Big"), placeholder(ptCenterTitle)))),
+		// Its own blue; the notes it names, read already.
+		slideOf(16, main, 0x102, 0, drawingOn(background(0x00FF0000))),
+		notes(256,
+			shape(sptTextBox, 0, anchor(0, 0, 100, 100), rec(0xF00D, 0, rec(rtTextHeaderAtom, 0, le32(2)), rec(rtTextCharsAtom, 0, utf16le("One")),
+				styles(4, 1, le32(0), le32(0))), placeholder(ptNotesBody)),
+			shape(sptTextBox, 0, anchor(0, 0, 100, 100), textbox("Two")),
+			shape(sptTextBox, 0, anchor(0, 0, 100, 100), textbox("Date"), placeholder(ptMasterDate))),
+		notes(257, shape(sptTextBox, 0, anchor(0, 0, 100, 100), textbox("Three"), placeholder(ptMasterNotesBody))),
+	}
+	masters := [][]byte{
+		rec(rtMainMaster, 0, style(0, 1), style(1, 0), drawingOn(background(0x000000FF))),
+		slideOf(slTitleSlide, main, 0, 0, drawingOn(background(0x00FFFFFF))),
+	}
+	p, err := Read(compound(t, builtFile(doc, slides, masters)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.HeadingFont != "Georgia" || p.BodyFont != "" {
+		t.Errorf("fonts %q %q", p.HeadingFont, p.BodyFont)
+	}
+	notesOf := func(s *model.Slide) []string {
+		out := make([]string, 0, len(s.Notes))
+		for _, n := range s.Notes {
+			if n.ListLevel != 0 {
+				t.Errorf("notes of level %d", n.ListLevel)
+			}
+			out = append(out, n.Text())
+		}
+		return out
+	}
+	s := p.Slides
+	if !s[0].Hidden || s[0].Layout != model.TitleLayout || s[0].BackgroundColor.Set || !reflect.DeepEqual(notesOf(s[0]), []string{"One"}) {
+		t.Errorf("first slide %+v, notes %q", s[0], notesOf(s[0]))
+	}
+	if s[1].Hidden || s[1].Layout != model.TitleLayout || s[1].BackgroundColor != model.Some(model.Color(0xFF0000)) ||
+		!reflect.DeepEqual(notesOf(s[1]), []string{"Three"}) {
+		t.Errorf("second slide %+v, notes %q", s[1], notesOf(s[1]))
+	}
+	if s[2].Layout != model.BlankLayout || s[2].BackgroundColor != model.Some(model.Color(0x0000FF)) || s[2].Notes != nil {
+		t.Errorf("third slide %+v", s[2])
+	}
+}
+
 // TestPreviousEdit checks the edits of a file whose last edit lost its
 // link to the one before: the edit before the records of the last one
 // is read.
@@ -495,7 +618,7 @@ func TestParseStyles(t *testing.T) {
 // User streams of the files of testdata: reading them may fail, never
 // panic nor hang.
 func FuzzRead(f *testing.F) {
-	for _, name := range []string{"testdata/text.ppt", "testdata/tables.ppt"} {
+	for _, name := range []string{"testdata/text.ppt", "testdata/tables.ppt", "testdata/notes.ppt"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			f.Fatal(err)

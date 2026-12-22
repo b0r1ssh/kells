@@ -101,12 +101,8 @@ func (rd *reader) masterScheme(id uint32) []model.Color {
 		return s
 	}
 	var s []model.Color
-	if ref, ok := rd.masters[id]; ok {
-		m, ok := rd.object(ref, rtMainMaster)
-		if !ok {
-			m, ok = rd.object(ref, rtSlide)
-		}
-		if c, found := childInstance(m, rtColorSchemeAtom, 1); ok && found {
+	if m, ok := rd.master(id); ok {
+		if c, ok := childInstance(m, rtColorSchemeAtom, 1); ok {
 			s = schemeOf(c)
 		}
 	}
@@ -114,8 +110,20 @@ func (rd *reader) masterScheme(id uint32) []model.Color {
 	return s
 }
 
+// The flags of a SlideAtom read, besides fMasterScheme.
+const fMasterBackground = 0x0004 // the slide shows the background of its master
+
+// The layouts of slides read (SlideLayoutType).
+const slTitleSlide = 0x00
+
+// fHidden is the flag of a SlideShowSlideInfoAtom of a slide the slide
+// show skips.
+const fHidden = 0x0004
+
 // slide reads the slide of the entry e, numbered n: its shapes, their
-// colors given by index from its color scheme. A slide the file lost, or
+// colors given by index from its color scheme, the placeholders among
+// them, which give its layout; whether the slide show skips it; its
+// background, or that of its master; its notes. A slide the file lost, or
 // lists again, is an empty one, so that the others keep their numbers.
 func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	s := &model.Slide{}
@@ -124,7 +132,8 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 		return s
 	}
 	rd.read[e.ref] = true
-	var masterID uint32
+	var masterID, notesID uint32
+	geom := uint32(0x10) // blank, for a slide that states none
 	var flags uint16
 	var scheme []model.Color
 	var drawing record
@@ -133,7 +142,12 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	for _, c := range rec.Children() {
 		switch c.Type {
 		case rtSlideAtom:
-			masterID, flags = u32(c.Data, 12), u16(c.Data, 20)
+			geom, masterID, notesID, flags = u32(c.Data, 0), u32(c.Data, 12), u32(c.Data, 16), u16(c.Data, 20)
+			if rd.firstMaster == 0 {
+				rd.firstMaster = masterID
+			}
+		case rtSlideShowSlideInfoAtom:
+			s.Hidden = u16(c.Data, 10)&fHidden != 0
 		case rtDrawing:
 			drawing, hasDrawing = c, true
 		case rtColorSchemeAtom:
@@ -152,9 +166,29 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	if scheme == nil {
 		scheme = defaultScheme
 	}
+	sc := &scope{rd: rd, number: n, scheme: scheme, texts: e.texts, hf: hf, used: map[int]bool{}}
 	if hasDrawing {
-		sc := &scope{rd: rd, number: n, scheme: scheme, texts: e.texts, hf: hf, used: map[int]bool{}}
 		s.Shapes = sc.drawing(drawing)
 	}
+	s.Layout = sc.layout(geom)
+	own := false
+	if hasDrawing && flags&fMasterBackground == 0 {
+		own = sc.background(drawing, s)
+	}
+	if m, ok := rd.master(masterID); ok && !own {
+		if dr, ok := m.Child(rtDrawing); ok {
+			// That of its master, when it is a picture or a color but
+			// white, as pptx reads them: the slide then looks as it does
+			// with a master of kells.
+			var bg model.Slide
+			sc.background(dr, &bg)
+			if bg.BackgroundPicture != nil {
+				s.BackgroundPicture = bg.BackgroundPicture
+			} else if bg.BackgroundColor.Set && bg.BackgroundColor.Value != 0xFFFFFF {
+				s.BackgroundColor = bg.BackgroundColor
+			}
+		}
+	}
+	s.Notes = rd.notes(e.slideID, notesID, sc)
 	return s
 }
