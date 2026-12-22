@@ -228,6 +228,43 @@ func TestOpenXls(t *testing.T) {
 	}
 }
 
+// TestOpenXlsFormats checks a .xls file of formats saved as xlsx: its
+// fonts, fills, alignments and number formats are read back.
+func TestOpenXlsFormats(t *testing.T) {
+	t.Parallel()
+
+	book, err := OpenWorkbook("internal/xls/testdata/formats.xls")
+	check(t, err)
+	xlsx := filepath.Join(t.TempDir(), "formats.xlsx")
+	check(t, book.Save(xlsx))
+	again, err := OpenWorkbook(xlsx)
+	check(t, err)
+	sh := again.Sheets()[0]
+	at := func(ref string) *Range {
+		r, err := sh.Range(ref)
+		check(t, err)
+		return r
+	}
+	if on, _ := at("A1").Bold(); !on {
+		t.Error("A1 is not bold")
+	}
+	if c, ok := at("A6").FontColor(); !ok || c != RGB(0xFF, 0, 0) {
+		t.Errorf("A6 of the color %v, %v", c, ok)
+	}
+	if c, ok := at("B1").FillColor(); !ok || c != RGB(0xFF, 0xFF, 0) {
+		t.Errorf("B1 filled with %v, %v", c, ok)
+	}
+	if a, ok := at("B3").Alignment(); !ok || a != AlignCenter {
+		t.Errorf("B3 aligned %v, %v", a, ok)
+	}
+	if f := at("C1").NumberFormat(); f != "[$-409]0.00%" {
+		t.Errorf("C1 of the number format %q", f)
+	}
+	if c, ok := at("D1").FillColor(); !ok || c != RGB(0, 0xFF, 0) {
+		t.Errorf("the blank D1 filled with %v, %v", c, ok)
+	}
+}
+
 // TestOpenDoc checks a .doc file read: by each function that reads
 // documents, kept read-only, and saved as docx with what it holds.
 func TestOpenDoc(t *testing.T) {

@@ -144,3 +144,45 @@ const (
 	PageBreak                // a new page
 	ColumnBreak              // a new column, or a new page from the last one
 )
+
+// Unlike returns what f sets that def does not set alike, what def alone
+// sets turned off: the font of a cell beside the default font of its
+// workbook.
+func (f RunFormat) Unlike(def RunFormat) RunFormat {
+	off := func(o *Opt[bool], def Opt[bool]) {
+		if !o.Set && def.Value {
+			*o = Some(false)
+		}
+	}
+	off(&f.Bold, def.Bold)
+	off(&f.Italic, def.Italic)
+	off(&f.Strike, def.Strike)
+	if !f.Underline.Set && def.Underline.Value != UnderlineNone {
+		f.Underline = Some(UnderlineNone)
+	}
+	if !f.Color.Set && def.Color.Value != 0 {
+		f.Color = Some[Color](0)
+	}
+	if f.Font == def.Font {
+		f.Font = ""
+	}
+	if f.Size == def.Size {
+		f.Size = Opt[int64]{}
+	}
+	if f.Bold == def.Bold {
+		f.Bold = Opt[bool]{}
+	}
+	if f.Italic == def.Italic {
+		f.Italic = Opt[bool]{}
+	}
+	if f.Strike == def.Strike {
+		f.Strike = Opt[bool]{}
+	}
+	if f.Underline == def.Underline {
+		f.Underline = Opt[Underline]{}
+	}
+	if f.Color == def.Color {
+		f.Color = Opt[Color]{}
+	}
+	return f
+}

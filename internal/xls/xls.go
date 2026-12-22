@@ -38,12 +38,6 @@ type boundSheet struct {
 	kind   int
 }
 
-// xf is the format of a cell, an XF record: what B4a reads of it, its
-// number format.
-type xf struct {
-	format int // the id of its number format
-}
-
 // reader reads the Workbook stream of a .xls file.
 type reader struct {
 	b        []byte
@@ -51,12 +45,17 @@ type reader struct {
 	codepage int
 	wb       *model.Workbook
 	// strings are the strings the cells share, formats the number formats
-	// of the workbook by their id, and xfs the formats of the cells.
-	strings []string
-	formats map[int]string
-	xfs     []xf
-	sheets  []boundSheet
-	active  int
+	// of the workbook by their id, xfs the formats of the cells, fonts their
+	// fonts and palette the colors 8 to 63 the workbook states; defaultFont
+	// is that of the cells of no other.
+	strings     []string
+	formats     map[int]string
+	xfs         []xf
+	fonts       []font
+	palette     []model.Color
+	defaultFont model.RunFormat
+	sheets      []boundSheet
+	active      int
 }
 
 // Read reads the workbook of the compound file c, a .xls file: its
@@ -126,8 +125,8 @@ func version(b []byte) (int, error) {
 	return 0, fmt.Errorf("files of Excel 4 and older: %w", errs.ErrUnsupported)
 }
 
-// read reads the workbook of the Workbook stream b: its globals, then its
-// sheets.
+// read reads the workbook of the Workbook stream b: its globals, the
+// formats of its cells among them, then its sheets.
 func read(b []byte) (*model.Workbook, error) {
 	biff, err := version(b)
 	if err != nil {
@@ -139,6 +138,9 @@ func read(b []byte) (*model.Workbook, error) {
 		return nil, fmt.Errorf("xls files protected by a password: %w", errs.ErrUnsupported)
 	}
 	end += 4 + u16(b, end+2) // past the EOF record of the globals
+	// The first font is that of the cells of no other, as in xlsx.
+	rd.defaultFont = rd.font(0)
+	rd.wb.SetFont(rd.defaultFont)
 	// The sheets, where their BOUNDSHEET records say they start, or one
 	// after the other after the globals when they say none.
 	next := end
@@ -198,7 +200,13 @@ func (rd *reader) globals() (int, bool) {
 		case recFormat:
 			rd.readFormat(r)
 		case recXF:
-			rd.xfs = append(rd.xfs, xf{format: u16(d, 2)})
+			rd.xfs = append(rd.xfs, rd.readXF(d))
+		case recXFExt:
+			rd.readXFExt(d)
+		case recFont:
+			rd.fonts = append(rd.fonts, rd.readFont(r))
+		case recPalette:
+			rd.readPalette(d)
 		}
 		return true
 	})

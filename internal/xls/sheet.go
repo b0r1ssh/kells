@@ -56,13 +56,14 @@ func (rd *reader) readSheet(sh *model.Sheet, pos int) (int, bool) {
 	return end + 4 + u16(rd.b, end+2), chart
 }
 
-// put adds the cell c at row and col, and returns its place; row -1 for a
-// place out of the sheet.
-func (sr *sheetReader) put(row, col int, c model.Cell) (int, int) {
+// put adds the cell c at row and col, of the format of the XF xf, and
+// returns its place; row -1 for a place out of the sheet.
+func (sr *sheetReader) put(row, col int, c model.Cell, xf int) (int, int) {
 	if row < 0 || row >= model.MaxRows || col < 0 || col >= model.MaxColumns {
 		return -1, 0
 	}
 	c.Col = col
+	c.Format = sr.format(xf, &c)
 	i, ok := sr.rows[row]
 	if !ok {
 		i = len(sr.sh.Rows)
@@ -71,6 +72,15 @@ func (sr *sheetReader) put(row, col int, c model.Cell) (int, int) {
 	}
 	sr.sh.Rows[i].Cells = append(sr.sh.Rows[i].Cells, c)
 	return i, len(sr.sh.Rows[i].Cells) - 1
+}
+
+// blank adds the cell at row and col of no value, but of the format of the
+// XF xf: none for the default format, which a cell of none has.
+func (sr *sheetReader) blank(row, col, xf int) {
+	var c model.Cell
+	if sr.format(xf, &c) != 0 {
+		sr.put(row, col, c, xf)
+	}
 }
 
 // number returns the cell of the number v in a cell of the XF xf: a date,
@@ -109,32 +119,38 @@ func (sr *sheetReader) record(r *record) {
 	switch r.typ {
 	case recNumber:
 		if len(d) >= 14 {
-			sr.put(row, col, sr.number(f64(d, 6), xf))
+			sr.put(row, col, sr.number(f64(d, 6), xf), xf)
 		}
 	case recRK:
-		sr.put(row, col, sr.number(rk(u32(d, 6)), xf))
+		sr.put(row, col, sr.number(rk(u32(d, 6)), xf), xf)
 	case recMulRK:
 		// The XF and RK value of each cell, then the last column.
 		for p := 4; p+6 <= len(d)-2; p += 6 {
-			sr.put(row, col, sr.number(rk(u32(d, p+2)), u16(d, p)))
+			sr.put(row, col, sr.number(rk(u32(d, p+2)), u16(d, p)), u16(d, p))
+			col++
+		}
+	case recBlank:
+		sr.blank(row, col, xf)
+	case recMulBlank:
+		// The XF of each cell, then the last column.
+		for p := 4; p+2 <= len(d)-2; p += 2 {
+			sr.blank(row, col, u16(d, p))
 			col++
 		}
 	case recLabelSST:
 		if i := int(u32(d, 6)); i < len(sr.strings) {
-			sr.put(row, col, text(sr.strings[i]))
+			sr.put(row, col, text(sr.strings[i]), xf)
 		}
 	case recLabel, recRString:
-		sr.put(row, col, text(sr.string16(newCursor(r, 6))))
+		sr.put(row, col, text(sr.string16(newCursor(r, 6))), xf)
 	case recBoolErr:
-		sr.put(row, col, boolErr(u8(d, 6), u8(d, 7) != 0))
+		sr.put(row, col, boolErr(u8(d, 6), u8(d, 7) != 0), xf)
 	case recFormula:
 		sr.formula(d, row, col, xf)
 	case recString:
 		if sr.str.row >= 0 {
 			c := &sr.sh.Rows[sr.str.row].Cells[sr.str.i]
-			col := c.Col
-			*c = text(sr.string16(newCursor(r, 0)))
-			c.Col = col
+			c.Type, c.Text = model.TextCell, sr.string16(newCursor(r, 0))
 		}
 		sr.str.row = -1
 	}
@@ -159,7 +175,7 @@ func (sr *sheetReader) formula(d []byte, row, col, xf int) {
 	} else {
 		c = sr.number(f64(d, 6), xf)
 	}
-	i, j := sr.put(row, col, c)
+	i, j := sr.put(row, col, c, xf)
 	if i >= 0 && u16(d, 12) == 0xFFFF && u8(d, 6) == 0 {
 		sr.str.row, sr.str.i = i, j
 	}

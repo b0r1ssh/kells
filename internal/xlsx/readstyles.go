@@ -125,102 +125,9 @@ func (cs *colors) color(se xml.StartElement) (model.Color, bool) {
 		return 0, false
 	}
 	if t, ok := parseFloat(attr(se, "tint")); ok {
-		c = tint(c, t)
+		c = model.Tint(c, t)
 	}
 	return c, true
-}
-
-// tint lightens c toward white by t, from 0 to 1, or darkens it toward
-// black by -t, as SpreadsheetML tints colors ([ECMA-376] Part 1, 18.8.19):
-// it scales the luminance of the color in HLS space, whose values Excel
-// rounds to 240ths.
-func tint(c model.Color, t float64) model.Color {
-	if t == 0 || math.IsNaN(t) {
-		return c
-	}
-	const hlsMax = 240
-	t = max(-1, min(1, t))
-	h, l, s := toHLS(c)
-	h, l, s = math.Round(h*hlsMax), math.Round(l*hlsMax), math.Round(s*hlsMax)
-	if t < 0 {
-		l = math.Round(l * (1 + t))
-	} else {
-		l = math.Round(l*(1-t) + hlsMax*t)
-	}
-	return fromHLS(h/hlsMax, l/hlsMax, s/hlsMax)
-}
-
-// toHLS returns the hue, from 0 to 1, the luminance and the saturation of
-// c.
-func toHLS(c model.Color) (h, l, s float64) {
-	r, g, b := float64(c>>16&0xFF)/255, float64(c>>8&0xFF)/255, float64(c&0xFF)/255
-	hi, lo := max(r, g, b), min(r, g, b)
-	l = (hi + lo) / 2
-	if hi == lo {
-		return 0, l, 0
-	}
-	d := hi - lo
-	if l < 0.5 {
-		s = d / (hi + lo)
-	} else {
-		s = d / (2 - hi - lo)
-	}
-	switch hi {
-	case r:
-		h = (g - b) / d
-	case g:
-		h = 2 + (b-r)/d
-	default:
-		h = 4 + (r-g)/d
-	}
-	h /= 6
-	if h < 0 {
-		h++
-	}
-	return h, l, s
-}
-
-// fromHLS returns the color of hue h, luminance l and saturation s.
-func fromHLS(h, l, s float64) model.Color {
-	scale := func(v float64) model.Color { return model.Color(math.Round(max(0, min(1, v)) * 255)) }
-	if s == 0 {
-		v := scale(l)
-		return v<<16 | v<<8 | v
-	}
-	q := l + s - l*s
-	if l < 0.5 {
-		q = l * (1 + s)
-	}
-	p := 2*l - q
-	channel := func(t float64) model.Color {
-		switch {
-		case t < 0:
-			t++
-		case t > 1:
-			t--
-		}
-		switch {
-		case t < 1.0/6:
-			return scale(p + (q-p)*6*t)
-		case t < 0.5:
-			return scale(q)
-		case t < 2.0/3:
-			return scale(p + (q-p)*(2.0/3-t)*6)
-		}
-		return scale(p)
-	}
-	return channel(h+1.0/3)<<16 | channel(h)<<8 | channel(h-1.0/3)
-}
-
-// mix returns the color a pattern of fg over bg shows from afar, fg
-// covering the part cover of the cell.
-func mix(fg, bg model.Color, cover float64) model.Color {
-	var c model.Color
-	for shift := 0; shift <= 16; shift += 8 {
-		f, b := float64(fg>>shift&0xFF), float64(bg>>shift&0xFF)
-		c |= model.Color(math.Round(f*cover+b*(1-cover))) << shift
-	}
-	return c
 }
 
 // patternCover is the part of a cell the foreground of each pattern of
@@ -366,7 +273,7 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 			cf.NumFmt = code
 		}
 		if f.font >= 0 && f.font < len(fonts) {
-			run := differ(fonts[f.font], def)
+			run := fonts[f.font].Unlike(def)
 			cf.Font, cf.Size, cf.Bold, cf.Italic, cf.Strike = run.Font, run.Size, run.Bold, run.Italic, run.Strike
 			cf.Underline, cf.Color = run.Underline, run.Color
 		}
@@ -380,47 +287,6 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 		r.xfs[i].format = cf
 	}
 	return err
-}
-
-// differ returns what f sets that def does not set alike, what def alone
-// sets turned off.
-func differ(f, def model.RunFormat) model.RunFormat {
-	off := func(o *model.Opt[bool], def model.Opt[bool]) {
-		if !o.Set && def.Value {
-			*o = model.Some(false)
-		}
-	}
-	off(&f.Bold, def.Bold)
-	off(&f.Italic, def.Italic)
-	off(&f.Strike, def.Strike)
-	if !f.Underline.Set && def.Underline.Value != model.UnderlineNone {
-		f.Underline = model.Some(model.UnderlineNone)
-	}
-	if !f.Color.Set && def.Color.Value != 0 {
-		f.Color = model.Some[model.Color](0)
-	}
-	if f.Font == def.Font {
-		f.Font = ""
-	}
-	if f.Size == def.Size {
-		f.Size = model.Opt[int64]{}
-	}
-	if f.Bold == def.Bold {
-		f.Bold = model.Opt[bool]{}
-	}
-	if f.Italic == def.Italic {
-		f.Italic = model.Opt[bool]{}
-	}
-	if f.Strike == def.Strike {
-		f.Strike = model.Opt[bool]{}
-	}
-	if f.Underline == def.Underline {
-		f.Underline = model.Opt[model.Underline]{}
-	}
-	if f.Color == def.Color {
-		f.Color = model.Opt[model.Color]{}
-	}
-	return f
 }
 
 // readFont reads a font of styles.xml: what it states, each element of
@@ -493,7 +359,7 @@ func (r *reader) readFill(x *xmlx.Reader) (model.Opt[model.Color], error) {
 				if bg.Set {
 					back = bg.Value
 				}
-				fill = model.Some(mix(fg.Value, back, cover))
+				fill = model.Some(model.Mix(fg.Value, back, cover))
 			} else if pattern == "solid" {
 				fill = fg
 			}

@@ -20,7 +20,9 @@ import (
 // sheet of a text, numbers, a boolean, a date and a time, formulas of a
 // number, a string, an error and a boolean, a long text the SST splits
 // over CONTINUE records, a text of Japanese and a negative number; a
-// hidden sheet; and a third sheet.
+// hidden sheet; and a third sheet. formats.xls holds cells of fonts,
+// fills, borders, alignments and number formats, and blank cells of a
+// fill alone.
 
 func readFile(t *testing.T, path string) *model.Workbook {
 	t.Helper()
@@ -233,6 +235,141 @@ func TestReadRecords(t *testing.T) {
 	}
 }
 
+// TestReadFormats checks testdata/formats.xls, which LibreOffice saved:
+// fonts, fills, borders, alignments and number formats, and blank cells
+// of a fill alone.
+func TestReadFormats(t *testing.T) {
+	t.Parallel()
+
+	wb := readFile(t, "testdata/formats.xls")
+	if wb.Font != (model.RunFormat{Font: "Arial", Size: model.Some(int64(10 * model.Point))}) {
+		t.Errorf("default font %+v", wb.Font)
+	}
+	sh := wb.Sheets[0]
+	format := func(row, col int) model.CellFormat { return wb.Format(sh.FormatAt(row, col)) }
+	red, blue := model.Color(0xFF0000), model.Color(0x0000FF)
+	for _, tt := range []struct {
+		row, col int
+		want     model.CellFormat
+	}{
+		{0, 0, model.CellFormat{Bold: model.Some(true)}},
+		{1, 0, model.CellFormat{Italic: model.Some(true)}},
+		{2, 0, model.CellFormat{Underline: model.Some(model.UnderlineDouble)}},
+		{3, 0, model.CellFormat{Strike: model.Some(true)}},
+		{4, 0, model.CellFormat{Font: "Times New Roman", Size: model.Some(int64(14 * model.Point))}},
+		{5, 0, model.CellFormat{Color: model.Some(red)}},
+		{0, 1, model.CellFormat{Fill: model.Some(model.Color(0xFFFF00))}},
+		{1, 1, model.CellFormat{Top: model.Border{Style: model.BorderDashed, Color: blue}, Bottom: model.Border{Style: model.BorderThin, Color: red},
+			Left: model.Border{Style: model.BorderThin}, Right: model.Border{Style: model.BorderThin}}},
+		{2, 1, model.CellFormat{Align: model.Some(model.AlignCenter)}},
+		{3, 1, model.CellFormat{VAlign: model.Some(model.VAlignTop)}},
+		{4, 1, model.CellFormat{Wrap: model.Some(true)}},
+		{0, 2, model.CellFormat{NumFmt: "[$-409]0.00%"}},
+		{1, 2, model.CellFormat{NumFmt: "[$-409]#,##0.00"}},
+		{2, 2, model.CellFormat{NumFmt: "[$-409]dd/mm/yyyy"}},
+		{0, 3, model.CellFormat{Fill: model.Some(model.Color(0x00FF00))}},
+		{1, 3, model.CellFormat{Fill: model.Some(model.Color(0x00FF00))}},
+		{0, 4, model.CellFormat{Fill: model.Some(model.Color(0x00FF00))}},
+	} {
+		if got := format(tt.row, tt.col); got != tt.want {
+			t.Errorf("format of %d,%d: %+v\nwant %+v", tt.row, tt.col, got, tt.want)
+		}
+	}
+	if c := sh.Cell(2, 2); c == nil || c.Type != model.DateCell {
+		t.Errorf("date of a format of its own %+v", c)
+	}
+	if c := sh.Cell(0, 3); c == nil || c.Type != model.NoValue {
+		t.Errorf("blank cell %+v", c)
+	}
+}
+
+// TestReadFormatsBuilt checks the formats LibreOffice does not write:
+// fills of patterns, colors of the palette of the workbook, of Excel 2007
+// and automatic, the font numbered 5, alignments distributed and the XF
+// records of Excel 95.
+func TestReadFormatsBuilt(t *testing.T) {
+	t.Parallel()
+
+	const auto = 64
+	palette := rec(recPalette, le16(1), []byte{0x12, 0x34, 0x56, 0})
+	globals := [][]byte{
+		fontRec("Arial", 200, false, false, 0x7FFF), fontRec("Courier", 240, true, false, 10),
+		fontRec("Arial", 200, false, false, 0x7FFF), fontRec("Arial", 200, false, false, 0x7FFF),
+		fontRec("Verdana", 200, false, true, auto), palette,
+		xf8(0, 0x20, 0, 0, 0),                                             // the default: bottom, general
+		xf8(1, 0x20, 0, 0, 0),                                             // a font of its own
+		xf8(0, 0x20, 0, 1<<26, 8|auto<<7),                                 // solid, of the palette of the workbook
+		xf8(0, 0x20, 0, 2<<26, 12|9<<7),                                   // half blue over white
+		xf8(0, 0x20, 0, 1<<26, auto|auto<<7),                              // solid, automatic: none
+		xf8(5, 0x7|0x08|0x40, 0, 0, 0),                                    // distributed, wrapped, the font numbered 5
+		xf8(0, 0x20, 13|6<<4|5<<8|2<<12|10<<16|auto<<23, auto|auto<<7, 0), // borders
+		xf8(0, 0x20, 1<<12|auto<<16|auto<<23, auto|auto<<7|1<<26, 0),      // colors of Excel 2007
+		xf8(0, 0x24, 0, 0, 0),                                             // fill and bottom: the default
+		xfExt(7, [4]uint32{extFore, 2, 0x00CCBBAA, 0}, [4]uint32{extText, 3, 4, 0}, [4]uint32{extBottom, 1, 10, 0}),
+		xfExt(99, [4]uint32{extFore, 2, 0, 0}), // of no XF
+	}
+	cells := make([][]byte, 0, 14)
+	cells = append(cells, bof(8, 0x0010))
+	for i := range 9 {
+		cells = append(cells, rec(recNumber, cell(i, 0, i), float(1)))
+	}
+	cells = append(cells, rec(recBlank, cell(0, 1, 2)), rec(recBlank, cell(1, 1, 0)),
+		rec(recMulBlank, cell(2, 1, 2), le16(0, 3)), eof())
+	b := workbook(8, globals, func(pos []uint32) [][]byte {
+		return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "Formats")}
+	}, bytes.Join(cells, nil))
+	wb, err := read(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wb.Font != (model.RunFormat{Font: "Arial", Size: model.Some(int64(10 * model.Point))}) {
+		t.Errorf("default font %+v", wb.Font)
+	}
+	sh := wb.Sheets[0]
+	for i, want := range []model.CellFormat{
+		{},
+		{Font: "Courier", Size: model.Some(int64(12 * model.Point)), Bold: model.Some(true), Color: model.Some(model.Color(0xFF0000))},
+		{Fill: model.Some(model.Color(0x123456))},
+		{Fill: model.Some(model.Color(0x8080FF))},
+		{},
+		{Font: "Verdana", Italic: model.Some(true), Align: model.Some(model.AlignJustify), VAlign: model.Some(model.VAlignTop), Wrap: model.Some(true)},
+		{Left: model.Border{Style: model.BorderDashed, Color: 0xFF0000}, Right: model.Border{Style: model.BorderDouble},
+			Top: model.Border{Style: model.BorderThick}, Bottom: model.Border{Style: model.BorderMedium}},
+		{Color: model.Some(model.Color(0x4F81BD)), Fill: model.Some(model.Color(0xAABBCC)), Bottom: model.Border{Style: model.BorderThin, Color: 0xFF0000}},
+		{},
+	} {
+		if got := wb.Format(sh.FormatAt(i, 0)); got != want {
+			t.Errorf("format of XF %d: %+v\nwant %+v", i, got, want)
+		}
+	}
+	// The blank cells of a format of their own, the others left out.
+	var blanks []int
+	for _, r := range sh.Rows {
+		for _, c := range r.Cells {
+			if c.Col > 0 {
+				blanks = append(blanks, r.Index*10+c.Col)
+			}
+		}
+	}
+	if !reflect.DeepEqual(blanks, []int{1, 21}) {
+		t.Errorf("blank cells %v", blanks)
+	}
+
+	// The XF records of Excel 95: solid red, a thin blue bottom.
+	font5 := rec(recFont, le16(200, 0, 0x7FFF, 400, 0), []byte{0, 0, 0, 0}, []byte{5}, []byte("Arial"))
+	xf5 := rec(recXF, le16(0, 0, 0), []byte{0x20, 0}, le32(10|auto<<7|1<<16|1<<22|12<<25, 0))
+	b5 := workbook(5, [][]byte{font5, xf5}, func(pos []uint32) [][]byte {
+		return [][]byte{rec(recBoundSht, le32(pos[0]), []byte{0, 0}, []byte{1, 'A'})}
+	}, bytes.Join([][]byte{bof(5, 0x0010), rec(recNumber, cell(0, 0, 0), float(1)), eof()}, nil))
+	wb5, err := read(b5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := wb5.Format(wb5.Sheets[0].FormatAt(0, 0)); got != (model.CellFormat{Fill: model.Some(model.Color(0xFF0000)), Bottom: model.Border{Style: model.BorderThin, Color: 0x0000FF}}) {
+		t.Errorf("format of Excel 95 %+v", got)
+	}
+}
+
 func TestReadErrors(t *testing.T) {
 	t.Parallel()
 
@@ -299,19 +436,21 @@ func TestCursor(t *testing.T) {
 // FuzzRead fuzzes the reader with the Workbook stream of the files of
 // testdata: reading it may fail, never panic nor hang.
 func FuzzRead(f *testing.F) {
-	b, err := os.ReadFile("testdata/values.xls")
-	if err != nil {
-		f.Fatal(err)
+	for _, name := range []string{"testdata/values.xls", "testdata/formats.xls"} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		c, err := cfb.Open(bytes.NewReader(b), int64(len(b)))
+		if err != nil {
+			f.Fatal(err)
+		}
+		s, err := workbookStream(c)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(s)
 	}
-	c, err := cfb.Open(bytes.NewReader(b), int64(len(b)))
-	if err != nil {
-		f.Fatal(err)
-	}
-	s, err := workbookStream(c)
-	if err != nil {
-		f.Fatal(err)
-	}
-	f.Add(s)
 	f.Fuzz(func(t *testing.T, b []byte) {
 		_, _ = read(b) // errors are expected: only panics and hangs fail
 	})

@@ -12,21 +12,26 @@ const (
 	recEOF      = 0x000A
 	recDateMode = 0x0022
 	recFilePass = 0x002F
+	recFont     = 0x0031
 	recContinue = 0x003C
 	recWindow1  = 0x003D
 	recCodePage = 0x0042
 	recBoundSht = 0x0085
+	recPalette  = 0x0092
 	recMulRK    = 0x00BD
+	recMulBlank = 0x00BE
 	recRString  = 0x00D6
 	recXF       = 0x00E0
 	recSST      = 0x00FC
 	recLabelSST = 0x00FD
+	recBlank    = 0x0201
 	recNumber   = 0x0203
 	recLabel    = 0x0204
 	recBoolErr  = 0x0205
 	recString   = 0x0207
 	recRK       = 0x027E
 	recFormat   = 0x041E
+	recXFExt    = 0x087D
 	recBOF      = 0x0809
 
 	// The BOF records of Excel 2, 3 and 4, whose files kells does not read.
