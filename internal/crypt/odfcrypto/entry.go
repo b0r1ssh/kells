@@ -17,8 +17,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/b0r1ssh/kells/internal/crypt/argon2"
-	"github.com/b0r1ssh/kells/internal/crypt/blowfish"
+	"golang.org/x/crypto/argon2"
+	"golang.org/x/crypto/blowfish" //nolint:staticcheck // the cipher of ODF 1.0 and 1.1, read only
+
 	"github.com/b0r1ssh/kells/internal/errs"
 )
 
@@ -153,6 +154,9 @@ func parseEntry(d *xml.Decoder, se xml.StartElement, path string) (*entry, error
 		if err != nil {
 			return nil, err
 		}
+		if m < 8*l { // RFC 9106, section 3.1: 8 KiB a lane at least
+			return nil, fmt.Errorf("argon2-memory of %d KiB for %d lanes: %w", m, l, errManifest)
+		}
 		e.argonTime, e.argonMemory, e.argonLanes = uint32(t), uint32(m), uint8(l)
 	default:
 		return nil, fmt.Errorf("key derivation %q: %w", name, errs.ErrUnsupported)
@@ -271,8 +275,10 @@ func (e *entry) decrypt(data, key []byte, starOfficeSum bool) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = bytes.Clone(data)
-		blowfish.DecryptCFB(c, e.iv, out)
+		// CFB with feedback of whole blocks, 64 bits, as ODF 1.0 and 1.1
+		// encrypt: deprecated for new systems, read here only.
+		out = make([]byte, len(data))
+		cipher.NewCFBDecrypter(c, e.iv).XORKeyStream(out, data) //nolint:staticcheck // the mode of ODF 1.0 and 1.1
 	case cipherCBC:
 		block, err := aes.NewCipher(key)
 		if err != nil {
