@@ -331,8 +331,8 @@ func TestPasswordStandard(t *testing.T) {
 
 func TestPasswordErrors(t *testing.T) {
 	t.Parallel()
-	if _, err := readFrom(document, legacyDocument(t), WithPassword("hello")); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("a Word 97 document: %v, want ErrUnsupported", err)
+	if _, err := readFrom(document, legacyDocument(t), WithPassword("hello")); !errors.Is(err, ErrCorrupt) {
+		t.Errorf("a Word 97 document of no FIB: %v, want ErrCorrupt", err)
 	}
 	odt, err := NewDocument(Odt)
 	check(t, err)

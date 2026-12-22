@@ -6,7 +6,10 @@ import (
 	"io"
 	"os"
 
+	"github.com/b0r1ssh/cfb"
+
 	"github.com/b0r1ssh/kells/internal/crypt/odfcrypto"
+	"github.com/b0r1ssh/kells/internal/doc"
 	"github.com/b0r1ssh/kells/internal/docx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odp"
@@ -48,26 +51,26 @@ var (
 
 // Open reads the office file at path, whose kind is not known beforehand.
 // Its format is found from its content, not from its name: a docx file
-// named "report.odt" is read as docx. It reads documents, odt and docx,
-// presentations, odp and pptx, and workbooks, ods and xlsx. A file
+// named "report.odt" is read as docx. It reads documents, odt, docx and
+// doc, presentations, odp and pptx, and workbooks, ods and xlsx. A file
 // protected by a password opens with WithPassword.
 func Open(path string, opts ...Option) (File, error) {
 	o := optionsOf(opts)
 	var f File
 	err := readFile(path, func(r io.ReaderAt, size int64) error {
-		zr, format, prot, err := openPackage(r, size, o.password)
+		of, err := openFile(r, size, o.password)
 		if err != nil {
 			return err
 		}
-		switch format.kind() {
+		switch of.format.kind() {
 		case document:
-			f, err = readDocument(zr, format, prot)
+			f, err = readDocument(of)
 		case presentation:
-			f, err = readPresentation(zr, format, prot)
+			f, err = readPresentation(of)
 		case workbook:
-			f, err = readWorkbook(zr, format, prot)
+			f, err = readWorkbook(of)
 		default:
-			err = fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+			err = fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
 		}
 		return err
 	})
@@ -77,8 +80,8 @@ func Open(path string, opts ...Option) (File, error) {
 	return f, nil
 }
 
-// OpenDocument reads the document at path, odt or docx, found from its
-// content, not from its name.
+// OpenDocument reads the document at path, odt, docx or doc, found from
+// its content, not from its name.
 func OpenDocument(path string, opts ...Option) (*Document, error) {
 	o := optionsOf(opts)
 	var d *Document
@@ -90,8 +93,8 @@ func OpenDocument(path string, opts ...Option) (*Document, error) {
 	return d, err
 }
 
-// ReadDocument reads the document of size bytes in r, odt or docx, found
-// from its content.
+// ReadDocument reads the document of size bytes in r, odt, docx or doc,
+// found from its content.
 func ReadDocument(r io.ReaderAt, size int64, opts ...Option) (*Document, error) {
 	d, err := readDocumentFrom(r, size, optionsOf(opts))
 	if err != nil {
@@ -101,33 +104,35 @@ func ReadDocument(r io.ReaderAt, size int64, opts ...Option) (*Document, error) 
 }
 
 func readDocumentFrom(r io.ReaderAt, size int64, o options) (*Document, error) {
-	zr, format, prot, err := openPackage(r, size, o.password)
+	of, err := openFile(r, size, o.password)
 	if err != nil {
 		return nil, err
 	}
-	if format.kind() != document {
-		return nil, fmt.Errorf("a %v file is a %v, not a document", format, format.kind())
+	if of.format.kind() != document {
+		return nil, fmt.Errorf("a %v file is a %v, not a document", of.format, of.format.kind())
 	}
-	return readDocument(zr, format, prot)
+	return readDocument(of)
 }
 
-// readDocument reads the document of zr, of format, which keeps the protection
-// of its file.
-func readDocument(zr *zipx.Reader, format Format, prot protection) (*Document, error) {
+// readDocument reads the document of the file of, which keeps the protection of
+// its file.
+func readDocument(of opened) (*Document, error) {
 	var m *model.Document
 	var err error
-	switch format {
+	switch of.format {
 	case Docx:
-		m, err = docx.Read(zr)
+		m, err = docx.Read(of.zr)
 	case Odt:
-		m, err = odt.Read(zr)
+		m, err = odt.Read(of.zr)
+	case Doc:
+		m, err = doc.Read(of.c)
 	default:
-		return nil, fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &Document{format: format, model: *m, protection: prot}, nil
+	return &Document{format: of.format, model: *m, protection: of.prot}, nil
 }
 
 // OpenPresentation reads the presentation at path, odp or pptx, found from
@@ -154,33 +159,33 @@ func ReadPresentation(r io.ReaderAt, size int64, opts ...Option) (*Presentation,
 }
 
 func readPresentationFrom(r io.ReaderAt, size int64, o options) (*Presentation, error) {
-	zr, format, prot, err := openPackage(r, size, o.password)
+	of, err := openFile(r, size, o.password)
 	if err != nil {
 		return nil, err
 	}
-	if format.kind() != presentation {
-		return nil, fmt.Errorf("a %v file is a %v, not a presentation", format, format.kind())
+	if of.format.kind() != presentation {
+		return nil, fmt.Errorf("a %v file is a %v, not a presentation", of.format, of.format.kind())
 	}
-	return readPresentation(zr, format, prot)
+	return readPresentation(of)
 }
 
-// readPresentation reads the presentation of zr, of format, which keeps the protection
-// of its file.
-func readPresentation(zr *zipx.Reader, format Format, prot protection) (*Presentation, error) {
+// readPresentation reads the presentation of the file of, which keeps the protection of
+// its file.
+func readPresentation(of opened) (*Presentation, error) {
 	var m *model.Presentation
 	var err error
-	switch format {
+	switch of.format {
 	case Pptx:
-		m, err = pptx.Read(zr)
+		m, err = pptx.Read(of.zr)
 	case Odp:
-		m, err = odp.Read(zr)
+		m, err = odp.Read(of.zr)
 	default:
-		return nil, fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &Presentation{format: format, model: *m, protection: prot}, nil
+	return &Presentation{format: of.format, model: *m, protection: of.prot}, nil
 }
 
 // OpenWorkbook reads the workbook at path, ods or xlsx, found from its
@@ -207,33 +212,33 @@ func ReadWorkbook(r io.ReaderAt, size int64, opts ...Option) (*Workbook, error) 
 }
 
 func readWorkbookFrom(r io.ReaderAt, size int64, o options) (*Workbook, error) {
-	zr, format, prot, err := openPackage(r, size, o.password)
+	of, err := openFile(r, size, o.password)
 	if err != nil {
 		return nil, err
 	}
-	if format.kind() != workbook {
-		return nil, fmt.Errorf("a %v file is a %v, not a workbook", format, format.kind())
+	if of.format.kind() != workbook {
+		return nil, fmt.Errorf("a %v file is a %v, not a workbook", of.format, of.format.kind())
 	}
-	return readWorkbook(zr, format, prot)
+	return readWorkbook(of)
 }
 
-// readWorkbook reads the workbook of zr, of format, which keeps the protection
-// of its file.
-func readWorkbook(zr *zipx.Reader, format Format, prot protection) (*Workbook, error) {
+// readWorkbook reads the workbook of the file of, which keeps the protection of
+// its file.
+func readWorkbook(of opened) (*Workbook, error) {
 	var m *model.Workbook
 	var err error
-	switch format {
+	switch of.format {
 	case Xlsx:
-		m, err = xlsx.Read(zr)
+		m, err = xlsx.Read(of.zr)
 	case Ods:
-		m, err = ods.Read(zr)
+		m, err = ods.Read(of.zr)
 	default:
-		return nil, fmt.Errorf("reading %v files: %w", format, ErrUnsupported)
+		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &Workbook{format: format, model: *m, protection: prot}, nil
+	return &Workbook{format: of.format, model: *m, protection: of.prot}, nil
 }
 
 // readFile opens the file at path and calls read with it.
@@ -251,6 +256,30 @@ func readFile(path string, read func(r io.ReaderAt, size int64) error) error {
 		return fmt.Errorf("kells: reading %s: %w", path, err)
 	}
 	return nil
+}
+
+// opened is an office file opened: its package, or the compound file of a
+// legacy binary file, its format found from its content, and the
+// protection it is saved again with.
+type opened struct {
+	zr     *zipx.Reader
+	c      *cfb.Reader
+	format Format
+	prot   protection
+}
+
+// openFile opens the office file of size bytes in r, decrypted with
+// password when it is encrypted.
+func openFile(r io.ReaderAt, size int64, password string) (opened, error) {
+	format, c, err := openLegacy(r, size)
+	switch {
+	case err != nil:
+		return opened{}, err
+	case c != nil:
+		return opened{c: c, format: format}, nil
+	}
+	zr, format, prot, err := openPackage(r, size, password)
+	return opened{zr: zr, format: format, prot: prot}, err
 }
 
 // openPackage opens the ZIP package of an office file of size bytes in r,
