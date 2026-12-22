@@ -9,6 +9,8 @@ import (
 	"testing"
 	"unicode/utf16"
 
+	"github.com/b0r1ssh/cfb"
+
 	"github.com/b0r1ssh/kells/internal/errs"
 )
 
@@ -221,4 +223,86 @@ func FuzzBinary(f *testing.F) {
 		}
 		_, _ = WordXOR("kells", binary.LittleEndian.Uint32(append(bytes.Clone(header), 0, 0, 0, 0)))
 	})
+}
+
+// summaryOf returns a stream of summary information whose title is title,
+// in Windows-1252.
+func summaryOf(title string) []byte {
+	le := binary.LittleEndian
+	b := le.AppendUint16(nil, 0xFFFE)
+	b = le.AppendUint16(b, 0)
+	b = le.AppendUint32(b, 0)
+	b = append(b, make([]byte, 16)...)
+	b = le.AppendUint32(b, 1)
+	b = append(b, 0xE0, 0x85, 0x9F, 0xF2, 0xF9, 0x4F, 0x68, 0x10, 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9)
+	b = le.AppendUint32(b, 48)
+	text := append([]byte(title), 0)
+	for len(text)%4 != 0 {
+		text = append(text, 0)
+	}
+	values := le.AppendUint32(nil, 2) // the code page, VT_I2
+	values = le.AppendUint32(values, 1252)
+	values = le.AppendUint32(values, 0x1E) // the title, VT_LPSTR
+	values = le.AppendUint32(values, uint32(len(title)+1))
+	values = append(values, text...)
+	sec := le.AppendUint32(nil, uint32(24+len(values)))
+	sec = le.AppendUint32(sec, 2)
+	sec = le.AppendUint32(sec, 1)
+	sec = le.AppendUint32(sec, 24)
+	sec = le.AppendUint32(sec, 2)
+	sec = le.AppendUint32(sec, 32)
+	return append(b, append(sec, values...)...)
+}
+
+// compoundOf returns the compound file of the streams, by their names.
+func compoundOf(t *testing.T, streams map[string][]byte) *cfb.Reader {
+	t.Helper()
+	root := cfb.NewRoot()
+	for _, name := range []string{summaryInfo, SummaryStream} {
+		if b, ok := streams[name]; ok {
+			if err := root.AddStream(name, b); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var b bytes.Buffer
+	if _, err := root.WriteTo(&b); err != nil {
+		t.Fatal(err)
+	}
+	c, err := cfb.Open(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// TestBinaryMeta checks the properties of a binary file encrypted: those
+// of its EncryptedSummary stream, unless they stay plain or it is damaged.
+func TestBinaryMeta(t *testing.T) {
+	t.Parallel()
+
+	_, k := cryptoAPIHeader(128, flagCryptoAPI)
+	header, _ := cryptoAPIHeader(128, flagCryptoAPI|flagDocProps)
+	plain, err := NewBinaryKey(header, "kells")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainSummary := summaryOf("Plain")
+	secret := map[string][]byte{summaryInfo: plainSummary, SummaryStream: encryptSummary(k, summaryOf("Secret"), nil)}
+	for _, tt := range []struct {
+		name    string
+		key     *BinaryKey
+		streams map[string][]byte
+		want    string
+	}{
+		{"encrypted", k, secret, "Secret"},
+		{"plain", plain, secret, "Plain"},
+		{"no key", nil, secret, "Plain"},
+		{"no EncryptedSummary", k, map[string][]byte{summaryInfo: plainSummary}, "Plain"},
+		{"damaged", k, map[string][]byte{summaryInfo: plainSummary, SummaryStream: {1, 2, 3}}, "Plain"},
+	} {
+		if got := tt.key.Meta(compoundOf(t, tt.streams)).Title; got != tt.want {
+			t.Errorf("%s: title %q, want %q", tt.name, got, tt.want)
+		}
+	}
 }

@@ -10,7 +10,11 @@ import (
 	"hash"
 	"unicode/utf16"
 
+	"github.com/b0r1ssh/cfb"
+
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // The flags of the EncryptionHeader of RC4 CryptoAPI encryption.
@@ -208,4 +212,27 @@ func (k *BinaryKey) DecryptSummary(b []byte) (summary, docSummary []byte, err er
 		return nil, nil, errSummary
 	}
 	return streams[summaryInfo], streams[docSummaryInfo], nil
+}
+
+// Meta returns the properties of the binary file of the compound file c,
+// encrypted with k: those its EncryptedSummary stream holds when they are
+// encrypted too, else, or for a nil k, those of its streams of properties,
+// which a damaged EncryptedSummary stream leaves too.
+func (k *BinaryKey) Meta(c *cfb.Reader) model.Meta {
+	if k == nil || k.plainProps {
+		return msbin.Meta(c)
+	}
+	e := c.Root.Find(SummaryStream)
+	if e == nil || e.Kind != cfb.KindStream {
+		return msbin.Meta(c)
+	}
+	b, err := e.Bytes()
+	if err != nil {
+		return msbin.Meta(c)
+	}
+	summary, docSummary, err := k.DecryptSummary(b)
+	if err != nil {
+		return msbin.Meta(c)
+	}
+	return msbin.MetaOf(summary, docSummary)
 }

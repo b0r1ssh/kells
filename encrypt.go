@@ -12,14 +12,15 @@ import (
 	"github.com/b0r1ssh/kells/internal/crypt/odfcrypto"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/doc"
+	"github.com/b0r1ssh/kells/internal/ppt"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
 // IsEncrypted reports whether the file at path is protected by a
 // password: a docx, pptx or xlsx file encrypted by Office, an odt, odp or
-// ods file whose parts are encrypted, or a doc file encrypted or
-// obfuscated by Word. A file Office protected without a password, which it
-// opens without asking, counts as encrypted.
+// ods file whose parts are encrypted, a doc file encrypted or obfuscated by
+// Word, or a ppt file encrypted by PowerPoint. A file Office protected
+// without a password, which it opens without asking, counts as encrypted.
 func IsEncrypted(path string) (bool, error) {
 	var enc bool
 	err := readFile(path, func(r io.ReaderAt, size int64) error {
@@ -44,6 +45,8 @@ func isEncrypted(r io.ReaderAt, size int64) (bool, error) {
 			return true, nil
 		case legacyFormat(c) == Doc:
 			return doc.IsEncrypted(c)
+		case legacyFormat(c) == Ppt:
+			return ppt.IsEncrypted(c)
 		}
 		return false, unreadCompound(c)
 	case !bytes.HasPrefix(head[:n], zipSignature):

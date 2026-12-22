@@ -2,12 +2,16 @@ package ppt
 
 import (
 	"bytes"
+	"crypto/rc4"
+	"crypto/sha1"
 	"encoding/binary"
 	"slices"
 	"testing"
 	"unicode/utf16"
 
 	"github.com/b0r1ssh/cfb"
+
+	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 )
 
 // The records of the .ppt files the tests build: rec returns a record of
@@ -241,4 +245,103 @@ func fbse(blip []byte, delay uint32) []byte {
 // pngBlip returns an OfficeArtBlipPNG of the PNG picture b.
 func pngBlip(b []byte) []byte {
 	return rec(0xF01E, 0x6E0, make([]byte, 17), b)
+}
+
+// The encryption of the .ppt files the tests build, with RC4 CryptoAPI,
+// as PowerPoint encrypts them and kells never does.
+
+// cryptoAPI returns the encryption header of RC4 CryptoAPI of password, of
+// keys of 128 bits, its properties encrypted unless plainProps.
+func cryptoAPI(password string, plainProps bool) []byte {
+	salt, verifier := []byte("0123456789abcdef"), []byte("fedcba9876543210")
+	base := sha1.Sum(append(append([]byte{}, salt...), utf16le(password)...))
+	key := sha1.Sum(append(base[:], le32(0)...))
+	c, _ := rc4.NewCipher(key[:16])
+	hash := sha1.Sum(verifier)
+	enc := make([]byte, 16+sha1.Size)
+	c.XORKeyStream(enc, append(append([]byte{}, verifier...), hash[:]...))
+	flags := uint32(0x04)
+	if plainProps {
+		flags |= 0x08
+	}
+	csp := utf16le("Microsoft Enhanced Cryptographic Provider v1.0\x00")
+	b := append([]byte{4, 0, 2, 0}, le32(flags, uint32(32+len(csp)), 0x04, 0, 0x6801, 0x8004, 128, 1, 0, 0)...)
+	b = append(b, csp...)
+	b = append(append(b, le32(16)...), salt...)
+	b = append(b, enc[:16]...)
+	return append(append(b, le32(sha1.Size)...), enc[16:]...)
+}
+
+// encryptObjects encrypts the persist objects of f added since its last
+// edit, but the encryption header except, each over its header and its
+// body with the key of its id.
+func (f *pptFile) encryptObjects(key *offcrypto.BinaryKey, except uint32) {
+	for id, off := range f.persist {
+		if id == except {
+			continue
+		}
+		obj := f.doc[off : off+8+int(binary.LittleEndian.Uint32(f.doc[off+4:]))]
+		key.Cipher(id).XORKeyStream(obj, obj)
+	}
+}
+
+// encryptPictures returns the Pictures stream plain encrypted, each field
+// of each picture with the key of block 0.
+func encryptPictures(plain []byte, key *offcrypto.BinaryKey) []byte {
+	out := bytes.Clone(plain)
+	le := binary.LittleEndian
+	field := func(at, n int) { key.Cipher(0).XORKeyStream(out[at:at+n], out[at:at+n]) }
+	for off := 0; off+8 <= len(plain); {
+		field(off, 8)
+		inst, typ := le.Uint16(plain[off:])>>4, le.Uint16(plain[off+2:])
+		end := off + 8 + int(le.Uint32(plain[off+4:]))
+		p := off + 8
+		if typ == 0xF007 {
+			for _, n := range []int{1, 1, 16, 2, 4, 4, 4, 1, 1, 1, 1} {
+				field(p, n)
+				p += n
+			}
+			n := int(plain[off+8+33])
+			field(p, n)
+			p += n
+			field(p, 8)
+			inst, typ = le.Uint16(plain[p:])>>4, le.Uint16(plain[p+2:])
+			p += 8
+		}
+		for range 1 + int(inst&1) {
+			field(p, 16)
+			p += 16
+		}
+		if typ >= 0xF01A && typ <= 0xF01C {
+			field(p, 34)
+			p += 34
+		} else {
+			field(p, 1)
+			p++
+		}
+		field(p, end-p)
+		off = end
+	}
+	return out
+}
+
+// encryptSummary returns an EncryptedSummary stream of the summary
+// information summary alone.
+func encryptSummary(key *offcrypto.BinaryKey, summary []byte) []byte {
+	name := utf16le("\x05SummaryInformation")
+	b := make([]byte, 8, 8+len(summary)+24+len(name))
+	at := len(b)
+	b = append(b, summary...)
+	key.Cipher(0).XORKeyStream(b[at:], b[at:])
+	desc := le32(1, uint32(at), uint32(len(summary)))
+	desc = append(desc, le16(0)...)
+	desc = append(desc, byte(len(name)/2), 1)
+	desc = append(append(append(desc, le32(0)...), name...), le16(0)...)
+	off := len(b)
+	b = append(b, desc...)
+	key.Cipher(0).XORKeyStream(b[off:], b[off:])
+	binary.LittleEndian.PutUint32(b, uint32(off))
+	binary.LittleEndian.PutUint32(b[4:], uint32(len(desc)))
+	key.Cipher(0).XORKeyStream(b[:8], b[:8])
+	return b
 }

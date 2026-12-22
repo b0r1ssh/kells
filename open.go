@@ -55,7 +55,9 @@ var (
 // named "report.odt" is read as docx. It reads documents, odt, docx and
 // doc, presentations, odp, pptx and ppt, and workbooks, ods and xlsx. A
 // file protected by a password opens with WithPassword, and is saved again
-// with it: a doc file, which kells does not write, as docx or odt.
+// with it: a doc or ppt file, which kells does not write, as docx or odt,
+// pptx or odp. A ppt file PowerPoint protects from changes alone opens
+// without a password, and is saved again without one.
 func Open(path string, opts ...Option) (File, error) {
 	o := optionsOf(opts)
 	var f File
@@ -186,7 +188,11 @@ func readPresentation(of opened) (*Presentation, error) {
 	case Odp:
 		m, err = odp.Read(of.zr)
 	case Ppt:
-		m, err = ppt.Read(of.c)
+		var protected bool
+		if m, protected, err = ppt.Read(of.c, of.password); protected {
+			// Saved again in a format kells writes with the same password.
+			of.prot = protection{password: of.password}
+		}
 	default:
 		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
 	}

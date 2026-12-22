@@ -86,7 +86,7 @@ func read(c *cfb.Reader, password string) (*reader, error) {
 			return nil, err
 		}
 	}
-	rd.d.Meta = meta(c, key)
+	rd.d.Meta = key.Meta(c)
 	rd.read()
 	return rd, nil
 }
