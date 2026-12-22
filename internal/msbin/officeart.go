@@ -246,6 +246,26 @@ func Blip(b Record) *model.Picture {
 	return pic
 }
 
+// FinishPicture gives the picture shape sh its alternative text and its
+// link, of its properties props or link, the target the file gives it
+// otherwise: a picture the file keeps wins over a link, unless the file
+// says to keep no copy of it. It returns nil for a shape with neither a
+// picture nor a link.
+func FinishPicture(sh *model.Shape, props map[uint16]Prop, link string) *model.Shape {
+	sh.Alt = props[PropDescription].Text()
+	flags := props[PropPibFlags].Value
+	if link == "" && flags&PibLinkToFile != 0 {
+		link = props[PropPibName].Text()
+	}
+	if link != "" && (sh.Picture == nil || flags&PibDoNotSave != 0) {
+		sh.Picture, sh.PictureLink = nil, link
+	}
+	if sh.Picture == nil && sh.PictureLink == "" {
+		return nil
+	}
+	return sh
+}
+
 // Bool returns the boolean bit of the property p, of booleans, and
 // whether p sets it.
 func (p Prop) Bool(bit uint32) (on, set bool) {

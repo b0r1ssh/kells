@@ -150,25 +150,7 @@ func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 	case len(store) == 0:
 		sh.Picture = rd.storePicture(pib)
 	}
-	return finishPicture(sh, props, link)
-}
-
-// finishPicture gives the picture shape sh its alternative text and its
-// link, of its properties props or of the INCLUDEPICTURE field around it;
-// nil for one with neither a picture nor a link.
-func finishPicture(sh *model.Shape, props map[uint16]msbin.Prop, link string) *model.Shape {
-	sh.Alt = props[msbin.PropDescription].Text()
-	flags := props[msbin.PropPibFlags].Value
-	if link == "" && flags&msbin.PibLinkToFile != 0 {
-		link = props[msbin.PropPibName].Text()
-	}
-	if link != "" && (sh.Picture == nil || flags&msbin.PibDoNotSave != 0) {
-		sh.Picture, sh.PictureLink = nil, link
-	}
-	if sh.Picture == nil && sh.PictureLink == "" {
-		return nil
-	}
-	return sh
+	return msbin.FinishPicture(sh, props, link)
 }
 
 // floating returns the floating picture of the 0x08 character at cp: the
@@ -213,5 +195,5 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	case flags>>5&0xF == 3:
 		sh.Wrap = model.WrapInFront
 	}
-	return finishPicture(sh, props, ""), ""
+	return msbin.FinishPicture(sh, props, ""), ""
 }
