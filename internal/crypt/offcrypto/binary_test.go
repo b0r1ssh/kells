@@ -1,0 +1,224 @@
+package offcrypto
+
+import (
+	"bytes"
+	"crypto/md5"
+	"crypto/sha1"
+	"encoding/binary"
+	"errors"
+	"testing"
+	"unicode/utf16"
+
+	"github.com/b0r1ssh/kells/internal/errs"
+)
+
+var (
+	testSalt     = []byte("0123456789abcdef")
+	testVerifier = []byte("fedcba9876543210")
+)
+
+// rc4Header returns the encryption header of RC4 of password.
+func rc4Header(password string) []byte {
+	k := &BinaryKey{bits: 128, base: rc4Base(testSalt, utf16le(password)), plainProps: true}
+	c := k.Cipher(0)
+	enc := make([]byte, 16+md5.Size)
+	c.XORKeyStream(enc, append(append([]byte{}, testVerifier...), digest(md5.New, testVerifier)...))
+	b := []byte{1, 0, 1, 0}
+	b = append(b, testSalt...)
+	return append(b, enc...)
+}
+
+// cryptoAPIHeader returns the encryption header of RC4 CryptoAPI of the
+// password "kells", of keys of bits, its outer flags those given, and its
+// key.
+func cryptoAPIHeader(bits int, outer uint32) ([]byte, *BinaryKey) {
+	k := &BinaryKey{cryptoAPI: true, bits: bits, base: digest(sha1.New, testSalt, utf16le("kells"))}
+	c := k.Cipher(0)
+	enc := make([]byte, 16+sha1.Size)
+	c.XORKeyStream(enc, append(append([]byte{}, testVerifier...), digest(sha1.New, testVerifier)...))
+	le := binary.LittleEndian
+	csp := utf16le("Microsoft Enhanced Cryptographic Provider v1.0\x00")
+	b := []byte{4, 0, 2, 0}
+	b = le.AppendUint32(b, outer)
+	b = le.AppendUint32(b, uint32(32+len(csp)))
+	for _, v := range []uint32{flagCryptoAPI, 0, algRC4, algSHA1, uint32(bits), 1, 0, 0} {
+		b = le.AppendUint32(b, v)
+	}
+	b = append(b, csp...)
+	b = le.AppendUint32(b, 16)
+	b = append(b, testSalt...)
+	b = append(b, enc[:16]...)
+	b = le.AppendUint32(b, sha1.Size)
+	return append(b, enc[16:]...), k
+}
+
+func TestNewBinaryKey(t *testing.T) {
+	t.Parallel()
+
+	rc4 := rc4Header("kells")
+	api, _ := cryptoAPIHeader(128, flagCryptoAPI)
+	api40, _ := cryptoAPIHeader(40, flagCryptoAPI|flagDocProps)
+	for _, tt := range []struct {
+		name   string
+		header []byte
+		plain  bool
+	}{
+		{"RC4", rc4, true},
+		{"RC4 CryptoAPI", api, false},
+		{"RC4 CryptoAPI of 40 bits, its properties plain", api40, true},
+	} {
+		k, err := NewBinaryKey(tt.header, "kells")
+		if err != nil {
+			t.Errorf("%s: %v", tt.name, err)
+			continue
+		}
+		if k.PlainProperties() != tt.plain {
+			t.Errorf("%s: plain properties %v", tt.name, k.PlainProperties())
+		}
+		if _, err := NewBinaryKey(tt.header, "other"); !errors.Is(err, errs.ErrPassword) {
+			t.Errorf("%s of another password: %v", tt.name, err)
+		}
+	}
+	// The cipher of a block decrypts what that of the same block encrypts.
+	k, _ := NewBinaryKey(api, "kells")
+	plain := []byte("the text of a block")
+	enc := make([]byte, len(plain))
+	k.Cipher(7).XORKeyStream(enc, plain)
+	k.Cipher(7).XORKeyStream(enc, enc)
+	if !bytes.Equal(enc, plain) {
+		t.Errorf("block 7 decrypted as %q", enc)
+	}
+
+	aes := bytes.Clone(api)
+	binary.LittleEndian.PutUint32(aes[12:], flagCryptoAPI|flagAES)
+	bad := bytes.Clone(api)
+	binary.LittleEndian.PutUint32(bad[12+16:], 7) // 7 bits
+	for _, tt := range []struct {
+		name   string
+		header []byte
+		want   error
+	}{
+		{"cut", rc4[:3], errs.ErrCorrupt},
+		{"cut RC4", rc4[:40], errs.ErrCorrupt},
+		{"cut RC4 CryptoAPI", api[:11], errs.ErrCorrupt},
+		{"header too long", append(api[:8:8], 0xFF, 0xFF, 0, 0), errs.ErrCorrupt},
+		{"cut verifier", api[:len(api)-1], errs.ErrCorrupt},
+		{"version 4.4", []byte{4, 0, 4, 0}, errs.ErrUnsupported},
+		{"AES", aes, errs.ErrUnsupported},
+		{"keys of 7 bits", bad, errs.ErrCorrupt},
+	} {
+		if _, err := NewBinaryKey(tt.header, "kells"); !errors.Is(err, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
+		}
+	}
+}
+
+// encryptSummary returns the EncryptedSummary stream of the two streams of
+// properties, as Office writes it.
+func encryptSummary(k *BinaryKey, summary, docSummary []byte) []byte {
+	le := binary.LittleEndian
+	b := make([]byte, 8)
+	desc := le.AppendUint32(nil, 2)
+	for block, st := range []struct {
+		name string
+		data []byte
+	}{{summaryInfo, summary}, {docSummaryInfo, docSummary}} {
+		at := len(b)
+		b = append(b, st.data...)
+		k.Cipher(uint32(block)).XORKeyStream(b[at:], b[at:])
+		name := utf16.Encode([]rune(st.name))
+		desc = le.AppendUint32(desc, uint32(at))
+		desc = le.AppendUint32(desc, uint32(len(st.data)))
+		desc = le.AppendUint16(desc, uint16(block))
+		desc = append(desc, byte(len(name)), 1)
+		desc = le.AppendUint32(desc, 0)
+		for _, c := range name {
+			desc = le.AppendUint16(desc, c)
+		}
+		desc = le.AppendUint16(desc, 0)
+	}
+	at := len(b)
+	b = append(b, desc...)
+	k.Cipher(0).XORKeyStream(b[at:], b[at:])
+	le.PutUint32(b, uint32(at))
+	le.PutUint32(b[4:], uint32(len(desc)))
+	k.Cipher(0).XORKeyStream(b[:8], b[:8])
+	return b
+}
+
+func TestDecryptSummary(t *testing.T) {
+	t.Parallel()
+
+	_, k := cryptoAPIHeader(128, flagCryptoAPI)
+	b := encryptSummary(k, []byte("summary"), []byte("document summary"))
+	si, dsi, err := k.DecryptSummary(b)
+	if err != nil || string(si) != "summary" || string(dsi) != "document summary" {
+		t.Errorf("decrypted %q, %q, %v", si, dsi, err)
+	}
+	for _, bad := range [][]byte{b[:4], b[:12], encryptSummary(k, nil, nil)[:20]} {
+		if _, _, err := k.DecryptSummary(bad); !errors.Is(err, errs.ErrCorrupt) {
+			t.Errorf("% x: %v", bad, err)
+		}
+	}
+}
+
+func TestXOR(t *testing.T) {
+	t.Parallel()
+
+	// The verifiers of Excel's protection of sheets, the same method.
+	for pw, want := range map[string]uint16{"password": 0x83AF, "test": 0xCBEB} {
+		if got := verifier1([]byte(pw)); got != want {
+			t.Errorf("verifier of %q: %04X, want %04X", pw, got, want)
+		}
+	}
+	verifier := uint32(xorKey([]byte("kells")))<<16 | uint32(verifier1([]byte("kells")))
+	a, ok := WordXOR("kells", verifier)
+	if !ok || a != wordXORArray([]byte("kells")) {
+		t.Fatalf("array %x, %v", a, ok)
+	}
+	if _, ok := WordXOR("other", verifier); ok {
+		t.Errorf("another password opens the file")
+	}
+	if _, ok := WordXOR("", verifier); ok {
+		t.Errorf("no password opens the file")
+	}
+	// Deobfuscation obfuscates too, but the bytes 0 and those of the
+	// array, which stay as they are.
+	data := []byte{0, a[3], 'k', 'e', 'l', 'l', 's', 0x80}
+	b := bytes.Clone(data)
+	WordDeobfuscate(b, 3, a)
+	if b[0] != 0 || b[1] != a[4]^a[3] && a[3] != a[4] {
+		t.Errorf("obfuscated % x", b)
+	}
+	WordDeobfuscate(b, 3, a)
+	if !bytes.Equal(b, data) {
+		t.Errorf("back as % x, want % x", b, data)
+	}
+	// The single bytes of a password: at most 15, a character's high byte
+	// when its low byte is 0, and in Windows-1252.
+	pws := passwordBytes("a\u0100€" + "0123456789abcdef")
+	if want := []byte{'a', 0x01, 0xAC, '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b'}; !bytes.Equal(pws[0], want) {
+		t.Errorf("low or high bytes % x, want % x", pws[0], want)
+	}
+	if pws[1][1] != '?' || pws[1][2] != 0x80 || len(pws[1]) != 15 {
+		t.Errorf("Windows-1252 bytes % x", pws[1])
+	}
+	if got := passwordBytes("\U0001F600"); got[0][0] != 0xFD {
+		t.Errorf("a character past UTF-16 % x", got[0])
+	}
+}
+
+// FuzzBinary fuzzes the encryption headers and EncryptedSummary streams
+// of binary files: reading them may not panic, whatever their bytes.
+func FuzzBinary(f *testing.F) {
+	rc4 := rc4Header("kells")
+	api, k := cryptoAPIHeader(128, flagCryptoAPI)
+	f.Add(rc4, []byte{})
+	f.Add(api, encryptSummary(k, []byte("summary"), []byte("document summary")))
+	f.Fuzz(func(t *testing.T, header, summary []byte) {
+		if k, err := NewBinaryKey(header, "kells"); err == nil {
+			_, _, _ = k.DecryptSummary(summary)
+		}
+		_, _ = WordXOR("kells", binary.LittleEndian.Uint32(append(bytes.Clone(header), 0, 0, 0, 0)))
+	})
+}

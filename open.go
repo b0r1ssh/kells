@@ -53,7 +53,8 @@ var (
 // Its format is found from its content, not from its name: a docx file
 // named "report.odt" is read as docx. It reads documents, odt, docx and
 // doc, presentations, odp and pptx, and workbooks, ods and xlsx. A file
-// protected by a password opens with WithPassword.
+// protected by a password opens with WithPassword, and is saved again with
+// it: a doc file, which kells does not write, as docx or odt.
 func Open(path string, opts ...Option) (File, error) {
 	o := optionsOf(opts)
 	var f File
@@ -125,7 +126,11 @@ func readDocument(of opened) (*Document, error) {
 	case Odt:
 		m, err = odt.Read(of.zr)
 	case Doc:
-		m, err = doc.Read(of.c)
+		var protected bool
+		if m, protected, err = doc.Read(of.c, of.password); protected {
+			// Saved again in a format kells writes with the same password.
+			of.prot = protection{password: of.password}
+		}
 	default:
 		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
 	}
@@ -266,6 +271,8 @@ type opened struct {
 	c      *cfb.Reader
 	format Format
 	prot   protection
+	// password opens the legacy binary file c, when it is protected.
+	password string
 }
 
 // openFile opens the office file of size bytes in r, decrypted with
@@ -276,7 +283,7 @@ func openFile(r io.ReaderAt, size int64, password string) (opened, error) {
 	case err != nil:
 		return opened{}, err
 	case c != nil:
-		return opened{c: c, format: format}, nil
+		return opened{c: c, format: format, password: password}, nil
 	}
 	zr, format, prot, err := openPackage(r, size, password)
 	return opened{zr: zr, format: format, prot: prot}, err

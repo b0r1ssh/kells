@@ -31,6 +31,9 @@ type fib struct {
 	// The flags of FibBase.
 	encrypted, obfuscated bool
 	table1                bool // the table stream is 1Table, not 0Table
+	// lKey is the verifier of the password of an obfuscated file, the
+	// size of the encryption header of an encrypted one.
+	lKey uint32
 	// ccpText and ccpFtn are the lengths of the main text and of the
 	// footnotes, in characters: the text of the headers comes after them.
 	ccpText, ccpFtn int
@@ -52,6 +55,7 @@ func readFIB(b []byte) (*fib, error) {
 	f.encrypted = flags&0x0100 != 0
 	f.table1 = flags&0x0200 != 0
 	f.obfuscated = flags&0x8000 != 0
+	f.lKey = u32(b, 14)
 	if f.nFib < nFibWord97 {
 		return nil, fmt.Errorf("documents of Word 6 and 95: %w", errs.ErrUnsupported)
 	}

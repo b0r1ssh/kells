@@ -10,6 +10,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
@@ -46,9 +47,19 @@ type reader struct {
 	d                    *model.Document
 }
 
-// Read reads the document of the compound file c, a .doc file.
-func Read(c *cfb.Reader) (*model.Document, error) {
-	rd := &reader{d: &model.Document{Meta: msbin.Meta(c)}, started: map[int]bool{}, secEnds: map[int]bool{}}
+// Read reads the document of the compound file c, a .doc file, decrypted
+// with password when it is protected, which it reports. A password that
+// does not open it gives an error matching errs.ErrPassword.
+func Read(c *cfb.Reader, password string) (*model.Document, bool, error) {
+	d, err := read(c, password)
+	if err != nil {
+		return nil, false, err
+	}
+	return d.d, d.fib.encrypted, nil
+}
+
+func read(c *cfb.Reader, password string) (*reader, error) {
+	rd := &reader{d: &model.Document{}, started: map[int]bool{}, secEnds: map[int]bool{}}
 	var err error
 	if rd.doc, err = stream(c, "WordDocument"); err != nil {
 		return nil, err
@@ -58,9 +69,6 @@ func Read(c *cfb.Reader) (*model.Document, error) {
 	}
 	if rd.fib, err = readFIB(rd.doc); err != nil {
 		return nil, err
-	}
-	if rd.fib.encrypted {
-		return nil, fmt.Errorf("doc files protected by a password: %w", errs.ErrUnsupported)
 	}
 	table := "0Table"
 	if rd.fib.table1 {
@@ -72,8 +80,15 @@ func Read(c *cfb.Reader) (*model.Document, error) {
 	if rd.data, err = stream(c, "Data"); err != nil {
 		return nil, err
 	}
+	var key *offcrypto.BinaryKey
+	if rd.fib.encrypted {
+		if key, err = rd.decrypt(password); err != nil {
+			return nil, err
+		}
+	}
+	rd.d.Meta = meta(c, key)
 	rd.read()
-	return rd.d, nil
+	return rd, nil
 }
 
 // stream returns the bytes of the stream name of c, nil when it has none.

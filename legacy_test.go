@@ -281,3 +281,39 @@ func TestOpenDocPage(t *testing.T) {
 		t.Errorf("footer %v", ok)
 	}
 }
+
+// TestOpenDocPassword checks a .doc file protected by a password: read
+// with it, refused without it, and saved as docx with the same password.
+func TestOpenDocPassword(t *testing.T) {
+	t.Parallel()
+
+	const path = "internal/doc/testdata/password.doc"
+	if enc, err := IsEncrypted(path); !enc || err != nil {
+		t.Errorf("IsEncrypted = %v, %v", enc, err)
+	}
+	if enc, err := IsEncrypted("internal/doc/testdata/text.doc"); enc || err != nil {
+		t.Errorf("IsEncrypted of a plain .doc file = %v, %v", enc, err)
+	}
+	if _, err := OpenDocument(path); !errors.Is(err, ErrPassword) {
+		t.Errorf("opened without its password: %v", err)
+	}
+	if _, err := Open(path, WithPassword("other")); !errors.Is(err, ErrPassword) {
+		t.Errorf("opened with another password: %v", err)
+	}
+	d, err := OpenDocument(path, WithPassword("kells"))
+	check(t, err)
+	if ps := d.Paragraphs(); len(ps) != 14 || ps[0].Text() != "Café au lait" {
+		t.Errorf("%d paragraphs", len(ps))
+	}
+	if md, err := Metadata(path, WithPassword("kells")); err != nil || md.Format != Doc || md.Properties.Title != "Text of kells" {
+		t.Errorf("metadata %+v, %v", md, err)
+	}
+	docx := filepath.Join(t.TempDir(), "password.docx")
+	check(t, d.Save(docx))
+	if enc, err := IsEncrypted(docx); !enc || err != nil {
+		t.Errorf("saved as docx: encrypted %v, %v", enc, err)
+	}
+	if _, err := OpenDocument(docx, WithPassword("kells")); err != nil {
+		t.Errorf("saved as docx, read with its password: %v", err)
+	}
+}

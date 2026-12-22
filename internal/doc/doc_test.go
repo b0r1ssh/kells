@@ -19,7 +19,8 @@ import (
 // styles of the user and fields of pages; tables.doc a table of merged
 // cells, borders and a fill, and pictures in the line of the text and
 // floating; bullets.doc a list of a picture bullet; page.doc a page setup,
-// headers and footers, their fields and picture, and a watermark.
+// headers and footers, their fields and picture, and a watermark;
+// password.doc text.doc of the password "kells", encrypted with RC4.
 
 // readTextDoc reads testdata/text.doc.
 func readTextDoc(t testing.TB) *model.Document { return readTestdata(t, "text.doc") }
@@ -44,7 +45,8 @@ func readBytes(b []byte) (*model.Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Read(c)
+	d, _, err := Read(c, "")
+	return d, err
 }
 
 // paragraphs returns the paragraphs of the body of d.
@@ -267,7 +269,7 @@ func TestReadErrors(t *testing.T) {
 		{"no FIB", compound(t, "WordDocument", make([]byte, 64)), errs.ErrCorrupt},
 		{"Word 6", compound(t, "WordDocument", fibOf(0x65, 0)), errs.ErrUnsupported},
 		{"Word 95 of its own FIB", compound(t, "WordDocument", append([]byte{0xDC, 0xA5}, make([]byte, 62)...)), errs.ErrUnsupported},
-		{"encrypted", compound(t, "WordDocument", fibOf(nFibWord97, 0x0100)), errs.ErrUnsupported},
+		{"encrypted, of no password", compound(t, "WordDocument", fibOf(nFibWord97, 0x0100)), errs.ErrPassword},
 	} {
 		if _, err := readBytes(tt.file); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
@@ -284,7 +286,7 @@ func TestReadErrors(t *testing.T) {
 // FuzzRead fuzzes the .doc files Read reads: it may not panic, whatever
 // the file.
 func FuzzRead(f *testing.F) {
-	for _, name := range []string{"text.doc", "tables.doc", "bullets.doc", "page.doc"} {
+	for _, name := range []string{"text.doc", "tables.doc", "bullets.doc", "page.doc", "password.doc"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)
@@ -293,6 +295,10 @@ func FuzzRead(f *testing.F) {
 	}
 	f.Add(compound(f, "WordDocument", fibOf(nFibWord97, 0)))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_, _ = readBytes(b) // errors are expected: only panics and hangs fail
+		c, err := cfb.Open(bytes.NewReader(b), int64(len(b)))
+		if err != nil {
+			return
+		}
+		_, _, _ = Read(c, "kells") // the password of password.doc; errors are expected: only panics and hangs fail
 	})
 }

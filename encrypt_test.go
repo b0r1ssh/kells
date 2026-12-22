@@ -111,12 +111,20 @@ func TestEncryptErrors(t *testing.T) {
 		check(t, os.WriteFile(path, b, 0o644))
 		return path
 	}
-	legacy := write("legacy.doc", legacyDocument(t))
+	doc, err := os.ReadFile("internal/doc/testdata/text.doc")
+	check(t, err)
+	legacy := write("legacy.doc", doc)
 	text := write("text.docx", []byte("plain text"))
+	if enc, err := IsEncrypted(legacy); enc || err != nil {
+		t.Errorf("IsEncrypted of a Word 97 document: %v, %v", enc, err)
+	}
+	if _, err := IsEncrypted(write("damaged.doc", legacyDocument(t))); !errors.Is(err, ErrCorrupt) {
+		t.Errorf("IsEncrypted of a Word 97 document of no FIB: %v, want ErrCorrupt", err)
+	}
+	if _, err := IsEncrypted(text); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("IsEncrypted of text: %v, want ErrUnsupported", err)
+	}
 	for name, path := range map[string]string{"a Word 97 document": legacy, "text": text} {
-		if _, err := IsEncrypted(path); !errors.Is(err, ErrUnsupported) {
-			t.Errorf("IsEncrypted of %s: %v, want ErrUnsupported", name, err)
-		}
 		if err := Encrypt(path, filepath.Join(dir, "out"), "x"); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("Encrypt of %s: %v, want ErrUnsupported", name, err)
 		}

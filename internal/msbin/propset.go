@@ -87,11 +87,17 @@ var le = binary.LittleEndian
 // is left out, without an error: the content of the file does not need
 // them.
 func Meta(c *cfb.Reader) model.Meta {
+	return MetaOf(stream(c, summaryStream), stream(c, docSummaryStream))
+}
+
+// MetaOf returns the properties of the streams of the summary information
+// and of the document summary information, as Meta reads them.
+func MetaOf(summaryInfo, docSummaryInfo []byte) model.Meta {
 	var m model.Meta
-	if s := propertySets(stream(c, summaryStream))[fmtidSummary]; s != nil {
+	if s := propertySets(summaryInfo)[fmtidSummary]; s != nil {
 		summary(&m, s)
 	}
-	sets := propertySets(stream(c, docSummaryStream))
+	sets := propertySets(docSummaryInfo)
 	if s := sets[fmtidDocSummary]; s != nil {
 		m.Category = s.text(pidCategory)
 		m.Manager = s.text(pidManager)
