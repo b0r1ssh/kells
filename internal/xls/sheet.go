@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 )
@@ -86,7 +87,7 @@ func (rd *reader) readSheet(sh *model.Sheet, index, pos int) (int, bool) {
 		switch {
 		case r.typ == recBOF:
 			if first {
-				chart = u16(r.data, 2) == bofChart
+				chart = int(binx.U16(r.data, 2)) == bofChart
 			} else {
 				depth++
 			}
@@ -105,7 +106,7 @@ func (rd *reader) readSheet(sh *model.Sheet, index, pos int) (int, bool) {
 		return true
 	})
 	sr.finish()
-	return end + 4 + u16(rd.b, end+2), chart
+	return end + 4 + int(binx.U16(rd.b, end+2)), chart
 }
 
 // put adds the cell c at row and col, of the format of the XF xf, and
@@ -170,18 +171,18 @@ func (sr *sheetReader) record(r *record) {
 		return
 	}
 	d := r.data
-	row, col, xf := u16(d, 0), u16(d, 2), u16(d, 4)
+	row, col, xf := int(binx.U16(d, 0)), int(binx.U16(d, 2)), int(binx.U16(d, 4))
 	switch r.typ {
 	case recNumber:
 		if len(d) >= 14 {
-			sr.put(row, col, sr.number(f64(d, 6), xf), xf)
+			sr.put(row, col, sr.number(binx.F64(d, 6), xf), xf)
 		}
 	case recRK:
-		sr.put(row, col, sr.number(rk(u32(d, 6)), xf), xf)
+		sr.put(row, col, sr.number(rk(binx.U32(d, 6)), xf), xf)
 	case recMulRK:
 		// The XF and RK value of each cell, then the last column.
 		for p := 4; p+6 <= len(d)-2; p += 6 {
-			sr.put(row, col, sr.number(rk(u32(d, p+2)), u16(d, p)), u16(d, p))
+			sr.put(row, col, sr.number(rk(binx.U32(d, p+2)), int(binx.U16(d, p))), int(binx.U16(d, p)))
 			col++
 		}
 	case recBlank:
@@ -189,17 +190,17 @@ func (sr *sheetReader) record(r *record) {
 	case recMulBlank:
 		// The XF of each cell, then the last column.
 		for p := 4; p+2 <= len(d)-2; p += 2 {
-			sr.blank(row, col, u16(d, p))
+			sr.blank(row, col, int(binx.U16(d, p)))
 			col++
 		}
 	case recLabelSST:
-		if i := int(u32(d, 6)); i < len(sr.strings) {
+		if i := int(binx.U32(d, 6)); i < len(sr.strings) {
 			sr.put(row, col, text(sr.strings[i]), xf)
 		}
 	case recLabel, recRString:
 		sr.put(row, col, text(sr.string16(newCursor(r, 6))), xf)
 	case recBoolErr:
-		sr.put(row, col, boolErr(u8(d, 6), u8(d, 7) != 0), xf)
+		sr.put(row, col, boolErr(int(binx.U8(d, 6)), int(binx.U8(d, 7)) != 0), xf)
 	case recFormula, recFormula4:
 		sr.formula(d, row, col, xf)
 	case recString:
@@ -214,14 +215,14 @@ func (sr *sheetReader) record(r *record) {
 		}
 		sr.str.row = -1
 	case recShrFmla:
-		sr.addShared(r.typ, d, 10, u16(d, 8))
+		sr.addShared(r.typ, d, 10, int(binx.U16(d, 8)))
 	case recArray:
-		sr.addShared(r.typ, d, 14, u16(d, 12))
+		sr.addShared(r.typ, d, 14, int(binx.U16(d, 12)))
 	case recTable:
 		sr.addShared(r.typ, d, len(d), 0)
 	case recHLink:
 		if target, ok := sr.parseLink(r); ok {
-			sr.links = append(sr.links, link{at{u16(d, 0), u16(d, 4)}, target})
+			sr.links = append(sr.links, link{at{int(binx.U16(d, 0)), int(binx.U16(d, 4))}, target})
 		}
 	}
 }
@@ -232,7 +233,7 @@ func (sr *sheetReader) addShared(typ uint16, d []byte, off, cce int) {
 	if len(d) < 6 {
 		return
 	}
-	s := &shared{kind: typ, rng: model.CellRange{Top: u16(d, 0), Bottom: u16(d, 2), Left: u8(d, 4), Right: u8(d, 5)}}
+	s := &shared{kind: typ, rng: model.CellRange{Top: int(binx.U16(d, 0)), Bottom: int(binx.U16(d, 2)), Left: int(binx.U8(d, 4)), Right: int(binx.U8(d, 5))}}
 	if off <= len(d) {
 		rest := d[off:]
 		cce = min(cce, len(rest))
@@ -281,18 +282,18 @@ func (sr *sheetReader) formula(d []byte, row, col, xf int) {
 		return
 	}
 	var c model.Cell
-	if u16(d, 12) == 0xFFFF {
-		switch u8(d, 6) {
+	if int(binx.U16(d, 12)) == 0xFFFF {
+		switch int(binx.U8(d, 6)) {
 		case 1:
-			c = boolErr(u8(d, 8), false)
+			c = boolErr(int(binx.U8(d, 8)), false)
 		case 2:
-			c = boolErr(u8(d, 8), true)
+			c = boolErr(int(binx.U8(d, 8)), true)
 		}
 	} else {
-		c = sr.number(f64(d, 6), xf)
+		c = sr.number(binx.F64(d, 6), xf)
 	}
 	rest := d[min(22, len(d)):]
-	cce := min(u16(d, 20), len(rest))
+	cce := min(int(binx.U16(d, 20)), len(rest))
 	rgce, extra := rest[:cce], rest[cce:]
 	exp := len(rgce) >= 5 && (rgce[0] == ptgExp || rgce[0] == ptgTbl)
 	if !exp {
@@ -305,9 +306,9 @@ func (sr *sheetReader) formula(d []byte, row, col, xf int) {
 		return
 	}
 	if exp {
-		sr.exp = append(sr.exp, expCell{cellAt{i, j}, at{u16(rgce, 1), u16(rgce, 3)}, xf})
+		sr.exp = append(sr.exp, expCell{cellAt{i, j}, at{int(binx.U16(rgce, 1)), int(binx.U16(rgce, 3))}, xf})
 	}
-	if u16(d, 12) == 0xFFFF && u8(d, 6) == 0 {
+	if int(binx.U16(d, 12)) == 0xFFFF && int(binx.U8(d, 6)) == 0 {
 		sr.str.row, sr.str.i = i, j
 	}
 }

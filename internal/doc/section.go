@@ -1,6 +1,9 @@
 package doc
 
-import "github.com/b0r1ssh/kells/internal/model"
+import (
+	"github.com/b0r1ssh/kells/internal/binx"
+	"github.com/b0r1ssh/kells/internal/model"
+)
 
 // The sprms of sections read.
 const (
@@ -33,8 +36,8 @@ func (rd *reader) readSections() []section {
 	out := make([]section, 0, p.n)
 	for i := range p.n {
 		var sepx []byte
-		if fc := u32(p.data(i), 2); fc != 0xFFFFFFFF {
-			sepx = slice(rd.doc, int(min(fc, 1<<31-3))+2, int(u16(rd.doc, int(min(fc, 1<<31-1)))))
+		if fc := binx.U32(p.data(i), 2); fc != 0xFFFFFFFF {
+			sepx = binx.Bytes(rd.doc, int(min(fc, 1<<31-3))+2, int(binx.U16(rd.doc, int(min(fc, 1<<31-1)))))
 		}
 		s := readSection(sepx)
 		s.end = p.cp(i + 1)
@@ -57,7 +60,7 @@ func readSection(sepx []byte) section {
 	header, footer, columns, gap := 720, 720, 1, 720
 	var s section
 	eachSprm(sepx, func(op uint16, arg []byte) {
-		v := int(u16(arg, 0))
+		v := int(binx.U16(arg, 0))
 		switch op {
 		case sprmSXaPage:
 			width = v
@@ -68,9 +71,9 @@ func readSection(sepx []byte) section {
 		case sprmSDxaRight:
 			right = v
 		case sprmSDyaTop:
-			top = max(int(i16(arg, 0)), 0) // a negative one keeps the text from moving: none
+			top = max(int(binx.I16(arg, 0)), 0) // a negative one keeps the text from moving: none
 		case sprmSDyaBottom:
-			bottom = max(int(i16(arg, 0)), 0)
+			bottom = max(int(binx.I16(arg, 0)), 0)
 		case sprmSDyaHdrTop:
 			header = v
 		case sprmSDyaHdrBottom:
@@ -80,7 +83,7 @@ func readSection(sepx []byte) section {
 		case sprmSDxaColumns:
 			gap = v
 		case sprmSFTitlePage:
-			s.titlePage = u8(arg, 0) != 0
+			s.titlePage = binx.U8(arg, 0) != 0
 		}
 	})
 	tw := func(v int) int64 { return int64(v) * model.Twip }
@@ -128,7 +131,7 @@ func (rd *reader) readHeaders(sections []section, base int) {
 	}
 	last := sections[len(sections)-1]
 	dop := rd.fib.get(rd.tbl, fcDop)
-	facing := u8(dop, 0)&1 != 0 // fFacingPages
+	facing := binx.U8(dop, 0)&1 != 0 // fFacingPages
 	for j, sk := range storyKinds {
 		if !has[j] || sk.kind == model.FirstPage && !last.titlePage || sk.kind == model.EvenPages && !facing {
 			continue

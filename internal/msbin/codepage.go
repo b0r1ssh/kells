@@ -9,7 +9,8 @@ import (
 	"golang.org/x/text/encoding/korean"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
-	"golang.org/x/text/encoding/unicode"
+
+	"github.com/b0r1ssh/kells/internal/binx"
 )
 
 // The code pages of Unicode, which property sets name like the others.
@@ -81,7 +82,7 @@ var codePages = map[int]encoding.Encoding{
 func Decode(b []byte, cp int) string {
 	switch cp {
 	case CodePageUTF16:
-		return UTF16(b)
+		return binx.UTF16(b)
 	case CodePageUTF8:
 		if utf8.Valid(b) {
 			return string(b)
@@ -93,33 +94,4 @@ func Decode(b []byte, cp int) string {
 	}
 	s, _ := e.NewDecoder().Bytes(b) // what it cannot decode gives utf8.RuneError, not an error
 	return string(s)
-}
-
-// utf16LE is UTF-16 in little endian, as the binary formats write it: a
-// byte order mark is a character, U+FEFF, as they keep it.
-var utf16LE = unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM)
-
-// UTF16 returns the text of b in UTF-16 in little endian, but an odd byte
-// at its end; a surrogate alone gives utf8.RuneError.
-func UTF16(b []byte) string {
-	s, _ := utf16LE.NewDecoder().Bytes(b[:len(b)&^1]) // what it cannot decode gives utf8.RuneError, not an error
-	return string(s)
-}
-
-// UTF16Z returns the text of b in UTF-16 in little endian, as UTF16 does,
-// up to its first NUL.
-func UTF16Z(b []byte) string {
-	for i := 0; i+1 < len(b); i += 2 {
-		if b[i] == 0 && b[i+1] == 0 {
-			return UTF16(b[:i])
-		}
-	}
-	return UTF16(b)
-}
-
-// EncodeUTF16 returns s in UTF-16 in little endian, the bytes of s that
-// are not UTF-8 as utf8.RuneError.
-func EncodeUTF16(s string) []byte {
-	b, _ := utf16LE.NewEncoder().Bytes([]byte(s)) // it replaces, never fails
-	return b
 }

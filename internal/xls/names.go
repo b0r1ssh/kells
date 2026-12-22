@@ -3,6 +3,7 @@ package xls
 import (
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -40,7 +41,7 @@ type name struct {
 
 // readSupBook reads a SUPBOOK record.
 func (rd *reader) readSupBook(r *record) supBook {
-	switch cch := u16(r.data, 2); {
+	switch cch := int(binx.U16(r.data, 2)); {
 	case cch == 0x0401:
 		return supBook{kind: bookSelf}
 	case cch == 0x3A01:
@@ -55,7 +56,7 @@ func (rd *reader) readSupBook(r *record) supBook {
 // the encoded name of a sheet of BIFF5.
 func (rd *reader) readExternSheet(r *record) {
 	if rd.biff >= 8 {
-		n := u16(r.data, 0)
+		n := int(binx.U16(r.data, 0))
 		c := newCursor(r, 2)
 		for i := 0; i < n && !c.bad; i++ {
 			rd.xti = append(rd.xti, xti{book: c.u16(), first: int(int16(c.u16())), last: int(int16(c.u16()))})
@@ -75,7 +76,7 @@ var builtinNames = []string{"Consolidate_Area", "Auto_Open", "Auto_Close", "Extr
 // readName reads a NAME record ([MS-XLS] 2.4.150).
 func (rd *reader) readName(r *record) {
 	d := r.data
-	flags, cch, cce, itab := u16(d, 0), u8(d, 3), u16(d, 4), u16(d, 8)
+	flags, cch, cce, itab := int(binx.U16(d, 0)), int(binx.U8(d, 3)), int(binx.U16(d, 4)), int(binx.U16(d, 8))
 	c := newCursor(r, 14)
 	var text string
 	if rd.biff >= 8 {
@@ -106,7 +107,7 @@ func (rd *reader) readName(r *record) {
 // name.
 func (rd *reader) readNameComment(r *record) {
 	d := r.data
-	cchName, cchComment := u16(d, 12), u16(d, 14)
+	cchName, cchComment := int(binx.U16(d, 12)), int(binx.U16(d, 14))
 	c := newCursor(r, 16)
 	nm := c.chars(cchName, c.u8()&1 != 0)
 	cm := c.chars(cchComment, c.u8()&1 != 0)
@@ -195,7 +196,7 @@ func (rd *reader) externName(r *record, cur *supBook) {
 	if cur == nil {
 		return
 	}
-	n := u8(r.data, 6)
+	n := int(binx.U8(r.data, 6))
 	c := newCursor(r, 7)
 	cur.names = append(cur.names, strings.TrimSpace(c.chars(n, c.u8()&1 != 0)))
 }

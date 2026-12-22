@@ -24,6 +24,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -174,17 +175,17 @@ func stream(s *cfb.Entry, name string) ([]byte, error) {
 func (rd *reader) currentEdit(cu []byte) (docRef, cryptRef uint32, err error) {
 	cur, _, ok := readRecord(cu, 0)
 	if !ok || cur.Type != rtCurrentUserAtom || len(cur.Data) < 12 {
-		if len(cu) >= 4 && int64(u32(cu, 0))+4 == int64(len(cu)) {
+		if len(cu) >= 4 && int64(binx.U32(cu, 0))+4 == int64(len(cu)) {
 			return 0, 0, errOld // its Current User is a size and a name
 		}
 		return 0, 0, fmt.Errorf("no current user: %w", errs.ErrCorrupt)
 	}
 	// The token tells an encrypted file, but PowerPoint 2002 writes the
 	// plain one for them too: the last edit tells for sure.
-	if t := u32(cur.Data, 4); t != tokenPlain && t != tokenEncrypted {
+	if t := binx.U32(cur.Data, 4); t != tokenPlain && t != tokenEncrypted {
 		return 0, 0, fmt.Errorf("current user of an unknown token: %w", errs.ErrCorrupt)
 	}
-	return rd.persistDirectory(int(u32(cur.Data, 8)))
+	return rd.persistDirectory(int(binx.U32(cur.Data, 8)))
 }
 
 // persistDirectory follows the chain of edits from the last one, at off,
@@ -211,12 +212,12 @@ func (rd *reader) persistDirectory(off int) (docRef, cryptRef uint32, err error)
 		seen[off] = true
 		low = min(low, off)
 		if n == 0 {
-			docRef = u32(ue.Data, 16)
+			docRef = binx.U32(ue.Data, 16)
 			if len(ue.Data) >= 32 {
-				cryptRef = u32(ue.Data, 28)
+				cryptRef = binx.U32(ue.Data, 28)
 			}
 		}
-		at := int(u32(ue.Data, 12))
+		at := int(binx.U32(ue.Data, 12))
 		dir, _, ok := readRecord(rd.doc, at)
 		if !ok || dir.Type != rtPersistDirectoryAtom {
 			if n == 0 {
@@ -228,11 +229,11 @@ func (rd *reader) persistDirectory(off int) (docRef, cryptRef uint32, err error)
 		// Entries of ids from a first one, each a count and an id in a
 		// word, then the offsets of their objects.
 		for p := 0; p+4 <= len(dir.Data); {
-			v := u32(dir.Data, p)
+			v := binx.U32(dir.Data, p)
 			id, count := v&0xFFFFF, int(v>>20)
 			p += 4
 			for i := 0; i < count && p+4 <= len(dir.Data); i++ {
-				o := int(u32(dir.Data, p))
+				o := int(binx.U32(dir.Data, p))
 				if _, ok := rd.persist[id+uint32(i)]; !ok { // newer edits come first
 					rd.persist[id+uint32(i)] = o
 				}
@@ -240,7 +241,7 @@ func (rd *reader) persistDirectory(off int) (docRef, cryptRef uint32, err error)
 				p += 4
 			}
 		}
-		prev := int(u32(ue.Data, 8))
+		prev := int(binx.U32(ue.Data, 8))
 		if prev == 0 {
 			break
 		}
@@ -254,13 +255,13 @@ func (rd *reader) persistDirectory(off int) (docRef, cryptRef uint32, err error)
 func (rd *reader) previousEdit(end int) int {
 	b := rd.doc
 	for i := min(end, len(b)) - 8; i >= 0; i-- {
-		if u16(b, i) != 0 || u16(b, i+2) != rtUserEditAtom {
+		if binx.U16(b, i) != 0 || binx.U16(b, i+2) != rtUserEditAtom {
 			continue
 		}
-		if n := u32(b, i+4); (n != 28 && n != 32) || i+8+int(n) > len(b) {
+		if n := binx.U32(b, i+4); (n != 28 && n != 32) || i+8+int(n) > len(b) {
 			continue
 		}
-		if dir := int(u32(b, i+20)); dir < i && u16(b, dir+2) == rtPersistDirectoryAtom {
+		if dir := int(binx.U32(b, i+20)); dir < i && binx.U16(b, dir+2) == rtPersistDirectoryAtom {
 			return i
 		}
 	}
@@ -286,10 +287,10 @@ func (rd *reader) readDocument(d record) {
 	for _, c := range d.Children() {
 		switch c.Type {
 		case rtDocumentAtom:
-			if x, y := i32(c.Data, 0), i32(c.Data, 4); x > 0 && y > 0 {
+			if x, y := binx.I32(c.Data, 0), binx.I32(c.Data, 4); x > 0 && y > 0 {
 				w, h = int64(x), int64(y)
 			}
-			if n := u16(c.Data, 32); n > 0 {
+			if n := binx.U16(c.Data, 32); n > 0 {
 				rd.firstNumber = int(n)
 			}
 		case rtSlideListWithText:
@@ -339,7 +340,7 @@ func (rd *reader) readThemeFonts() {
 	}
 	font := func(inst uint16) string {
 		a, ok := childInstance(m, rtTxMasterStyleAtom, inst)
-		if !ok || u16(a.Data, 0) == 0 { // no level
+		if !ok || binx.U16(a.Data, 0) == 0 { // no level
 			return ""
 		}
 		var pf pfRun
@@ -370,7 +371,7 @@ func (rd *reader) mainMaster(id uint32) (record, bool) {
 	}
 	if t, ok := rd.object(ref, rtSlide); ok {
 		if a, ok := t.Child(rtSlideAtom); ok {
-			if main, ok := rd.masters[u32(a.Data, 12)]; ok {
+			if main, ok := rd.masters[binx.U32(a.Data, 12)]; ok {
 				return rd.object(main, rtMainMaster)
 			}
 		}
@@ -413,7 +414,7 @@ func (rd *reader) readFonts(env record) {
 	}
 	for _, f := range fc.Children() {
 		if f.Type == rtFontEntityAtom {
-			rd.fonts = append(rd.fonts, msbin.UTF16Z(f.Data[:min(len(f.Data), 64)]))
+			rd.fonts = append(rd.fonts, binx.UTF16Z(f.Data[:min(len(f.Data), 64)]))
 		}
 	}
 }
@@ -431,11 +432,11 @@ func (rd *reader) readLinks(list record) {
 		for _, c := range h.Children() {
 			switch {
 			case c.Type == rtExternalHyperlinkAtom:
-				id = u32(c.Data, 0)
+				id = binx.U32(c.Data, 0)
 			case c.Type == rtCString && c.Instance == 1:
-				target = msbin.UTF16Z(c.Data)
+				target = binx.UTF16Z(c.Data)
 			case c.Type == rtCString && c.Instance == 3:
-				location = msbin.UTF16Z(c.Data)
+				location = binx.UTF16Z(c.Data)
 			}
 		}
 		if target != "" && location != "" {

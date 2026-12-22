@@ -3,6 +3,8 @@ package doc
 import (
 	"slices"
 	"sort"
+
+	"github.com/b0r1ssh/kells/internal/binx"
 )
 
 // fkpRange is a stretch of the WordDocument stream, fc to fcEnd, of one
@@ -20,12 +22,12 @@ func readFKPs(doc, btb []byte, para bool) []fkpRange {
 	var out []fkpRange
 	seen := map[int]bool{}
 	for i := range p.n {
-		pn := int(u32(p.data(i), 0) & 0x3FFFFF)
+		pn := int(binx.U32(p.data(i), 0) & 0x3FFFFF)
 		if seen[pn] {
 			continue
 		}
 		seen[pn] = true
-		page := slice(doc, pn*512, 512)
+		page := binx.Bytes(doc, pn*512, 512)
 		if len(page) < 512 {
 			continue
 		}
@@ -39,7 +41,7 @@ func readFKPs(doc, btb []byte, para bool) []fkpRange {
 			continue
 		}
 		for j := range crun {
-			r := fkpRange{fc: int(u32(page, 4*j)), fcEnd: int(u32(page, 4*j+4))}
+			r := fkpRange{fc: int(binx.U32(page, 4*j)), fcEnd: int(binx.U32(page, 4*j+4))}
 			off := 2 * int(page[4*(crun+1)+size*j])
 			switch {
 			case off == 0 || off >= 511:
@@ -48,11 +50,11 @@ func readFKPs(doc, btb []byte, para bool) []fkpRange {
 				// is not 0, else the second byte.
 				cb, start := 2*int(page[off])-1, off+1
 				if page[off] == 0 {
-					cb, start = 2*int(u8(page, off+1)), off+2
+					cb, start = 2*int(binx.U8(page, off+1)), off+2
 				}
-				r.props = slice(page, start, cb)
+				r.props = binx.Bytes(page, start, cb)
 			default:
-				r.props = slice(page, off+1, int(page[off]))
+				r.props = binx.Bytes(page, off+1, int(page[off]))
 			}
 			if r.fcEnd > r.fc {
 				out = append(out, r)

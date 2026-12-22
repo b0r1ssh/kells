@@ -54,39 +54,6 @@ func TestDecode(t *testing.T) {
 	}
 }
 
-func TestUTF16(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct{ in, want string }{
-		{"", ""},
-		{"a\x00b", "a"},              // an odd byte at the end
-		{"\x3d\xd8a\x00", "\uFFFDa"}, // a surrogate alone
-		{"\xff\xfea\x00", "\uFEFFa"}, // a byte order mark, which the text keeps
-	} {
-		if got := UTF16([]byte(tt.in)); got != tt.want {
-			t.Errorf("%q decoded as %q, want %q", tt.in, got, tt.want)
-		}
-	}
-	for _, tt := range []struct{ in, want string }{
-		{"a\x00b\x00\x00\x00c\x00", "ab"}, // up to the NUL
-		{"a\x00\x00b\x00\x00", "a\u6200"}, // a NUL only of a whole code unit
-		{"a\x00b", "a"},
-	} {
-		if got := UTF16Z([]byte(tt.in)); got != tt.want {
-			t.Errorf("%q decoded to its NUL as %q, want %q", tt.in, got, tt.want)
-		}
-	}
-	for _, tt := range []struct{ in, want string }{
-		{"", ""},
-		{"Zoë😀", "Z\x00o\x00\xeb\x00\x3d\xd8\x00\xde"},
-		{"a\xffb", "a\x00\xfd\xffb\x00"}, // a byte that is not UTF-8
-	} {
-		if got := string(EncodeUTF16(tt.in)); got != tt.want {
-			t.Errorf("%q encoded as % x, want % x", tt.in, got, tt.want)
-		}
-	}
-}
-
 // FuzzDecode fuzzes Decode: whatever the bytes and the code page, it gives
 // UTF-8, a character for each byte of a single-byte code page.
 func FuzzDecode(f *testing.F) {

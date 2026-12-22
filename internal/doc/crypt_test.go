@@ -9,6 +9,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -98,7 +99,7 @@ func obfuscate(t *testing.T, b []byte, password string, verifier uint32) []byte 
 		switch e.Name {
 		case "WordDocument":
 			offcrypto.WordDeobfuscate(data[fibBase:], fibBase, a)
-			le.PutUint16(data[10:], u16(data, 10)|0x0100|0x8000) // fEncrypted, fObfuscation
+			le.PutUint16(data[10:], binx.U16(data, 10)|0x0100|0x8000) // fEncrypted, fObfuscation
 			le.PutUint32(data[14:], verifier)
 		case "0Table", "1Table", "Data":
 			offcrypto.WordDeobfuscate(data, 0, a)

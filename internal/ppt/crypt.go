@@ -8,6 +8,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -89,7 +90,7 @@ func (rd *reader) decrypt(crypt record, cryptRef uint32, password string) (*offc
 		head := rd.doc[o.off : o.off+8]
 		c.XORKeyStream(head, head)
 		end := min(next, len(rd.doc))
-		if n := int64(u32(head, 4)); int64(o.off)+8+n < int64(end) {
+		if n := int64(binx.U32(head, 4)); int64(o.off)+8+n < int64(end) {
 			end = o.off + 8 + int(n)
 		}
 		if end > o.off+8 {
@@ -121,12 +122,12 @@ func decryptPictures(pics []byte, key *offcrypto.BinaryKey) {
 	}
 	for off := 0; off+8 <= len(pics); {
 		field(off, 8)
-		inst, typ := u16(pics, off)>>4, u16(pics, off+2)
+		inst, typ := binx.U16(pics, off)>>4, binx.U16(pics, off+2)
 		if typ != msbin.RecFBSE && (typ < 0xF018 || typ > 0xF117) {
 			return
 		}
 		end := len(pics)
-		if n := int64(u32(pics, off+4)); int64(off)+8+n < int64(end) {
+		if n := int64(binx.U32(pics, off+4)); int64(off)+8+n < int64(end) {
 			end = off + 8 + int(n)
 		}
 		p := off + 8
@@ -135,7 +136,7 @@ func decryptPictures(pics []byte, key *offcrypto.BinaryKey) {
 				field(p, n)
 				p += n
 			}
-			n := int(u8(pics, off+8+33)) // the size of its name
+			n := int(binx.U8(pics, off+8+33)) // the size of its name
 			field(p, n)
 			p += n
 			if p+8 > end {
@@ -143,7 +144,7 @@ func decryptPictures(pics []byte, key *offcrypto.BinaryKey) {
 				continue
 			}
 			field(p, 8)
-			inst, typ = u16(pics, p)>>4, u16(pics, p+2)
+			inst, typ = binx.U16(pics, p)>>4, binx.U16(pics, p+2)
 			p += 8
 		}
 		uids := 1

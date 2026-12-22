@@ -1,6 +1,7 @@
 package ppt
 
 import (
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
 )
@@ -18,7 +19,7 @@ func (rd *reader) listNotes(list []listEntry) {
 		rd.notesByID[e.slideID] = e
 		if n, ok := rd.object(e.ref, rtNotes); ok {
 			if a, ok := n.Child(rtNotesAtom); ok {
-				rd.notesBySlide[u32(a.Data, 0)] = e
+				rd.notesBySlide[binx.U32(a.Data, 0)] = e
 			}
 		}
 	}

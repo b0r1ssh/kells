@@ -1,6 +1,7 @@
 package doc
 
 import (
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
 )
@@ -104,9 +105,9 @@ func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 	if x.picLoc < 0 || x.ole2 || x.data || x.picLoc >= len(rd.data) {
 		return nil
 	}
-	pic := slice(rd.data, x.picLoc, int(min(u32(rd.data, x.picLoc), 1<<31-1)))
-	cbHeader := int(u16(pic, 4))
-	mm := u16(pic, 6)
+	pic := binx.Bytes(rd.data, x.picLoc, int(min(binx.U32(rd.data, x.picLoc), 1<<31-1)))
+	cbHeader := int(binx.U16(pic, 4))
+	mm := binx.U16(pic, 6)
 	if cbHeader < 68 || len(pic) < cbHeader || mm != mmShape && mm != mmShapeFile {
 		return nil
 	}
@@ -117,11 +118,11 @@ func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 		return int64(max((goal-crop1-crop2)*m/1000, 0)) * model.Twip
 	}
 	sh := &model.Shape{Kind: model.PictureShape}
-	sh.Frame.Width = scale(int(i16(pic, 28)), int(u16(pic, 32)), int(i16(pic, 36)), int(i16(pic, 40)))
-	sh.Frame.Height = scale(int(i16(pic, 30)), int(u16(pic, 34)), int(i16(pic, 38)), int(i16(pic, 42)))
+	sh.Frame.Width = scale(int(binx.I16(pic, 28)), int(binx.U16(pic, 32)), int(binx.I16(pic, 36)), int(binx.I16(pic, 40)))
+	sh.Frame.Height = scale(int(binx.I16(pic, 30)), int(binx.U16(pic, 34)), int(binx.I16(pic, 38)), int(binx.I16(pic, 42)))
 	off := cbHeader
 	if mm == mmShapeFile { // the name of the picture first
-		off += 1 + int(u8(pic, off))
+		off += 1 + int(binx.U8(pic, off))
 	}
 	sp, next, ok := msbin.ReadRecord(pic, off)
 	if !ok || sp.Type != msbin.RecSpContainer {
@@ -164,7 +165,7 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	if !ok || len(f) < 26 {
 		return nil, ""
 	}
-	sp, ok := rd.shapes[a.drawing][u32(f, 0)]
+	sp, ok := rd.shapes[a.drawing][binx.U32(f, 0)]
 	if !ok {
 		return nil, ""
 	}
@@ -176,7 +177,7 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	if !ok {
 		return nil, ""
 	}
-	left, top, right, bottom := int64(i32(f, 4)), int64(i32(f, 8)), int64(i32(f, 12)), int64(i32(f, 16))
+	left, top, right, bottom := int64(binx.I32(f, 4)), int64(binx.I32(f, 8)), int64(binx.I32(f, 12)), int64(binx.I32(f, 16))
 	sh := &model.Shape{
 		Kind:    model.PictureShape,
 		Frame:   model.Rect{X: left * model.Twip, Y: top * model.Twip, Width: max(right-left, 0) * model.Twip, Height: max(bottom-top, 0) * model.Twip},
@@ -185,7 +186,7 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	}
 	// The flags of the FSPA: its wrap from its bit 5, the text above it
 	// at its bit 14, which the booleans of the shape say too.
-	flags := u16(f, 20)
+	flags := binx.U16(f, 20)
 	behind, set := props[msbin.PropGroupShape].Bool(msbin.BehindDocument)
 	switch {
 	case behind && set || flags&0x4000 != 0 && !set:

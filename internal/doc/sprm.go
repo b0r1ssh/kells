@@ -1,5 +1,7 @@
 package doc
 
+import "github.com/b0r1ssh/kells/internal/binx"
+
 // A grpprl is a run of property modifiers, sprms: each an opcode of two
 // bytes, then an operand whose size the opcode gives ([MS-DOC] 2.2.5.1).
 
@@ -19,16 +21,16 @@ func sprmSize(op uint16, b []byte, off int) (data, size int) {
 	switch op {
 	case sprmTDefTable, sprmTDefTable10:
 		// A size of two bytes, which counts a byte more than follow.
-		return off + 2, max(int(u16(b, off))-1, 0)
+		return off + 2, max(int(binx.U16(b, off))-1, 0)
 	case sprmPChgTabs:
-		if n := int(u8(b, off)); n != 255 {
+		if n := int(binx.U8(b, off)); n != 255 {
 			return off + 1, n
 		}
-		del := int(u8(b, off+1))
-		add := int(u8(b, off+2+4*del))
+		del := int(binx.U8(b, off+1))
+		add := int(binx.U8(b, off+2+4*del))
 		return off + 1, 1 + 4*del + 1 + 3*add
 	}
-	return off + 1, int(u8(b, off))
+	return off + 1, int(binx.U8(b, off))
 }
 
 // eachSprm calls fn on each sprm of grpprl, with its operand.

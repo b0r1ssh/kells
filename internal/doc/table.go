@@ -3,6 +3,7 @@ package doc
 import (
 	"slices"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -131,7 +132,7 @@ func readTap(grpprl []byte) tap {
 	// cells calls fn on the cells from the first byte of arg to the
 	// second, excluded.
 	cells := func(arg []byte, fn func(c *tc)) {
-		for i := int(u8(arg, 0)); i < min(int(u8(arg, 1)), maxColumns); i++ {
+		for i := int(binx.U8(arg, 0)); i < min(int(binx.U8(arg, 1)), maxColumns); i++ {
 			fn(cell(i))
 		}
 	}
@@ -139,18 +140,18 @@ func readTap(grpprl []byte) tap {
 		switch op {
 		case sprmTDefTable:
 			// The edges of the cells, then a TC80 for each.
-			n := min(int(u8(arg, 0)), maxColumns)
+			n := min(int(binx.U8(arg, 0)), maxColumns)
 			t.centers, t.tcs = t.centers[:0], nil
 			for i := 0; i <= n; i++ {
-				t.centers = append(t.centers, int(i16(arg, 1+2*i)))
+				t.centers = append(t.centers, int(binx.I16(arg, 1+2*i)))
 			}
 			off := 1 + 2*(n+1)
 			for i := range n {
-				c, b := cell(i), slice(arg, off+20*i, 20)
+				c, b := cell(i), binx.Bytes(arg, off+20*i, 20)
 				if len(b) < 20 {
 					continue
 				}
-				f := u16(b, 0)
+				f := binx.U16(b, 0)
 				c.firstMerged, c.merged = f&1 != 0, f&2 != 0
 				c.vertMerge, c.vertRestart = f&0x20 != 0, f&0x40 != 0
 				for side := range 4 {
@@ -159,37 +160,37 @@ func readTap(grpprl []byte) tap {
 			}
 		case sprmTDxaLeft:
 			if len(t.centers) > 0 {
-				shift := int(i16(arg, 0)) - (t.centers[0] + t.gapHalf)
+				shift := int(binx.I16(arg, 0)) - (t.centers[0] + t.gapHalf)
 				for i := range t.centers {
 					t.centers[i] += shift
 				}
 			}
 		case sprmTDxaGapHalf:
-			v := int(i16(arg, 0))
+			v := int(binx.I16(arg, 0))
 			if len(t.centers) > 0 {
 				t.centers[0] += t.gapHalf - v
 			}
 			t.gapHalf = v
 		case sprmTTableBorders80:
 			for i := range 6 {
-				t.borders[i], _ = brc80(slice(arg, 4*i, 4))
+				t.borders[i], _ = brc80(binx.Bytes(arg, 4*i, 4))
 			}
 		case sprmTTableBorders:
 			for i := range 6 {
-				t.borders[i], _ = brc(slice(arg, 8*i, 8))
+				t.borders[i], _ = brc(binx.Bytes(arg, 8*i, 8))
 			}
 		case sprmTSetBrc80, sprmTSetBrc:
 			var b model.Border
 			var ok bool
 			if op == sprmTSetBrc80 {
-				b, ok = brc80(slice(arg, 3, 4))
+				b, ok = brc80(binx.Bytes(arg, 3, 4))
 			} else {
-				b, ok = brc(slice(arg, 3, 8))
+				b, ok = brc(binx.Bytes(arg, 3, 8))
 			}
 			if !ok {
 				return
 			}
-			sides := u8(arg, 2)
+			sides := binx.U8(arg, 2)
 			cells(arg, func(c *tc) {
 				for side := range 4 {
 					if sides&(1<<side) != 0 {
@@ -200,7 +201,7 @@ func readTap(grpprl []byte) tap {
 		case sprmTDefTableShd80:
 			for i := 0; 2*i+2 <= len(arg); i++ {
 				if c := cell(i); c != nil {
-					c.fill = shd80(u16(arg, 2*i))
+					c.fill = shd80(binx.U16(arg, 2*i))
 				}
 			}
 		case sprmTDefTableShd, sprmTDefTableShd2nd, sprmTDefTableShd3rd:
@@ -211,11 +212,11 @@ func readTap(grpprl []byte) tap {
 				}
 			}
 		case sprmTSetShd:
-			fill := shd(slice(arg, 2, 10))
+			fill := shd(binx.Bytes(arg, 2, 10))
 			cells(arg, func(c *tc) { c.fill = fill })
 		case sprmTVertMerge:
-			if c := cell(int(u8(arg, 0))); c != nil {
-				v := u8(arg, 1)
+			if c := cell(int(binx.U8(arg, 0))); c != nil {
+				v := binx.U8(arg, 1)
 				c.vertMerge, c.vertRestart = v != 0, v == 3
 			}
 		}
@@ -249,7 +250,7 @@ func borderStyle(typ, width byte) model.BorderStyle {
 // brc80 returns the border of a Brc80, and whether it sets one: 0, and
 // 0xFFFFFFFF, set none. The automatic color is black.
 func brc80(b []byte) (model.Border, bool) {
-	if len(b) < 4 || u32(b, 0) == 0 || u32(b, 0) == 0xFFFFFFFF {
+	if len(b) < 4 || binx.U32(b, 0) == 0 || binx.U32(b, 0) == 0xFFFFFFFF {
 		return model.Border{}, false
 	}
 	return model.Border{Style: borderStyle(b[1], b[0]), Color: ico(int(b[2])).Value}, true
@@ -257,7 +258,7 @@ func brc80(b []byte) (model.Border, bool) {
 
 // brc returns the border of a Brc, and whether it sets one.
 func brc(b []byte) (model.Border, bool) {
-	if len(b) < 8 || u32(b, 4) == 0 || u32(b, 0) == 0xFFFFFFFF && u32(b, 4) == 0xFFFFFFFF {
+	if len(b) < 8 || binx.U32(b, 4) == 0 || binx.U32(b, 0) == 0xFFFFFFFF && binx.U32(b, 4) == 0xFFFFFFFF {
 		return model.Border{}, false
 	}
 	return model.Border{Style: borderStyle(b[5], b[4]), Color: colorRef(b, 0).Value}, true

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
 )
@@ -165,7 +166,7 @@ func parseSp(c record) *sp {
 		case msbin.RecFSPGR:
 			s.group, s.hasGroup = ltrb(r.Data, 0, 1, 2, 3), len(r.Data) >= 16
 		case msbin.RecFSP:
-			s.typ, s.flags = r.Instance, u32(r.Data, 4)
+			s.typ, s.flags = r.Instance, binx.U32(r.Data, 4)
 		case msbin.RecChildAnchor:
 			s.child, s.hasChild = ltrb(r.Data, 0, 1, 2, 3), len(r.Data) >= 16
 		case msbin.RecClientAnchor:
@@ -173,14 +174,14 @@ func parseSp(c record) *sp {
 			case len(r.Data) >= 16: // a RectStruct: top, left, right, bottom
 				s.client, s.hasClient = ltrb(r.Data, 1, 0, 2, 3), true
 			case len(r.Data) >= 8: // a SmallRectStruct
-				s.client = normalize([4]int32{int32(i16(r.Data, 2)), int32(i16(r.Data, 0)), int32(i16(r.Data, 4)), int32(i16(r.Data, 6))})
+				s.client = normalize([4]int32{int32(binx.I16(r.Data, 2)), int32(binx.I16(r.Data, 0)), int32(binx.I16(r.Data, 4)), int32(binx.I16(r.Data, 6))})
 				s.hasClient = true
 			}
 		case msbin.RecClientData:
 			for _, d := range r.Children() {
 				switch d.Type {
 				case rtPlaceholderAtom:
-					if pt := int(u8(d.Data, 4)); pt != 0 {
+					if pt := int(binx.U8(d.Data, 4)); pt != 0 {
 						s.ph = pt
 					}
 				case rtRoundTripHFPlaceholder:
@@ -188,7 +189,7 @@ func parseSp(c record) *sp {
 					// header and the number of a slide or of notes as text
 					// boxes, marked with the placeholder of the master they
 					// stand for.
-					switch pt := int(u8(d.Data, 0)); {
+					switch pt := int(binx.U8(d.Data, 0)); {
 					case len(d.Data) == 0:
 					case pt == ptMasterDate, pt == ptMasterSlideNumber, pt == ptMasterFooter, pt == ptMasterHeader:
 						hfph = pt
@@ -213,7 +214,7 @@ func parseSp(c record) *sp {
 // ltrb returns the four int32 of b of the indexes l, t, r and bt, as the
 // left, top, right and bottom of a rectangle.
 func ltrb(b []byte, l, t, r, bt int) [4]int32 {
-	return normalize([4]int32{i32(b, 4*l), i32(b, 4*t), i32(b, 4*r), i32(b, 4*bt)})
+	return normalize([4]int32{binx.I32(b, 4*l), binx.I32(b, 4*t), binx.I32(b, 4*r), binx.I32(b, 4*bt)})
 }
 
 // normalize returns the rectangle a, its sides swapped where its right is
@@ -450,7 +451,7 @@ func (sc *scope) textOf(s *sp) []*model.Paragraph {
 	}
 	for _, r := range s.textbox {
 		if r.Type == rtOutlineTextRefAtom {
-			if i := int(i32(r.Data, 0)); i >= 0 && i < len(sc.texts) && !sc.used[i] {
+			if i := int(binx.I32(r.Data, 0)); i >= 0 && i < len(sc.texts) && !sc.used[i] {
 				sc.used[i] = true
 				return sc.paragraphs(&sc.texts[i])
 			}

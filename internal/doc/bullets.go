@@ -1,6 +1,9 @@
 package doc
 
-import "github.com/b0r1ssh/kells/internal/model"
+import (
+	"github.com/b0r1ssh/kells/internal/binx"
+	"github.com/b0r1ssh/kells/internal/model"
+)
 
 // The structures of the table stream of the bookmarks.
 const (
@@ -17,15 +20,15 @@ const pictureBullets = "_PictureBullets"
 // whether the document has it ([MS-DOC] 2.9.278, 2.8.10).
 func (rd *reader) bookmark(name string) (start, end int, ok bool) {
 	names := rd.fib.get(rd.tbl, fcSttbfBkmk)
-	if u16(names, 0) != 0xFFFF { // the names of an extended STTB, in UTF-16
+	if binx.U16(names, 0) != 0xFFFF { // the names of an extended STTB, in UTF-16
 		return 0, 0, false
 	}
 	starts, ends := newPLC(rd.fib.get(rd.tbl, fcPlcfBkf), 4), newPLC(rd.fib.get(rd.tbl, fcPlcfBkl), 0)
-	n, extra := int(u16(names, 2)), int(u16(names, 4))
+	n, extra := int(binx.U16(names, 2)), int(binx.U16(names, 4))
 	for i, off := 0, 6; i < n && off+2 <= len(names); i++ {
-		cch := int(u16(names, off))
-		if i < starts.n && utf16At(names, off+2, cch) == name {
-			if bkl := int(u16(starts.data(i), 0)); bkl < ends.n {
+		cch := int(binx.U16(names, off))
+		if i < starts.n && binx.UTF16(binx.Bytes(names, off+2, 2*cch)) == name {
+			if bkl := int(binx.U16(starts.data(i), 0)); bkl < ends.n {
 				return starts.cp(i), ends.cp(bkl), true
 			}
 		}

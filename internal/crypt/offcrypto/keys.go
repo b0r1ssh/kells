@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"hash"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/errs"
-	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // The block keys of Agile encryption ([MS-OFFCRYPTO] 2.3.4.11 to
@@ -105,7 +105,7 @@ func padBlock(b []byte) []byte {
 // the verifier of the file: a password that does not open it gives an
 // error matching errs.ErrPassword.
 func (in *info) key(password string) ([]byte, error) {
-	pw := msbin.EncodeUTF16(password)
+	pw := binx.EncodeUTF16(password)
 	if in.kind == agile {
 		return in.agileKey(pw)
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -217,7 +218,7 @@ func (s *propertySet) str(v []byte) (string, bool) {
 	case vtLPSTR: // n bytes, its NUL included
 		t = Decode(data[:min(n, int64(len(data)))], s.cp)
 	case vtLPWSTR: // n characters, its NUL included
-		t = UTF16(data[:min(2*n, int64(len(data)))])
+		t = binx.UTF16(data[:min(2*n, int64(len(data)))])
 	default:
 		return "", false
 	}
