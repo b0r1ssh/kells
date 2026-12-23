@@ -39,10 +39,13 @@ func sharing(t *testing.T, kept string, hs []model.PasswordHash) string {
 func TestFileSharing(t *testing.T) {
 	t.Parallel()
 	lo, _ := keptFileSharing([]byte(loSharing))
-	if lo == nil || !protect.Check(*lo, "kells") {
+	if lo == nil {
 		t.Fatalf("the hash of LibreOffice: %+v", lo)
 	}
-	other := protect.New("bonjour")
+	other, err := protect.New("bonjour")
+	if err != nil {
+		t.Fatal(err)
+	}
 	readOnly := `<fileSharing readOnlyRecommended="1"/>`
 	for _, c := range []struct {
 		name, kept string

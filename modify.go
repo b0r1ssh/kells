@@ -1,17 +1,23 @@
 package kells
 
 import (
+	"fmt"
+
 	"github.com/b0r1ssh/kells/internal/crypt/protect"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
 // modifyPassword returns the hashes files keep of password, asked before
 // they are changed: none for an empty password.
-func modifyPassword(password string) []model.PasswordHash {
+func modifyPassword(password string) ([]model.PasswordHash, error) {
 	if password == "" {
-		return nil
+		return nil, nil
 	}
-	return protect.New(password)
+	hs, err := protect.New(password)
+	if err != nil {
+		return nil, fmt.Errorf("kells: hashing the password: %w", err)
+	}
+	return hs, nil
 }
 
 // SetModifyPassword sets the password office suites ask before they let
@@ -19,9 +25,16 @@ func modifyPassword(password string) []model.PasswordHash {
 // read-only. The file keeps only a hash of the password, in the form of
 // each format, which kells does not check: the document keeps it when
 // saved in another format. An empty password removes the protection.
-// Unlike SetPassword, it encrypts nothing.
-func (d *Document) SetModifyPassword(password string) {
-	d.model.ModifyPassword = modifyPassword(password)
+// Unlike SetPassword, it encrypts nothing. It fails where Go cannot hash
+// the password, in its FIPS 140-only mode, which refuses the SHA-1 of the
+// hash of LibreOffice.
+func (d *Document) SetModifyPassword(password string) error {
+	hs, err := modifyPassword(password)
+	if err != nil {
+		return err
+	}
+	d.model.ModifyPassword = hs
+	return nil
 }
 
 // HasModifyPassword reports whether office suites ask a password before
@@ -35,9 +48,16 @@ func (d *Document) HasModifyPassword() bool { return len(d.model.ModifyPassword)
 // it read-only. The file keeps only a hash of the password, in the form of
 // each format, which kells does not check: the presentation keeps it when
 // saved in another format. An empty password removes the protection.
-// Unlike SetPassword, it encrypts nothing.
-func (pres *Presentation) SetModifyPassword(password string) {
-	pres.model.ModifyPassword = modifyPassword(password)
+// Unlike SetPassword, it encrypts nothing. It fails where Go cannot hash
+// the password, in its FIPS 140-only mode, which refuses the SHA-1 of the
+// hash of LibreOffice.
+func (pres *Presentation) SetModifyPassword(password string) error {
+	hs, err := modifyPassword(password)
+	if err != nil {
+		return err
+	}
+	pres.model.ModifyPassword = hs
+	return nil
 }
 
 // HasModifyPassword reports whether office suites ask a password before
@@ -52,9 +72,16 @@ func (pres *Presentation) HasModifyPassword() bool { return len(pres.model.Modif
 // read-only. The file keeps only a hash of the password, in the form of
 // each format, which kells does not check: the workbook keeps it when
 // saved in another format. An empty password removes the protection.
-// Unlike SetPassword, it encrypts nothing.
-func (wb *Workbook) SetModifyPassword(password string) {
-	wb.model.ModifyPassword = modifyPassword(password)
+// Unlike SetPassword, it encrypts nothing. It fails where Go cannot hash
+// the password, in its FIPS 140-only mode, which refuses the SHA-1 of the
+// hash of LibreOffice.
+func (wb *Workbook) SetModifyPassword(password string) error {
+	hs, err := modifyPassword(password)
+	if err != nil {
+		return err
+	}
+	wb.model.ModifyPassword = hs
+	return nil
 }
 
 // HasModifyPassword reports whether office suites ask a password before
