@@ -2,7 +2,6 @@ package kells
 
 import (
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -12,9 +11,7 @@ import (
 // Workbook is a spreadsheet: Ods or Xlsx, which kells writes and reads,
 // or Xls, which it reads.
 type Workbook struct {
-	format     Format
-	model      model.Workbook
-	protection protection
+	file[*model.Workbook]
 }
 
 // NewWorkbook returns an empty workbook in format, Ods or Xlsx. Its
@@ -24,20 +21,9 @@ func NewWorkbook(format Format) (*Workbook, error) {
 	if err := checkNew(format, workbook); err != nil {
 		return nil, err
 	}
-	return &Workbook{format: format, model: model.Workbook{Meta: newMeta()}}, nil
+	return &Workbook{file[*model.Workbook]{format: format, formats: workbookFormats,
+		model: &model.Workbook{File: model.File{Meta: newMeta()}}}}, nil
 }
-
-// Format returns the format of the workbook, the one it was created in.
-func (wb *Workbook) Format() Format { return wb.format }
-
-// SetPassword sets the password that Save and Write encrypt the workbook
-// with: an xlsx file as AgileAES256 does, an ods file as ODFAES256GCM
-// does, unless enc chooses another encryption for the format it is saved
-// in; each encryption applies to the formats of its family. An empty
-// password removes the protection. A workbook opened with its password
-// keeps it until SetPassword changes it, and the encryption it was read
-// with, unless enc chooses another.
-func (wb *Workbook) SetPassword(password string, enc ...Encryption) { wb.protection.set(password, enc) }
 
 // AddSheet adds an empty sheet called name after the others. The name
 // follows the rules of Excel: 31 characters at most, none of
@@ -50,14 +36,14 @@ func (wb *Workbook) AddSheet(name string) (*Sheet, error) {
 	}
 	s := &model.Sheet{Name: name}
 	wb.model.Sheets = append(wb.model.Sheets, s)
-	return &Sheet{model: s, book: &wb.model}, nil
+	return &Sheet{model: s, book: wb.model}, nil
 }
 
 // Sheets returns the sheets of the workbook, in order.
 func (wb *Workbook) Sheets() []*Sheet {
 	sheets := make([]*Sheet, len(wb.model.Sheets))
 	for i, s := range wb.model.Sheets {
-		sheets[i] = &Sheet{model: s, book: &wb.model}
+		sheets[i] = &Sheet{model: s, book: wb.model}
 	}
 	return sheets
 }
@@ -67,7 +53,7 @@ func (wb *Workbook) Sheets() []*Sheet {
 func (wb *Workbook) Sheet(name string) (*Sheet, bool) {
 	for _, s := range wb.model.Sheets {
 		if strings.EqualFold(s.Name, name) {
-			return &Sheet{model: s, book: &wb.model}, true
+			return &Sheet{model: s, book: wb.model}, true
 		}
 	}
 	return nil, false
@@ -117,59 +103,4 @@ func (wb *Workbook) SetDefaultFont(name string, size Length) error {
 func (wb *Workbook) DefaultFont() (name string, size Length) {
 	f := wb.model.CellText(model.RunFormat{})
 	return f.Font, Length(f.Size.Value)
-}
-
-// SetProperties replaces the properties of the workbook by p, after
-// checking them: a field left empty is cleared. To change one property,
-// read them with Properties, change it, then set them back.
-func (wb *Workbook) SetProperties(p Properties) error { return setProperties(&wb.model.Meta, p) }
-
-// Properties returns the properties of the workbook.
-func (wb *Workbook) Properties() Properties { return propertiesOf(&wb.model.Meta) }
-
-// SetCustomProperty sets the custom property name to value, which is a
-// string, an integer, a float, a bool or a time.Time. A property of that
-// name keeps its place; a new one goes after the others.
-func (wb *Workbook) SetCustomProperty(name string, value any) error {
-	return setCustom(&wb.model.Meta, name, value)
-}
-
-// DeleteCustomProperty removes the custom property name. It fails when the
-// workbook has no custom property of that name.
-func (wb *Workbook) DeleteCustomProperty(name string) error {
-	return deleteCustom(&wb.model.Meta, name)
-}
-
-// CustomProperties returns the custom properties of the workbook, in their
-// order. Integers come as int64, floats as float64.
-func (wb *Workbook) CustomProperties() []CustomProperty { return customOf(&wb.model.Meta) }
-
-// Touch records a save of the workbook by the person called by, as office
-// suites do on each save: the date of modification becomes now, the
-// revision goes up by one and, when by is not empty, by becomes the last
-// author. Save does not call it.
-func (wb *Workbook) Touch(by string) { touch(&wb.model.Meta, by) }
-
-// Save writes the workbook to the file at path, in the format its
-// extension names: .ods or .xlsx. When that format is not the format of
-// the workbook, Save converts the workbook; the workbook keeps its format.
-func (wb *Workbook) Save(path string) error {
-	f, err := saveFormat(path, workbook)
-	if err != nil {
-		return err
-	}
-	if err := saveFile(path, func(w io.Writer) error {
-		return wb.protection.write(w, f, func(w io.Writer) error { return writeModel(w, &wb.model, f, workbookFormats, "") })
-	}); err != nil {
-		return fmt.Errorf("kells: saving %s: %w", path, err)
-	}
-	return nil
-}
-
-// Write writes the workbook to w, in its format.
-func (wb *Workbook) Write(w io.Writer) error {
-	if err := wb.protection.write(w, wb.format, func(w io.Writer) error { return writeModel(w, &wb.model, wb.format, workbookFormats, "") }); err != nil {
-		return fmt.Errorf("kells: %w", err)
-	}
-	return nil
 }

@@ -42,7 +42,7 @@ func (d *Document) AddTable(rows, columns int) (*Table, error) {
 		return nil, err
 	}
 	d.model.Body = append(d.model.Body, t)
-	return &Table{model: t, doc: &d.model}, nil
+	return &Table{model: t, doc: d.model}, nil
 }
 
 // newTable returns a table of rows by columns empty cells with thin black
@@ -90,7 +90,7 @@ func (d *Document) Tables() []*Table {
 	var tables []*Table
 	for _, b := range d.model.Body {
 		if t, ok := b.(*model.Table); ok {
-			tables = append(tables, &Table{model: t, doc: &d.model})
+			tables = append(tables, &Table{model: t, doc: d.model})
 		}
 	}
 	return tables

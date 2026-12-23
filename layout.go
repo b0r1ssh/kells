@@ -282,5 +282,5 @@ func (wb *Workbook) ActiveSheet() *Sheet {
 	if wb.model.Active >= len(wb.model.Sheets) {
 		return nil
 	}
-	return &Sheet{model: wb.model.Sheets[wb.model.Active], book: &wb.model}
+	return &Sheet{model: wb.model.Sheets[wb.model.Active], book: wb.model}
 }

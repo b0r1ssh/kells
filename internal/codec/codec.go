@@ -13,9 +13,9 @@ import (
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
-// Model is the model of a kind of file.
+// Model is the model of a kind of file, by pointer.
 type Model interface {
-	model.Document | model.Presentation | model.Workbook
+	*model.Document | *model.Presentation | *model.Workbook
 }
 
 // Source is an office file to read: the ZIP package of a file of XML,
@@ -39,12 +39,12 @@ type Options struct {
 
 // A Reader reads the files of a format into the model M of their kind.
 type Reader[M Model] interface {
-	Read(src *Source) (*M, error)
+	Read(src *Source) (M, error)
 }
 
 // A Writer writes the model M of a kind as a file of a format.
 type Writer[M Model] interface {
-	Write(w io.Writer, m *M, opts Options) error
+	Write(w io.Writer, m M, opts Options) error
 }
 
 // A Codec reads and writes the files of a format.

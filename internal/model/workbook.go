@@ -2,7 +2,7 @@ package model
 
 // Workbook is a spreadsheet.
 type Workbook struct {
-	Meta   Meta
+	File
 	Sheets []*Sheet
 	// Date1904 counts dates from 1904, as Excel for the Mac did, rather
 	// than from 1900.
@@ -18,12 +18,6 @@ type Workbook struct {
 	Active int
 	// Names are the names its formulas may refer to.
 	Names []Name
-	// ModifyPassword holds the hashes of the password office suites ask
-	// before they let the file be changed, at most one per family of
-	// formats: none for a file anyone may change.
-	ModifyPassword []PasswordHash
-	// Original holds the parts of the file read that kells does not model.
-	Original *Original
 }
 
 // DefaultSheetName is the name of the sheet a workbook without sheets gets

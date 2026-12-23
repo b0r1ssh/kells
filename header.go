@@ -64,7 +64,7 @@ func (d *Document) addHeaderFooter(hfs *[model.HeaderKinds]*model.HeaderFooter, 
 	}
 	hf := &model.HeaderFooter{}
 	hfs[kind] = hf
-	return &HeaderFooter{model: hf, doc: &d.model}, nil
+	return &HeaderFooter{model: hf, doc: d.model}, nil
 }
 
 // Header returns the header of the pages of kind, and false for none.
@@ -81,7 +81,7 @@ func (d *Document) headerFooter(hfs *[model.HeaderKinds]*model.HeaderFooter, kin
 	if checkHeaderKind(kind) != nil || hfs[kind] == nil {
 		return nil, false
 	}
-	return &HeaderFooter{model: hfs[kind], doc: &d.model}, true
+	return &HeaderFooter{model: hfs[kind], doc: d.model}, true
 }
 
 // RemoveHeader removes the header of the pages of kind.

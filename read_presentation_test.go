@@ -113,7 +113,7 @@ func TestReadPresentationRoundTrip(t *testing.T) {
 		if read.Properties().Title != "Slides" {
 			t.Errorf("%v: title %q", format, read.Properties().Title)
 		}
-		want, got := normalizeSlides(&written.model, format), read.model.Slides
+		want, got := normalizeSlides(written.model, format), read.model.Slides
 		if len(got) != len(want) {
 			t.Fatalf("%v: %d slides, want %d", format, len(got), len(want))
 		}
@@ -318,8 +318,8 @@ func TestReadSlidePicturesAndTables(t *testing.T) {
 		check(t, written.Write(&first))
 		read, err := ReadPresentation(bytes.NewReader(first.Bytes()), int64(first.Len()))
 		check(t, err)
-		normalizeTables(&written.model, format)
-		want, got := normalizeSlides(&written.model, format), read.model.Slides
+		normalizeTables(written.model, format)
+		want, got := normalizeSlides(written.model, format), read.model.Slides
 		if len(got) != len(want) {
 			t.Fatalf("%v: %d slides, want %d", format, len(got), len(want))
 		}
@@ -412,8 +412,8 @@ func TestReadSlideLayouts(t *testing.T) {
 		check(t, written.Write(&first))
 		read, err := ReadPresentation(bytes.NewReader(first.Bytes()), int64(first.Len()))
 		check(t, err)
-		normalizeLayouts(&written.model, format)
-		want, got := normalizeSlides(&written.model, format), read.model.Slides
+		normalizeLayouts(written.model, format)
+		want, got := normalizeSlides(written.model, format), read.model.Slides
 		if h, b := read.ThemeFonts(); h != "Georgia" || b != "Verdana" {
 			t.Errorf("%v: theme fonts %q and %q", format, h, b)
 		}

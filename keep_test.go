@@ -112,7 +112,7 @@ func TestKeepDocxParts(t *testing.T) {
 
 	// Converted, the document keeps none.
 	var odt bytes.Buffer
-	check(t, writeModel(&odt, &read.model, Odt, documentFormats, ""))
+	check(t, writeModel(&odt, read.model, Odt, documentFormats, ""))
 	if _, names := readZip(t, odt.Bytes()); len(names) != 6 || names[4] != "Pictures/picture1.png" {
 		t.Errorf("odt parts %q", names)
 	}
@@ -254,7 +254,7 @@ func TestKeepOdtFiles(t *testing.T) {
 	}
 
 	var docx bytes.Buffer
-	check(t, writeModel(&docx, &read.model, Docx, documentFormats, ""))
+	check(t, writeModel(&docx, read.model, Docx, documentFormats, ""))
 	if _, names := readZip(t, docx.Bytes()); strings.Contains(strings.Join(names, " "), "settings") {
 		t.Errorf("docx parts %q", names)
 	}
@@ -335,7 +335,7 @@ func TestKeepPptxMasters(t *testing.T) {
 
 	// Converted, the presentation keeps none.
 	var odp bytes.Buffer
-	check(t, writeModel(&odp, &read.model, Odp, presentationFormats, ""))
+	check(t, writeModel(&odp, read.model, Odp, presentationFormats, ""))
 	if parts, _ := readZip(t, odp.Bytes()); bytes.Contains(parts["styles.xml"], []byte("MASTER MARK")) || bytes.Contains(parts["content.xml"], []byte("MASTER MARK")) {
 		t.Error("the master went to odp")
 	}
@@ -361,7 +361,7 @@ func TestKeepOdpFiles(t *testing.T) {
 		t.Errorf("settings.xml not kept: %s", got["META-INF/manifest.xml"])
 	}
 	var pptx bytes.Buffer
-	check(t, writeModel(&pptx, &read.model, Pptx, presentationFormats, ""))
+	check(t, writeModel(&pptx, read.model, Pptx, presentationFormats, ""))
 	if got, _ := readZip(t, pptx.Bytes()); got["settings.xml"] != nil {
 		t.Error("settings.xml went to pptx")
 	}
