@@ -80,8 +80,9 @@ func (r *reader) readSection(x *xmlx.Reader) error {
 // password asked before the document is changed, and whether the even
 // pages have their own headers and footers.
 func (r *reader) readSettings(name string) error {
-	return opc.ReadXML(r.zr, name, func(x *xmlx.Reader) error {
-		return x.Children(func(se xml.StartElement) error {
+	return opc.ReadRaw(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
+		r.keptSettings = opc.NewFragments(root, ownNamespaces)
+		err := x.Children(func(se xml.StartElement) error {
 			switch se.Name {
 			case w("writeProtection"):
 				r.d.ModifyPassword = nil
@@ -90,9 +91,17 @@ func (r *reader) readSettings(name string) error {
 				}
 			case w("evenAndOddHeaders"):
 				r.evenPages = on(se)
+			default:
+				if key := settingKey(se.Name); key != "" {
+					return r.keptSettings.Raw(x, key)
+				}
 			}
 			return nil
 		})
+		// The writer writes no relationship of the settings: the template
+		// attached and the sources of a mail merge go.
+		r.keptSettings.Settle(nil, nil)
+		return err
 	})
 }
 

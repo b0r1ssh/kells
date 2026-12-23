@@ -2,6 +2,7 @@ package kells
 
 import (
 	"bytes"
+	"encoding/xml"
 	"path"
 	"regexp"
 	"strings"
@@ -114,6 +115,84 @@ func TestKeepDocxParts(t *testing.T) {
 	check(t, writeModel(&odt, &read.model, Odt, documentFormats, ""))
 	if _, names := readZip(t, odt.Bytes()); len(names) != 6 || names[4] != "Pictures/picture1.png" {
 		t.Errorf("odt parts %q", names)
+	}
+}
+
+func TestKeepDocxSettings(t *testing.T) {
+	t.Parallel()
+
+	const (
+		nsW   = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+		nsW14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+		nsM   = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+		decls = ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="` + nsM +
+			`" xmlns:w14="` + nsW14 + `" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"`
+	)
+	doc, _ := NewDocument(Docx)
+	doc.AddParagraph("text")
+	check(t, doc.SetModifyPassword("secret"))
+	var b bytes.Buffer
+	check(t, doc.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	// Settings of the schema, of other namespaces, one that points to a
+	// relationship, those kells leaves out, and the latent styles.
+	edit(t, parts, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`"`, `<w:settings xmlns:w="`+nsW+`"`+decls)
+	edit(t, parts, "word/settings.xml", "</w:settings>", `<w:zoom w:percent="120"/><w:proofState w:spelling="clean"/>`+
+		`<w:attachedTemplate r:id="rIdT"/><w:defaultTabStop w:val="708"/><w:footnotePr><w:footnote w:id="-1"/></w:footnotePr>`+
+		`<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>`+
+		`<w:rsids><w:rsidRoot w:val="00A1"/></w:rsids><m:mathPr><m:mathFont m:val="Cambria Math"/></m:mathPr>`+
+		`<w:unknown/><w14:docId w14:val="1A2B3C4D"/></w:settings>`)
+	edit(t, parts, "word/styles.xml", `<w:styles xmlns:w="`+nsW+`"`, `<w:styles xmlns:w="`+nsW+`"`+decls)
+	edit(t, parts, "word/styles.xml", "</w:docDefaults>",
+		`</w:docDefaults><w:latentStyles w:defLockedState="0" w:count="1"><w:lsdException w:name="Normal" w:uiPriority="0"/></w:latentStyles>`)
+	src := rebuild(t, parts, names)
+
+	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	read.AddParagraph("added")
+	var out bytes.Buffer
+	check(t, read.Write(&out))
+	got, _ := readZip(t, out.Bytes())
+	settings, styles := string(got["word/settings.xml"]), string(got["word/styles.xml"])
+	at := -1
+	for _, want := range []string{decls, `<w:writeProtection `, `<w:zoom w:percent="120"/>`, `<w:defaultTabStop w:val="708"/>`,
+		`<w:compat><w:compatSetting `, `<w:rsids>`, `<m:mathPr><m:mathFont m:val="Cambria Math"/></m:mathPr>`, `<w14:docId w14:val="1A2B3C4D"/>`} {
+		i := strings.Index(settings, want)
+		if i <= at {
+			t.Errorf("no %s after what comes before it in the settings:\n%s", want, settings)
+		}
+		at = max(at, i)
+	}
+	for _, gone := range []string{"proofState", "attachedTemplate", "footnotePr", "unknown"} {
+		if strings.Contains(settings, gone) {
+			t.Errorf("%s kept in the settings:\n%s", gone, settings)
+		}
+	}
+	if !strings.Contains(styles, decls) || !strings.Contains(styles, `</w:docDefaults><w:latentStyles w:defLockedState="0" w:count="1">`) {
+		t.Errorf("no latent styles after the defaults:\n%s", styles)
+	}
+	// The elements kept are of their namespace in the part written.
+	names2 := map[xml.Name]bool{}
+	d := xml.NewDecoder(strings.NewReader(settings))
+	for tok, err := d.Token(); err == nil; tok, err = d.Token() {
+		if se, ok := tok.(xml.StartElement); ok {
+			names2[se.Name] = true
+		}
+	}
+	for _, n := range []xml.Name{{Space: nsW14, Local: "docId"}, {Space: nsM, Local: "mathPr"}, {Space: nsW, Local: "compatSetting"}} {
+		if !names2[n] {
+			t.Errorf("no %v in the settings written", n)
+		}
+	}
+	checkPackage(t, out.Bytes())
+
+	// Written again, they stay as they are.
+	again, err := ReadDocument(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	check(t, err)
+	var twice bytes.Buffer
+	check(t, again.Write(&twice))
+	if got2, _ := readZip(t, twice.Bytes()); string(got2["word/settings.xml"]) != settings || string(got2["word/styles.xml"]) != styles {
+		t.Error("the settings or styles changed when written again")
 	}
 }
 

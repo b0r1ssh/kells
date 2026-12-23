@@ -115,39 +115,53 @@ func (h *headersFooters) parts(d *model.Document, ids map[string]string, num *nu
 }
 
 // settings returns the settings part and its relationship, when the even
-// pages have their own headers and footers or the document asks for a
-// password before it is changed; none otherwise.
+// pages have their own headers and footers, the document asks for a
+// password before it is changed or keeps settings read; none otherwise.
 func settings(d *model.Document, even bool) ([]opc.Rel, []opc.Part) {
 	h := model.OfficeHash(d.ModifyPassword)
-	if !even && h == nil {
+	kept := fragmentsOf(d)
+	if _, ok := kept[settingsPrefix+opc.NamespacesKey]; !even && h == nil && !ok {
 		return nil, nil
 	}
 	return []opc.Rel{{ID: "rIdSettings", Type: relSettings, Target: "settings.xml"}},
-		[]opc.Part{{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.XML(func(x *xmlx.Writer) { writeSettings(x, h, even) })}}
+		[]opc.Part{{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.XML(func(x *xmlx.Writer) { writeSettings(x, h, even, kept) })}}
 }
 
 // writeSettings writes the settings: the hash of the password asked before
 // the document is changed, as Word writes it, h, nil for none; whether
-// the even pages have their own headers and footers.
-func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even bool) {
+// the even pages have their own headers and footers; and between them,
+// in the order of the schema, the settings kept of those read.
+func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even bool, kept map[string][]byte) {
 	x.Start("w:settings")
 	x.Attr("xmlns:w", nsW)
-	if h != nil {
-		sid, provider := opc.CryptSid(h.Algorithm)
-		x.Start("w:writeProtection")
-		x.Attr("w:cryptProviderType", provider)
-		x.Attr("w:cryptAlgorithmClass", "hash")
-		x.Attr("w:cryptAlgorithmType", "typeAny")
-		x.Attr("w:cryptAlgorithmSid", sid)
-		x.AttrInt("w:cryptSpinCount", int64(h.Count))
-		x.Attr("w:hash", base64.StdEncoding.EncodeToString(h.Hash))
-		x.Attr("w:salt", base64.StdEncoding.EncodeToString(h.Salt))
-		x.End()
+	x.RawAttrs(string(kept[settingsPrefix+opc.NamespacesKey]))
+	for _, name := range settingsOrder {
+		switch {
+		case name == "writeProtection" && h != nil:
+			writeWriteProtection(x, h)
+		case name == "evenAndOddHeaders" && even:
+			x.Start("w:evenAndOddHeaders")
+			x.End()
+		default:
+			x.Raw(string(kept[settingsPrefix+name]))
+		}
 	}
-	if even {
-		x.Start("w:evenAndOddHeaders")
-		x.End()
-	}
+	x.Raw(string(kept[settingsPrefix+othersKey]))
+	x.End()
+}
+
+// writeWriteProtection writes h, the hash of the password asked before the
+// document is changed, as Word writes it.
+func writeWriteProtection(x *xmlx.Writer, h *model.PasswordHash) {
+	sid, provider := opc.CryptSid(h.Algorithm)
+	x.Start("w:writeProtection")
+	x.Attr("w:cryptProviderType", provider)
+	x.Attr("w:cryptAlgorithmClass", "hash")
+	x.Attr("w:cryptAlgorithmType", "typeAny")
+	x.Attr("w:cryptAlgorithmSid", sid)
+	x.AttrInt("w:cryptSpinCount", int64(h.Count))
+	x.Attr("w:hash", base64.StdEncoding.EncodeToString(h.Hash))
+	x.Attr("w:salt", base64.StdEncoding.EncodeToString(h.Salt))
 	x.End()
 }
 
