@@ -11,7 +11,7 @@ import (
 // Workbook is a spreadsheet: Ods or Xlsx, which kells writes and reads,
 // or Xls, which it reads.
 type Workbook struct {
-	file[model.Workbook, *model.Workbook]
+	file[model.Workbook]
 }
 
 // NewWorkbook returns an empty workbook in format, Ods or Xlsx. Its
@@ -21,7 +21,7 @@ func NewWorkbook(format Format) (*Workbook, error) {
 	if err := checkNew(format, workbook); err != nil {
 		return nil, err
 	}
-	return &Workbook{file[model.Workbook, *model.Workbook]{format: format, formats: workbookFormats,
+	return &Workbook{file[model.Workbook]{format: format, formats: workbookFormats,
 		model: model.Workbook{File: model.File{Meta: newMeta()}}}}, nil
 }
 

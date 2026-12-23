@@ -9,7 +9,7 @@ import (
 // Presentation is a slide show: Odp or Pptx, which kells writes and reads,
 // or Ppt, which it reads.
 type Presentation struct {
-	file[model.Presentation, *model.Presentation]
+	file[model.Presentation]
 }
 
 // NewPresentation returns an empty presentation in format, Odp or Pptx. Its
@@ -19,7 +19,7 @@ func NewPresentation(format Format) (*Presentation, error) {
 	if err := checkNew(format, presentation); err != nil {
 		return nil, err
 	}
-	return &Presentation{file[model.Presentation, *model.Presentation]{format: format, formats: presentationFormats,
+	return &Presentation{file[model.Presentation]{format: format, formats: presentationFormats,
 		model: model.Presentation{File: model.File{Meta: newMeta()}}}}, nil
 }
 
