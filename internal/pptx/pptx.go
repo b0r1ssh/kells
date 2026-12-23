@@ -7,6 +7,7 @@ import (
 	"io"
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -57,12 +58,16 @@ const (
 //go:embed theme1.xml
 var themeXML string
 
-// Write writes p to w as a pptx file. dir is the folder of the file
+// Codec reads and writes pptx files: see [codec.Codec].
+type Codec struct{}
+
+// Write writes p to w as a pptx file. opts.Dir is the folder of the file
 // written, from which relative links to pictures become file URLs, or
 // empty when unknown: see [opc.LinkTarget]. A presentation read from a
 // pptx file keeps its masters, layouts and themes, which Write copies in
 // place of those of kells, each slide on its layout.
-func Write(w io.Writer, p *model.Presentation, dir string) error {
+func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error {
+	dir := opts.Dir
 	props, rels := opc.Properties(&p.Meta)
 	// The relationships of the slides, and their pictures.
 	var m media

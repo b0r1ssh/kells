@@ -59,19 +59,19 @@ func TestReadPassword(t *testing.T) {
 			t.Errorf("%s: properties %+v", name, wb.Meta)
 		}
 	}
-	wb, protected, err := Read(openFile(t, "testdata/password.xls"), "kells")
+	wb, protected, err := readWith(openFile(t, "testdata/password.xls"), "kells")
 	if err != nil || !protected {
 		t.Fatalf("read %v, protected %v", err, protected)
 	}
 	same("password.xls", wb)
 	for pw, want := range map[string]string{"": "protected by a password", "other": "wrong password"} {
-		if _, _, err := Read(openFile(t, "testdata/password.xls"), pw); !errors.Is(err, errs.ErrPassword) || !strings.Contains(err.Error(), want) {
+		if _, _, err := readWith(openFile(t, "testdata/password.xls"), pw); !errors.Is(err, errs.ErrPassword) || !strings.Contains(err.Error(), want) {
 			t.Errorf("password %q: %v", pw, err)
 		}
 	}
 	// The default password opens the file without one, or with another.
 	for _, pw := range []string{"", "other", offcrypto.DefaultPassword} {
-		wb, protected, err := Read(openFile(t, "testdata/default.xls"), pw)
+		wb, protected, err := readWith(openFile(t, "testdata/default.xls"), pw)
 		if err != nil || protected {
 			t.Fatalf("default.xls of the password %q: %v, protected %v", pw, err, protected)
 		}

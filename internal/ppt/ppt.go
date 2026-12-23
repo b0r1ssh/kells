@@ -25,6 +25,7 @@ import (
 	"github.com/b0r1ssh/cfb"
 
 	"github.com/b0r1ssh/kells/internal/binx"
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -88,14 +89,16 @@ type reader struct {
 	p    *model.Presentation
 }
 
-// Read reads the presentation of the compound file c, a .ppt file: its
-// properties, the size of its slides and its slides, in order, with their
-// shapes. An encrypted file is decrypted with password, and Read reports
-// whether it needs it: a file PowerPoint encrypts with its default
-// password, as it protects a file from changes alone, opens without one.
+// Read reads the presentation of the compound file of src, a .ppt file:
+// its properties, the size of its slides and its slides, in order, with
+// their shapes. An encrypted file is decrypted with src.Password, and
+// src.Protected reports whether it needs it: a file PowerPoint encrypts
+// with its default password, as it protects a file from changes alone,
+// opens without one.
 // A password that does not open the file gives an error matching
 // errs.ErrPassword.
-func Read(c *cfb.Reader, password string) (*model.Presentation, bool, error) {
+func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
+	c, password := src.CFB, src.Password
 	root := c.Root
 	// A file saved for both PowerPoint 95 and 97 keeps the streams of 97
 	// in a storage of their own.
@@ -104,7 +107,7 @@ func Read(c *cfb.Reader, password string) (*model.Presentation, bool, error) {
 	}
 	doc, err := stream(root, "PowerPoint Document")
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	cu, err := stream(root, "Current User")
 	if err == nil && cu == nil && root != c.Root {
@@ -112,21 +115,25 @@ func Read(c *cfb.Reader, password string) (*model.Presentation, bool, error) {
 	}
 	switch {
 	case err != nil:
-		return nil, false, err
+		return nil, err
 	case doc == nil && root.Find("PP40") != nil:
-		return nil, false, errOld
+		return nil, errOld
 	case doc == nil || cu == nil:
-		return nil, false, fmt.Errorf("no PowerPoint Document or Current User stream: %w", errs.ErrCorrupt)
+		return nil, fmt.Errorf("no PowerPoint Document or Current User stream: %w", errs.ErrCorrupt)
 	}
 	// A damaged Pictures stream loses the pictures, not the slides.
 	pics, _ := stream(root, "Pictures")
 	p, key, protected, err := read(doc, cu, pics, password)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	p.Meta = key.Meta(c)
-	return p, protected, nil
+	src.Protected = protected
+	return p, nil
 }
+
+// Codec reads ppt files, which kells does not write: see [codec.Reader].
+type Codec struct{}
 
 // read reads the presentation of the PowerPoint Document stream doc, of
 // the Current User stream cu and the Pictures stream pics, decrypted with

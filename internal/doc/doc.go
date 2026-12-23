@@ -10,6 +10,7 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -47,16 +48,21 @@ type reader struct {
 	d                    *model.Document
 }
 
-// Read reads the document of the compound file c, a .doc file, decrypted
-// with password when it is protected, which it reports. A password that
-// does not open it gives an error matching errs.ErrPassword.
-func Read(c *cfb.Reader, password string) (*model.Document, bool, error) {
-	d, err := read(c, password)
+// Read reads the document of the compound file of src, a .doc file,
+// decrypted with src.Password when it is protected, which it reports in
+// src.Protected. A password that does not open it gives an error matching
+// errs.ErrPassword.
+func (Codec) Read(src *codec.Source) (*model.Document, error) {
+	d, err := read(src.CFB, src.Password)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	return d.d, d.fib.encrypted, nil
+	src.Protected = d.fib.encrypted
+	return d.d, nil
 }
+
+// Codec reads doc files, which kells does not write: see [codec.Reader].
+type Codec struct{}
 
 func read(c *cfb.Reader, password string) (*reader, error) {
 	rd := &reader{d: &model.Document{}, started: map[int]bool{}, secEnds: map[int]bool{}}

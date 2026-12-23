@@ -5,8 +5,6 @@ import (
 	"io"
 
 	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/odp"
-	"github.com/b0r1ssh/kells/internal/pptx"
 )
 
 // Presentation is a slide show: Odp or Pptx, which kells writes and reads,
@@ -123,7 +121,7 @@ func (pres *Presentation) Save(path string) error {
 	}
 	dir := saveDir(path)
 	if err := saveFile(path, func(w io.Writer) error {
-		return pres.protection.write(w, f, func(w io.Writer) error { return writePresentation(w, &pres.model, f, dir) })
+		return pres.protection.write(w, f, func(w io.Writer) error { return writeModel(w, &pres.model, f, presentationFormats, dir) })
 	}); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
@@ -135,19 +133,8 @@ func (pres *Presentation) Save(path string) error {
 // PowerPoint does not find: save the file with Save, or link to full paths
 // or URLs.
 func (pres *Presentation) Write(w io.Writer) error {
-	if err := pres.protection.write(w, pres.format, func(w io.Writer) error { return writePresentation(w, &pres.model, pres.format, "") }); err != nil {
+	if err := pres.protection.write(w, pres.format, func(w io.Writer) error { return writeModel(w, &pres.model, pres.format, presentationFormats, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil
-}
-
-// writePresentation writes m to w in f, a format kells writes presentations in.
-func writePresentation(w io.Writer, m *model.Presentation, f Format, dir string) error {
-	switch f {
-	case Pptx:
-		return pptx.Write(w, m, dir)
-	case Odp:
-		return odp.Write(w, m)
-	}
-	return fmt.Errorf("writing %v: %w", f, ErrUnsupported)
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/b0r1ssh/cfb"
 
 	"github.com/b0r1ssh/kells/internal/binx"
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -83,22 +84,28 @@ const (
 	maxColumns = 1 << 22
 )
 
-// Read reads the workbook of the compound file c, a .xls file: its
+// Read reads the workbook of the compound file of src, a .xls file: its
 // properties, its sheets, in order, and their cells, decrypted with
-// password when it is protected, which it reports. A password that does
-// not open it gives an error matching errs.ErrPassword.
-func Read(c *cfb.Reader, password string) (*model.Workbook, bool, error) {
+// src.Password when it is protected, which it reports in src.Protected. A
+// password that does not open it gives an error matching
+// errs.ErrPassword.
+func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
+	c, password := src.CFB, src.Password
 	b, err := workbookStream(c)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	wb, key, protected, err := read(b, password)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	wb.Meta = key.Meta(c)
-	return wb, protected, nil
+	src.Protected = protected
+	return wb, nil
 }
+
+// Codec reads xls files, which kells does not write: see [codec.Reader].
+type Codec struct{}
 
 // workbookStream returns the Workbook stream of c, or else its Book
 // stream, which Excel 5 and 95 write.

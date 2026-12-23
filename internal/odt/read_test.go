@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
@@ -39,7 +40,7 @@ func TestDeepLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := Read(zr)
+	d, err := Codec{}.Read(&codec.Source{Zip: zr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,14 +48,14 @@ func TestDeepLists(t *testing.T) {
 		t.Fatalf("the paragraph is %+v, not at the last level of a list", d.Body[0])
 	}
 	var out bytes.Buffer
-	if err := Write(&out, d); err != nil {
+	if err := (Codec{}).Write(&out, d, codec.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	read, err := zipx.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()), zipx.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := Read(read)
+	again, err := Codec{}.Read(&codec.Source{Zip: read})
 	if err != nil {
 		t.Fatal(err)
 	}

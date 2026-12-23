@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
@@ -68,9 +69,11 @@ type sheetRef struct {
 	hidden    bool
 }
 
-// Read reads the workbook of zr, an xlsx file: its properties, its date
-// system, its sheets in order with their cells, and the sheet shown first.
-func Read(zr *zipx.Reader) (*model.Workbook, error) {
+// Read reads the workbook of the package of src, an xlsx file: its
+// properties, its date system, its sheets in order with their cells, and
+// the sheet shown first.
+func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
+	zr := src.Zip
 	main, _, err := opc.MainPart(zr)
 	if err != nil {
 		return nil, err
