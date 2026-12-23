@@ -49,7 +49,7 @@ func ID(code string) (int, bool) {
 // ids are the ids of the built-in formats, by code: those the files of all
 // languages share.
 var ids = func() map[string]int {
-	m := map[string]int{}
+	m := make(map[string]int, len(builtin))
 	for id, code := range builtin {
 		if id == 0 || id >= 5 && id <= 8 || id >= 27 && id <= 36 || id >= 41 && id <= 44 || id >= 50 {
 			continue
