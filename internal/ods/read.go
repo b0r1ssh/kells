@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -58,9 +59,11 @@ func attr(se xml.StartElement, space, local string) string {
 	return strings.TrimSpace(v)
 }
 
-// Read reads the workbook of zr, an ods file: its properties, its date
-// system, its sheets in order with their cells, and the sheet shown first.
-func Read(zr *zipx.Reader) (*model.Workbook, error) {
+// Read reads the workbook of the package of src, an ods file: its
+// properties, its date system, its sheets in order with their cells, and
+// the sheet shown first.
+func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
+	zr := src.Zip
 	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.

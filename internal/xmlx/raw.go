@@ -3,6 +3,7 @@ package xmlx
 import (
 	"encoding/xml"
 	"io"
+	"strings"
 )
 
 // NewRawReader returns a Reader of the document in r that can also give
@@ -81,58 +82,49 @@ func (s *source) slice(start, end int64) ([]byte, bool) {
 	return append([]byte(nil), s.buf[start-s.base:end-s.base]...), true
 }
 
-// Namespaces are the namespaces a root element declares, by prefix.
-type Namespaces struct {
-	prefixes []string // in order
-	urls     map[string]string
-	// Ignorable are the prefixes of the namespaces that a reader which does
-	// not know them leaves out, as mc:Ignorable lists them.
-	Ignorable string
-}
-
 // NSCompatibility is the namespace of markup compatibility, prefix mc.
 const NSCompatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
-// NamespacesOf returns the namespaces root declares.
-func NamespacesOf(root xml.StartElement) Namespaces {
-	ns := Namespaces{urls: map[string]string{}}
+// Declarations returns the namespace declarations of root, its
+// mc:Ignorable included, as attributes to write on the root of the part
+// written again, so that the elements Raw keeps of it mean the same there.
+// It leaves out those of the prefixes of own, by prefix, "" for the default
+// namespace, which the writer declares itself; false when root gives one of
+// them another namespace than own does, the elements kept then changing
+// meaning.
+func Declarations(root xml.StartElement, own map[string]string) (string, bool) {
+	var b strings.Builder
+	compatibility, ignorable := "", ""
+	seen := map[string]bool{}
 	for _, a := range root.Attr {
+		var prefix string
 		switch {
 		case a.Name.Space == "xmlns":
-			if _, ok := ns.urls[a.Name.Local]; !ok {
-				ns.prefixes = append(ns.prefixes, a.Name.Local)
-			}
-			ns.urls[a.Name.Local] = a.Value
+			prefix = a.Name.Local
 		case a.Name.Space == "" && a.Name.Local == "xmlns":
-			ns.urls[""] = a.Value
 		case a.Name == xml.Name{Space: NSCompatibility, Local: "Ignorable"}:
-			ns.Ignorable = a.Value
+			ignorable = a.Value
+			continue
+		default:
+			continue
 		}
+		if seen[prefix] {
+			continue
+		}
+		seen[prefix] = true
+		if a.Value == NSCompatibility && prefix != "" {
+			compatibility = prefix
+		}
+		if u, ok := own[prefix]; ok || prefix == "" {
+			if a.Value != u {
+				return "", false
+			}
+			continue
+		}
+		b.WriteString(" xmlns:" + prefix + `="` + Escape(a.Value) + `"`)
 	}
-	return ns
-}
-
-// URL returns the namespace of prefix, "" for the default one.
-func (ns Namespaces) URL(prefix string) string { return ns.urls[prefix] }
-
-// Write writes the declarations of ns, but for the default namespace and
-// the prefixes of written, on the element just started, so that elements
-// given back by Raw keep their meaning inside it.
-func (ns Namespaces) Write(x *Writer, written ...string) {
-	compatibility := ""
-	for _, p := range ns.prefixes {
-		if ns.urls[p] == NSCompatibility {
-			compatibility = p
-		}
-		own := false
-		for _, w := range written {
-			own = own || w == p
-		}
-		if !own {
-			x.Attr("xmlns:"+p, ns.urls[p])
-		}
+	if ignorable != "" && compatibility != "" {
+		b.WriteString(" " + compatibility + `:Ignorable="` + Escape(ignorable) + `"`)
 	}
-	if ns.Ignorable != "" && compatibility != "" {
-		x.Attr(compatibility+":Ignorable", ns.Ignorable)
-	}
+	return b.String(), true
 }

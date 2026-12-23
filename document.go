@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/b0r1ssh/kells/internal/docx"
 	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/odt"
 )
 
 // Document is a text document: Odt or Docx, which kells writes and reads,
@@ -114,7 +112,7 @@ func (d *Document) Save(path string) error {
 	}
 	dir := saveDir(path)
 	if err := saveFile(path, func(w io.Writer) error {
-		return d.protection.write(w, f, func(w io.Writer) error { return writeDocument(w, &d.model, f, dir) })
+		return d.protection.write(w, f, func(w io.Writer) error { return writeModel(w, &d.model, f, documentFormats, dir) })
 	}); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
@@ -126,19 +124,8 @@ func (d *Document) Save(path string) error {
 // keeps relative links to pictures as they are, which Word does not find:
 // save the file with Save, or link to full paths or URLs.
 func (d *Document) Write(w io.Writer) error {
-	if err := d.protection.write(w, d.format, func(w io.Writer) error { return writeDocument(w, &d.model, d.format, "") }); err != nil {
+	if err := d.protection.write(w, d.format, func(w io.Writer) error { return writeModel(w, &d.model, d.format, documentFormats, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil
-}
-
-// writeDocument writes m to w in f, a format kells writes documents in.
-func writeDocument(w io.Writer, m *model.Document, f Format, dir string) error {
-	switch f {
-	case Docx:
-		return docx.Write(w, m, dir)
-	case Odt:
-		return odt.Write(w, m)
-	}
-	return fmt.Errorf("writing %v: %w", f, ErrUnsupported)
 }

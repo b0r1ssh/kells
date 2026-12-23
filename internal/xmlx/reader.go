@@ -2,7 +2,6 @@ package xmlx
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -13,12 +12,12 @@ import (
 	"github.com/b0r1ssh/kells/internal/errs"
 )
 
-// MaxDepth is the deepest nesting of elements a Reader reads.
-const MaxDepth = 1000
+// maxDepth is the deepest nesting of elements a Reader reads.
+const maxDepth = 1000
 
 // Reader reads an XML document token by token with encoding/xml: element
 // names come in their namespace, and elements are checked to match. The
-// nesting of elements is bounded by MaxDepth.
+// nesting of elements is bounded by maxDepth.
 type Reader struct {
 	d     *xml.Decoder
 	depth int
@@ -33,17 +32,42 @@ func NewReader(r io.Reader) *Reader {
 	return &Reader{d: d}
 }
 
-// charsetReader returns a reader of input, in the encoding label names,
-// as UTF-8: ASCII as it is, ISO-8859-1 byte by byte, which some producers
-// declare.
-func charsetReader(label string, input io.Reader) (io.Reader, error) {
+// A charset is an encoding of XML documents the Reader reads.
+type charset int
+
+const (
+	charsetUTF8   charset = iota
+	charsetASCII          // US-ASCII, which is UTF-8 too
+	charsetLatin1         // ISO-8859-1, which some producers declare
+)
+
+// charsetOf returns the charset the encoding label names, whatever its
+// case and the spaces around it; an error for one the Reader does not
+// read. The Reader and UTF8 both go by it, so that UTF8 takes what the
+// Reader reads.
+func charsetOf(label string) (charset, error) {
 	switch strings.ToLower(strings.TrimSpace(label)) {
-	case "us-ascii", "ascii", "utf8":
-		return input, nil
+	case "utf-8", "utf8":
+		return charsetUTF8, nil
+	case "us-ascii", "ascii":
+		return charsetASCII, nil
 	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
+		return charsetLatin1, nil
+	}
+	return 0, fmt.Errorf("%w: XML in the encoding %q", errs.ErrUnsupported, label)
+}
+
+// charsetReader returns a reader of input, in the encoding label names,
+// as UTF-8: UTF-8 and ASCII as they are, ISO-8859-1 byte by byte.
+func charsetReader(label string, input io.Reader) (io.Reader, error) {
+	cs, err := charsetOf(label)
+	if err != nil {
+		return nil, err
+	}
+	if cs == charsetLatin1 {
 		return &latin1{r: bufio.NewReader(input)}, nil
 	}
-	return nil, fmt.Errorf("%w: XML in the encoding %q", errs.ErrUnsupported, label)
+	return input, nil
 }
 
 // latin1 reads ISO-8859-1 text as UTF-8.
@@ -93,8 +117,8 @@ func (r *Reader) Next() (xml.Token, error) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			r.depth++
-			if r.depth > MaxDepth {
-				return nil, fmt.Errorf("%w: elements nested over %d deep", errs.ErrTooLarge, MaxDepth)
+			if r.depth > maxDepth {
+				return nil, fmt.Errorf("%w: elements nested over %d deep", errs.ErrTooLarge, maxDepth)
 			}
 			return t, nil
 		case xml.EndElement:
@@ -225,78 +249,4 @@ func Attr(se xml.StartElement, space, local string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// Capture returns the element whose start se was read last, up to its
-// end, as XML, its names written with the prefixes of their namespaces in
-// prefixes: an element or an attribute of another namespace is left out,
-// with what it holds, as is the element when its own namespace is
-// another. It declares no namespace: the element is to be written where
-// its prefixes are declared.
-func (r *Reader) Capture(se xml.StartElement, prefixes map[string]string) ([]byte, error) {
-	var b bytes.Buffer
-	name := func(n xml.Name) (string, bool) {
-		if n.Space == "" {
-			return n.Local, true
-		}
-		p, ok := prefixes[n.Space]
-		return p + ":" + n.Local, ok
-	}
-	start := func(se xml.StartElement) bool {
-		n, ok := name(se.Name)
-		if !ok {
-			return false
-		}
-		b.WriteString("<" + n)
-		for _, a := range se.Attr {
-			if a.Name.Space == "xmlns" || a.Name.Local == "xmlns" && a.Name.Space == "" {
-				continue
-			}
-			an, ok := name(a.Name)
-			if !ok {
-				continue
-			}
-			b.WriteString(" " + an + `="`)
-			_ = xml.EscapeText(&b, []byte(a.Value))
-			b.WriteByte('"')
-		}
-		b.WriteByte('>')
-		return true
-	}
-	if !start(se) {
-		return nil, r.Skip()
-	}
-	base, skipping := r.depth, 0
-	open := []string{}
-	for r.depth >= base {
-		tok, err := r.Next()
-		if err != nil {
-			return nil, unexpectedEOF(err)
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if skipping > 0 || !start(t) {
-				skipping++
-				continue
-			}
-			n, _ := name(t.Name)
-			open = append(open, n)
-		case xml.EndElement:
-			switch {
-			case skipping > 0:
-				skipping--
-			case len(open) > 0:
-				b.WriteString("</" + open[len(open)-1] + ">")
-				open = open[:len(open)-1]
-			default:
-				n, _ := name(se.Name)
-				b.WriteString("</" + n + ">")
-			}
-		case xml.CharData:
-			if skipping == 0 {
-				_ = xml.EscapeText(&b, t)
-			}
-		}
-	}
-	return b.Bytes(), nil
 }

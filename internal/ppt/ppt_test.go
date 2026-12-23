@@ -12,10 +12,19 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 )
+
+// readWith reads the file of c with password, as kells reads it: its
+// model, and whether it needs password.
+func readWith(c *cfb.Reader, password string) (*model.Presentation, bool, error) {
+	src := &codec.Source{CFB: c, Password: password}
+	m, err := Codec{}.Read(src)
+	return m, src.Protected, err
+}
 
 // The files of testdata, which LibreOffice saved: text.ppt holds a slide
 // of a text box of formatted runs, a line break, a hyperlink and a
@@ -45,7 +54,7 @@ func readBytes(b []byte) (*model.Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, _, err := Read(c, "")
+	p, _, err := readWith(c, "")
 	return p, err
 }
 
@@ -223,7 +232,7 @@ func TestReadBuilt(t *testing.T) {
 		slideListOf(1, persistAtom(3, 0x80000000)),
 		hf)
 	c := compound(t, builtFile(doc, [][]byte{slide(0x80000000, fMasterScheme, drawing(shapes...))}, [][]byte{master}))
-	p, _, err := Read(c, "")
+	p, _, err := readWith(c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +354,7 @@ func TestReadPictures(t *testing.T) {
 	}
 	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256)), dgg), [][]byte{slide(0, 0, drawing(shapes...))}, nil)
 	streams["Pictures"] = delayed
-	p, _, err := Read(compound(t, streams), "")
+	p, _, err := readWith(compound(t, streams), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +403,7 @@ func TestReadTableBuilt(t *testing.T) {
 		line(0, 0, 10, 10))
 	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256))),
 		[][]byte{slide(0, 0, drawing(table, noCells))}, nil)
-	p, _, err := Read(compound(t, streams), "")
+	p, _, err := readWith(compound(t, streams), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +514,7 @@ func TestReadMasters(t *testing.T) {
 		rec(rtMainMaster, 0, style(0, 1), style(1, 0), drawingOn(background(0x000000FF))),
 		slideOf(slTitleSlide, main, 0, 0, drawingOn(background(0x00FFFFFF))),
 	}
-	p, _, err := Read(compound(t, builtFile(doc, slides, masters)), "")
+	p, _, err := readWith(compound(t, builtFile(doc, slides, masters)), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -592,7 +601,7 @@ func TestReadPassword(t *testing.T) {
 	t.Parallel()
 
 	c := compound(t, encryptedFile(t, "kells", false))
-	p, protected, err := Read(c, "kells")
+	p, protected, err := readWith(c, "kells")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -604,7 +613,7 @@ func TestReadPassword(t *testing.T) {
 		t.Errorf("title %q, want that of the EncryptedSummary stream", p.Meta.Title)
 	}
 	for _, pw := range []string{"", "other"} {
-		if _, _, err := Read(c, pw); !errors.Is(err, errs.ErrPassword) {
+		if _, _, err := readWith(c, pw); !errors.Is(err, errs.ErrPassword) {
 			t.Errorf("read with %q: %v, want ErrPassword", pw, err)
 		}
 	}
@@ -622,7 +631,7 @@ func TestReadPassword(t *testing.T) {
 	// changes: it opens with no password, or with any.
 	plain := compound(t, encryptedFile(t, defaultPassword, true))
 	for _, pw := range []string{"", "any"} {
-		p, protected, err := Read(plain, pw)
+		p, protected, err := readWith(plain, pw)
 		if err != nil || protected || p.Meta.Title != "Slides of kells" {
 			t.Errorf("default password, read with %q: %v, %v, %q", pw, protected, err, p.Meta.Title)
 		}
@@ -693,7 +702,7 @@ func TestPreviousEdit(t *testing.T) {
 	f.add(3, []byte("padding"))
 	last := f.edit(0, 7) // offset 7 holds no edit
 	c := compound(t, map[string][]byte{"PowerPoint Document": f.doc, "Current User": currentUser(last)})
-	p, _, err := Read(c, "")
+	p, _, err := readWith(c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -738,7 +747,7 @@ func TestReadErrors(t *testing.T) {
 		{"encrypted in another way", map[string][]byte{"Current User": encryptedUser, "PowerPoint Document": encrypted.doc}, errs.ErrUnsupported},
 		{"no document", map[string][]byte{"Current User": noDocUser, "PowerPoint Document": noDoc.doc}, errs.ErrCorrupt},
 	} {
-		if _, _, err := Read(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
+		if _, _, err := readWith(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
 		}
 	}

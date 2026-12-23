@@ -7,6 +7,7 @@ import (
 	"io"
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -57,12 +58,16 @@ const (
 //go:embed theme1.xml
 var themeXML string
 
-// Write writes p to w as a pptx file. dir is the folder of the file
+// Codec reads and writes pptx files: see [codec.Codec].
+type Codec struct{}
+
+// Write writes p to w as a pptx file. opts.Dir is the folder of the file
 // written, from which relative links to pictures become file URLs, or
 // empty when unknown: see [opc.LinkTarget]. A presentation read from a
 // pptx file keeps its masters, layouts and themes, which Write copies in
 // place of those of kells, each slide on its layout.
-func Write(w io.Writer, p *model.Presentation, dir string) error {
+func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error {
+	dir := opts.Dir
 	props, rels := opc.Properties(&p.Meta)
 	// The relationships of the slides, and their pictures.
 	var m media
@@ -129,7 +134,8 @@ func Write(w io.Writer, p *model.Presentation, dir string) error {
 	notesMaster, notesTheme := notesMasterName, notesThemeName
 	if k != nil {
 		presRels = append(presRels, k.rels...)
-		pres.masters, pres.handout, pres.defaultTextStyle = k.masters, k.handout, k.fragments["defaultTextStyle"]
+		pres.masters, pres.handout = k.masters, k.handout
+		pres.defaultTextStyle, pres.namespaces = k.fragments["defaultTextStyle"], k.fragments[namespacesKey]
 		if k.notesMaster != "" {
 			pres.notesMaster, ownNotesMaster, notesMaster = k.notesMaster, false, k.notesName
 		} else {
@@ -211,6 +217,7 @@ type presentationRefs struct {
 	notesMaster, handout string
 	slides               []string
 	defaultTextStyle     []byte
+	namespaces           []byte // the other declarations defaultTextStyle uses
 }
 
 // slideName returns the name of the part of slide i, from 0.
@@ -225,6 +232,7 @@ func writePresentation(x *xmlx.Writer, p *model.Presentation, refs presentationR
 	x.Attr("xmlns:a", opc.NSDrawing)
 	x.Attr("xmlns:r", opc.NSRelationship)
 	x.Attr("xmlns:p", nsP)
+	x.RawAttrs(string(refs.namespaces))
 	x.Start("p:sldMasterIdLst")
 	for _, m := range refs.masters {
 		x.Start("p:sldMasterId")

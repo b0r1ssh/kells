@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -29,9 +30,11 @@ type reader struct {
 	placeholders map[*model.Shape]phRef
 }
 
-// Read reads the presentation of zr, a pptx file: its properties, the size
-// of its slides and its slides, in order, with their shapes.
-func Read(zr *zipx.Reader) (*model.Presentation, error) {
+// Read reads the presentation of the package of src, a pptx file: its
+// properties, the size of its slides and its slides, in order, with their
+// shapes.
+func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
+	zr := src.Zip
 	main, _, err := opc.MainPart(zr)
 	if err != nil {
 		return nil, err
@@ -52,7 +55,8 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 	var slides []string
 	masterIDs := map[string]string{} // the ID of each master, by its relationship
 	fragments := map[string][]byte{}
-	err = opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
+	err = opc.ReadRaw(zr, main, func(x *xmlx.Reader, root xml.StartElement) error {
+		decl, keep := xmlx.Declarations(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
 			switch se.Name {
 			case pn("sldSz"):
@@ -76,9 +80,9 @@ func Read(zr *zipx.Reader) (*model.Presentation, error) {
 					return nil
 				})
 			case pn("defaultTextStyle"):
-				b, err := x.Capture(se, prefixes)
-				if len(b) > 0 {
-					fragments["defaultTextStyle"] = b
+				b, ok, err := x.Raw()
+				if ok && keep {
+					fragments["defaultTextStyle"], fragments[namespacesKey] = b, []byte(decl)
 				}
 				return err
 			case pn("modifyVerifier"):

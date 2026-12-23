@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -13,9 +14,12 @@ import (
 // formatName names odt in the parts a document keeps of its file.
 const formatName = "odt"
 
+// Codec reads and writes odt files: see [codec.Codec].
+type Codec struct{}
+
 // Write writes d to w as an odt file, with the files d keeps of the odt
 // file it was read from.
-func Write(w io.Writer, d *model.Document) error {
+func (Codec) Write(w io.Writer, d *model.Document, _ codec.Options) error {
 	sh := newShared()
 	body := newText(d, d.Body, false, sh)
 	heads := newText(d, headerBlocks(d), true, sh)

@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/ods"
-	"github.com/b0r1ssh/kells/internal/xlsx"
 )
 
 // Workbook is a spreadsheet: Ods or Xlsx, which kells writes and reads,
@@ -161,7 +159,7 @@ func (wb *Workbook) Save(path string) error {
 		return err
 	}
 	if err := saveFile(path, func(w io.Writer) error {
-		return wb.protection.write(w, f, func(w io.Writer) error { return writeWorkbook(w, &wb.model, f) })
+		return wb.protection.write(w, f, func(w io.Writer) error { return writeModel(w, &wb.model, f, workbookFormats, "") })
 	}); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
@@ -170,19 +168,8 @@ func (wb *Workbook) Save(path string) error {
 
 // Write writes the workbook to w, in its format.
 func (wb *Workbook) Write(w io.Writer) error {
-	if err := wb.protection.write(w, wb.format, func(w io.Writer) error { return writeWorkbook(w, &wb.model, wb.format) }); err != nil {
+	if err := wb.protection.write(w, wb.format, func(w io.Writer) error { return writeModel(w, &wb.model, wb.format, workbookFormats, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil
-}
-
-// writeWorkbook writes m to w in f, a format kells writes workbooks in.
-func writeWorkbook(w io.Writer, m *model.Workbook, f Format) error {
-	switch f {
-	case Xlsx:
-		return xlsx.Write(w, m)
-	case Ods:
-		return ods.Write(w, m)
-	}
-	return fmt.Errorf("writing %v: %w", f, ErrUnsupported)
 }

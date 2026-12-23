@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
@@ -34,9 +35,12 @@ const (
 	sharedStringsName = "xl/sharedStrings.xml"
 )
 
+// Codec reads and writes xlsx files: see [codec.Codec].
+type Codec struct{}
+
 // Write writes wb to w as an xlsx file, with what it keeps of the xlsx file
 // it was read from.
-func Write(w io.Writer, wb *model.Workbook) error {
+func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	props, rels := opc.Properties(&wb.Meta)
 	sheets := wb.Sheets
 	if len(sheets) == 0 {

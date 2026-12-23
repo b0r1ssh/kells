@@ -41,7 +41,7 @@ func TestReadPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, protected, err := Read(open(t, b), "kells")
+	d, protected, err := readWith(open(t, b), "kells")
 	if err != nil || !protected {
 		t.Fatalf("read %v, protected %v", err, protected)
 	}
@@ -52,7 +52,7 @@ func TestReadPassword(t *testing.T) {
 		t.Errorf("properties %+v", d.Meta)
 	}
 	for pw, want := range map[string]string{"": "protected by a password", "other": "wrong password"} {
-		if _, _, err := Read(open(t, b), pw); !errors.Is(err, errs.ErrPassword) || !bytes.Contains([]byte(err.Error()), []byte(want)) {
+		if _, _, err := readWith(open(t, b), pw); !errors.Is(err, errs.ErrPassword) || !bytes.Contains([]byte(err.Error()), []byte(want)) {
 			t.Errorf("password %q: %v", pw, err)
 		}
 	}
@@ -126,15 +126,15 @@ func TestReadXOR(t *testing.T) {
 	// [MS-OFFCRYPTO] 2.3.7.1.
 	const verifier = 0xEF01<<16 | 0xC4CC
 	obfuscated := obfuscate(t, b, "kells", verifier)
-	d, protected, err := Read(open(t, obfuscated), "kells")
+	d, protected, err := readWith(open(t, obfuscated), "kells")
 	if err != nil || !protected {
 		t.Fatalf("read %v, protected %v", err, protected)
 	}
-	plain, _, _ := Read(open(t, b), "")
+	plain, _, _ := readWith(open(t, b), "")
 	if !reflect.DeepEqual(texts(d), texts(plain)) || len(d.Body) != len(plain.Body) {
 		t.Errorf("text\n%q\nwant\n%q", texts(d), texts(plain))
 	}
-	if _, _, err := Read(open(t, obfuscated), "other"); !errors.Is(err, errs.ErrPassword) {
+	if _, _, err := readWith(open(t, obfuscated), "other"); !errors.Is(err, errs.ErrPassword) {
 		t.Errorf("another password: %v", err)
 	}
 	// The properties of an obfuscated file are plain.

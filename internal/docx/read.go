@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -51,9 +52,10 @@ type reader struct {
 	basedOn    map[string]string
 }
 
-// Read reads the document of zr, a docx file: its properties, its styles,
-// its lists, and the paragraphs of its body.
-func Read(zr *zipx.Reader) (*model.Document, error) {
+// Read reads the document of the package of src, a docx file: its
+// properties, its styles, its lists, and the paragraphs of its body.
+func (Codec) Read(src *codec.Source) (*model.Document, error) {
+	zr := src.Zip
 	main, _, err := opc.MainPart(zr)
 	if err != nil {
 		return nil, err

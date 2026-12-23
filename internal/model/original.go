@@ -19,7 +19,7 @@ type Original struct {
 	// Links are the links of the content to the parts kept.
 	Links []OriginalLink
 	// Fragments are pieces of the parts written again, kept as they are, by
-	// name, written with the prefixes of the writer.
+	// name.
 	Fragments map[string][]byte
 }
 

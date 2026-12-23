@@ -9,9 +9,18 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 )
+
+// readWith reads the file of c with password, as kells reads it: its
+// model, and whether it needs password.
+func readWith(c *cfb.Reader, password string) (*model.Document, bool, error) {
+	src := &codec.Source{CFB: c, Password: password}
+	m, err := Codec{}.Read(src)
+	return m, src.Protected, err
+}
 
 // The files of testdata are documents kells wrote as docx, which
 // LibreOffice saved as Word 97 documents. text.doc holds
@@ -45,7 +54,7 @@ func readBytes(b []byte) (*model.Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, _, err := Read(c, "")
+	d, _, err := readWith(c, "")
 	return d, err
 }
 
@@ -299,6 +308,6 @@ func FuzzRead(f *testing.F) {
 		if err != nil {
 			return
 		}
-		_, _, _ = Read(c, "kells") // the password of password.doc; errors are expected: only panics and hangs fail
+		_, _, _ = readWith(c, "kells") // the password of password.doc; errors are expected: only panics and hangs fail
 	})
 }

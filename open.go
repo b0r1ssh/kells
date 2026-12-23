@@ -9,16 +9,6 @@ import (
 	"github.com/b0r1ssh/cfb"
 
 	"github.com/b0r1ssh/kells/internal/crypt/odfcrypto"
-	"github.com/b0r1ssh/kells/internal/doc"
-	"github.com/b0r1ssh/kells/internal/docx"
-	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/odp"
-	"github.com/b0r1ssh/kells/internal/ods"
-	"github.com/b0r1ssh/kells/internal/odt"
-	"github.com/b0r1ssh/kells/internal/ppt"
-	"github.com/b0r1ssh/kells/internal/pptx"
-	"github.com/b0r1ssh/kells/internal/xls"
-	"github.com/b0r1ssh/kells/internal/xlsx"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
@@ -61,206 +51,72 @@ var (
 // protects from changes alone opens without a password, and is saved again
 // without one.
 func Open(path string, opts ...Option) (File, error) {
-	o := optionsOf(opts)
-	var f File
-	err := readFile(path, func(r io.ReaderAt, size int64) error {
-		of, err := openFile(r, size, o.password)
-		if err != nil {
-			return err
-		}
-		switch of.format.kind() {
-		case document:
-			f, err = readDocument(of)
-		case presentation:
-			f, err = readPresentation(of)
-		case workbook:
-			f, err = readWorkbook(of)
-		default:
-			err = fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
-		}
-		return err
-	})
-	if err != nil {
-		return nil, err // not a nil *Document in a File
-	}
-	return f, nil
+	return openAs(path, opts, fileOf)
 }
 
 // OpenDocument reads the document at path, odt, docx or doc, found from
 // its content, not from its name.
 func OpenDocument(path string, opts ...Option) (*Document, error) {
-	o := optionsOf(opts)
-	var d *Document
-	err := readFile(path, func(r io.ReaderAt, size int64) error {
-		var err error
-		d, err = readDocumentFrom(r, size, o)
-		return err
-	})
-	return d, err
+	return openAs(path, opts, documentOf)
 }
 
 // ReadDocument reads the document of size bytes in r, odt, docx or doc,
 // found from its content.
 func ReadDocument(r io.ReaderAt, size int64, opts ...Option) (*Document, error) {
-	d, err := readDocumentFrom(r, size, optionsOf(opts))
-	if err != nil {
-		return nil, fmt.Errorf("kells: reading a document: %w", err)
-	}
-	return d, nil
-}
-
-func readDocumentFrom(r io.ReaderAt, size int64, o options) (*Document, error) {
-	of, err := openFile(r, size, o.password)
-	if err != nil {
-		return nil, err
-	}
-	if of.format.kind() != document {
-		return nil, fmt.Errorf("a %v file is a %v, not a document", of.format, of.format.kind())
-	}
-	return readDocument(of)
-}
-
-// readDocument reads the document of the file of, which keeps the protection of
-// its file.
-func readDocument(of opened) (*Document, error) {
-	var m *model.Document
-	var err error
-	switch of.format {
-	case Docx:
-		m, err = docx.Read(of.zr)
-	case Odt:
-		m, err = odt.Read(of.zr)
-	case Doc:
-		var protected bool
-		if m, protected, err = doc.Read(of.c, of.password); protected {
-			// Saved again in a format kells writes with the same password.
-			of.prot = protection{password: of.password}
-		}
-	default:
-		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &Document{format: of.format, model: *m, protection: of.prot}, nil
+	return readAs(r, size, opts, document, documentOf)
 }
 
 // OpenPresentation reads the presentation at path, odp, pptx or ppt, found
 // from its content, not from its name.
 func OpenPresentation(path string, opts ...Option) (*Presentation, error) {
-	o := optionsOf(opts)
-	var pres *Presentation
-	err := readFile(path, func(r io.ReaderAt, size int64) error {
-		var err error
-		pres, err = readPresentationFrom(r, size, o)
-		return err
-	})
-	return pres, err
+	return openAs(path, opts, presentationOf)
 }
 
 // ReadPresentation reads the presentation of size bytes in r, odp, pptx or
 // ppt, found from its content.
 func ReadPresentation(r io.ReaderAt, size int64, opts ...Option) (*Presentation, error) {
-	pres, err := readPresentationFrom(r, size, optionsOf(opts))
-	if err != nil {
-		return nil, fmt.Errorf("kells: reading a presentation: %w", err)
-	}
-	return pres, nil
-}
-
-func readPresentationFrom(r io.ReaderAt, size int64, o options) (*Presentation, error) {
-	of, err := openFile(r, size, o.password)
-	if err != nil {
-		return nil, err
-	}
-	if of.format.kind() != presentation {
-		return nil, fmt.Errorf("a %v file is a %v, not a presentation", of.format, of.format.kind())
-	}
-	return readPresentation(of)
-}
-
-// readPresentation reads the presentation of the file of, which keeps the protection of
-// its file.
-func readPresentation(of opened) (*Presentation, error) {
-	var m *model.Presentation
-	var err error
-	switch of.format {
-	case Pptx:
-		m, err = pptx.Read(of.zr)
-	case Odp:
-		m, err = odp.Read(of.zr)
-	case Ppt:
-		var protected bool
-		if m, protected, err = ppt.Read(of.c, of.password); protected {
-			// Saved again in a format kells writes with the same password.
-			of.prot = protection{password: of.password}
-		}
-	default:
-		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &Presentation{format: of.format, model: *m, protection: of.prot}, nil
+	return readAs(r, size, opts, presentation, presentationOf)
 }
 
 // OpenWorkbook reads the workbook at path, ods, xlsx or xls, found from
 // its content, not from its name.
 func OpenWorkbook(path string, opts ...Option) (*Workbook, error) {
-	o := optionsOf(opts)
-	var book *Workbook
-	err := readFile(path, func(r io.ReaderAt, size int64) error {
-		var err error
-		book, err = readWorkbookFrom(r, size, o)
-		return err
-	})
-	return book, err
+	return openAs(path, opts, workbookOf)
 }
 
 // ReadWorkbook reads the workbook of size bytes in r, ods, xlsx or xls,
 // found from its content.
 func ReadWorkbook(r io.ReaderAt, size int64, opts ...Option) (*Workbook, error) {
-	book, err := readWorkbookFrom(r, size, optionsOf(opts))
-	if err != nil {
-		return nil, fmt.Errorf("kells: reading a workbook: %w", err)
-	}
-	return book, nil
+	return readAs(r, size, opts, workbook, workbookOf)
 }
 
-func readWorkbookFrom(r io.ReaderAt, size int64, o options) (*Workbook, error) {
-	of, err := openFile(r, size, o.password)
-	if err != nil {
-		return nil, err
-	}
-	if of.format.kind() != workbook {
-		return nil, fmt.Errorf("a %v file is a %v, not a workbook", of.format, of.format.kind())
-	}
-	return readWorkbook(of)
-}
-
-// readWorkbook reads the workbook of the file of, which keeps the protection of
-// its file.
-func readWorkbook(of opened) (*Workbook, error) {
-	var m *model.Workbook
-	var err error
-	switch of.format {
-	case Xlsx:
-		m, err = xlsx.Read(of.zr)
-	case Ods:
-		m, err = ods.Read(of.zr)
-	case Xls:
-		var protected bool
-		if m, protected, err = xls.Read(of.c, of.password); protected {
-			// Saved again in a format kells writes with the same password.
-			of.prot = protection{password: of.password}
+// openAs reads the file at path with as, which reads a kind of file.
+func openAs[T any](path string, opts []Option, as func(opened) (T, error)) (T, error) {
+	o := optionsOf(opts)
+	var t T
+	err := readFile(path, func(r io.ReaderAt, size int64) error {
+		of, err := openFile(r, size, o.password)
+		if err != nil {
+			return err
 		}
-	default:
-		return nil, fmt.Errorf("reading %v files: %w", of.format, ErrUnsupported)
+		t, err = as(of)
+		return err
+	})
+	return t, err
+}
+
+// readAs reads the file of size bytes in r with as, which reads files of
+// the kind k.
+func readAs[T any](r io.ReaderAt, size int64, opts []Option, k kind, as func(opened) (T, error)) (T, error) {
+	of, err := openFile(r, size, optionsOf(opts).password)
+	if err == nil {
+		var t T
+		if t, err = as(of); err == nil {
+			return t, nil
+		}
 	}
-	if err != nil {
-		return nil, err
-	}
-	return &Workbook{format: of.format, model: *m, protection: of.prot}, nil
+	var zero T
+	return zero, fmt.Errorf("kells: reading a %v: %w", k, err)
 }
 
 // readFile opens the file at path and calls read with it.
