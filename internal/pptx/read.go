@@ -55,7 +55,8 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	var slides []string
 	masterIDs := map[string]string{} // the ID of each master, by its relationship
 	fragments := map[string][]byte{}
-	err = opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
+	err = opc.ReadRaw(zr, main, func(x *xmlx.Reader, root xml.StartElement) error {
+		decl, keep := xmlx.Declarations(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
 			switch se.Name {
 			case pn("sldSz"):
@@ -79,9 +80,9 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 					return nil
 				})
 			case pn("defaultTextStyle"):
-				b, err := x.Capture(se, prefixes)
-				if len(b) > 0 {
-					fragments["defaultTextStyle"] = b
+				b, ok, err := x.Raw()
+				if ok && keep {
+					fragments["defaultTextStyle"], fragments[namespacesKey] = b, []byte(decl)
 				}
 				return err
 			case pn("modifyVerifier"):

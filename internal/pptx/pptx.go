@@ -134,7 +134,8 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 	notesMaster, notesTheme := notesMasterName, notesThemeName
 	if k != nil {
 		presRels = append(presRels, k.rels...)
-		pres.masters, pres.handout, pres.defaultTextStyle = k.masters, k.handout, k.fragments["defaultTextStyle"]
+		pres.masters, pres.handout = k.masters, k.handout
+		pres.defaultTextStyle, pres.namespaces = k.fragments["defaultTextStyle"], k.fragments[namespacesKey]
 		if k.notesMaster != "" {
 			pres.notesMaster, ownNotesMaster, notesMaster = k.notesMaster, false, k.notesName
 		} else {
@@ -216,6 +217,7 @@ type presentationRefs struct {
 	notesMaster, handout string
 	slides               []string
 	defaultTextStyle     []byte
+	namespaces           []byte // the other declarations defaultTextStyle uses
 }
 
 // slideName returns the name of the part of slide i, from 0.
@@ -230,6 +232,7 @@ func writePresentation(x *xmlx.Writer, p *model.Presentation, refs presentationR
 	x.Attr("xmlns:a", opc.NSDrawing)
 	x.Attr("xmlns:r", opc.NSRelationship)
 	x.Attr("xmlns:p", nsP)
+	x.RawAttrs(string(refs.namespaces))
 	x.Start("p:sldMasterIdLst")
 	for _, m := range refs.masters {
 		x.Start("p:sldMasterId")

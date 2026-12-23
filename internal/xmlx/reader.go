@@ -2,7 +2,6 @@ package xmlx
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -250,78 +249,4 @@ func Attr(se xml.StartElement, space, local string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// Capture returns the element whose start se was read last, up to its
-// end, as XML, its names written with the prefixes of their namespaces in
-// prefixes: an element or an attribute of another namespace is left out,
-// with what it holds, as is the element when its own namespace is
-// another. It declares no namespace: the element is to be written where
-// its prefixes are declared.
-func (r *Reader) Capture(se xml.StartElement, prefixes map[string]string) ([]byte, error) {
-	var b bytes.Buffer
-	name := func(n xml.Name) (string, bool) {
-		if n.Space == "" {
-			return n.Local, true
-		}
-		p, ok := prefixes[n.Space]
-		return p + ":" + n.Local, ok
-	}
-	start := func(se xml.StartElement) bool {
-		n, ok := name(se.Name)
-		if !ok {
-			return false
-		}
-		b.WriteString("<" + n)
-		for _, a := range se.Attr {
-			if a.Name.Space == "xmlns" || a.Name.Local == "xmlns" && a.Name.Space == "" {
-				continue
-			}
-			an, ok := name(a.Name)
-			if !ok {
-				continue
-			}
-			b.WriteString(" " + an + `="`)
-			_ = xml.EscapeText(&b, []byte(a.Value))
-			b.WriteByte('"')
-		}
-		b.WriteByte('>')
-		return true
-	}
-	if !start(se) {
-		return nil, r.Skip()
-	}
-	base, skipping := r.depth, 0
-	open := []string{}
-	for r.depth >= base {
-		tok, err := r.Next()
-		if err != nil {
-			return nil, unexpectedEOF(err)
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if skipping > 0 || !start(t) {
-				skipping++
-				continue
-			}
-			n, _ := name(t.Name)
-			open = append(open, n)
-		case xml.EndElement:
-			switch {
-			case skipping > 0:
-				skipping--
-			case len(open) > 0:
-				b.WriteString("</" + open[len(open)-1] + ">")
-				open = open[:len(open)-1]
-			default:
-				n, _ := name(se.Name)
-				b.WriteString("</" + n + ">")
-			}
-		case xml.CharData:
-			if skipping == 0 {
-				_ = xml.EscapeText(&b, t)
-			}
-		}
-	}
-	return b.Bytes(), nil
 }

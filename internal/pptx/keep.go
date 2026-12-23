@@ -19,9 +19,13 @@ const (
 	relHandoutMaster = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/handoutMaster"
 )
 
-// prefixes are those of the namespaces of presentation.xml, as the writer
-// declares them.
-var prefixes = map[string]string{opc.NSDrawing: "a", nsP: "p", opc.NSRelationship: "r"}
+// ownNamespaces are those presentation.xml declares as the writer writes it,
+// by prefix.
+var ownNamespaces = map[string]string{"a": opc.NSDrawing, "p": nsP, "r": opc.NSRelationship}
+
+// namespacesKey is the key of the fragment that is no element: the other
+// namespace declarations of presentation.xml, which its elements kept use.
+const namespacesKey = "xmlns"
 
 // keptRels are the types of the relationships of the presentation to the
 // parts a presentation read keeps, which the writer copies when it writes

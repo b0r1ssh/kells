@@ -191,8 +191,11 @@ func TestKeepPptxMasters(t *testing.T) {
 	parts, names := readZip(t, b.Bytes())
 	edit(t, parts, "ppt/slideMasters/slideMaster1.xml", "</p:spTree>",
 		`<p:sp><p:nvSpPr><p:cNvPr id="9" name="Mark"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>MASTER MARK</a:t></a:r></a:p></p:txBody></p:sp></p:spTree>`)
+	// The default text style, of a namespace the writer does not declare
+	// itself, declared on the root and on the element.
+	edit(t, parts, "ppt/presentation.xml", "<p:presentation ", `<p:presentation xmlns:x="urn:other" `)
 	edit(t, parts, "ppt/presentation.xml", "</p:presentation>",
-		`<p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1234"/></a:lvl1pPr><x:ext xmlns:x="urn:other"/></p:defaultTextStyle></p:presentation>`)
+		`<p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1234"/></a:lvl1pPr><x:ext/><y:ext xmlns:y="urn:y"/></p:defaultTextStyle></p:presentation>`)
 	src := rebuild(t, parts, names)
 
 	read, err := ReadPresentation(bytes.NewReader(src), int64(len(src)))
@@ -216,7 +219,8 @@ func TestKeepPptxMasters(t *testing.T) {
 		t.Errorf("%d masters in %q", masters, gotNames)
 	}
 	for name, wants := range map[string][]string{
-		"ppt/presentation.xml":             {`<p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1234"></a:defRPr></a:lvl1pPr></p:defaultTextStyle>`, `<p:notesMasterIdLst><p:notesMasterId r:id="rIdKept`},
+		"ppt/presentation.xml": {` xmlns:x="urn:other"`, `<p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1234"/></a:lvl1pPr><x:ext/><y:ext xmlns:y="urn:y"/></p:defaultTextStyle>`,
+			`<p:notesMasterIdLst><p:notesMasterId r:id="rIdKept`},
 		"ppt/slides/_rels/slide1.xml.rels": {`Target="../slideLayouts/slideLayout2.xml"`},
 		"ppt/slides/_rels/slide3.xml.rels": {`Target="../slideLayouts/slideLayout3.xml"`}, // the title and content layout, by its type
 		"ppt/theme/theme1.xml":             {`<a:majorFont><a:latin typeface="Georgia"/>`, `<a:minorFont><a:latin typeface="Verdana"/>`},

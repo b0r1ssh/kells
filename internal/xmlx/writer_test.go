@@ -133,3 +133,25 @@ func TestWriterError(t *testing.T) {
 		t.Errorf("Flush = %v", err)
 	}
 }
+
+func TestRawAttrs(t *testing.T) {
+	t.Parallel()
+
+	got := write(t, func(x *Writer) {
+		x.Start("n")
+		x.RawAttrs(` a="&lt;"`)
+		x.RawAttrs("")
+		x.End()
+	})
+	if want := `<n a="&lt;"/>`; got != want {
+		t.Errorf("wrote %s, want %s", got, want)
+	}
+	x := NewWriter(io.Discard)
+	x.Start("n")
+	x.Text("t")
+	x.RawAttrs(` a="1"`)
+	x.End()
+	if x.Flush() == nil {
+		t.Error("attributes written after the text")
+	}
+}

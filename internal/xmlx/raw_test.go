@@ -69,36 +69,36 @@ func TestRawNone(t *testing.T) {
 	}
 }
 
-func TestNamespaces(t *testing.T) {
+func TestDeclarations(t *testing.T) {
 	t.Parallel()
 
-	x := NewReader(strings.NewReader(`<r xmlns="d" xmlns:r="rel" xmlns:m="` + NSCompatibility + `" xmlns:x14="&lt;u&gt;" m:Ignorable="x14 xr" other="1"/>`))
-	root, err := x.Root()
+	own := map[string]string{"": "d", "r": "rel"}
+	for _, tt := range []struct {
+		name, root, want string
+		ok               bool
+	}{
+		{"the others", `<r xmlns="d" xmlns:r="rel" xmlns:m="` + NSCompatibility + `" xmlns:x14="&lt;u&gt;" m:Ignorable="x14 xr" other="1"/>`,
+			` xmlns:m="` + NSCompatibility + `" xmlns:x14="&lt;u&gt;" m:Ignorable="x14 xr"`, true},
+		{"none", `<r/>`, "", true},
+		{"declared twice", `<r xmlns:x="u" xmlns:x="v"/>`, ` xmlns:x="u"`, true},
+		{"mc:Ignorable without mc", `<r xmlns:x="u"/>`, ` xmlns:x="u"`, true},
+		{"a prefix of the writer for another namespace", `<r xmlns:r="other"/>`, "", false},
+		{"another default namespace", `<r xmlns="other"/>`, "", false},
+	} {
+		root, err := NewReader(strings.NewReader(tt.root)).Root()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := Declarations(root, own); got != tt.want || ok != tt.ok {
+			t.Errorf("%s: %q, %v, want %q, %v", tt.name, got, ok, tt.want, tt.ok)
+		}
+	}
+	// A writer that declares no default namespace takes no root that does.
+	root, err := NewReader(strings.NewReader(`<r xmlns="d"/>`)).Root()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ns := NamespacesOf(root)
-	if ns.URL("") != "d" || ns.URL("r") != "rel" || ns.URL("none") != "" {
-		t.Errorf("namespaces %+v", ns)
-	}
-	var b strings.Builder
-	w := NewWriter(&b)
-	w.Start("n")
-	ns.Write(w, "r")
-	w.RawAttrs(` a="&lt;"`)
-	w.End()
-	if err := w.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	if want := `<n xmlns:m="` + NSCompatibility + `" xmlns:x14="&lt;u&gt;" m:Ignorable="x14 xr" a="&lt;"/>`; b.String() != want {
-		t.Errorf("wrote %s, want %s", b.String(), want)
-	}
-	w = NewWriter(io.Discard)
-	w.Start("n")
-	w.Text("t")
-	w.RawAttrs(` a="1"`)
-	w.End()
-	if w.Flush() == nil {
-		t.Error("attributes written after the text")
+	if _, ok := Declarations(root, map[string]string{"r": "rel"}); ok {
+		t.Error("a default namespace the writer does not declare taken")
 	}
 }

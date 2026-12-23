@@ -112,23 +112,14 @@ func rewrittenType(contentType string) bool {
 // those of a name one after the other.
 type fragments struct {
 	m  map[string][]byte
-	ns xmlx.Namespaces
 	ok bool // false for a part whose namespaces the writer cannot declare
 }
 
 func newFragments(root xml.StartElement) *fragments {
-	f := &fragments{m: map[string][]byte{}, ns: xmlx.NamespacesOf(root)}
-	u := f.ns.URL("r")
-	f.ok = (u == "" || u == opc.NSRelationship) && (f.ns.URL("") == "" || f.ns.URL("") == nsMain)
-	if f.ok {
-		var b bytes.Buffer
-		x := xmlx.NewWriter(&b)
-		x.Start("n")
-		f.ns.Write(x, "r")
-		x.End()
-		if x.Flush() == nil {
-			f.m[namespacesKey] = bytes.TrimSuffix(bytes.TrimPrefix(b.Bytes(), []byte("<n")), []byte("/>"))
-		}
+	f := &fragments{m: map[string][]byte{}}
+	decl, ok := xmlx.Declarations(root, map[string]string{"": nsMain, "r": opc.NSRelationship})
+	if f.ok = ok; ok {
+		f.m[namespacesKey] = []byte(decl)
 	}
 	return f
 }

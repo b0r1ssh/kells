@@ -174,32 +174,6 @@ func TestCharsets(t *testing.T) {
 	}
 }
 
-func TestCapture(t *testing.T) {
-	t.Parallel()
-
-	const doc = `<p:root xmlns:p="urn:p" xmlns:a="urn:a" xmlns:x="urn:x"><p:style p:n="1" x:skip="2"><a:lvl a:sz="1800">T &amp; t<x:ext><a:inner/></x:ext><a:b/></a:lvl></p:style><p:after/></p:root>`
-	x := NewReader(strings.NewReader(doc))
-	if _, err := x.Root(); err != nil {
-		t.Fatal(err)
-	}
-	var got []byte
-	err := x.Children(func(se xml.StartElement) error {
-		if se.Name.Local != "style" {
-			return nil
-		}
-		var err error
-		got, err = x.Capture(se, map[string]string{"urn:p": "p", "urn:a": "a"})
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `<p:style p:n="1"><a:lvl a:sz="1800">T &amp; t<a:b></a:b></a:lvl></p:style>`
-	if string(got) != want {
-		t.Errorf("got  %s\nwant %s", got, want)
-	}
-}
-
 // FuzzReader fuzzes documents walked with Children and Text: reading may
 // not panic, hang or leave the depth out of step.
 func FuzzReader(f *testing.F) {
