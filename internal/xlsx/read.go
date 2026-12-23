@@ -327,7 +327,7 @@ func (r *sheetReader) readRows(x *xmlx.Reader) error {
 		if se.Name != name("row") {
 			return nil
 		}
-		if v, err := strconv.Atoi(attr(se, "r")); err == nil && v > row+1 && v <= maxRows {
+		if v, ok := parseInt(attr(se, "r")); ok && v > row+1 && v <= maxRows {
 			row = v - 1
 		} else {
 			row++
@@ -361,11 +361,11 @@ func (r *sheetReader) readRows(x *xmlx.Reader) error {
 // readCell reads c, se, the cell at row and col: its value, of its type,
 // or its formula with the value it had when saved, and its format.
 func (r *sheetReader) readCell(x *xmlx.Reader, se xml.StartElement, row, col int) (model.Cell, error) {
-	c, f, err := r.readValue(x, se, col)
+	style, _ := parseInt(attr(se, "s"))
+	c, f, err := r.readValue(x, se, col, style)
 	if f != nil {
 		r.setFormula(&c, *f, row)
 	}
-	style, _ := parseInt(attr(se, "s"))
 	c.Format = r.format(style, &c)
 	return c, err
 }
@@ -389,13 +389,12 @@ func (r *sheetReader) setFormula(c *model.Cell, f cellFormula, row int) {
 	c.SetResult(v)
 }
 
-// readValue reads the value of c, se, the cell of column col, and its
-// formula, nil for none.
-func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.Cell, *cellFormula, error) {
+// readValue reads the value of c, se, the cell of column col of the XF
+// style, and its formula, nil for none.
+func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col, style int) (model.Cell, *cellFormula, error) {
 	c := model.Cell{Col: col}
 	var f *cellFormula
 	typ := attr(se, "t")
-	style, _ := parseInt(attr(se, "s"))
 	var value string
 	hasValue := false
 	err := x.Children(func(se xml.StartElement) error {
@@ -446,8 +445,13 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col int) (model.
 	return c, f, nil
 }
 
-// parseInt returns the integer of v, and whether it is one.
+// parseInt returns the integer of v, and whether it is one: none for an
+// empty v, an attribute the element leaves out, which strconv would make
+// an error of.
 func parseInt(v string) (int, bool) {
+	if v == "" {
+		return 0, false
+	}
 	i, err := strconv.Atoi(strings.TrimSpace(v))
 	return i, err == nil
 }
