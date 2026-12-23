@@ -2,11 +2,8 @@ package xmlx
 
 import (
 	"bytes"
-	"fmt"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/b0r1ssh/kells/internal/errs"
 )
 
 // UTF8 returns the XML document b in UTF-8, declared so, for the code
@@ -16,7 +13,9 @@ import (
 // UTF-8.
 func UTF8(b []byte) ([]byte, error) {
 	decl, _, ok := bytes.Cut(b, []byte("?>"))
-	if !ok || !bytes.HasPrefix(decl, []byte("<?xml")) {
+	// The declaration, "<?xml" and a space, not a processing instruction
+	// such as <?xml-stylesheet?>.
+	if !ok || len(decl) < 6 || !bytes.HasPrefix(decl, []byte("<?xml")) || !strings.ContainsRune(" \t\r\n", rune(decl[5])) {
 		return b, nil
 	}
 	_, after, ok := bytes.Cut(decl, []byte("encoding"))
@@ -33,20 +32,30 @@ func UTF8(b []byte) ([]byte, error) {
 	}
 	start := len(decl) - len(rest) + 1 // where the label starts
 	text := b[len(decl):]
-	switch strings.ToLower(string(label)) {
-	case "utf-8", "utf8":
+	cs, err := charsetOf(string(label))
+	switch {
+	case err != nil:
+		return nil, err
+	case cs == charsetUTF8:
 		return b, nil
-	case "us-ascii", "ascii":
-	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
-		var u []byte
-		for _, c := range text {
-			u = utf8.AppendRune(u, rune(c))
-		}
-		text = u
-	default:
-		return nil, fmt.Errorf("%w: XML in the encoding %q", errs.ErrUnsupported, label)
 	}
-	out := append(bytes.Clone(b[:start]), "UTF-8"...)
+	n := len(b) - len(label) + len("UTF-8") // the size of the result
+	if cs == charsetLatin1 {
+		for _, c := range text {
+			if c >= utf8.RuneSelf {
+				n++ // two bytes in UTF-8
+			}
+		}
+	}
+	out := make([]byte, 0, n)
+	out = append(out, b[:start]...)
+	out = append(out, "UTF-8"...)
 	out = append(out, decl[start+len(label):]...)
-	return append(out, text...), nil
+	if cs == charsetASCII {
+		return append(out, text...), nil
+	}
+	for _, c := range text {
+		out = utf8.AppendRune(out, rune(c))
+	}
+	return out, nil
 }

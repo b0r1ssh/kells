@@ -33,17 +33,42 @@ func NewReader(r io.Reader) *Reader {
 	return &Reader{d: d}
 }
 
-// charsetReader returns a reader of input, in the encoding label names,
-// as UTF-8: ASCII as it is, ISO-8859-1 byte by byte, which some producers
-// declare.
-func charsetReader(label string, input io.Reader) (io.Reader, error) {
+// A charset is an encoding of XML documents the Reader reads.
+type charset int
+
+const (
+	charsetUTF8   charset = iota
+	charsetASCII          // US-ASCII, which is UTF-8 too
+	charsetLatin1         // ISO-8859-1, which some producers declare
+)
+
+// charsetOf returns the charset the encoding label names, whatever its
+// case and the spaces around it; an error for one the Reader does not
+// read. The Reader and UTF8 both go by it, so that UTF8 takes what the
+// Reader reads.
+func charsetOf(label string) (charset, error) {
 	switch strings.ToLower(strings.TrimSpace(label)) {
-	case "us-ascii", "ascii", "utf8":
-		return input, nil
+	case "utf-8", "utf8":
+		return charsetUTF8, nil
+	case "us-ascii", "ascii":
+		return charsetASCII, nil
 	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
+		return charsetLatin1, nil
+	}
+	return 0, fmt.Errorf("%w: XML in the encoding %q", errs.ErrUnsupported, label)
+}
+
+// charsetReader returns a reader of input, in the encoding label names,
+// as UTF-8: UTF-8 and ASCII as they are, ISO-8859-1 byte by byte.
+func charsetReader(label string, input io.Reader) (io.Reader, error) {
+	cs, err := charsetOf(label)
+	if err != nil {
+		return nil, err
+	}
+	if cs == charsetLatin1 {
 		return &latin1{r: bufio.NewReader(input)}, nil
 	}
-	return nil, fmt.Errorf("%w: XML in the encoding %q", errs.ErrUnsupported, label)
+	return input, nil
 }
 
 // latin1 reads ISO-8859-1 text as UTF-8.
