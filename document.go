@@ -12,7 +12,7 @@ import (
 // the latent styles it does not model; the settings, the configuration of
 // the user interface, the macros and the RDF metadata of an odt file.
 type Document struct {
-	file[model.Document]
+	file[*model.Document]
 }
 
 // NewDocument returns an empty document in format, Odt or Docx. Its
@@ -25,7 +25,7 @@ func NewDocument(format Format) (*Document, error) {
 	if err := checkNew(format, document); err != nil {
 		return nil, err
 	}
-	return &Document{file[model.Document]{format: format, formats: documentFormats, model: model.Document{
+	return &Document{file[*model.Document]{format: format, formats: documentFormats, model: &model.Document{
 		File:             model.File{Meta: newMeta()},
 		DefaultRun:       model.DefaultRun,
 		DefaultParagraph: model.DefaultParagraph,
@@ -38,7 +38,7 @@ func NewDocument(format Format) (*Document, error) {
 func (d *Document) AddParagraph(text string) *Paragraph {
 	p := newParagraph(text)
 	d.model.Body = append(d.model.Body, p)
-	return wrapParagraph(p, &d.model)
+	return wrapParagraph(p, d.model)
 }
 
 // Paragraphs returns the paragraphs of the document, in order.
@@ -46,7 +46,7 @@ func (d *Document) Paragraphs() []*Paragraph {
 	var ps []*Paragraph
 	for _, b := range d.model.Body {
 		if p, ok := b.(*model.Paragraph); ok {
-			ps = append(ps, wrapParagraph(p, &d.model))
+			ps = append(ps, wrapParagraph(p, d.model))
 		}
 	}
 	return ps

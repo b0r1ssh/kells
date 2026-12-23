@@ -20,13 +20,13 @@ import (
 // The formats of each kind of file, by the codec of their package: a
 // reader alone for those kells only reads.
 var (
-	documentFormats = map[Format]codec.Reader[model.Document]{
+	documentFormats = map[Format]codec.Reader[*model.Document]{
 		Odt: odt.Codec{}, Docx: docx.Codec{}, Doc: doc.Codec{},
 	}
-	presentationFormats = map[Format]codec.Reader[model.Presentation]{
+	presentationFormats = map[Format]codec.Reader[*model.Presentation]{
 		Odp: odp.Codec{}, Pptx: pptx.Codec{}, Ppt: ppt.Codec{},
 	}
-	workbookFormats = map[Format]codec.Reader[model.Workbook]{
+	workbookFormats = map[Format]codec.Reader[*model.Workbook]{
 		Ods: ods.Codec{}, Xlsx: xlsx.Codec{}, Xls: xls.Codec{},
 	}
 )
@@ -34,7 +34,7 @@ var (
 // readModel reads the model of the file of, of the kind k of formats, with
 // the reader of its format. It returns the protection the file is saved
 // again with: that of its package, or the password a binary file needs.
-func readModel[M codec.Model](of opened, k kind, formats map[Format]codec.Reader[M]) (*M, protection, error) {
+func readModel[M codec.Model](of opened, k kind, formats map[Format]codec.Reader[M]) (M, protection, error) {
 	r, ok := formats[of.format]
 	if !ok {
 		return nil, protection{}, fmt.Errorf("a %v file is a %v, not a %v", of.format, of.format.kind(), k)
@@ -53,7 +53,7 @@ func readModel[M codec.Model](of opened, k kind, formats map[Format]codec.Reader
 
 // writeModel writes m to w in the format f of formats, with its writer;
 // dir is the folder of the file written, "" when unknown.
-func writeModel[M codec.Model](w io.Writer, m *M, f Format, formats map[Format]codec.Reader[M], dir string) error {
+func writeModel[M codec.Model](w io.Writer, m M, f Format, formats map[Format]codec.Reader[M], dir string) error {
 	c, ok := formats[f].(codec.Writer[M])
 	if !ok {
 		return fmt.Errorf("writing %v: %w", f, ErrUnsupported)
@@ -67,7 +67,7 @@ func documentOf(of opened) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Document{file[model.Document]{format: of.format, model: *m, protection: prot, formats: documentFormats}}, nil
+	return &Document{file[*model.Document]{format: of.format, model: m, protection: prot, formats: documentFormats}}, nil
 }
 
 // presentationOf reads the presentation of the file of.
@@ -76,7 +76,7 @@ func presentationOf(of opened) (*Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Presentation{file[model.Presentation]{format: of.format, model: *m, protection: prot, formats: presentationFormats}}, nil
+	return &Presentation{file[*model.Presentation]{format: of.format, model: m, protection: prot, formats: presentationFormats}}, nil
 }
 
 // workbookOf reads the workbook of the file of.
@@ -85,7 +85,7 @@ func workbookOf(of opened) (*Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Workbook{file[model.Workbook]{format: of.format, model: *m, protection: prot, formats: workbookFormats}}, nil
+	return &Workbook{file[*model.Workbook]{format: of.format, model: m, protection: prot, formats: workbookFormats}}, nil
 }
 
 // fileOf reads the file of, whatever its kind.

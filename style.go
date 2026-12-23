@@ -179,7 +179,7 @@ func (d *Document) AddParagraphStyle(name StyleName) (*ParagraphStyle, error) {
 		return nil, err
 	}
 	s.BasedOn = model.NormalStyle
-	return wrapParagraphStyle(s, &d.model), nil
+	return wrapParagraphStyle(s, d.model), nil
 }
 
 // AddCharacterStyle adds a character style called name to the document.
@@ -190,7 +190,7 @@ func (d *Document) AddCharacterStyle(name StyleName) (*CharacterStyle, error) {
 	if err != nil {
 		return nil, err
 	}
-	return wrapCharacterStyle(s, &d.model), nil
+	return wrapCharacterStyle(s, d.model), nil
 }
 
 func (d *Document) addStyle(name string, kind model.StyleKind) (*model.Style, error) {
@@ -217,7 +217,7 @@ func (d *Document) ParagraphStyle(name StyleName) (*ParagraphStyle, bool) {
 	if s == nil {
 		return nil, false
 	}
-	return wrapParagraphStyle(s, &d.model), true
+	return wrapParagraphStyle(s, d.model), true
 }
 
 // CharacterStyle returns the character style called name, whatever the
@@ -227,7 +227,7 @@ func (d *Document) CharacterStyle(name StyleName) (*CharacterStyle, bool) {
 	if s == nil {
 		return nil, false
 	}
-	return wrapCharacterStyle(s, &d.model), true
+	return wrapCharacterStyle(s, d.model), true
 }
 
 // ParagraphStyles returns the paragraph styles of the document, Normal,
@@ -236,7 +236,7 @@ func (d *Document) ParagraphStyles() []*ParagraphStyle {
 	var styles []*ParagraphStyle
 	for _, s := range d.model.Styles {
 		if s.Kind == model.ParagraphStyle {
-			styles = append(styles, wrapParagraphStyle(s, &d.model))
+			styles = append(styles, wrapParagraphStyle(s, d.model))
 		}
 	}
 	return styles
@@ -247,7 +247,7 @@ func (d *Document) CharacterStyles() []*CharacterStyle {
 	var styles []*CharacterStyle
 	for _, s := range d.model.Styles {
 		if s.Kind == model.CharacterStyle {
-			styles = append(styles, wrapCharacterStyle(s, &d.model))
+			styles = append(styles, wrapCharacterStyle(s, d.model))
 		}
 	}
 	return styles

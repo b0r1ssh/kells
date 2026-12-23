@@ -8,29 +8,25 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
+// fileModel is the model of a kind of file, by pointer, which gives what
+// the models of every kind hold.
+type fileModel interface {
+	codec.Model
+	Shared() *model.File
+}
+
 // file is what documents, presentations and workbooks share: their format,
 // their model, the protection their package is saved with, and the formats
 // of their kind, which they are saved in.
-type file[M codec.Model] struct {
+type file[M fileModel] struct {
 	format     Format
 	model      M
 	protection protection
 	formats    map[Format]codec.Reader[M]
 }
 
-// A sharer gives what the models of every kind hold: see model.File.
-type sharer interface{ Shared() *model.File }
-
-var (
-	_ sharer = (*model.Document)(nil)
-	_ sharer = (*model.Presentation)(nil)
-	_ sharer = (*model.Workbook)(nil)
-)
-
-// shared returns what the model holds as the models of every kind do. The
-// assertion holds: M is one of the models, which all give it, as the
-// checks above make sure.
-func (f *file[M]) shared() *model.File { return any(&f.model).(sharer).Shared() }
+// shared returns what the model holds as the models of every kind do.
+func (f *file[M]) shared() *model.File { return f.model.Shared() }
 
 // Format returns the format of the file, the one it was created in.
 func (f *file[M]) Format() Format { return f.format }
@@ -113,7 +109,7 @@ func (f *file[M]) Save(path string) error {
 	}
 	dir := saveDir(path)
 	if err := saveFile(path, func(w io.Writer) error {
-		return f.protection.write(w, format, func(w io.Writer) error { return writeModel(w, &f.model, format, f.formats, dir) })
+		return f.protection.write(w, format, func(w io.Writer) error { return writeModel(w, f.model, format, f.formats, dir) })
 	}); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
@@ -125,7 +121,7 @@ func (f *file[M]) Save(path string) error {
 // relative links to pictures as they are, which Word and PowerPoint do not
 // find: save the file with Save, or link to full paths or URLs.
 func (f *file[M]) Write(w io.Writer) error {
-	if err := f.protection.write(w, f.format, func(w io.Writer) error { return writeModel(w, &f.model, f.format, f.formats, "") }); err != nil {
+	if err := f.protection.write(w, f.format, func(w io.Writer) error { return writeModel(w, f.model, f.format, f.formats, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil

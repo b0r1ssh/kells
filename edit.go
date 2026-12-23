@@ -32,7 +32,7 @@ func (t *Table) block() model.Block {
 
 // Blocks returns the paragraphs and the tables of the body of the
 // document, in order: a type switch tells them apart.
-func (d *Document) Blocks() []Block { return blocksOf(d.model.Body, &d.model) }
+func (d *Document) Blocks() []Block { return blocksOf(d.model.Body, d.model) }
 
 // Blocks returns the paragraphs and the tables of the header or footer, in
 // order.
@@ -137,7 +137,7 @@ func (d *Document) insertParagraph(at Block, text string, after int) (*Paragraph
 	} else {
 		*pl.blocks = slices.Insert(*pl.blocks, pl.index+after, model.Block(p))
 	}
-	return wrapParagraph(p, &d.model), nil
+	return wrapParagraph(p, d.model), nil
 }
 
 // InsertTableBefore inserts a table of rows by columns empty cells before
@@ -167,7 +167,7 @@ func (d *Document) insertTable(at Block, rows, columns, after int) (*Table, erro
 		return nil, err
 	}
 	*pl.blocks = slices.Insert(*pl.blocks, pl.index+after, model.Block(t))
-	return &Table{model: t, doc: &d.model}, nil
+	return &Table{model: t, doc: d.model}, nil
 }
 
 // RemoveParagraph removes paragraph p from the document, wherever it is.

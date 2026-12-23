@@ -76,14 +76,14 @@ func (d *Document) AddNumberedList() *List {
 
 func (d *Document) addList(l *model.List) *List {
 	d.model.Lists = append(d.model.Lists, l)
-	return &List{model: l, doc: &d.model}
+	return &List{model: l, doc: d.model}
 }
 
 // Lists returns the lists of the document, in the order they were added.
 func (d *Document) Lists() []*List {
 	lists := make([]*List, len(d.model.Lists))
 	for i, l := range d.model.Lists {
-		lists[i] = &List{model: l, doc: &d.model}
+		lists[i] = &List{model: l, doc: d.model}
 	}
 	return lists
 }

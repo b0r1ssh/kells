@@ -151,7 +151,7 @@ func TestReadDocumentRoundTrip(t *testing.T) {
 		if read.Format() != format {
 			t.Errorf("%v: read as %v", format, read.Format())
 		}
-		want, got := written.model, read.model
+		want, got := *written.model, *read.model
 		mergeRuns(want.Body)
 		mergeRuns(got.Body)
 		if format == Odt {

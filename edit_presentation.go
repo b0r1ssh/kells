@@ -26,7 +26,7 @@ func (pres *Presentation) InsertSlide(position int) (*Slide, error) {
 	}
 	s := &model.Slide{}
 	pres.model.Slides = slices.Insert(pres.model.Slides, position-1, s)
-	return &Slide{model: s, pres: &pres.model}, nil
+	return &Slide{model: s, pres: pres.model}, nil
 }
 
 // RemoveSlide removes the slide at position, from 1; the slides after it
@@ -68,7 +68,7 @@ func (pres *Presentation) DuplicateSlide(position int) (*Slide, error) {
 	}
 	c := pres.model.Slides[i].Clone()
 	pres.model.Slides = slices.Insert(pres.model.Slides, i+1, c)
-	return &Slide{model: c, pres: &pres.model}, nil
+	return &Slide{model: c, pres: pres.model}, nil
 }
 
 // SetLayout gives the slide layout l and its placeholders, as office

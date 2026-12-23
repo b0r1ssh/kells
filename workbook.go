@@ -11,7 +11,7 @@ import (
 // Workbook is a spreadsheet: Ods or Xlsx, which kells writes and reads,
 // or Xls, which it reads.
 type Workbook struct {
-	file[model.Workbook]
+	file[*model.Workbook]
 }
 
 // NewWorkbook returns an empty workbook in format, Ods or Xlsx. Its
@@ -21,8 +21,8 @@ func NewWorkbook(format Format) (*Workbook, error) {
 	if err := checkNew(format, workbook); err != nil {
 		return nil, err
 	}
-	return &Workbook{file[model.Workbook]{format: format, formats: workbookFormats,
-		model: model.Workbook{File: model.File{Meta: newMeta()}}}}, nil
+	return &Workbook{file[*model.Workbook]{format: format, formats: workbookFormats,
+		model: &model.Workbook{File: model.File{Meta: newMeta()}}}}, nil
 }
 
 // AddSheet adds an empty sheet called name after the others. The name
@@ -36,14 +36,14 @@ func (wb *Workbook) AddSheet(name string) (*Sheet, error) {
 	}
 	s := &model.Sheet{Name: name}
 	wb.model.Sheets = append(wb.model.Sheets, s)
-	return &Sheet{model: s, book: &wb.model}, nil
+	return &Sheet{model: s, book: wb.model}, nil
 }
 
 // Sheets returns the sheets of the workbook, in order.
 func (wb *Workbook) Sheets() []*Sheet {
 	sheets := make([]*Sheet, len(wb.model.Sheets))
 	for i, s := range wb.model.Sheets {
-		sheets[i] = &Sheet{model: s, book: &wb.model}
+		sheets[i] = &Sheet{model: s, book: wb.model}
 	}
 	return sheets
 }
@@ -53,7 +53,7 @@ func (wb *Workbook) Sheets() []*Sheet {
 func (wb *Workbook) Sheet(name string) (*Sheet, bool) {
 	for _, s := range wb.model.Sheets {
 		if strings.EqualFold(s.Name, name) {
-			return &Sheet{model: s, book: &wb.model}, true
+			return &Sheet{model: s, book: wb.model}, true
 		}
 	}
 	return nil, false

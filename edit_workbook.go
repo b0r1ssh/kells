@@ -16,7 +16,7 @@ import (
 // active, or else the one before. It fails when the workbook has no such
 // sheet, and for the last sheet shown of a workbook that has hidden ones.
 func (wb *Workbook) RemoveSheet(name string) error {
-	m := &wb.model
+	m := wb.model
 	i := slices.IndexFunc(m.Sheets, func(s *model.Sheet) bool { return strings.EqualFold(s.Name, name) })
 	if i < 0 {
 		return fmt.Errorf("kells: no sheet %s", name)
