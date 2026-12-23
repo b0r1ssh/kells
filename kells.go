@@ -36,14 +36,13 @@
 //	err := kells.Convert("old.doc", "new.docx")
 //
 // A file protected by a password opens with it, and is saved again with
-// it, unless SetPassword changes it:
+// it, unless WithPassword gives Save another or WithoutPassword none:
 //
 //	pres, err := kells.OpenPresentation("deck.pptx", kells.WithPassword("hello"))
 //	if err != nil {
 //		return err
 //	}
-//	pres.SetPassword("bonjour")
-//	err = pres.Save("deck.pptx")
+//	err = pres.Save("deck.pptx", kells.WithPassword("bonjour"))
 package kells
 
 import (

@@ -130,7 +130,7 @@ func TestKeepDocxSettings(t *testing.T) {
 	)
 	doc, _ := NewDocument(Docx)
 	doc.AddParagraph("text")
-	check(t, doc.SetModifyPassword("secret"))
+	setModify(t, doc, "secret")
 	var b bytes.Buffer
 	check(t, doc.Write(&b))
 	parts, names := readZip(t, b.Bytes())

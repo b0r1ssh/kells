@@ -19,20 +19,10 @@ type File interface {
 	// Format returns the format of the file.
 	Format() Format
 	// Save writes the file to the file at path, in the format its
-	// extension names.
-	Save(path string) error
-	// Write writes the file to w, in its format.
-	Write(w io.Writer) error
-	// SetPassword sets the password the file is saved with, and how it is
-	// encrypted: see the SetPassword method of each kind of file.
-	SetPassword(password string, enc ...Encryption)
-	// SetModifyPassword sets the password office suites ask before they
-	// let the file be changed: see the SetModifyPassword method of each
-	// kind of file.
-	SetModifyPassword(password string) error
-	// HasModifyPassword reports whether office suites ask a password
-	// before they let the file be changed.
-	HasModifyPassword() bool
+	// extension names, protected as opts say.
+	Save(path string, opts ...Option) error
+	// Write writes the file to w, in its format, protected as opts say.
+	Write(w io.Writer, opts ...Option) error
 }
 
 var (

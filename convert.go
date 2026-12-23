@@ -10,8 +10,9 @@ package kells
 // write, before src is read.
 //
 // A file protected by a password opens with WithPassword, and dst is
-// protected by the same password; a ppt or xls file Office protects from
-// changes alone opens without one, and dst has none. dst may be src.
+// protected by the same password, unless WithoutPassword writes it plain;
+// WithEncryption chooses its encryption. A ppt or xls file Office protects
+// from changes alone opens without one, and dst has none. dst may be src.
 func Convert(src, dst string, opts ...Option) error {
 	if f := FormatOf(dst); !f.IsWritable() {
 		_, err := saveFormat(dst, f.kind())
@@ -21,5 +22,5 @@ func Convert(src, dst string, opts ...Option) error {
 	if err != nil {
 		return err
 	}
-	return f.Save(dst)
+	return f.Save(dst, opts...)
 }

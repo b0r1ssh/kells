@@ -79,7 +79,7 @@ func TestEncryptFiles(t *testing.T) {
 	}
 }
 
-// Encrypt takes the encryptions of SetPassword, each for its family, and
+// Encrypt takes the encryptions of WithEncryption, each for its family, and
 // may write over the file it encrypts.
 func TestEncryptChoices(t *testing.T) {
 	t.Parallel()
