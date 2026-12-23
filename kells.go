@@ -30,6 +30,11 @@
 // not model, such as the theme of a docx file or the settings of an odt
 // file.
 //
+// Convert opens a file and saves it in another format at once, whatever
+// its kind, the legacy binary formats included:
+//
+//	err := kells.Convert("old.doc", "new.docx")
+//
 // A file protected by a password opens with it, and is saved again with
 // it, unless SetPassword changes it:
 //
