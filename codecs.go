@@ -67,7 +67,7 @@ func documentOf(of opened) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Document{format: of.format, model: *m, protection: prot}, nil
+	return &Document{file[model.Document, *model.Document]{format: of.format, model: *m, protection: prot, formats: documentFormats}}, nil
 }
 
 // presentationOf reads the presentation of the file of.
@@ -76,7 +76,7 @@ func presentationOf(of opened) (*Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Presentation{format: of.format, model: *m, protection: prot}, nil
+	return &Presentation{file[model.Presentation, *model.Presentation]{format: of.format, model: *m, protection: prot, formats: presentationFormats}}, nil
 }
 
 // workbookOf reads the workbook of the file of.
@@ -85,7 +85,7 @@ func workbookOf(of opened) (*Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Workbook{format: of.format, model: *m, protection: prot}, nil
+	return &Workbook{file[model.Workbook, *model.Workbook]{format: of.format, model: *m, protection: prot, formats: workbookFormats}}, nil
 }
 
 // fileOf reads the file of, whatever its kind.

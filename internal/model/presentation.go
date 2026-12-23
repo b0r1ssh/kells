@@ -2,7 +2,7 @@ package model
 
 // Presentation is a slide show.
 type Presentation struct {
-	Meta   Meta
+	File
 	Slides []*Slide
 	// SlideWidth and SlideHeight are the size of the slides, in EMU; 0
 	// stands for 16:9, 12192000 by 6858000, as PowerPoint makes them.
@@ -10,12 +10,6 @@ type Presentation struct {
 	// HeadingFont and BodyFont are the fonts of the theme, of the titles
 	// and of the other text; "" for those of PowerPoint.
 	HeadingFont, BodyFont string
-	// ModifyPassword holds the hashes of the password office suites ask
-	// before they let the file be changed, at most one per family of
-	// formats: none for a file anyone may change.
-	ModifyPassword []PasswordHash
-	// Original is what its file keeps, nil for none: see [Original].
-	Original *Original
 }
 
 // The fonts of the theme of a presentation that sets none, those of the

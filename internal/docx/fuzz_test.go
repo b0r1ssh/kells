@@ -26,7 +26,7 @@ func seedDocument() *model.Document {
 		Headers:   [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
 		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
 		Watermark: "DRAFT",
-		Original: &model.Original{Format: formatName, Main: documentName, Links: []model.OriginalLink{
+		File: model.File{Original: &model.Original{Format: formatName, Main: documentName, Links: []model.OriginalLink{
 			{Kind: opc.RelTheme, Target: "word/theme/theme1.xml"}, {Kind: opc.RelCustomXML, Target: "customXml/item1.xml"},
 		}, Parts: []model.OriginalPart{
 			{Name: "word/theme/theme1.xml", MediaType: "application/vnd.openxmlformats-officedocument.theme+xml", Data: []byte(`<a:theme xmlns:a="` + opc.NSDrawing +
@@ -35,7 +35,7 @@ func seedDocument() *model.Document {
 				{ID: "rId1", Kind: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps", Target: "customXml/itemProps1.xml"},
 				{ID: "rId2", Kind: opc.RelHyperlink, Target: documentName}}},
 			{Name: "customXml/itemProps1.xml", MediaType: "application/vnd.openxmlformats-officedocument.customXmlProperties+xml", Data: []byte("<props/>")},
-		}},
+		}}},
 		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
 		Lists:  []*model.List{l},
 		Body: []model.Block{

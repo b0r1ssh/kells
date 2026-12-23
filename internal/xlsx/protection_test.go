@@ -26,7 +26,7 @@ func sharing(t *testing.T, kept string, hs []model.PasswordHash) string {
 	if kept == "anonymous" {
 		k, author = nil, ""
 	}
-	writeFileSharing(x, k, &model.Workbook{Meta: model.Meta{Author: author}, ModifyPassword: hs})
+	writeFileSharing(x, k, &model.Workbook{File: model.File{Meta: model.Meta{Author: author}, ModifyPassword: hs}})
 	if err := x.Flush(); err != nil {
 		t.Fatal(err)
 	}

@@ -199,7 +199,7 @@ func TestReadXlsxFormulas(t *testing.T) {
 	// A formula that refers to what kells does not write gives its value;
 	// the others no value, which office suites compute again.
 	for _, format := range []Format{Xlsx, Ods} {
-		read := resaved(t, &Workbook{format: format, model: wb.model}).Sheets()[0]
+		read := resaved(t, &Workbook{file[model.Workbook, *model.Workbook]{format: format, model: wb.model, formats: workbookFormats}}).Sheets()[0]
 		for ref, want := range map[string]Cell{
 			"B3": {Type: NumberCell, Number: 10}, "C3": {Type: NumberCell, Number: 11},
 			"A6": {Type: NumberCell, Number: 5}, "B6": {Type: NumberCell, Number: 6},

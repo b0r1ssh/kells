@@ -7,7 +7,7 @@ import (
 
 // Document is a text document.
 type Document struct {
-	Meta Meta
+	File
 	Body []Block
 	// DefaultRun and DefaultParagraph are the formats every style and
 	// paragraph starts from, before the styles.
@@ -24,12 +24,6 @@ type Document struct {
 	// Watermark is a text written across every page, behind the text; ""
 	// for none.
 	Watermark string
-	// ModifyPassword holds the hashes of the password office suites ask
-	// before they let the file be changed, at most one per family of
-	// formats: none for a file anyone may change.
-	ModifyPassword []PasswordHash
-	// Original is what its file keeps, nil for none: see [Original].
-	Original *Original
 }
 
 // WatermarkSize returns the size of the watermark of d, in EMU, as Word
