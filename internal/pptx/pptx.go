@@ -135,7 +135,7 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 	if k != nil {
 		presRels = append(presRels, k.rels...)
 		pres.masters, pres.handout = k.masters, k.handout
-		pres.defaultTextStyle, pres.namespaces = k.fragments["defaultTextStyle"], k.fragments[namespacesKey]
+		pres.defaultTextStyle, pres.namespaces = k.fragments["defaultTextStyle"], k.fragments[opc.NamespacesKey]
 		if k.notesMaster != "" {
 			pres.notesMaster, ownNotesMaster, notesMaster = k.notesMaster, false, k.notesName
 		} else {

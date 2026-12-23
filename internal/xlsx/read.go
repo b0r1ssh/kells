@@ -44,7 +44,7 @@ type reader struct {
 	// elements of styles.xml kept.
 	keeper  *opc.Keeper
 	pivots  bool
-	styles  *fragments
+	styles  *opc.Fragments
 	names   []bookName
 	numFmts map[int]string // the custom number formats, by id
 	// shared is how many more bytes of formulas the cells that share one
@@ -91,21 +91,21 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 		return nil, err
 	}
 	var refs []sheetRef
-	var book *fragments
+	var book *opc.Fragments
 	err = opc.ReadRaw(zr, main, func(x *xmlx.Reader, root xml.StartElement) error {
-		book = newFragments(root)
+		book = opc.NewFragments(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name.Space == nsMain && keptOfBook[se.Name.Local] {
 				if h := fileSharingHash(se); h != nil && se.Name.Local == "fileSharing" {
 					r.wb.ModifyPassword = []model.PasswordHash{*h}
 				}
-				return book.raw(x, se.Name.Local)
+				return book.Raw(x, se.Name.Local)
 			}
 			switch se.Name {
 			case name("definedNames"):
 				return r.readNames(x)
 			case name("calcPr"):
-				book.attrs(se, calcPrKey, calcAttrs)
+				book.Attrs(se, calcPrKey, calcAttrs)
 			case name("workbookPr"):
 				r.wb.Date1904 = on(attr(se, "date1904"))
 			case name("bookViews"):
@@ -132,10 +132,10 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	if book.ok {
+	if book.OK {
 		if r.keeper = opc.NewKeeper(zr, formatName, main, rewrittenType); r.keeper != nil {
-			book.settle(r.keeper.Add(main, rels, func(t string) bool { return !rewrittenRel(t) }))
-			r.pivots = book.m["pivotCaches"] != nil
+			book.Settle(r.keeper.Add(main, rels, func(t string) bool { return !rewrittenRel(t) }), printerSetup)
+			r.pivots = book.M["pivotCaches"] != nil
 		}
 	}
 	byID := map[string]string{}
@@ -199,13 +199,13 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	}
 	if r.keeper != nil {
 		r.wb.Original = r.keeper.Original()
-		r.wb.Original.Fragments = book.m
+		r.wb.Original.Fragments = book.M
 		if len(r.numFmts) > 0 {
-			book.m[numFmtsKey] = numFmtsFragment(r.numFmts)
+			book.M[numFmtsKey] = numFmtsFragment(r.numFmts)
 		}
 		if r.styles != nil {
-			for key, data := range r.styles.m {
-				book.m[stylesPrefix+key] = data
+			for key, data := range r.styles.M {
+				book.M[stylesPrefix+key] = data
 			}
 		}
 	}
@@ -268,19 +268,19 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 	}
 	sr := &sheetReader{reader: r, sh: sh}
 	err = opc.ReadRaw(r.zr, part, func(x *xmlx.Reader, root xml.StartElement) error {
-		sr.kept = newFragments(root)
+		sr.kept = opc.NewFragments(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == name("sheetFormatPr") {
 				sr.readDefaults(se)
 			}
 			if se.Name.Space == nsMain && keptOfSheet[se.Name.Local] {
-				return sr.kept.raw(x, se.Name.Local)
+				return sr.kept.Raw(x, se.Name.Local)
 			}
 			switch se.Name {
 			case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
-				return sr.kept.alternate(x)
+				return keepAlternate(sr.kept, x)
 			case name("sheetPr"):
-				sr.kept.attrs(se, sheetPrAttrs, nil)
+				sr.kept.Attrs(se, sheetPrAttrs, nil)
 				return sr.readProperties(x)
 			case name("sheetViews"):
 				return sr.readView(x)

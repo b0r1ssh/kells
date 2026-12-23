@@ -7,6 +7,7 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -19,7 +20,7 @@ type sheetReader struct {
 	width, height int64
 	// masters are the formulas cells share, by their index.
 	masters map[string]master
-	kept    *fragments
+	kept    *opc.Fragments
 }
 
 // master is a formula that cells share: that of the cell at row and col,
@@ -53,7 +54,7 @@ func height(v string) int64 {
 func (r *sheetReader) readProperties(x *xmlx.Reader) error {
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != name("tabColor") {
-			return r.kept.raw(x, sheetPrKey)
+			return r.kept.Raw(x, sheetPrKey)
 		}
 		if c, ok := r.colors.color(se); ok {
 			r.sh.TabColor = model.Some(c)
@@ -71,7 +72,7 @@ func (r *sheetReader) readView(x *xmlx.Reader) error {
 			return nil
 		}
 		first = false
-		r.kept.attrs(se, sheetViewKey, viewAttrs)
+		r.kept.Attrs(se, sheetViewKey, viewAttrs)
 		return x.Children(func(se xml.StartElement) error {
 			if state := attr(se, "state"); se.Name != name("pane") || state != "frozen" && state != "frozenSplit" {
 				return nil

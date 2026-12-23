@@ -166,7 +166,7 @@ var rgbColorRE = regexp.MustCompile(`<(?:[\w.-]+:)?rgbColor\s+rgb\s*=\s*["']([0-
 // as far as it differs from the default one, the first, its fill, its
 // borders, its alignment and its number format.
 func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
-	r.styles = newFragments(root)
+	r.styles = opc.NewFragments(root, ownNamespaces)
 	codes := map[int]string{}
 	var fonts []model.RunFormat
 	var fills []model.Opt[model.Color]
@@ -179,12 +179,12 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name("dxfs"), name("tableStyles"), name("extLst"):
-			return r.styles.raw(x, se.Name.Local)
+			return r.styles.Raw(x, se.Name.Local)
 		case name("colors"):
-			if err := r.styles.raw(x, "colors"); err != nil {
+			if err := r.styles.Raw(x, "colors"); err != nil {
 				return err
 			}
-			for _, m := range rgbColorRE.FindAllSubmatch(r.styles.m["colors"], -1) {
+			for _, m := range rgbColorRE.FindAllSubmatch(r.styles.M["colors"], -1) {
 				c, _ := parseRGB(string(m[1]))
 				r.colors.palette = append(r.colors.palette, c)
 			}

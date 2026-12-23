@@ -23,10 +23,6 @@ const (
 // by prefix.
 var ownNamespaces = map[string]string{"a": opc.NSDrawing, "p": nsP, "r": opc.NSRelationship}
 
-// namespacesKey is the key of the fragment that is no element: the other
-// namespace declarations of presentation.xml, which its elements kept use.
-const namespacesKey = "xmlns"
-
 // keptRels are the types of the relationships of the presentation to the
 // parts a presentation read keeps, which the writer copies when it writes
 // a pptx file: the masters with their layouts and themes, the masters of

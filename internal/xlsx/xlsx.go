@@ -206,7 +206,7 @@ func (b *bookWriter) writeWorkbook(x *xmlx.Writer) {
 	x.Attr("xmlns:r", opc.NSRelationship)
 	calc := ""
 	if b.kept != nil {
-		x.RawAttrs(string(b.kept.book[namespacesKey]))
+		x.RawAttrs(string(b.kept.book[opc.NamespacesKey]))
 		calc = string(b.kept.book[calcPrKey])
 	}
 	var keptSharing []byte
@@ -313,7 +313,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 	}
 	x.Start("worksheet")
 	x.Attr("xmlns", nsMain)
-	if namespaces := fragment(sh, namespacesKey); len(rels) > 0 || namespaces != "" {
+	if namespaces := fragment(sh, opc.NamespacesKey); len(rels) > 0 || namespaces != "" {
 		x.Attr("xmlns:r", opc.NSRelationship)
 		x.RawAttrs(namespaces)
 	}

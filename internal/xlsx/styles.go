@@ -146,7 +146,7 @@ func (t *styleTable) write(x *xmlx.Writer) {
 	x.Attr("xmlns", nsMain)
 	if t.kept != nil {
 		x.Attr("xmlns:r", opc.NSRelationship)
-		x.RawAttrs(string(t.kept[stylesPrefix+namespacesKey]))
+		x.RawAttrs(string(t.kept[stylesPrefix+opc.NamespacesKey]))
 	}
 	if len(t.numList) > 0 {
 		x.Start("numFmts")
