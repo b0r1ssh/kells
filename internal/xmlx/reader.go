@@ -13,12 +13,12 @@ import (
 	"github.com/b0r1ssh/kells/internal/errs"
 )
 
-// MaxDepth is the deepest nesting of elements a Reader reads.
-const MaxDepth = 1000
+// maxDepth is the deepest nesting of elements a Reader reads.
+const maxDepth = 1000
 
 // Reader reads an XML document token by token with encoding/xml: element
 // names come in their namespace, and elements are checked to match. The
-// nesting of elements is bounded by MaxDepth.
+// nesting of elements is bounded by maxDepth.
 type Reader struct {
 	d     *xml.Decoder
 	depth int
@@ -118,8 +118,8 @@ func (r *Reader) Next() (xml.Token, error) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			r.depth++
-			if r.depth > MaxDepth {
-				return nil, fmt.Errorf("%w: elements nested over %d deep", errs.ErrTooLarge, MaxDepth)
+			if r.depth > maxDepth {
+				return nil, fmt.Errorf("%w: elements nested over %d deep", errs.ErrTooLarge, maxDepth)
 			}
 			return t, nil
 		case xml.EndElement:
