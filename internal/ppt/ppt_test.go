@@ -574,14 +574,14 @@ func encryptedFile(t testing.TB, password string, plainProps bool) map[string][]
 		shape(sptTextBox, 0, anchor(0, 0, 100, 100), textbox("Secret")),
 		shape(sptPictureFrame, 0, anchor(0, 0, 100, 100), props(0x0104, 1)))))
 	f.add(3, rec(rtCryptSession10Container, 0, header))
-	f.encryptObjects(key, 3)
+	f.encryptObjects(t, key, 3)
 	cu := currentUser(f.edit(3, 0))
 	return map[string][]byte{
 		"PowerPoint Document":    f.doc,
 		"Current User":           cu,
-		"Pictures":               encryptPictures(append(held, pic...), key),
+		"Pictures":               encryptPictures(t, append(held, pic...), key),
 		"\x05SummaryInformation": summaryOf(t, "testdata/text.ppt"),
-		"EncryptedSummary":       encryptSummary(key, summaryOf(t, "testdata/notes.ppt")),
+		"EncryptedSummary":       encryptSummary(t, key, summaryOf(t, "testdata/notes.ppt")),
 	}
 }
 
@@ -666,15 +666,16 @@ func TestDecryptPictures(t *testing.T) {
 	}
 	other := rec(0x1234, 0, []byte("rest"))
 	stream := bytes.Clone(other)
-	key.Cipher(0).XORKeyStream(stream[:8], stream[:8])
-	decryptPictures(stream, key)
-	if !bytes.Equal(stream, other) {
-		t.Errorf("% x, want % x", stream, other)
+	cipherOf(t, key, 0).XORKeyStream(stream[:8], stream[:8])
+	if err := decryptPictures(stream, key); err != nil || !bytes.Equal(stream, other) {
+		t.Errorf("% x, %v, want % x", stream, err, other)
 	}
 	// An FBSE cut before its blip, then one whose blip is cut: no panic.
 	for _, cut := range []int{30, 50} {
-		b := encryptPictures(fbse(pngBlip(pngOf(t, 1, 1)), 0), key)
-		decryptPictures(b[:cut], key)
+		b := encryptPictures(t, fbse(pngBlip(pngOf(t, 1, 1)), 0), key)
+		if err := decryptPictures(b[:cut], key); err != nil {
+			t.Errorf("cut at %d: %v", cut, err)
+		}
 	}
 }
 

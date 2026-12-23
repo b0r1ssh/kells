@@ -86,7 +86,10 @@ func (rd *reader) decrypt(crypt record, cryptRef uint32, password string) (*offc
 				break
 			}
 		}
-		c := key.Cipher(o.id)
+		c, err := key.Cipher(o.id)
+		if err != nil {
+			return nil, false, err
+		}
 		head := rd.doc[o.off : o.off+8]
 		c.XORKeyStream(head, head)
 		end := min(next, len(rd.doc))
@@ -97,7 +100,9 @@ func (rd *reader) decrypt(crypt record, cryptRef uint32, password string) (*offc
 			c.XORKeyStream(rd.doc[o.off+8:end], rd.doc[o.off+8:end])
 		}
 	}
-	decryptPictures(rd.pics, key)
+	if err := decryptPictures(rd.pics, key); err != nil {
+		return nil, false, err
+	}
 	return key, protected, nil
 }
 
@@ -109,7 +114,11 @@ var twoUIDs = map[uint16]bool{0x217: true, 0x3D5: true, 0x46B: true, 0x543: true
 // them: the fields that say where the next ones are, the headers of the
 // records and the size of a name, are read once decrypted. What follows a
 // record that is no picture is left as it is.
-func decryptPictures(pics []byte, key *offcrypto.BinaryKey) {
+func decryptPictures(pics []byte, key *offcrypto.BinaryKey) error {
+	block0, err := key.Cipher(0)
+	if err != nil {
+		return err
+	}
 	field := func(at, n int) {
 		if at < 0 || n <= 0 || at >= len(pics) {
 			return
@@ -118,13 +127,14 @@ func decryptPictures(pics []byte, key *offcrypto.BinaryKey) {
 		if int64(at)+int64(n) < int64(end) {
 			end = at + n
 		}
-		key.Cipher(0).XORKeyStream(pics[at:end], pics[at:end])
+		c := *block0 // a copy starts the key stream of block 0 again
+		c.XORKeyStream(pics[at:end], pics[at:end])
 	}
 	for off := 0; off+8 <= len(pics); {
 		field(off, 8)
 		inst, typ := binx.U16(pics, off)>>4, binx.U16(pics, off+2)
 		if typ != msbin.RecFBSE && (typ < 0xF018 || typ > 0xF117) {
-			return
+			return nil
 		}
 		end := len(pics)
 		if n := int64(binx.U32(pics, off+4)); int64(off)+8+n < int64(end) {
@@ -165,6 +175,7 @@ func decryptPictures(pics []byte, key *offcrypto.BinaryKey) {
 		field(p, end-p)
 		off = end
 	}
+	return nil
 }
 
 // encryption returns the encryption header of the .ppt file of the

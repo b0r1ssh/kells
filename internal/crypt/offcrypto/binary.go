@@ -122,7 +122,11 @@ func rc4Base(salt, pw []byte) []byte {
 // check decrypts the verifier and its hash, hashed by h, with one RC4
 // stream keyed for block 0, and returns k when they match.
 func (k *BinaryKey) check(h func() hash.Hash, encVerifier, encHash []byte) (*BinaryKey, error) {
-	c := k.Cipher(0)
+	c, err := k.Cipher(0)
+	if err != nil {
+		return nil, err
+	}
+
 	verifier := make([]byte, len(encVerifier))
 	c.XORKeyStream(verifier, encVerifier)
 	sum := make([]byte, len(encHash))
@@ -136,7 +140,7 @@ func (k *BinaryKey) check(h func() hash.Hash, encVerifier, encHash []byte) (*Bin
 // Cipher returns the RC4 cipher of a block, which each format numbers:
 // 512 bytes of a stream of a .doc file, 1,024 of the Workbook stream of a
 // .xls file, a persist object of a .ppt file.
-func (k *BinaryKey) Cipher(block uint32) *rc4.Cipher {
+func (k *BinaryKey) Cipher(block uint32) (*rc4.Cipher, error) {
 	var key []byte
 	if k.cryptoAPI {
 		key = digest(sha1.New, k.base, le32(block))[:k.bits/8]
@@ -148,9 +152,9 @@ func (k *BinaryKey) Cipher(block uint32) *rc4.Cipher {
 	}
 	c, err := rc4.NewCipher(key)
 	if err != nil {
-		panic(err) // the sizes of the keys above are valid
+		return nil, fmt.Errorf("RC4 cipher of block %d: %w", block, err)
 	}
-	return c
+	return c, nil
 }
 
 // PlainProperties reports whether the properties of the document stay
@@ -180,13 +184,22 @@ func (k *BinaryKey) DecryptSummary(b []byte) (summary, docSummary []byte, err er
 		return nil, nil, errSummary
 	}
 	head := make([]byte, 8)
-	k.Cipher(0).XORKeyStream(head, b[:8])
+	c, err := k.Cipher(0)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	c.XORKeyStream(head, b[:8])
 	off, size := int64(le.Uint32(head)), int64(le.Uint32(head[4:]))
 	if off < 8 || size < 4 || off+size > int64(len(b)) {
 		return nil, nil, errSummary
 	}
 	desc := make([]byte, size)
-	k.Cipher(0).XORKeyStream(desc, b[off:off+size])
+	c, err = k.Cipher(0)
+	if err != nil {
+		return nil, nil, err
+	}
+	c.XORKeyStream(desc, b[off:off+size])
 	streams := map[string][]byte{}
 	count, p := int(le.Uint32(desc)), 4
 	for i := 0; i < count && p+16 <= len(desc); i++ {
@@ -206,7 +219,11 @@ func (k *BinaryKey) DecryptSummary(b []byte) (summary, docSummary []byte, err er
 			continue
 		}
 		stream := make([]byte, n)
-		k.Cipher(uint32(block)).XORKeyStream(stream, b[at:at+n])
+		c, err := k.Cipher(uint32(block))
+		if err != nil {
+			return nil, nil, err
+		}
+		c.XORKeyStream(stream, b[at:at+n])
 		streams[s] = stream
 	}
 	if streams[summaryInfo] == nil {

@@ -44,24 +44,33 @@ func (rd *reader) decrypt(password string) (*offcrypto.BinaryKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	decryptStream(rd.doc, fibBase, key)
-	decryptStream(rd.tbl, n, key)
-	decryptStream(rd.data, 0, key)
+	for _, s := range []struct {
+		b     []byte
+		plain int
+	}{{rd.doc, fibBase}, {rd.tbl, n}, {rd.data, 0}} {
+		if err := decryptStream(s.b, s.plain, key); err != nil {
+			return nil, err
+		}
+	}
 	return key, rd.rereadFIB()
 }
 
 // decryptStream decrypts b, a stream encrypted with key from its start in
 // blocks of blockSize, but its first plain bytes, kept as they are.
-func decryptStream(b []byte, plain int, key *offcrypto.BinaryKey) {
+func decryptStream(b []byte, plain int, key *offcrypto.BinaryKey) error {
 	buf := make([]byte, blockSize)
 	for blk := 0; blk*blockSize < len(b); blk++ {
 		start, end := blk*blockSize, min(len(b), (blk+1)*blockSize)
-		c := key.Cipher(uint32(blk))
+		c, err := key.Cipher(uint32(blk))
+		if err != nil {
+			return err
+		}
 		c.XORKeyStream(buf[:end-start], b[start:end])
 		for i := max(start, plain); i < end; i++ {
 			b[i] = buf[i-start]
 		}
 	}
+	return nil
 }
 
 // rereadFIB reads the FIB of the decrypted WordDocument stream, past its

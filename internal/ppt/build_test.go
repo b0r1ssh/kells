@@ -272,25 +272,38 @@ func cryptoAPI(password string, plainProps bool) []byte {
 	return append(append(b, le32(sha1.Size)...), enc[16:]...)
 }
 
+// cipherOf returns the cipher of block of key, and fails tb when key gives
+// none.
+func cipherOf(tb testing.TB, key *offcrypto.BinaryKey, block uint32) *rc4.Cipher {
+	tb.Helper()
+	c, err := key.Cipher(block)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return c
+}
+
 // encryptObjects encrypts the persist objects of f added since its last
 // edit, but the encryption header except, each over its header and its
 // body with the key of its id.
-func (f *pptFile) encryptObjects(key *offcrypto.BinaryKey, except uint32) {
+func (f *pptFile) encryptObjects(tb testing.TB, key *offcrypto.BinaryKey, except uint32) {
+	tb.Helper()
 	for id, off := range f.persist {
 		if id == except {
 			continue
 		}
 		obj := f.doc[off : off+8+int(binary.LittleEndian.Uint32(f.doc[off+4:]))]
-		key.Cipher(id).XORKeyStream(obj, obj)
+		cipherOf(tb, key, id).XORKeyStream(obj, obj)
 	}
 }
 
 // encryptPictures returns the Pictures stream plain encrypted, each field
 // of each picture with the key of block 0.
-func encryptPictures(plain []byte, key *offcrypto.BinaryKey) []byte {
+func encryptPictures(tb testing.TB, plain []byte, key *offcrypto.BinaryKey) []byte {
+	tb.Helper()
 	out := bytes.Clone(plain)
 	le := binary.LittleEndian
-	field := func(at, n int) { key.Cipher(0).XORKeyStream(out[at:at+n], out[at:at+n]) }
+	field := func(at, n int) { cipherOf(tb, key, 0).XORKeyStream(out[at:at+n], out[at:at+n]) }
 	for off := 0; off+8 <= len(plain); {
 		field(off, 8)
 		inst, typ := le.Uint16(plain[off:])>>4, le.Uint16(plain[off+2:])
@@ -327,21 +340,22 @@ func encryptPictures(plain []byte, key *offcrypto.BinaryKey) []byte {
 
 // encryptSummary returns an EncryptedSummary stream of the summary
 // information summary alone.
-func encryptSummary(key *offcrypto.BinaryKey, summary []byte) []byte {
+func encryptSummary(tb testing.TB, key *offcrypto.BinaryKey, summary []byte) []byte {
+	tb.Helper()
 	name := utf16le("\x05SummaryInformation")
 	b := make([]byte, 8, 8+len(summary)+24+len(name))
 	at := len(b)
 	b = append(b, summary...)
-	key.Cipher(0).XORKeyStream(b[at:], b[at:])
+	cipherOf(tb, key, 0).XORKeyStream(b[at:], b[at:])
 	desc := le32(1, uint32(at), uint32(len(summary)))
 	desc = append(desc, le16(0)...)
 	desc = append(desc, byte(len(name)/2), 1)
 	desc = append(append(append(desc, le32(0)...), name...), le16(0)...)
 	off := len(b)
 	b = append(b, desc...)
-	key.Cipher(0).XORKeyStream(b[off:], b[off:])
+	cipherOf(tb, key, 0).XORKeyStream(b[off:], b[off:])
 	binary.LittleEndian.PutUint32(b, uint32(off))
 	binary.LittleEndian.PutUint32(b[4:], uint32(len(desc)))
-	key.Cipher(0).XORKeyStream(b[:8], b[:8])
+	cipherOf(tb, key, 0).XORKeyStream(b[:8], b[:8])
 	return b
 }
