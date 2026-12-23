@@ -55,16 +55,14 @@ var (
 	}()
 )
 
-// The keys of the fragments that are no element: the attributes of some,
-// and the namespaces of the roots.
+// The keys of the fragments that are no element: the attributes of some.
 const (
-	namespacesKey = "xmlns"
-	sheetPrKey    = "sheetPr"    // its children but the color of the tab
-	sheetPrAttrs  = "sheetPr@"   // its attributes
-	sheetViewKey  = "sheetView@" // the attributes of the first view
-	calcPrKey     = "calcPr@"
-	stylesPrefix  = "styles/"                // before those of styles.xml
-	numFmtsKey    = stylesPrefix + "numFmts" // the custom number formats, see numFmtsFragment
+	sheetPrKey   = "sheetPr"    // its children but the color of the tab
+	sheetPrAttrs = "sheetPr@"   // its attributes
+	sheetViewKey = "sheetView@" // the attributes of the first view
+	calcPrKey    = "calcPr@"
+	stylesPrefix = "styles/"                // before those of styles.xml
+	numFmtsKey   = stylesPrefix + "numFmts" // the custom number formats, see numFmtsFragment
 )
 
 // viewAttrs are the attributes of a view of a sheet kept: how it looks, not
@@ -108,96 +106,40 @@ func rewrittenType(contentType string) bool {
 	return false
 }
 
-// fragments gathers the elements of a part kept as they are, by name,
-// those of a name one after the other.
-type fragments struct {
-	m  map[string][]byte
-	ok bool // false for a part whose namespaces the writer cannot declare
-}
-
-func newFragments(root xml.StartElement) *fragments {
-	f := &fragments{m: map[string][]byte{}}
-	decl, ok := xmlx.Declarations(root, map[string]string{"": nsMain, "r": opc.NSRelationship})
-	if f.ok = ok; ok {
-		f.m[namespacesKey] = []byte(decl)
-	}
-	return f
-}
-
-// raw keeps the element whose start x read last under key.
-func (f *fragments) raw(x *xmlx.Reader, key string) error {
-	b, ok, err := x.Raw()
-	if ok && f.ok {
-		f.m[key] = append(f.m[key], b...)
-	}
-	return err
-}
-
-// attrs keeps the attributes of se, of no namespace, that names has, all
-// when it is nil, under key.
-func (f *fragments) attrs(se xml.StartElement, key string, names map[string]bool) {
-	for _, a := range se.Attr {
-		if a.Name.Space == "" && a.Name.Local != "xmlns" && (names == nil || names[a.Name.Local]) && f.ok {
-			f.m[key] = append(f.m[key], " "+a.Name.Local+`="`+xmlx.Escape(a.Value)+`"`...)
-		}
-	}
-}
+// ownNamespaces are those the writer declares on the root of the parts
+// it writes, by prefix.
+var ownNamespaces = map[string]string{"": nsMain, "r": opc.NSRelationship}
 
 // objectsRE finds what an mc:AlternateContent of a sheet holds.
 var objectsRE = regexp.MustCompile(`<(?:[\w.-]+:)?(oleObjects|controls)\b`)
 
-// alternate keeps an mc:AlternateContent of a sheet, in the place of what
-// it holds: objects or controls.
-func (f *fragments) alternate(x *xmlx.Reader) error {
+// keepAlternate keeps in f an mc:AlternateContent of a sheet, in the place
+// of what it holds: objects or controls.
+func keepAlternate(f *opc.Fragments, x *xmlx.Reader) error {
 	b, ok, err := x.Raw()
-	if m := objectsRE.FindSubmatch(b); ok && f.ok && m != nil {
-		f.m[string(m[1])] = append(f.m[string(m[1])], b...)
+	if m := objectsRE.FindSubmatch(b); ok && f.OK && m != nil {
+		f.M[string(m[1])] = append(f.M[string(m[1])], b...)
 	}
 	return err
 }
 
-// relRE finds the references of an element kept to relationships, of any
-// prefix of their namespace: r:id, r:embed.
-var relRE = regexp.MustCompile(`\s[\w.-]+:(?:id|embed|link|pict)\s*=\s*["']([^"'{}]*)["']`)
-
-// settle leaves out the elements that refer to a relationship not among
-// rels: Excel repairs a file with one. The setup of pages does without the
-// settings of the printer.
-func (f *fragments) settle(rels []model.OriginalLink) {
-	ids := map[string]bool{}
-	for _, r := range rels {
-		ids[r.ID] = true
-	}
-	for key, data := range f.m {
-		if strings.HasSuffix(key, "@") || key == namespacesKey {
-			continue
-		}
-		f.m[key] = data
-		for _, m := range relRE.FindAllSubmatch(data, -1) {
-			if ids[string(m[1])] {
-				continue
-			}
-			if key != "pageSetup" {
-				delete(f.m, key)
-				break
-			}
-			f.m[key] = bytes.Replace(f.m[key], m[0], nil, 1)
-		}
-	}
-}
+// printerSetup are the fragments whose references to relationships not
+// kept go alone: the setup of pages does without the settings of the
+// printer.
+var printerSetup = map[string]bool{"pageSetup": true}
 
 // keepSheet gives sh what it keeps of its part: the elements of f and the
 // relationships of rels to the parts k keeps, but the hyperlinks.
-func (r *reader) keepSheet(sh *model.Sheet, part string, rels []opc.Rel, f *fragments) {
-	if r.keeper == nil || f == nil || !f.ok {
+func (r *reader) keepSheet(sh *model.Sheet, part string, rels []opc.Rel, f *opc.Fragments) {
+	if r.keeper == nil || f == nil || !f.OK {
 		return
 	}
 	kept := r.keeper.Add(part, rels, func(t string) bool { return t != opc.RelHyperlink && (t != relPivotTable || r.pivots) })
-	f.settle(kept)
-	if len(f.m) <= 1 && len(kept) == 0 {
+	f.Settle(kept, printerSetup)
+	if len(f.M) <= 1 && len(kept) == 0 {
 		return
 	}
-	sh.Original = &model.Original{Format: formatName, Main: part, Links: kept, Fragments: f.m}
+	sh.Original = &model.Original{Format: formatName, Main: part, Links: kept, Fragments: f.M}
 }
 
 // readNames reads a definedNames: each name, with the sheet it is local to

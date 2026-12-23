@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -55,11 +56,14 @@ func wordName(s *model.Style) string {
 	return s.Name
 }
 
-// writeStyles writes styles.xml: the defaults of d, the default character
-// style Word expects, then the styles of d, Normal the default one.
+// writeStyles writes styles.xml: the defaults of d, the latent styles kept
+// of those read, the default character style Word expects, then the
+// styles of d, Normal the default one.
 func writeStyles(x *xmlx.Writer, d *model.Document, ids map[string]string) {
+	kept := fragmentsOf(d)
 	x.Start("w:styles")
 	x.Attr("xmlns:w", nsW)
+	x.RawAttrs(string(kept[stylesPrefix+opc.NamespacesKey]))
 	x.Start("w:docDefaults")
 	x.Start("w:rPrDefault")
 	writeRunFormat(x, "", d.DefaultRun)
@@ -68,6 +72,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, ids map[string]string) {
 	writeParagraphFormat(x, "", d.DefaultParagraph, 0, numPr{})
 	x.End()
 	x.End()
+	x.Raw(string(kept[stylesPrefix+"latentStyles"]))
 	x.Raw(`<w:style w:type="character" w:default="1" w:styleId="` + defaultFont + `"><w:name w:val="Default Paragraph Font"/>` +
 		`<w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style>`)
 	for _, s := range d.Styles {

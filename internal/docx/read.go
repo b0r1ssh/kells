@@ -50,6 +50,9 @@ type reader struct {
 	// based on.
 	styleLists map[string]numPr
 	basedOn    map[string]string
+	// keptSettings and keptStyles are the elements of settings.xml and
+	// styles.xml kept as they are, which kells does not model.
+	keptSettings, keptStyles *opc.Fragments
 }
 
 // Read reads the document of the package of src, a docx file: its
@@ -97,7 +100,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		}
 		switch rel.Type {
 		case opc.RelStyles:
-			err = opc.ReadXML(zr, name, r.readStyles)
+			err = opc.ReadRaw(zr, name, r.readStyles)
 		case relNumbering:
 			err = r.readNumbering(name)
 		case relSettings:
@@ -123,7 +126,10 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	if err := r.readHeadersFooters(); err != nil {
 		return nil, err
 	}
-	r.d.Original = keep(zr, main, rels)
+	fragments := map[string][]byte{}
+	addFragments(fragments, r.keptSettings, settingsPrefix)
+	addFragments(fragments, r.keptStyles, stylesPrefix)
+	r.d.Original = keep(zr, main, rels, fragments)
 	return r.d, nil
 }
 
@@ -198,7 +204,8 @@ const singleLine = 240
 // paragraph and character styles, but the default character style, which
 // sets nothing; styles name each other by their IDs, turned into names
 // once all are read.
-func (r *reader) readStyles(x *xmlx.Reader) error {
+func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
+	r.keptStyles = opc.NewFragments(root, ownNamespaces)
 	type raw struct {
 		style         *model.Style
 		basedOn, next string
@@ -208,6 +215,8 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	var all []raw
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case w("latentStyles"):
+			return r.keptStyles.Raw(x, "latentStyles")
 		case w("docDefaults"):
 			return x.Children(func(se xml.StartElement) error {
 				return x.Children(func(se xml.StartElement) error {

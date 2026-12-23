@@ -54,9 +54,9 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	}
 	var slides []string
 	masterIDs := map[string]string{} // the ID of each master, by its relationship
-	fragments := map[string][]byte{}
+	var kept *opc.Fragments          // of presentation.xml
 	err = opc.ReadRaw(zr, main, func(x *xmlx.Reader, root xml.StartElement) error {
-		decl, keep := xmlx.Declarations(root, ownNamespaces)
+		kept = opc.NewFragments(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
 			switch se.Name {
 			case pn("sldSz"):
@@ -80,11 +80,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 					return nil
 				})
 			case pn("defaultTextStyle"):
-				b, ok, err := x.Raw()
-				if ok && keep {
-					fragments["defaultTextStyle"], fragments[namespacesKey] = b, []byte(decl)
-				}
-				return err
+				return kept.Raw(x, "defaultTextStyle")
 			case pn("modifyVerifier"):
 				if h := modifyVerifier(se); h != nil {
 					r.p.ModifyPassword = []model.PasswordHash{*h}
@@ -116,7 +112,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 		r.p.Slides = append(r.p.Slides, s)
 	}
 	r.readThemeFonts(main, rels)
-	r.p.Original = r.keep(main, rels, masterIDs, fragments)
+	r.p.Original = r.keep(main, rels, masterIDs, kept.M)
 	return r.p, nil
 }
 
