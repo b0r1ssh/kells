@@ -1,6 +1,7 @@
 package xls
 
 import (
+	"crypto/rc4"
 	"errors"
 	"fmt"
 
@@ -84,7 +85,9 @@ func decrypt(b []byte, fp *record, biff int, password string) (*offcrypto.Binary
 		if err != nil {
 			return nil, false, err
 		}
-		decryptRC4(b, from, key)
+		if err := decryptRC4(b, from, key); err != nil {
+			return nil, false, err
+		}
 		return key, pw != offcrypto.DefaultPassword, nil
 	}
 	return nil, false, passwordError(password)
@@ -129,15 +132,20 @@ func encrypted(b []byte, from int, each func(start, first, end int)) {
 // decryptRC4 decrypts the records of b from from with key: each byte with
 // the key stream of its block, at its place in it. The headers of the
 // records stay plain, but take their place in the key stream.
-func decryptRC4(b []byte, from int, key *offcrypto.BinaryKey) {
+func decryptRC4(b []byte, from int, key *offcrypto.BinaryKey) error {
 	var stream [rc4Block]byte
 	block := -1
+	var err error
 	encrypted(b, from, func(_, first, end int) {
-		for i := first; i < end; {
+		for i := first; i < end && err == nil; {
 			if blk := i / rc4Block; blk != block {
+				var c *rc4.Cipher
+				if c, err = key.Cipher(uint32(blk)); err != nil {
+					return
+				}
 				block = blk
 				clear(stream[:])
-				key.Cipher(uint32(blk)).XORKeyStream(stream[:], stream[:])
+				c.XORKeyStream(stream[:], stream[:])
 			}
 			n := min(end, (block+1)*rc4Block) - i
 			off := i % rc4Block
@@ -147,6 +155,7 @@ func decryptRC4(b []byte, from int, key *offcrypto.BinaryKey) {
 			i += n
 		}
 	})
+	return err
 }
 
 // deobfuscate undoes the XOR obfuscation of the records of b from from

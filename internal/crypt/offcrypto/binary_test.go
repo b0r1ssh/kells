@@ -3,6 +3,7 @@ package offcrypto
 import (
 	"bytes"
 	"crypto/md5"
+	"crypto/rc4"
 	"crypto/sha1"
 	"encoding/binary"
 	"errors"
@@ -20,10 +21,22 @@ var (
 	testVerifier = []byte("fedcba9876543210")
 )
 
+// cipherOf returns the cipher of block of k, and fails tb when k gives
+// none.
+func cipherOf(tb testing.TB, k *BinaryKey, block uint32) *rc4.Cipher {
+	tb.Helper()
+	c, err := k.Cipher(block)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return c
+}
+
 // rc4Header returns the encryption header of RC4 of password.
-func rc4Header(password string) []byte {
+func rc4Header(tb testing.TB, password string) []byte {
+	tb.Helper()
 	k := &BinaryKey{bits: 128, base: rc4Base(testSalt, binx.EncodeUTF16(password)), plainProps: true}
-	c := k.Cipher(0)
+	c := cipherOf(tb, k, 0)
 	enc := make([]byte, 16+md5.Size)
 	c.XORKeyStream(enc, append(append([]byte{}, testVerifier...), digest(md5.New, testVerifier)...))
 	b := []byte{1, 0, 1, 0}
@@ -34,9 +47,10 @@ func rc4Header(password string) []byte {
 // cryptoAPIHeader returns the encryption header of RC4 CryptoAPI of the
 // password "kells", of keys of bits, its outer flags those given, and its
 // key.
-func cryptoAPIHeader(bits int, outer uint32) ([]byte, *BinaryKey) {
+func cryptoAPIHeader(tb testing.TB, bits int, outer uint32) ([]byte, *BinaryKey) {
+	tb.Helper()
 	k := &BinaryKey{cryptoAPI: true, bits: bits, base: digest(sha1.New, testSalt, binx.EncodeUTF16("kells"))}
-	c := k.Cipher(0)
+	c := cipherOf(tb, k, 0)
 	enc := make([]byte, 16+sha1.Size)
 	c.XORKeyStream(enc, append(append([]byte{}, testVerifier...), digest(sha1.New, testVerifier)...))
 	le := binary.LittleEndian
@@ -58,9 +72,9 @@ func cryptoAPIHeader(bits int, outer uint32) ([]byte, *BinaryKey) {
 func TestNewBinaryKey(t *testing.T) {
 	t.Parallel()
 
-	rc4 := rc4Header("kells")
-	api, _ := cryptoAPIHeader(128, flagCryptoAPI)
-	api40, _ := cryptoAPIHeader(40, flagCryptoAPI|flagDocProps)
+	rc4 := rc4Header(t, "kells")
+	api, _ := cryptoAPIHeader(t, 128, flagCryptoAPI)
+	api40, _ := cryptoAPIHeader(t, 40, flagCryptoAPI|flagDocProps)
 	for _, tt := range []struct {
 		name   string
 		header []byte
@@ -86,8 +100,8 @@ func TestNewBinaryKey(t *testing.T) {
 	k, _ := NewBinaryKey(api, "kells")
 	plain := []byte("the text of a block")
 	enc := make([]byte, len(plain))
-	k.Cipher(7).XORKeyStream(enc, plain)
-	k.Cipher(7).XORKeyStream(enc, enc)
+	cipherOf(t, k, 7).XORKeyStream(enc, plain)
+	cipherOf(t, k, 7).XORKeyStream(enc, enc)
 	if !bytes.Equal(enc, plain) {
 		t.Errorf("block 7 decrypted as %q", enc)
 	}
@@ -118,7 +132,8 @@ func TestNewBinaryKey(t *testing.T) {
 
 // encryptSummary returns the EncryptedSummary stream of the two streams of
 // properties, as Office writes it.
-func encryptSummary(k *BinaryKey, summary, docSummary []byte) []byte {
+func encryptSummary(tb testing.TB, k *BinaryKey, summary, docSummary []byte) []byte {
+	tb.Helper()
 	le := binary.LittleEndian
 	b := make([]byte, 8)
 	desc := le.AppendUint32(nil, 2)
@@ -128,7 +143,7 @@ func encryptSummary(k *BinaryKey, summary, docSummary []byte) []byte {
 	}{{summaryInfo, summary}, {docSummaryInfo, docSummary}} {
 		at := len(b)
 		b = append(b, st.data...)
-		k.Cipher(uint32(block)).XORKeyStream(b[at:], b[at:])
+		cipherOf(tb, k, uint32(block)).XORKeyStream(b[at:], b[at:])
 		name := utf16.Encode([]rune(st.name))
 		desc = le.AppendUint32(desc, uint32(at))
 		desc = le.AppendUint32(desc, uint32(len(st.data)))
@@ -142,23 +157,23 @@ func encryptSummary(k *BinaryKey, summary, docSummary []byte) []byte {
 	}
 	at := len(b)
 	b = append(b, desc...)
-	k.Cipher(0).XORKeyStream(b[at:], b[at:])
+	cipherOf(tb, k, 0).XORKeyStream(b[at:], b[at:])
 	le.PutUint32(b, uint32(at))
 	le.PutUint32(b[4:], uint32(len(desc)))
-	k.Cipher(0).XORKeyStream(b[:8], b[:8])
+	cipherOf(tb, k, 0).XORKeyStream(b[:8], b[:8])
 	return b
 }
 
 func TestDecryptSummary(t *testing.T) {
 	t.Parallel()
 
-	_, k := cryptoAPIHeader(128, flagCryptoAPI)
-	b := encryptSummary(k, []byte("summary"), []byte("document summary"))
+	_, k := cryptoAPIHeader(t, 128, flagCryptoAPI)
+	b := encryptSummary(t, k, []byte("summary"), []byte("document summary"))
 	si, dsi, err := k.DecryptSummary(b)
 	if err != nil || string(si) != "summary" || string(dsi) != "document summary" {
 		t.Errorf("decrypted %q, %q, %v", si, dsi, err)
 	}
-	for _, bad := range [][]byte{b[:4], b[:12], encryptSummary(k, nil, nil)[:20]} {
+	for _, bad := range [][]byte{b[:4], b[:12], encryptSummary(t, k, nil, nil)[:20]} {
 		if _, _, err := k.DecryptSummary(bad); !errors.Is(err, errs.ErrCorrupt) {
 			t.Errorf("% x: %v", bad, err)
 		}
@@ -265,10 +280,10 @@ func TestExcelXOR(t *testing.T) {
 // FuzzBinary fuzzes the encryption headers and EncryptedSummary streams
 // of binary files: reading them may not panic, whatever their bytes.
 func FuzzBinary(f *testing.F) {
-	rc4 := rc4Header("kells")
-	api, k := cryptoAPIHeader(128, flagCryptoAPI)
+	rc4 := rc4Header(f, "kells")
+	api, k := cryptoAPIHeader(f, 128, flagCryptoAPI)
 	f.Add(rc4, []byte{})
-	f.Add(api, encryptSummary(k, []byte("summary"), []byte("document summary")))
+	f.Add(api, encryptSummary(f, k, []byte("summary"), []byte("document summary")))
 	f.Fuzz(func(t *testing.T, header, summary []byte) {
 		if k, err := NewBinaryKey(header, "kells"); err == nil {
 			_, _, _ = k.DecryptSummary(summary)
@@ -333,14 +348,14 @@ func compoundOf(t *testing.T, streams map[string][]byte) *cfb.Reader {
 func TestBinaryMeta(t *testing.T) {
 	t.Parallel()
 
-	_, k := cryptoAPIHeader(128, flagCryptoAPI)
-	header, _ := cryptoAPIHeader(128, flagCryptoAPI|flagDocProps)
+	_, k := cryptoAPIHeader(t, 128, flagCryptoAPI)
+	header, _ := cryptoAPIHeader(t, 128, flagCryptoAPI|flagDocProps)
 	plain, err := NewBinaryKey(header, "kells")
 	if err != nil {
 		t.Fatal(err)
 	}
 	plainSummary := summaryOf("Plain")
-	secret := map[string][]byte{summaryInfo: plainSummary, SummaryStream: encryptSummary(k, summaryOf("Secret"), nil)}
+	secret := map[string][]byte{summaryInfo: plainSummary, SummaryStream: encryptSummary(t, k, summaryOf("Secret"), nil)}
 	for _, tt := range []struct {
 		name    string
 		key     *BinaryKey
