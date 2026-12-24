@@ -75,6 +75,9 @@ type reader struct {
 	// budget is the most bytes of shared formulas still to write out for
 	// cells, and columns the most columns still to read, as in xlsx.
 	budget, columns int
+	// art is the OfficeArt drawing group of the workbook, which holds the
+	// pictures of its drawings.
+	art []byte
 }
 
 // The bounds of what a workbook makes of its records, as in xlsx: a record
@@ -227,6 +230,11 @@ func (rd *reader) globals() int {
 		switch r.typ {
 		case recEOF:
 			return false
+		case recMsoDrawingGroup:
+			rd.art = append(rd.art, r.data...)
+			for _, m := range r.more {
+				rd.art = append(rd.art, m...)
+			}
 		case recCodePage:
 			rd.codepage = codePage(int(binx.U16(d, 0)))
 		case recDateMode:
