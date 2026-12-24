@@ -82,6 +82,9 @@ type scope struct {
 	// The placeholders read: of a title, centered or not, of a subtitle,
 	// of content, which give the layout of the slide.
 	title, centered, subtitle, content bool
+	// spids gives the shapes of the drawing read by their IDs, which the
+	// rules of its connectors join them by.
+	spids map[uint32]*model.Shape
 }
 
 // layout returns the layout of the slide of the placeholders read and of
@@ -278,7 +281,8 @@ func (s *sp) frame(m space) (model.Rect, bool) {
 }
 
 // drawing returns the shapes of the drawing dr, a PPDrawing: those of its
-// groups among them, in their order.
+// groups among them, in their order, its connectors joined to the shapes
+// they join.
 func (sc *scope) drawing(dr record) []*model.Shape {
 	dg, ok := dr.Child(msbin.RecDgContainer)
 	if !ok {
@@ -288,7 +292,10 @@ func (sc *scope) drawing(dr record) []*model.Shape {
 	if !ok {
 		return nil
 	}
-	return sc.members(g, slideSpace, 0)
+	sc.spids = map[uint32]*model.Shape{}
+	shapes := sc.members(g, slideSpace, 0)
+	msbin.Connect(dg, sc.spids)
+	return shapes
 }
 
 // shapesOf returns the children of the group g. A shape never holds
@@ -323,6 +330,9 @@ func (sc *scope) members(g record, m space, depth int) []*model.Shape {
 		case i == 0 && c.Type == msbin.RecSpContainer:
 		case c.Type == msbin.RecSpContainer:
 			if sh := sc.shape(parseSp(c), m); sh != nil {
+				if id, ok := msbin.ShapeID(c); ok && sc.spids != nil {
+					sc.spids[id] = sh
+				}
 				out = append(out, sh)
 			}
 		case c.Type == msbin.RecSpgrContainer && depth < maxDepth:
@@ -406,6 +416,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	switch {
 	case s.typ == sptLine || s.flags&fspConnector != 0 || s.typ >= sptStraightConnector && s.typ <= sptCurvedConnector5:
 		sh.Kind = model.LineShape
+		sh.Geometry = msbin.LineGeometry(int(s.typ), s.props, sh.Frame)
 		msbin.Paint(sh, s.props, sc.scheme, false, true)
 		sh.HasFill, sh.Fill = false, 0
 		return sh

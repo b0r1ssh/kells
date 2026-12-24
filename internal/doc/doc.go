@@ -40,6 +40,10 @@ type reader struct {
 	bstore  []msbin.Record
 	shapes  [2]map[uint32]msbin.Record
 	anchors map[int]anchor
+	// dgs are those drawings, and spids the shapes read of each, by id,
+	// which the rules of their connectors join them by.
+	dgs   [2]msbin.Record
+	spids [2]map[uint32]*model.Shape
 	// boxes are the characters of the text boxes of the main text and of
 	// the headers, in order, and the identifiers of their shapes.
 	boxes [2][]textBox
@@ -137,6 +141,9 @@ func (rd *reader) read() {
 	s := &story{rd: rd}
 	rd.d.Body = s.blocks(0, f.ccpText)
 	rd.readHeaders(sections, f.ccpText+f.ccpFtn)
+	for i, dg := range rd.dgs {
+		msbin.Connect(dg, rd.spids[i])
+	}
 }
 
 // defaults returns the formats paragraphs and runs start from, as Word

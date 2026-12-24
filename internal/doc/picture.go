@@ -65,6 +65,7 @@ func (rd *reader) readArt() {
 		}
 		off = next
 		if dg.Type == msbin.RecDgContainer && label <= 1 {
+			rd.dgs[label] = dg
 			if root, ok := dg.Child(msbin.RecSpgrContainer); ok {
 				rd.shapes[label] = map[uint32]msbin.Record{}
 				rd.indexShapes(root, rd.shapes[label], 0)
@@ -296,9 +297,16 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 	}
 	sh.FlipH, sh.FlipV = flags&msbin.FSPFlipH != 0, flags&msbin.FSPFlipV != 0
 	sh.Alt = props[msbin.PropDescription].Text()
+	if id, ok := msbin.ShapeID(sp); ok && drawing >= 0 && drawing <= 1 {
+		if rd.spids[drawing] == nil {
+			rd.spids[drawing] = map[uint32]*model.Shape{}
+		}
+		rd.spids[drawing][id] = sh
+	}
 	switch {
 	case typ == msbin.SptLine || flags&msbin.FSPConnector != 0 || typ == msbin.SptStraightConnector:
 		sh.Kind = model.LineShape
+		sh.Geometry = msbin.LineGeometry(int(typ), props, sh.Frame)
 		msbin.Paint(sh, props, nil, false, true)
 		sh.HasFill, sh.Fill = false, 0
 		return sh
