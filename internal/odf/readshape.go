@@ -6,6 +6,7 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
+	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
 // GraphicStyle is what a graphic style sets that kells reads: the outline,
@@ -228,4 +229,36 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		sh.Paragraphs = nil // the empty paragraph of a shape without text
 	}
 	return sh, textBox, err
+}
+
+// ReadGraphicStyle reads the graphic properties of a graphic style into g.
+func ReadGraphicStyle(x *xmlx.Reader, g *GraphicStyle) error {
+	return x.Children(func(se xml.StartElement) error {
+		if se.Name == (xml.Name{Space: NSStyle, Local: "graphic-properties"}) {
+			g.ReadProperties(se)
+		}
+		return nil
+	})
+}
+
+// ReadImage reads the draw:image se of a frame, sh, of the package zr,
+// which makes it a picture: held in the package, or linked to.
+func ReadImage(zr *zipx.Reader, sh *model.Shape, se xml.StartElement) error {
+	if se.Name != (xml.Name{Space: NSDraw, Local: "image"}) || sh.Kind != model.TextBoxShape {
+		return nil
+	}
+	href := strings.TrimPrefix(attr(se, NSXLink, "href"), "./")
+	switch {
+	case href != "" && zr.File(href) != nil:
+		data, err := zr.ReadFile(href)
+		if err != nil {
+			return err
+		}
+		if pic, err := model.DecodePicture(data); err == nil {
+			sh.Kind, sh.Picture = model.PictureShape, pic
+		}
+	case href != "" && !strings.HasPrefix(href, "Pictures/"):
+		sh.Kind, sh.PictureLink = model.PictureShape, Unhref(href)
+	}
+	return nil
 }

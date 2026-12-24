@@ -128,7 +128,7 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 				return r.readProperties(x, &r.d.DefaultParagraph, &r.d.DefaultRun)
 			case "graphic":
 				r.graphics.Default = &odf.GraphicStyle{}
-				return readGraphicStyle(x, r.graphics.Default)
+				return odf.ReadGraphicStyle(x, r.graphics.Default)
 			}
 			return nil
 		case name(odf.NSStyle, "style"):
@@ -140,7 +140,7 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 			case "graphic":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(attr(se, odf.NSStyle, "name"), g)
-				return readGraphicStyle(x, g)
+				return odf.ReadGraphicStyle(x, g)
 			default:
 				return nil
 			}
@@ -232,7 +232,7 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 			case "graphic":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(n, g)
-				return readGraphicStyle(x, g)
+				return odf.ReadGraphicStyle(x, g)
 			case "table", "table-column", "table-cell":
 				return r.readObjectStyle(x, n)
 			}

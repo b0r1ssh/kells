@@ -160,7 +160,7 @@ func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, l
 	x.End()
 	x.Raw(`<p:txBody><a:bodyPr/><a:lstStyle/>`)
 	for _, p := range sh.Paragraphs {
-		writeParagraph(x, p, links)
+		dml.WriteParagraph(x, p, links)
 	}
 	if len(sh.Paragraphs) == 0 {
 		x.Raw(`<a:p><a:endParaRPr lang="en-US"/></a:p>`)

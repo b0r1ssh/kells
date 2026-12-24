@@ -3,7 +3,6 @@ package odt
 import (
 	"encoding/xml"
 	"strconv"
-	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -179,16 +178,6 @@ func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
 	return row, err
 }
 
-// readGraphicStyle reads the graphic properties of a graphic style into g.
-func readGraphicStyle(x *xmlx.Reader, g *odf.GraphicStyle) error {
-	return x.Children(func(se xml.StartElement) error {
-		if se.Name == name(odf.NSStyle, "graphic-properties") {
-			g.ReadProperties(se)
-		}
-		return nil
-	})
-}
-
 // readDrawing reads a drawing of a paragraph, se, of kind: a picture in a
 // frame, held or linked, with its border; a text box, a rectangle, an
 // ellipse or a line, with the outline, the fill and the arrowheads of its
@@ -200,7 +189,7 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 	watermarked := r.watermarked
 	sh, textBox, err := odf.ReadShape(x, se, kind,
 		func(sh *model.Shape, se xml.StartElement) error { return r.readShapeText(x, sh, se) },
-		r.readImage)
+		func(sh *model.Shape, se xml.StartElement) error { return odf.ReadImage(r.zr, sh, se) })
 	r.watermarked = watermarked // the paragraphs of the shape are not those of the watermark
 	if err != nil {
 		return nil, err
@@ -259,26 +248,4 @@ func (r *reader) readShapeText(x *xmlx.Reader, sh *model.Shape, se xml.StartElem
 		}
 	}
 	return err
-}
-
-// readImage reads the draw:image se of a frame, sh, which makes it a
-// picture: held in the package, or linked to.
-func (r *reader) readImage(sh *model.Shape, se xml.StartElement) error {
-	if se.Name != name(odf.NSDraw, "image") || sh.Kind != model.TextBoxShape {
-		return nil
-	}
-	href := strings.TrimPrefix(attr(se, odf.NSXLink, "href"), "./")
-	switch {
-	case href != "" && r.zr.File(href) != nil:
-		data, err := r.zr.ReadFile(href)
-		if err != nil {
-			return err
-		}
-		if pic, err := model.DecodePicture(data); err == nil {
-			sh.Kind, sh.Picture = model.PictureShape, pic
-		}
-	case href != "" && !strings.HasPrefix(href, "Pictures/"):
-		sh.Kind, sh.PictureLink = model.PictureShape, odf.Unhref(href)
-	}
-	return nil
 }

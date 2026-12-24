@@ -61,7 +61,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 		x.Raw(`<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>`)
 	}
 	for _, p := range sh.Paragraphs {
-		writeParagraph(x, p, links)
+		dml.WriteParagraph(x, p, links)
 	}
 	if len(sh.Paragraphs) == 0 {
 		x.Start("a:p") // a text body holds a paragraph at least

@@ -31,6 +31,13 @@ var DefaultColorMap = map[string]string{
 	"accent5": "accent5", "accent6": "accent6", "hlink": "hlink", "folHlink": "folHlink",
 }
 
+// Scheme returns the color of the scheme called name: dk1, accent1 and the
+// like, or a name MapColors gave it.
+func (t *Theme) Scheme(name string) (model.Color, bool) {
+	c, ok := t.colors[name]
+	return c, ok
+}
+
 // MapColors gives each name of colorMap the color of the scheme it maps.
 func (t *Theme) MapColors(colorMap map[string]string) {
 	for from, to := range colorMap {

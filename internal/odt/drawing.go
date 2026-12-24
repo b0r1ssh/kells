@@ -15,7 +15,7 @@ type drawings struct {
 	ids      map[*model.Shape]int
 	styles   map[frameLook]string
 	order    []frameLook
-	pics     *pictureSet
+	pics     *odf.Pictures
 	graphics *odf.Graphics // those of the shapes but pictures
 }
 
@@ -51,7 +51,7 @@ func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
 			dr.styles[l] = prefix + "fr" + strconv.Itoa(len(dr.order))
 		}
 		if s.Picture != nil {
-			dr.pics.name(s.Picture)
+			dr.pics.Name(s.Picture)
 		}
 	})
 	return dr
@@ -122,12 +122,15 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		case sh.Anchor == model.AnchorPage:
 			anchor = "page"
 		}
-		odf.WriteShape(x, sh, dr.graphics.Name(sh), anchor, dr.ids[sh]-1, text)
+		odf.WriteShape(x, sh, dr.graphics.Name(sh), func() {
+			x.Attr("text:anchor-type", anchor)
+			x.AttrInt("draw:z-index", int64(dr.ids[sh]-1))
+		}, anchor != "as-char", text)
 		return
 	}
 	href := odf.Href(sh.PictureLink)
 	if sh.Picture != nil {
-		href = dr.pics.name(sh.Picture)
+		href = dr.pics.Name(sh.Picture)
 	}
 	if href == "" {
 		return

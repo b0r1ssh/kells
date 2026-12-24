@@ -32,7 +32,7 @@ func (Codec) Write(w io.Writer, p *model.Presentation, _ codec.Options) error {
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics, pages) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics, pages) })},
 		odf.MetaPart(&p.Meta),
-	}, pics.parts()...)
+	}, pics.Parts()...)
 	parts = append(parts, odf.Kept(p.Original, formatName, parts)...)
 	return odf.Write(w, odf.MediaPresentation, odf.WithModifyPassword(parts, model.ODFHash(p.ModifyPassword)))
 }
@@ -104,7 +104,7 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, 
 // writeContent writes content.xml: the fonts and the automatic styles of
 // the text, the graphic styles of the shapes, one per distinct look, and
 // the slides.
-func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, pics *pictures, pages *pageStyles) {
+func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, pics *odf.Pictures, pages *pageStyles) {
 	styles := odf.NewStyles("")
 	for _, s := range p.Slides {
 		for _, para := range s.Notes {
@@ -190,9 +190,9 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 // writeShape writes sh: a picture as a draw:frame holding a draw:image,
 // with its alternative text, the other shapes as odf.WriteShape writes
 // them, their paragraphs centered and white in a rectangle and an ellipse.
-func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics, pics *pictures) {
+func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics, pics *odf.Pictures) {
 	if sh.Kind != model.PictureShape {
-		odf.WriteShape(x, sh, graphics.Name(sh), "", -1, func(p *model.Paragraph) {
+		odf.WriteShape(x, sh, graphics.Name(sh), nil, true, func(p *model.Paragraph) {
 			x.Start("text:p")
 			if name := styles.Paragraph(p); name != "" {
 				x.Attr("text:style-name", name)
@@ -202,7 +202,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *o
 		})
 		return
 	}
-	href := pics.href(sh)
+	href := pics.Href(sh)
 	if href == "" {
 		return
 	}
