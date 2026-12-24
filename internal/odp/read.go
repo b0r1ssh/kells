@@ -21,24 +21,13 @@ type autoStyle struct {
 	text   model.RunFormat
 }
 
-// graphicStyle is what a graphic style sets of the look of a shape, over
-// the style it inherits from.
-type graphicStyle struct {
-	parent                 string
-	stroke, fill           model.Opt[string] // none, solid, dash, gradient...
-	strokeColor, fillColor model.Opt[model.Color]
-	strokeWidth            model.Opt[int64]
-	markerStart, markerEnd model.Opt[string]
-}
-
 // reader reads the parts of an odp file into a presentation.
 type reader struct {
 	zr       *zipx.Reader
 	p        *model.Presentation
 	fonts    map[string]string // the family of each font face, by its name
 	auto     map[string]*autoStyle
-	graphics map[string]*graphicStyle // named and automatic, by name
-	defaults *graphicStyle            // the default graphic style
+	graphics *odf.GraphicStyles
 	// layouts gives the size of the pages of each page layout, masters
 	// the page layout of each master page, and master the master page of
 	// the first slide.
@@ -84,7 +73,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	zr := src.Zip
 	r := &reader{
 		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
-		graphics: map[string]*graphicStyle{}, layouts: map[string][2]int64{}, masters: map[string]string{},
+		graphics: odf.NewGraphicStyles(), layouts: map[string][2]int64{}, masters: map[string]string{},
 		columns: map[string]int64{}, cells: map[string]*cellLook{},
 		pages: map[string]*pageStyle{}, fillImages: map[string]string{}, gradients: map[string]model.Color{},
 		pageLayouts: map[string][]string{}, masterFrames: map[string]map[string]model.Rect{}, styleFonts: map[string]string{},
@@ -181,8 +170,8 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 		switch se.Name {
 		case name(odf.NSStyle, "default-style"):
 			if attr(se, odf.NSStyle, "family") == "graphic" {
-				g := &graphicStyle{}
-				r.defaults = g
+				g := &odf.GraphicStyle{}
+				r.graphics.Default = g
 				return r.readGraphicProperties(x, g, "")
 			}
 		case name(odf.NSDraw, "fill-image"):
@@ -203,8 +192,8 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 			n := attr(se, odf.NSStyle, "name")
 			switch attr(se, odf.NSStyle, "family") {
 			case "graphic", "presentation":
-				g := &graphicStyle{parent: attr(se, odf.NSStyle, "parent-style-name")}
-				r.graphics[n] = g
+				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
+				r.graphics.Add(n, g)
 				return r.readGraphicProperties(x, g, n)
 			case "drawing-page":
 				ps := &pageStyle{}
@@ -260,102 +249,20 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 
 // readGraphicProperties reads the style:graphic-properties of a graphic
 // or presentation style, called n, into g, and the font of its text.
-func (r *reader) readGraphicProperties(x *xmlx.Reader, g *graphicStyle, n string) error {
+func (r *reader) readGraphicProperties(x *xmlx.Reader, g *odf.GraphicStyle, n string) error {
 	return x.Children(func(se xml.StartElement) error {
-		if se.Name == name(odf.NSStyle, "text-properties") {
+		switch se.Name {
+		case name(odf.NSStyle, "text-properties"):
 			var f model.RunFormat
 			odf.ReadTextProperties(se, r.fonts, &f)
 			if f.Font != "" {
 				r.styleFonts[n] = f.Font
 			}
-			return nil
-		}
-		if se.Name != name(odf.NSStyle, "graphic-properties") {
-			return nil
-		}
-		if v := attr(se, odf.NSDraw, "stroke"); v != "" {
-			g.stroke = model.Some(v)
-		}
-		if c, ok := odf.ParseColor(attr(se, nsSVG, "stroke-color")); ok {
-			g.strokeColor = model.Some(c)
-		}
-		if v, ok := odf.ParseLength(attr(se, nsSVG, "stroke-width")); ok {
-			g.strokeWidth = model.Some(max(v, 0))
-		}
-		if v := attr(se, odf.NSDraw, "fill"); v != "" {
-			g.fill = model.Some(v)
-		}
-		if c, ok := odf.ParseColor(attr(se, odf.NSDraw, "fill-color")); ok {
-			g.fillColor = model.Some(c)
-		}
-		if v, ok := xmlx.Attr(se, odf.NSDraw, "marker-start"); ok {
-			g.markerStart = model.Some(strings.TrimSpace(v))
-		}
-		if v, ok := xmlx.Attr(se, odf.NSDraw, "marker-end"); ok {
-			g.markerEnd = model.Some(strings.TrimSpace(v))
+		case name(odf.NSStyle, "graphic-properties"):
+			g.ReadProperties(se)
 		}
 		return nil
 	})
-}
-
-// look returns what the graphic style called n sets, with what the styles
-// it inherits from and the default style set.
-func (r *reader) look(n string) graphicStyle {
-	var out graphicStyle
-	merge := func(g *graphicStyle) {
-		if g == nil {
-			return
-		}
-		set := func(o *model.Opt[string], v model.Opt[string]) {
-			if !o.Set {
-				*o = v
-			}
-		}
-		set(&out.stroke, g.stroke)
-		set(&out.fill, g.fill)
-		set(&out.markerStart, g.markerStart)
-		set(&out.markerEnd, g.markerEnd)
-		if !out.strokeColor.Set {
-			out.strokeColor = g.strokeColor
-		}
-		if !out.fillColor.Set {
-			out.fillColor = g.fillColor
-		}
-		if !out.strokeWidth.Set {
-			out.strokeWidth = g.strokeWidth
-		}
-	}
-	seen := map[string]bool{}
-	for n != "" && !seen[n] {
-		seen[n] = true
-		g := r.graphics[n]
-		if g == nil {
-			break
-		}
-		merge(g)
-		n = g.parent
-	}
-	merge(r.defaults)
-	return out
-}
-
-// arrowhead returns the arrowhead of a marker, by the names LibreOffice
-// gives them.
-func arrowhead(marker string) model.Arrowhead {
-	m := strings.ToLower(odf.DisplayName(marker))
-	switch {
-	case m == "":
-		return model.NoArrowhead
-	case strings.Contains(m, "concave"):
-		return model.StealthArrowhead
-	case strings.Contains(m, "circle"), strings.Contains(m, "oval"):
-		return model.OvalArrowhead
-	case strings.Contains(m, "square"), strings.Contains(m, "diamond"):
-		return model.DiamondArrowhead
-	case strings.HasPrefix(m, "line"):
-		return model.OpenArrowhead
-	}
-	return model.TriangleArrowhead
 }
 
 // readContent reads content.xml: its fonts, its automatic styles, then its
@@ -389,14 +296,6 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 	})
 }
 
-// shapeKinds gives the kind of the shapes of each element kells models.
-var shapeKinds = map[xml.Name]model.ShapeKind{
-	name(odf.NSDraw, "rect"): model.RectangleShape, name(odf.NSDraw, "ellipse"): model.EllipseShape,
-	name(odf.NSDraw, "circle"): model.EllipseShape, name(odf.NSDraw, "custom-shape"): model.RectangleShape,
-	name(odf.NSDraw, "frame"): model.TextBoxShape, name(odf.NSDraw, "line"): model.LineShape,
-	name(odf.NSDraw, "connector"): model.LineShape,
-}
-
 // readShapes reads the shapes of a page or a group into shapes, those of
 // its groups among them.
 func (r *reader) readShapes(x *xmlx.Reader, shapes *[]*model.Shape) error {
@@ -404,7 +303,7 @@ func (r *reader) readShapes(x *xmlx.Reader, shapes *[]*model.Shape) error {
 		if se.Name == name(odf.NSDraw, "g") {
 			return r.readShapes(x, shapes)
 		}
-		kind, ok := shapeKinds[se.Name]
+		kind, ok := odf.ShapeKinds[se.Name]
 		if !ok {
 			return nil
 		}
@@ -420,77 +319,20 @@ func (r *reader) readShapes(x *xmlx.Reader, shapes *[]*model.Shape) error {
 // line, its look, its alternative text and its paragraphs. A frame is a
 // text box when it holds a draw:text-box; kells reads no other frames yet.
 func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind) (*model.Shape, error) {
-	sh := &model.Shape{Kind: kind}
-	if kind == model.LineShape {
-		x1, y1 := length(se, nsSVG, "x1"), length(se, nsSVG, "y1")
-		x2, y2 := length(se, nsSVG, "x2"), length(se, nsSVG, "y2")
-		sh.Frame = model.Rect{X: min(x1, x2), Y: min(y1, y2), Width: max(x1, x2) - min(x1, x2), Height: max(y1, y2) - min(y1, y2)}
-		sh.FlipH, sh.FlipV = x1 > x2, y1 > y2
-	} else {
-		sh.Frame = model.Rect{X: length(se, nsSVG, "x"), Y: length(se, nsSVG, "y"),
-			Width: max(length(se, nsSVG, "width"), 0), Height: max(length(se, nsSVG, "height"), 0)}
-	}
 	style := attr(se, odf.NSDraw, "style-name")
 	if style == "" {
 		style = attr(se, odf.NSPresentation, "style-name")
 	}
-	look := r.look(style)
+	look := r.graphics.Look(style)
 	class := attr(se, odf.NSPresentation, "class")
-	if sh.Frame.Width == 0 && sh.Frame.Height == 0 && class != "" {
-		sh.Frame = r.masterFrames[r.pageMaster][class] // a placeholder where its master has it
-	}
-	textBox := false
-	err := x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case name(odf.NSDraw, "image"):
-			if kind == model.TextBoxShape && sh.Picture == nil && sh.PictureLink == "" {
-				return r.readImage(se, sh)
-			}
-		case name(odf.NSTable, "table"):
-			if kind == model.TextBoxShape && sh.Table == nil {
-				t, err := r.readTable(x, sh.Frame.Width)
-				if t != nil {
-					sh.Kind, sh.Table = model.TableShape, t
-				}
-				return err
-			}
-		case name(nsSVG, "desc"):
-			t, err := x.Text()
-			sh.Alt = strings.TrimSpace(t)
-			return err
-		case name(nsSVG, "title"):
-			t, err := x.Text()
-			if sh.Alt == "" {
-				sh.Alt = strings.TrimSpace(t)
-			}
-			return err
-		case name(odf.NSDraw, "text-box"):
-			textBox = true
-			return r.readParagraphs(x, &sh.Paragraphs)
-		case name(odf.NSDraw, "enhanced-geometry"):
-			switch attr(se, odf.NSDraw, "type") {
-			case "ellipse", "circle":
-				sh.Kind = model.EllipseShape
-			}
-			sh.FlipH = attr(se, odf.NSDraw, "mirror-horizontal") == "true"
-			sh.FlipV = attr(se, odf.NSDraw, "mirror-vertical") == "true"
-		case name(odf.NSText, "p"), name(odf.NSText, "h"):
-			if kind == model.LineShape || kind == model.TextBoxShape {
-				return nil
-			}
-			p, err := r.readParagraph(x, se)
-			sh.Paragraphs = append(sh.Paragraphs, p)
-			return err
-		case name(odf.NSText, "list"):
-			if kind == model.LineShape || kind == model.TextBoxShape {
-				return nil
-			}
-			return r.readParagraphs(x, &sh.Paragraphs)
-		}
-		return nil
-	})
+	sh, textBox, err := odf.ReadShape(x, se, kind,
+		func(sh *model.Shape, se xml.StartElement) error { return r.readShapeText(x, sh, se) },
+		func(sh *model.Shape, se xml.StartElement) error { return r.readShapeObject(x, sh, se) })
 	if err != nil {
 		return nil, err
+	}
+	if sh.Frame.Width == 0 && sh.Frame.Height == 0 && class != "" {
+		sh.Frame = r.masterFrames[r.pageMaster][class] // a placeholder where its master has it
 	}
 	if kind == model.TextBoxShape && !textBox && sh.Kind == model.TextBoxShape {
 		return nil, nil // an object or a picture kells does not take
@@ -520,19 +362,45 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	if sh.Kind == model.PictureShape || sh.Kind == model.TableShape {
 		sh.Paragraphs = nil
 	}
-	if len(sh.Paragraphs) == 1 && len(sh.Paragraphs[0].Runs) == 0 && sh.Paragraphs[0].Format == (model.ParagraphFormat{}) {
-		sh.Paragraphs = nil // the empty paragraph of a shape without text
-	}
-	if look.stroke.Set && look.stroke.Value != "none" {
-		sh.HasLine, sh.Line, sh.LineWidth = true, look.strokeColor.Value, look.strokeWidth.Value
-	}
+	look.Apply(sh)
 	if sh.Kind == model.LineShape {
-		sh.HeadEnd, sh.TailEnd = arrowhead(look.markerStart.Value), arrowhead(look.markerEnd.Value)
 		sh.Paragraphs = nil
-	} else if look.fill.Set && look.fill.Value != "none" {
-		sh.HasFill, sh.Fill = true, look.fillColor.Value
 	}
 	return sh, nil
+}
+
+// readShapeText reads the paragraphs of the shape sh that se holds: those
+// of a text box or a list, or one paragraph.
+func (r *reader) readShapeText(x *xmlx.Reader, sh *model.Shape, se xml.StartElement) error {
+	if se.Name == name(odf.NSText, "p") || se.Name == name(odf.NSText, "h") {
+		p, err := r.readParagraph(x, se)
+		sh.Paragraphs = append(sh.Paragraphs, p)
+		return err
+	}
+	return r.readParagraphs(x, &sh.Paragraphs)
+}
+
+// readShapeObject reads what the frame sh holds besides text: a picture or
+// a table, which makes it one.
+func (r *reader) readShapeObject(x *xmlx.Reader, sh *model.Shape, se xml.StartElement) error {
+	if sh.Kind != model.TextBoxShape {
+		return nil
+	}
+	switch se.Name {
+	case name(odf.NSDraw, "image"):
+		if sh.Picture == nil && sh.PictureLink == "" {
+			return r.readImage(se, sh)
+		}
+	case name(odf.NSTable, "table"):
+		if sh.Table == nil {
+			t, err := r.readTable(x, sh.Frame.Width)
+			if t != nil {
+				sh.Kind, sh.Table = model.TableShape, t
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 // readParagraphs reads the paragraphs of a text box or a list into ps,

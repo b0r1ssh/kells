@@ -1,7 +1,8 @@
 package model
 
-// Shape is a shape of a slide: a text box, a rectangle, an ellipse or a
-// line, which may hold text, a line aside.
+// Shape is a shape of a slide or a drawing of a document: a text box, a
+// rectangle, an ellipse or a line, which may hold text, a line aside, a
+// picture or a table.
 type Shape struct {
 	Kind  ShapeKind
 	Frame Rect
@@ -27,9 +28,12 @@ type Shape struct {
 	// Table is the table of a TableShape, spread over its frame.
 	Table *Table
 	// Wrap places a drawing of a document: in the line of its text, or
-	// anchored to its paragraph, at Frame.X from the left margin and
-	// Frame.Y from the top of the paragraph, the text flowing around it.
+	// floating at its Anchor, the text flowing around it.
 	Wrap Wrap
+	// Anchor is what a floating drawing of a document is placed from: its
+	// paragraph, Frame.X from the left margin and Frame.Y from the top of
+	// the paragraph, or the page, both from the edges of the page.
+	Anchor Anchor
 	// Placeholder makes a text box of a slide a placeholder of its layout,
 	// whose text takes the formatting of the master; the ListLevel of its
 	// paragraphs is their level in the content.
@@ -74,8 +78,39 @@ const (
 	WrapBehind         // under the text, which ignores it
 )
 
+// Anchor is what a floating drawing of a document is placed from.
+type Anchor uint8
+
+// The anchors.
+const (
+	AnchorParagraph Anchor = iota // the left margin and the top of its paragraph
+	AnchorPage                    // the edges of the page
+)
+
 // Rect is a position and a size, in EMU: 914400 to the inch, 360000 to
 // the centimetre.
 type Rect struct {
 	X, Y, Width, Height int64
+}
+
+// ShapeParagraph returns p as a paragraph of sh shows it: in a rectangle or
+// an ellipse, centered unless it sets its own alignment, and white where
+// it sets no color, as PowerPoint and Word make shapes. Writers whose
+// format gives shapes no such default write it so.
+func ShapeParagraph(sh *Shape, p *Paragraph) *Paragraph {
+	if sh.Kind != RectangleShape && sh.Kind != EllipseShape {
+		return p
+	}
+	q := *p
+	if !q.Format.Align.Set {
+		q.Format.Align = Some(AlignCenter)
+	}
+	q.Runs = make([]Run, len(p.Runs))
+	for i, r := range p.Runs {
+		if !r.Format.Color.Set {
+			r.Format.Color = Some[Color](0xFFFFFF)
+		}
+		q.Runs[i] = r
+	}
+	return &q
 }

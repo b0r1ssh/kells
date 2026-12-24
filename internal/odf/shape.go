@@ -1,0 +1,304 @@
+package odf
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+)
+
+// look is what a graphic style of shapes sets: shapes of the same look
+// share one. A drawing of a text document is placed in its text, as its
+// wrap and its anchor say.
+type look struct {
+	kind       model.ShapeKind
+	hasFill    bool
+	fill       model.Color
+	hasLine    bool
+	line       model.Color
+	width      int64
+	head, tail model.Arrowhead
+	inText     bool
+	wrap       model.Wrap
+	anchor     model.Anchor
+}
+
+func lookOf(sh *model.Shape, inText bool) look {
+	l := look{kind: sh.Kind, hasFill: sh.HasFill, hasLine: sh.HasLine, inText: inText}
+	if sh.Kind == model.TextBoxShape || sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape {
+		l.kind = model.RectangleShape // what tells them apart: text boxes and lines
+		if sh.Kind == model.TextBoxShape {
+			l.kind = model.TextBoxShape
+		}
+	}
+	if sh.HasFill {
+		l.fill = sh.Fill
+	}
+	if sh.HasLine {
+		l.line, l.width = sh.Line, sh.LineWidth
+	}
+	if sh.Kind == model.LineShape {
+		l.hasFill = false
+		l.head, l.tail = sh.HeadEnd, sh.TailEnd
+	}
+	if inText {
+		l.wrap, l.anchor = sh.Wrap, sh.Anchor
+	}
+	return l
+}
+
+// Graphics names the graphic styles of shapes, prefix and gr1, gr2...,
+// one per look, and the markers their arrowheads need. Those of the
+// drawings of a text document place them in its text.
+type Graphics struct {
+	prefix  string
+	inText  bool
+	names   map[look]string
+	order   []look
+	markers map[model.Arrowhead]bool
+}
+
+// NewGraphics returns the graphic styles of the shapes of a presentation,
+// or of the drawings of a text document when inText, named after prefix.
+func NewGraphics(prefix string, inText bool) *Graphics {
+	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[model.Arrowhead]bool{}}
+}
+
+// Add gives sh a graphic style.
+func (g *Graphics) Add(sh *model.Shape) {
+	l := lookOf(sh, g.inText)
+	if g.names[l] == "" {
+		g.names[l] = g.prefix + "gr" + strconv.Itoa(len(g.order)+1)
+		g.order = append(g.order, l)
+	}
+	for _, a := range []model.Arrowhead{l.head, l.tail} {
+		if a != model.NoArrowhead {
+			g.markers[a] = true
+		}
+	}
+}
+
+// Name returns the name of the graphic style of sh, which Add gave it.
+func (g *Graphics) Name(sh *model.Shape) string { return g.names[lookOf(sh, g.inText)] }
+
+// Write writes the graphic styles. Text boxes keep their size; the text
+// of rectangles and ellipses is centered vertically, ShapeParagraph
+// making it white and centered across; pictures have neither fill nor
+// outline unless set. A drawing of a text document sits on the baseline
+// in the line of its text, or else is placed from the left and the top
+// of its paragraph or its page, the text running around it as Word wraps
+// it, an eighth of an inch away on either side of a square wrap.
+func (g *Graphics) Write(x *xmlx.Writer) {
+	for _, l := range g.order {
+		x.Start("style:style")
+		x.Attr("style:name", g.names[l])
+		x.Attr("style:family", "graphic")
+		x.Start("style:graphic-properties")
+		if l.hasLine {
+			x.Attr("draw:stroke", "solid")
+			x.Attr("svg:stroke-color", Color(l.line))
+			x.Attr("svg:stroke-width", Length(l.width))
+		} else {
+			x.Attr("draw:stroke", "none")
+		}
+		if l.kind != model.LineShape {
+			if l.hasFill {
+				x.Attr("draw:fill", "solid")
+				x.Attr("draw:fill-color", Color(l.fill))
+			} else {
+				x.Attr("draw:fill", "none")
+			}
+		}
+		for _, end := range []struct {
+			attr string
+			head model.Arrowhead
+		}{{"draw:marker-start", l.head}, {"draw:marker-end", l.tail}} {
+			if end.head != model.NoArrowhead {
+				x.Attr(end.attr, markers[end.head].name)
+				// As wide as PowerPoint draws a medium arrowhead: three
+				// times the line, but not too thin to see.
+				x.Attr(end.attr+"-width", Length(max(3*l.width, 6*model.Point)))
+			}
+		}
+		switch l.kind {
+		case model.TextBoxShape:
+			x.Attr("draw:auto-grow-height", "false")
+			x.Attr("draw:auto-grow-width", "false")
+			writePadding(x)
+		case model.RectangleShape:
+			x.Attr("draw:auto-grow-height", "false")
+			x.Attr("draw:textarea-vertical-align", "middle")
+			writePadding(x)
+		}
+		if l.inText {
+			writePlace(x, l.wrap, l.anchor)
+		}
+		x.End()
+		x.End()
+	}
+}
+
+// writePlace writes where a drawing of a text document sits: on the
+// baseline in the line of the text, or from the left and the top of its
+// paragraph or its page, the text running around it as its wrap says.
+func writePlace(x *xmlx.Writer, wrap model.Wrap, anchor model.Anchor) {
+	if wrap == model.WrapInline {
+		x.Attr("style:vertical-pos", "top")
+		x.Attr("style:vertical-rel", "baseline")
+		return
+	}
+	switch wrap {
+	case model.WrapSquare:
+		x.Attr("style:wrap", "parallel")
+		x.Attr("style:number-wrapped-paragraphs", "no-limit")
+		x.Attr("fo:margin-left", "0.3175cm")
+		x.Attr("fo:margin-right", "0.3175cm")
+	case model.WrapTopBottom:
+		x.Attr("style:wrap", "none")
+	case model.WrapInFront:
+		x.Attr("style:wrap", "run-through")
+		x.Attr("style:run-through", "foreground")
+	case model.WrapBehind:
+		x.Attr("style:wrap", "run-through")
+		x.Attr("style:run-through", "background")
+	}
+	from := "paragraph"
+	if anchor == model.AnchorPage {
+		from = "page"
+	}
+	x.Attr("style:horizontal-pos", "from-left")
+	x.Attr("style:horizontal-rel", from)
+	x.Attr("style:vertical-pos", "from-top")
+	x.Attr("style:vertical-rel", from)
+}
+
+// writePadding writes the space between the edges of a shape and its
+// text, that of PowerPoint: 0.1 inch at the sides, 0.05 inch above and
+// below. PowerPoint sets none of its own on a shape of an odp file.
+func writePadding(x *xmlx.Writer) {
+	x.Attr("fo:padding-top", "0.127cm")
+	x.Attr("fo:padding-bottom", "0.127cm")
+	x.Attr("fo:padding-left", "0.254cm")
+	x.Attr("fo:padding-right", "0.254cm")
+}
+
+// markers are the arrowheads, under the names LibreOffice gives them, each
+// pointing up to the end of its line.
+var markers = map[model.Arrowhead]struct{ name, display, viewBox, d string }{
+	model.TriangleArrowhead: {"Arrow", "", "0 0 20 30", "M10 0l-10 30h20z"},
+	model.StealthArrowhead:  {"Arrow_20_concave", "Arrow concave", "0 0 20 30", "M10 0l10 30-10-8-10 8z"},
+	model.DiamondArrowhead:  {"Square_20_45", "Square 45", "0 0 20 20", "M10 0l10 10-10 10-10-10z"},
+	model.OvalArrowhead: {"Circle", "", "0 0 20 20",
+		"M10 0C15.52 0 20 4.48 20 10 20 15.52 15.52 20 10 20 4.48 20 0 15.52 0 10 0 4.48 4.48 0 10 0z"},
+	model.OpenArrowhead: {"Line_20_Arrow", "Line Arrow", "0 0 20 30", "M10 0l10 28-3 2-7-21-7 21-3-2z"},
+}
+
+// WriteMarkers writes the markers the arrowheads of the shapes of gs
+// need, each once, in office:styles.
+func WriteMarkers(x *xmlx.Writer, gs ...*Graphics) {
+	var heads []model.Arrowhead
+	for _, g := range gs {
+		for a := range g.markers {
+			heads = append(heads, a)
+		}
+	}
+	slices.Sort(heads)
+	heads = slices.Compact(heads)
+	for _, a := range heads {
+		m := markers[a]
+		x.Start("draw:marker")
+		x.Attr("draw:name", m.name)
+		if m.display != "" {
+			x.Attr("draw:display-name", m.display)
+		}
+		x.Attr("svg:viewBox", m.viewBox)
+		x.Attr("svg:d", m.d)
+		x.End()
+	}
+}
+
+// WriteDesc writes the alternative text of sh, when it has one.
+func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
+	if sh.Alt != "" {
+		x.Start("svg:desc")
+		x.Text(sh.Alt)
+		x.End()
+	}
+}
+
+// WriteShape writes sh, a text box, a rectangle, an ellipse or a line, of
+// the graphic style style: a text box as a draw:frame holding a
+// draw:text-box, a rectangle and an ellipse as draw:custom-shape holding
+// their paragraphs, which wraps their text, as LibreOffice writes them, a
+// line as a draw:line between its points; each with its alternative text
+// where ODF puts it. In a text document, anchor is its text:anchor-type,
+// as-char, paragraph or page, and z its draw:z-index; on a slide anchor is
+// "" and z negative. paragraph writes each of its paragraphs, as
+// ShapeParagraph shows them.
+func WriteShape(x *xmlx.Writer, sh *model.Shape, style, anchor string, z int, paragraph func(p *model.Paragraph)) {
+	f := sh.Frame
+	place := func() {
+		if anchor != "" {
+			x.Attr("text:anchor-type", anchor)
+		}
+		if z >= 0 {
+			x.AttrInt("draw:z-index", int64(z))
+		}
+	}
+	if sh.Kind == model.LineShape {
+		x1, y1, x2, y2 := f.X, f.Y, f.X+f.Width, f.Y+f.Height
+		if sh.FlipH {
+			x1, x2 = x2, x1
+		}
+		if sh.FlipV {
+			y1, y2 = y2, y1
+		}
+		x.Start("draw:line")
+		x.Attr("draw:style-name", style)
+		place()
+		x.Attr("svg:x1", Length(x1))
+		x.Attr("svg:y1", Length(y1))
+		x.Attr("svg:x2", Length(x2))
+		x.Attr("svg:y2", Length(y2))
+		WriteDesc(x, sh)
+		x.End()
+		return
+	}
+	element := "draw:custom-shape"
+	if sh.Kind == model.TextBoxShape {
+		element = "draw:frame"
+	}
+	x.Start(element)
+	x.Attr("draw:style-name", style)
+	place()
+	if anchor != "as-char" {
+		x.Attr("svg:x", Length(f.X))
+		x.Attr("svg:y", Length(f.Y))
+	}
+	x.Attr("svg:width", Length(f.Width))
+	x.Attr("svg:height", Length(f.Height))
+	if sh.Kind == model.TextBoxShape {
+		x.Start("draw:text-box")
+	} else {
+		WriteDesc(x, sh) // a custom shape has its description before its text
+	}
+	for _, p := range sh.Paragraphs {
+		paragraph(model.ShapeParagraph(sh, p))
+	}
+	if sh.Kind == model.TextBoxShape {
+		x.End()
+		WriteDesc(x, sh) // a frame after its content
+	} else {
+		x.Raw(geometries[sh.Kind])
+	}
+	x.End()
+}
+
+// geometries are the enhanced geometries of the custom shapes of
+// rectangles and ellipses, as LibreOffice writes them.
+var geometries = map[model.ShapeKind]string{
+	model.RectangleShape: `<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 Z N"/>`,
+	model.EllipseShape: `<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="ellipse" draw:text-areas="3163 3163 18437 18437" ` +
+		`draw:enhanced-path="U 10800 10800 10800 10800 0 360 Z N"/>`,
+}

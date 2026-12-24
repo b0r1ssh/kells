@@ -1,0 +1,231 @@
+package odf
+
+import (
+	"encoding/xml"
+	"strings"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+)
+
+// GraphicStyle is what a graphic style sets that kells reads: the outline,
+// the fill and the arrowheads of shapes, the wrap of the drawings of a
+// text document, and the border of its frames of pictures.
+type GraphicStyle struct {
+	Parent                 string
+	stroke, fill           model.Opt[string] // none, solid, dash, gradient...
+	strokeColor, fillColor model.Opt[model.Color]
+	strokeWidth            model.Opt[int64]
+	markerStart, markerEnd model.Opt[string]
+	wrap, runThrough       model.Opt[string]
+	// The border of a frame, fo:border, which LibreOffice draws around
+	// a picture.
+	Border      model.Border
+	BorderWidth int64
+	HasBorder   bool
+}
+
+// ReadProperties reads the style:graphic-properties se into g.
+func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
+	opt := func(o *model.Opt[string], space, local string) {
+		if v, ok := xmlx.Attr(se, space, local); ok {
+			*o = model.Some(strings.TrimSpace(v))
+		}
+	}
+	opt(&g.stroke, NSDraw, "stroke")
+	opt(&g.fill, NSDraw, "fill")
+	opt(&g.markerStart, NSDraw, "marker-start")
+	opt(&g.markerEnd, NSDraw, "marker-end")
+	opt(&g.wrap, NSStyle, "wrap")
+	opt(&g.runThrough, NSStyle, "run-through")
+	if c, ok := ParseColor(attr(se, NSSVG, "stroke-color")); ok {
+		g.strokeColor = model.Some(c)
+	}
+	if v, ok := ParseLength(attr(se, NSSVG, "stroke-width")); ok {
+		g.strokeWidth = model.Some(max(v, 0))
+	}
+	if c, ok := ParseColor(attr(se, NSDraw, "fill-color")); ok {
+		g.fillColor = model.Some(c)
+	}
+	border := attr(se, NSFO, "border")
+	if b, ok := ParseBorder(border); ok && b.Style != model.NoBorder {
+		g.Border, g.HasBorder = b, true
+		for field := range strings.FieldsSeq(border) {
+			if w, ok := ParseLength(field); ok {
+				g.BorderWidth = w
+				break
+			}
+		}
+	}
+}
+
+// GraphicStyles are the graphic styles of a file, named and automatic, by
+// their names, with its default graphic style.
+type GraphicStyles struct {
+	styles  map[string]*GraphicStyle
+	Default *GraphicStyle
+}
+
+// NewGraphicStyles returns graphic styles without any.
+func NewGraphicStyles() *GraphicStyles { return &GraphicStyles{styles: map[string]*GraphicStyle{}} }
+
+// Add adds g, the style called name.
+func (gs *GraphicStyles) Add(name string, g *GraphicStyle) { gs.styles[name] = g }
+
+// Look returns what the graphic style called name sets, with what the
+// styles it inherits from and the default style set.
+func (gs *GraphicStyles) Look(name string) GraphicStyle {
+	var out GraphicStyle
+	merge := func(g *GraphicStyle) {
+		if g == nil {
+			return
+		}
+		for _, o := range []struct{ to, from *model.Opt[string] }{
+			{&out.stroke, &g.stroke}, {&out.fill, &g.fill}, {&out.markerStart, &g.markerStart},
+			{&out.markerEnd, &g.markerEnd}, {&out.wrap, &g.wrap}, {&out.runThrough, &g.runThrough},
+		} {
+			if !o.to.Set {
+				*o.to = *o.from
+			}
+		}
+		if !out.strokeColor.Set {
+			out.strokeColor = g.strokeColor
+		}
+		if !out.fillColor.Set {
+			out.fillColor = g.fillColor
+		}
+		if !out.strokeWidth.Set {
+			out.strokeWidth = g.strokeWidth
+		}
+		if !out.HasBorder && g.HasBorder {
+			out.Border, out.BorderWidth, out.HasBorder = g.Border, g.BorderWidth, true
+		}
+	}
+	seen := map[string]bool{}
+	for name != "" && !seen[name] {
+		seen[name] = true
+		g := gs.styles[name]
+		if g == nil {
+			break
+		}
+		merge(g)
+		name = g.Parent
+	}
+	merge(gs.Default)
+	return out
+}
+
+// Apply gives sh the outline of g, and its arrowheads to a line, its fill
+// to the other shapes.
+func (g GraphicStyle) Apply(sh *model.Shape) {
+	if g.stroke.Set && g.stroke.Value != "none" {
+		sh.HasLine, sh.Line, sh.LineWidth = true, g.strokeColor.Value, g.strokeWidth.Value
+	}
+	if sh.Kind == model.LineShape {
+		sh.HeadEnd, sh.TailEnd = Arrowhead(g.markerStart.Value), Arrowhead(g.markerEnd.Value)
+	} else if g.fill.Set && g.fill.Value != "none" {
+		sh.HasFill, sh.Fill = true, g.fillColor.Value
+	}
+}
+
+// Wrap returns how the text flows around a floating drawing of a text
+// document of style g: above and below it but where g says otherwise.
+func (g GraphicStyle) Wrap() model.Wrap {
+	switch g.wrap.Value {
+	case "run-through":
+		if g.runThrough.Value == "background" {
+			return model.WrapBehind
+		}
+		return model.WrapInFront
+	case "parallel", "left", "right", "dynamic", "biggest":
+		return model.WrapSquare
+	}
+	return model.WrapTopBottom
+}
+
+// Arrowhead returns the arrowhead of a marker, by the names LibreOffice
+// gives them.
+func Arrowhead(marker string) model.Arrowhead {
+	m := strings.ToLower(DisplayName(marker))
+	switch {
+	case m == "":
+		return model.NoArrowhead
+	case strings.Contains(m, "concave"):
+		return model.StealthArrowhead
+	case strings.Contains(m, "circle"), strings.Contains(m, "oval"):
+		return model.OvalArrowhead
+	case strings.Contains(m, "square"), strings.Contains(m, "diamond"):
+		return model.DiamondArrowhead
+	case strings.HasPrefix(m, "line"):
+		return model.OpenArrowhead
+	}
+	return model.TriangleArrowhead
+}
+
+// ShapeKinds gives the kind of the shape each element kells reads draws.
+// A frame is a text box when it holds a draw:text-box.
+var ShapeKinds = map[xml.Name]model.ShapeKind{
+	{Space: NSDraw, Local: "rect"}: model.RectangleShape, {Space: NSDraw, Local: "ellipse"}: model.EllipseShape,
+	{Space: NSDraw, Local: "circle"}: model.EllipseShape, {Space: NSDraw, Local: "custom-shape"}: model.RectangleShape,
+	{Space: NSDraw, Local: "frame"}: model.TextBoxShape, {Space: NSDraw, Local: "line"}: model.LineShape,
+	{Space: NSDraw, Local: "connector"}: model.LineShape,
+}
+
+// ReadShape reads the shape se of kind: its frame, or its points for a
+// line, its alternative text, and its geometry, which makes a custom
+// shape an ellipse or flips it. text reads into sh the paragraphs of its
+// draw:text-box, or else of a text:p, text:h or text:list, which a line
+// and a frame have none of; other reads another child of it kells keeps,
+// such as a picture. It reports whether the shape holds a draw:text-box.
+func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, other func(sh *model.Shape, se xml.StartElement) error) (*model.Shape, bool, error) {
+	length := func(local string) int64 {
+		v, _ := ParseLength(attr(se, NSSVG, local))
+		return v
+	}
+	sh := &model.Shape{Kind: kind}
+	if kind == model.LineShape {
+		x1, y1, x2, y2 := length("x1"), length("y1"), length("x2"), length("y2")
+		sh.Frame = model.Rect{X: min(x1, x2), Y: min(y1, y2), Width: max(x1, x2) - min(x1, x2), Height: max(y1, y2) - min(y1, y2)}
+		sh.FlipH, sh.FlipV = x1 > x2, y1 > y2
+	} else {
+		sh.Frame = model.Rect{X: length("x"), Y: length("y"), Width: max(length("width"), 0), Height: max(length("height"), 0)}
+	}
+	textBox := false
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case xml.Name{Space: NSSVG, Local: "desc"}:
+			t, err := x.Text()
+			sh.Alt = strings.TrimSpace(t)
+			return err
+		case xml.Name{Space: NSSVG, Local: "title"}:
+			t, err := x.Text()
+			if sh.Alt == "" {
+				sh.Alt = strings.TrimSpace(t)
+			}
+			return err
+		case xml.Name{Space: NSDraw, Local: "text-box"}:
+			textBox = true
+			return text(sh, se)
+		case xml.Name{Space: NSDraw, Local: "enhanced-geometry"}:
+			switch attr(se, NSDraw, "type") {
+			case "ellipse", "circle":
+				sh.Kind = model.EllipseShape
+			}
+			sh.FlipH = attr(se, NSDraw, "mirror-horizontal") == "true"
+			sh.FlipV = attr(se, NSDraw, "mirror-vertical") == "true"
+		case xml.Name{Space: NSText, Local: "p"}, xml.Name{Space: NSText, Local: "h"}, xml.Name{Space: NSText, Local: "list"}:
+			if kind != model.LineShape && kind != model.TextBoxShape {
+				return text(sh, se)
+			}
+		default:
+			if other != nil {
+				return other(sh, se)
+			}
+		}
+		return nil
+	})
+	if len(sh.Paragraphs) == 1 && len(sh.Paragraphs[0].Runs) == 0 && sh.Paragraphs[0].Format == (model.ParagraphFormat{}) {
+		sh.Paragraphs = nil // the empty paragraph of a shape without text
+	}
+	return sh, textBox, err
+}
