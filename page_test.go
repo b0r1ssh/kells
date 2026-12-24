@@ -228,7 +228,7 @@ func TestPageWritten(t *testing.T) {
 				`<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`,
 				`<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>`,
 			},
-			"word/settings.xml": {`<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:evenAndOddHeaders/></w:settings>`},
+			"word/settings.xml": {`<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:evenAndOddHeaders/>` + docxCompat + `</w:settings>`},
 			"word/header1.xml": {
 				`xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w10="urn:schemas-microsoft-com:office:word"><w:p><w:r><w:rPr><w:noProof/></w:rPr><w:pict><v:shapetype id="_x0000_t136"`,
 				`<v:shape id="PowerPlusWaterMarkObject1" o:spid="_x0000_s2049" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:` +
@@ -303,7 +303,7 @@ func TestDefaultPageWritten(t *testing.T) {
 			t.Errorf("%v: %s lacks\n%s\nin\n%s", format, want[0], want[1], got[want[0]])
 		}
 		for _, n := range names {
-			if strings.Contains(n, "header") || strings.Contains(n, "footer") || strings.Contains(n, "settings") {
+			if strings.Contains(n, "header") || strings.Contains(n, "footer") {
 				t.Errorf("%v: %s without headers", format, n)
 			}
 		}
