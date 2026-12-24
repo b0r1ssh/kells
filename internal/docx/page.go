@@ -114,15 +114,12 @@ func (h *headersFooters) parts(d *model.Document, ids map[string]string, num *nu
 	return parts
 }
 
-// settings returns the settings part and its relationship, when the even
-// pages have their own headers and footers, the document asks for a
-// password before it is changed or keeps settings read; none otherwise.
+// settings returns the settings part and its relationship, which every
+// document has: without the compatibility of its settings, Word opens it
+// in compatibility mode, as a document of Word 2007.
 func settings(d *model.Document, even bool) ([]opc.Rel, []opc.Part) {
 	h := model.OfficeHash(d.ModifyPassword)
 	kept := fragmentsOf(d)
-	if _, ok := kept[settingsPrefix+opc.NamespacesKey]; !even && h == nil && !ok {
-		return nil, nil
-	}
 	return []opc.Rel{{ID: "rIdSettings", Type: relSettings, Target: "settings.xml"}},
 		[]opc.Part{{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.XML(func(x *xmlx.Writer) { writeSettings(x, h, even, kept) })}}
 }
@@ -130,8 +127,10 @@ func settings(d *model.Document, even bool) ([]opc.Rel, []opc.Part) {
 // writeSettings writes the settings: the hash of the password asked before
 // the document is changed, as Word writes it, h, nil for none; whether
 // the even pages have their own headers and footers; and between them,
-// in the order of the schema, the settings kept of those read.
+// in the order of the schema, the settings kept of those read, or the
+// compatibility of a new document when it keeps none.
 func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even bool, kept map[string][]byte) {
+	_, own := kept[settingsPrefix+opc.NamespacesKey]
 	x.Start("w:settings")
 	x.Attr("xmlns:w", nsW)
 	x.RawAttrs(string(kept[settingsPrefix+opc.NamespacesKey]))
@@ -142,11 +141,38 @@ func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even bool, kept map[st
 		case name == "evenAndOddHeaders" && even:
 			x.Start("w:evenAndOddHeaders")
 			x.End()
+		case name == "compat" && !own:
+			writeCompat(x)
 		default:
 			x.Raw(string(kept[settingsPrefix+name]))
 		}
 	}
 	x.Raw(string(kept[settingsPrefix+othersKey]))
+	x.End()
+}
+
+// newCompat is the compatibility of a new document, as Word 365 writes it
+// ([MS-DOCX] 2.6.1): the layout of Word 2013 and later, mode 15, with the
+// options of a document Word creates.
+var newCompat = [...]struct{ name, val string }{
+	{"compatibilityMode", "15"},
+	{"overrideTableStyleFontSizeAndJustification", "1"},
+	{"enableOpenTypeFeatures", "1"},
+	{"doNotFlipMirrorIndents", "1"},
+	{"differentiateMultirowTableHeaders", "1"},
+	{"useWord2013TrackBottomHyphenation", "0"},
+}
+
+// writeCompat writes the compatibility of a new document.
+func writeCompat(x *xmlx.Writer) {
+	x.Start("w:compat")
+	for _, s := range newCompat {
+		x.Start("w:compatSetting")
+		x.Attr("w:name", s.name)
+		x.Attr("w:uri", "http://schemas.microsoft.com/office/word")
+		x.Attr("w:val", s.val)
+		x.End()
+	}
 	x.End()
 }
 
