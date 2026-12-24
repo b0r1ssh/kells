@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -43,44 +44,19 @@ type colors struct {
 	palette []model.Color // the colors 0 to 63 the file states, if any
 }
 
-// readTheme reads the colors of the theme part called name.
+// readTheme reads the theme part called name: the colors cells name by
+// their index, and those shapes take by their names.
 func (cs *colors) readTheme(r *reader, part string) error {
-	return opc.ReadXML(r.zr, part, func(x *xmlx.Reader) error {
-		return x.Children(func(se xml.StartElement) error {
-			if se.Name != (xml.Name{Space: opc.NSDrawing, Local: "themeElements"}) {
-				return nil
-			}
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name != (xml.Name{Space: opc.NSDrawing, Local: "clrScheme"}) {
-					return nil
-				}
-				return x.Children(func(se xml.StartElement) error {
-					i := -1
-					for j, n := range themeOrder {
-						if se.Name == (xml.Name{Space: opc.NSDrawing, Local: n}) {
-							i = j
-						}
-					}
-					if i < 0 {
-						return nil
-					}
-					return x.Children(func(se xml.StartElement) error {
-						v := ""
-						switch se.Name {
-						case xml.Name{Space: opc.NSDrawing, Local: "srgbClr"}:
-							v = attr(se, "val")
-						case xml.Name{Space: opc.NSDrawing, Local: "sysClr"}:
-							v = attr(se, "lastClr")
-						}
-						if c, ok := parseRGB(v); ok {
-							cs.theme[i] = c
-						}
-						return nil
-					})
-				})
-			})
-		})
-	})
+	t := dml.NewTheme()
+	err := opc.ReadXML(r.zr, part, t.Read)
+	for i, n := range themeOrder {
+		if c, ok := t.Scheme(n); ok {
+			cs.theme[i] = c
+		}
+	}
+	t.MapColors(dml.DefaultColorMap)
+	r.theme = t
+	return err
 }
 
 // parseRGB returns the color of a value of six hexadecimal digits, or of

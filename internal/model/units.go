@@ -34,9 +34,13 @@ func FormatPoints(emu int64) string {
 // The limits of sheets, those of Excel, which measures columns in digits of
 // the font of the workbook, 7 pixels wide for Calibri of 11 points.
 const (
-	MaxRows        = 1 << 20
-	MaxColumns     = 1 << 14 // up to column XFD
-	DigitWidth     = 7 * Pixel
-	MaxColumnWidth = 255 * DigitWidth
-	MaxRowHeight   = 409 * Point
+	MaxRows    = 1 << 20
+	MaxColumns = 1 << 14 // up to column XFD
+	DigitWidth = 7 * Pixel
+	// The width of the columns and the height of the rows of no size of
+	// their own, as Excel draws them for Calibri of 11 points.
+	ExcelColumnWidth = 64 * Pixel
+	ExcelRowHeight   = 15 * Point
+	MaxColumnWidth   = 255 * DigitWidth
+	MaxRowHeight     = 409 * Point
 )

@@ -3,10 +3,12 @@ package xlsx
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/codec"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
@@ -39,6 +41,7 @@ type reader struct {
 	strings []string
 	xfs     []xfInfo
 	colors  colors
+	theme   *dml.Theme // the colors and fonts shapes take
 	// keeper gathers the parts the workbook keeps, nil for none; pivots is
 	// set when it keeps the caches of pivot tables, and styles gathers the
 	// elements of styles.xml kept.
@@ -82,7 +85,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}, shared: maxShared, columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}, theme: dml.NewTheme(), shared: maxShared, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -316,10 +319,26 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		})
 	})
 	sr.settle()
-	if err == nil {
-		r.keepSheet(sh, part, rels, sr.kept)
+	if err != nil {
+		return err
 	}
-	return err
+	for _, rel := range rels {
+		if rel.Type != relDrawing || rel.External {
+			continue
+		}
+		if p := opc.Resolve(part, rel.Target); r.zr.File(p) != nil {
+			modeled, err := r.readDrawing(p, sh)
+			if err != nil {
+				return err
+			}
+			if len(modeled) > 0 && sr.kept.OK {
+				sr.kept.M[modeledKey] = []byte(strings.Trim(fmt.Sprint(modeled), "[]"))
+			}
+		}
+		break
+	}
+	r.keepSheet(sh, part, rels, sr.kept)
+	return nil
 }
 
 // readRows reads sheetData: its rows and their cells, in order. A row or

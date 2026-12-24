@@ -34,6 +34,8 @@ type Shape struct {
 	// paragraph, Frame.X from the left margin and Frame.Y from the top of
 	// the paragraph, or the page, both from the edges of the page.
 	Anchor Anchor
+	// Cells places a drawing of a sheet by its cells.
+	Cells CellAnchor
 	// Placeholder makes a text box of a slide a placeholder of its layout,
 	// whose text takes the formatting of the master; the ListLevel of its
 	// paragraphs is their level in the content.
@@ -85,6 +87,31 @@ type Anchor uint8
 const (
 	AnchorParagraph Anchor = iota // the left margin and the top of its paragraph
 	AnchorPage                    // the edges of the page
+)
+
+// CellAnchor places a drawing of a sheet by its cells: its top left
+// corner at From, its bottom right corner at To, which it keeps when its
+// cells move and change size, unless Move says otherwise.
+type CellAnchor struct {
+	From, To CellPoint
+	Move     CellMove
+}
+
+// CellPoint is a point of a sheet: a cell, from 0, and an offset into it
+// from its top left corner, in EMU.
+type CellPoint struct {
+	Col, Row int
+	X, Y     int64
+}
+
+// CellMove is how a drawing of a sheet follows its cells.
+type CellMove uint8
+
+// The ways a drawing follows its cells.
+const (
+	MoveAndResize CellMove = iota // its corners stay at their points of its cells
+	MoveOnly                      // its top left corner does, its size that of its Frame
+	Fixed                         // it keeps its place and its size
 )
 
 // Rect is a position and a size, in EMU: 914400 to the inch, 360000 to

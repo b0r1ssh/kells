@@ -27,6 +27,9 @@ type Sheet struct {
 	FrozenRows, FrozenCols int
 	TabColor               Opt[Color]
 	Hidden                 bool
+	// Drawings are the pictures and the shapes of the sheet, placed by
+	// their cells, from back to front.
+	Drawings []*Shape
 	// Original is what its file keeps, nil for none: see [Original].
 	Original *Original
 }
@@ -358,4 +361,103 @@ func disjoint(ranges []CellRange) []CellRange {
 		out = append(out, r)
 	}
 	return out
+}
+
+// ColumnWidth returns the width of column col, from 0, in EMU: def for one
+// of no width of its own, 0 for a hidden one.
+func (sh *Sheet) ColumnWidth(col int, def int64) int64 {
+	if i, ok := slices.BinarySearchFunc(sh.Columns, col, func(c Column, col int) int { return c.Index - col }); ok {
+		return sh.Columns[i].size(def)
+	}
+	return def
+}
+
+// RowHeight returns the height of row, from 0, in EMU: def for one of no
+// height of its own, 0 for a hidden one.
+func (sh *Sheet) RowHeight(row int, def int64) int64 {
+	if i, ok := slices.BinarySearchFunc(sh.Rows, row, func(r Row, row int) int { return r.Index - row }); ok {
+		return sh.Rows[i].size(def)
+	}
+	return def
+}
+
+// size returns the width of c: def for one of no width of its own, 0 for
+// a hidden one.
+func (c Column) size(def int64) int64 {
+	switch {
+	case c.Hidden:
+		return 0
+	case c.Width > 0:
+		return c.Width
+	}
+	return def
+}
+
+// size returns the height of r: def for one of no height of its own, 0
+// for a hidden one.
+func (r Row) size(def int64) int64 {
+	switch {
+	case r.Hidden:
+		return 0
+	case r.Height > 0:
+		return r.Height
+	}
+	return def
+}
+
+// Place returns where p is from the top left corner of the sheet, in EMU,
+// the columns and rows of no size of their own being defWidth wide and
+// defHeight high.
+func (sh *Sheet) Place(p CellPoint, defWidth, defHeight int64) (x, y int64) {
+	x, y = int64(p.Col)*defWidth+p.X, int64(p.Row)*defHeight+p.Y
+	for _, c := range sh.Columns {
+		if c.Index >= p.Col {
+			break
+		}
+		x += c.size(defWidth) - defWidth
+	}
+	for _, r := range sh.Rows {
+		if r.Index >= p.Row {
+			break
+		}
+		y += r.size(defHeight) - defHeight
+	}
+	return x, y
+}
+
+// PointAt returns the point of the sheet at x, y from its top left corner,
+// in EMU, as Place places points.
+func (sh *Sheet) PointAt(x, y, defWidth, defHeight int64) CellPoint {
+	var p CellPoint
+	p.Col, p.X = locate(max(x, 0), defWidth, len(sh.Columns), func(i int) (int, int64) {
+		return sh.Columns[i].Index, sh.Columns[i].size(defWidth)
+	})
+	p.Row, p.Y = locate(max(y, 0), defHeight, len(sh.Rows), func(i int) (int, int64) {
+		return sh.Rows[i].Index, sh.Rows[i].size(defHeight)
+	})
+	return p
+}
+
+// locate returns the column or the row at d along the sheet, and the
+// offset of d into it: n of them have a size of their own, entry gives
+// their index, in order, and that size; the others are def.
+func locate(d, def int64, n int, entry func(i int) (int, int64)) (int, int64) {
+	next := 0 // the first not passed
+	for i := range n {
+		at, size := entry(i)
+		if run := int64(at-next) * def; d < run {
+			return next + int(d/def), d % def
+		} else {
+			d -= run
+		}
+		if d < size {
+			return at, d
+		}
+		d -= size
+		next = at + 1
+	}
+	if def <= 0 {
+		return next, d
+	}
+	return next + int(d/def), d % def
 }
