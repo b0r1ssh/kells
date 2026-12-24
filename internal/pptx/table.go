@@ -37,12 +37,12 @@ var borderLines = [...]struct {
 // columns, alike across the frame or of their widths, and its rows, alike
 // down the frame; a merged range as its first cell spanning its rows and
 // columns, the others merged into it.
-func writeTable(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string) {
+func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 	t := sh.Table
 	cols, rows := int64(t.Columns()), int64(len(t.Cells))
 	x.Start("p:graphicFrame")
 	x.Start("p:nvGraphicFramePr")
-	writeNonVisual(x, id, "Table "+strconv.Itoa(id-1), sh.Alt)
+	writeNonVisual(x, id, "Table "+strconv.Itoa(id-1), sh, sl)
 	x.Raw(`<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/>`)
 	x.End()
 	x.Start("p:xfrm")
@@ -91,7 +91,7 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 			}
 			x.Raw(`<a:txBody><a:bodyPr/><a:lstStyle/>`)
 			for _, p := range cell.Paragraphs {
-				dml.WriteParagraph(x, p, links)
+				dml.WriteParagraph(x, p, sl.text)
 			}
 			if len(cell.Paragraphs) == 0 {
 				x.Raw(`<a:p/>`) // a text body holds a paragraph at least

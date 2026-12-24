@@ -44,12 +44,24 @@ func (m *media) parts() []opc.Part {
 	return parts
 }
 
+// slideLinks are the relationships the shapes of a slide refer to, by
+// their IDs: those of the hyperlinks of their text, by target, and those
+// of their pictures and of what a click on them does, by shape; a jump of
+// the slide show, which needs none, has "".
+type slideLinks struct {
+	text     map[string]string
+	pictures map[*model.Shape]string
+	clicks   map[*model.Shape]string
+}
+
 // slideRelsOf returns the relationships of slide s after the first, which
 // goes to its layout: those of the targets of its hyperlinks, then those
-// of its pictures, in the presentation or out of it; with their IDs, by
-// target and by picture.
-func slideRelsOf(s *model.Slide, m *media, dir string) (links map[string]string, pictures map[*model.Shape]string, rels []opc.Rel) {
-	links, pictures = map[string]string{}, map[*model.Shape]string{}
+// of its pictures, in the presentation or out of it, then those of the
+// clicks on its shapes, to links, programs and the slides of slides; with
+// their IDs.
+func slideRelsOf(s *model.Slide, m *media, dir string, slides map[*model.Slide]int) (sl *slideLinks, rels []opc.Rel) {
+	sl = &slideLinks{text: map[string]string{}, pictures: map[*model.Shape]string{}, clicks: map[*model.Shape]string{}}
+	links, pictures := sl.text, sl.pictures
 	next := func() string { return "rId" + strconv.Itoa(len(rels)+2) }
 	for sh := range model.AllShapes(s.Shapes) {
 		for _, p := range shapeParagraphs(sh) {
@@ -79,15 +91,44 @@ func slideRelsOf(s *model.Slide, m *media, dir string) (links map[string]string,
 		}
 		pictures[sh] = targets[target]
 	}
-	return links, pictures, rels
+	clicks := map[string]string{}
+	for sh := range model.AllShapes(s.Shapes) {
+		a := sh.Action
+		key := ""
+		switch a.Kind {
+		case model.NoAction:
+			continue
+		case model.LinkAction, model.ProgramAction:
+			key = "\x00" + a.Target
+		case model.SlideAction:
+			i, ok := slides[a.Slide]
+			if !ok {
+				continue // a slide no longer in the presentation
+			}
+			key = slideName(i)
+		default:
+			sl.clicks[sh] = "" // a jump of the slide show
+			continue
+		}
+		if clicks[key] == "" {
+			clicks[key] = next()
+			rel := dml.ClickRel(clicks[key], a)
+			if a.Kind == model.SlideAction {
+				rel = opc.Rel{ID: clicks[key], Type: relSlide, Target: key[len("ppt/slides/"):]}
+			}
+			rels = append(rels, rel)
+		}
+		sl.clicks[sh] = clicks[key]
+	}
+	return sl, rels
 }
 
 // writePicture writes the picture sh, of shape ID id, its picture held in
 // the presentation or linked to.
-func writePicture(x *xmlx.Writer, sh *model.Shape, id int, rel string) {
+func writePicture(x *xmlx.Writer, sh *model.Shape, id int, rel string, sl *slideLinks) {
 	x.Start("p:pic")
 	x.Start("p:nvPicPr")
-	writeNonVisual(x, id, "Picture "+strconv.Itoa(id-1), sh.Alt)
+	writeNonVisual(x, id, "Picture "+strconv.Itoa(id-1), sh, sl)
 	x.Raw(`<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/>`)
 	x.End()
 	x.Start("p:blipFill")

@@ -29,6 +29,10 @@ type reader struct {
 	rels         map[string]opc.Rel
 	theme        *dml.Theme
 	placeholders map[*model.Shape]phRef
+	// jumps are the shapes a click on which goes to a slide, with the
+	// part of that slide, which slides gives once all are read.
+	jumps  map[*model.Shape]string
+	slides map[string]*model.Slide
 }
 
 // Read reads the presentation of the package of src, a pptx file: its
@@ -45,7 +49,8 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 		return nil, err
 	}
 	r := &reader{zr: zr, p: &model.Presentation{}, themes: map[string]*dml.Theme{},
-		masters: map[string]string{}, frames: map[string][]phFrame{}, layoutTypes: map[string]string{}}
+		masters: map[string]string{}, frames: map[string][]phFrame{}, layoutTypes: map[string]string{},
+		jumps: map[*model.Shape]string{}, slides: map[string]*model.Slide{}}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -111,6 +116,12 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 			return nil, err
 		}
 		r.p.Slides = append(r.p.Slides, s)
+		r.slides[name] = s
+	}
+	for sh, name := range r.jumps {
+		if s := r.slides[name]; s != nil {
+			sh.Action = model.Action{Kind: model.SlideAction, Slide: s}
+		}
 	}
 	r.readThemeFonts(main, rels)
 	r.p.Original = r.keep(main, rels, masterIDs, kept.M)
@@ -196,7 +207,7 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 func resolveRels(name string, rels []opc.Rel) map[string]opc.Rel {
 	byID := make(map[string]opc.Rel, len(rels))
 	for _, rel := range rels {
-		if !rel.External {
+		if !rel.External && !strings.HasPrefix(rel.Target, "#") {
 			rel.Target = opc.Resolve(name, rel.Target)
 		}
 		byID[rel.ID] = rel
@@ -260,7 +271,7 @@ func (r *reader) readGroup(x *xmlx.Reader, depth int, shapes *[]*model.Shape) er
 		case pn("nvGrpSpPr"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == pn("cNvPr") {
-					g.Alt = attr(se, "descr")
+					return r.readNonVisual(x, se, g)
 				}
 				return nil
 			})
@@ -278,6 +289,27 @@ func (r *reader) readGroup(x *xmlx.Reader, depth int, shapes *[]*model.Shape) er
 	return err
 }
 
+// readNonVisual reads the p:cNvPr se of the shape sh: its alternative
+// text, and what a click on it does, a jump to a slide resolved once the
+// slides are read.
+func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Shape) error {
+	sh.Alt = attr(se, "descr")
+	return x.Children(func(se xml.StartElement) error {
+		if se.Name != an("hlinkClick") {
+			return nil
+		}
+		a, slide := dml.ReadClick(se, func(id string) (opc.Rel, bool) {
+			rel, ok := r.rels[id]
+			return rel, ok
+		})
+		sh.Action = a
+		if slide != "" {
+			r.jumps[sh] = slide
+		}
+		return nil
+	})
+}
+
 // readShape reads p:sp, or p:cxnSp when connector: its kind, frame, fill,
 // outline, arrowheads, alternative text and paragraphs.
 func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error) {
@@ -290,7 +322,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case pn("cNvPr"):
-					sh.Alt = attr(se, "descr")
+					return r.readNonVisual(x, se, sh)
 				case pn("cNvSpPr"):
 					textBox = on(attr(se, "txBox"))
 				case pn("nvPr"):

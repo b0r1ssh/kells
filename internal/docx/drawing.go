@@ -25,6 +25,7 @@ type drawings struct {
 	dir      string                  // the folder of the file, for links
 	ids      map[*model.Shape]int    // the docPr IDs, from 1
 	rels     map[*model.Shape]string // the relationship of the picture
+	clicks   map[*model.Shape]string // the relationship of the link a click opens
 	stack    map[*model.Shape]int    // the place of each floating drawing, back to front
 	pictures []*model.Picture
 	parts    []opc.Part
@@ -32,7 +33,8 @@ type drawings struct {
 
 // newDrawings returns the drawings of d, the file in the folder dir.
 func newDrawings(dir string, d *model.Document) *drawings {
-	dr := &drawings{dir: dir, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}, stack: map[*model.Shape]int{}}
+	dr := &drawings{dir: dir, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}, clicks: map[*model.Shape]string{},
+		stack: map[*model.Shape]int{}}
 	for i, sh := range d.Floating() {
 		dr.stack[sh] = i
 	}
@@ -40,12 +42,20 @@ func newDrawings(dir string, d *model.Document) *drawings {
 }
 
 // add numbers the drawings of blocks, the text of one part, and returns
-// the relationships of that part to their pictures.
+// the relationships of that part to their pictures and to the links a
+// click on them opens.
 func (dr *drawings) add(blocks []model.Block) []opc.Rel {
 	var rels []opc.Rel
-	targets := map[string]string{}
+	targets, clicks := map[string]string{}, map[string]string{}
 	model.Drawings(blocks, func(sh *model.Shape) {
 		dr.ids[sh] = len(dr.ids) + 1
+		if a := sh.Action; a.Kind == model.LinkAction {
+			if clicks[a.Target] == "" {
+				clicks[a.Target] = "rIdClick" + strconv.Itoa(len(clicks)+1)
+				rels = append(rels, dml.ClickRel(clicks[a.Target], a))
+			}
+			dr.clicks[sh] = clicks[a.Target]
+		}
 		target, external := opc.LinkTarget(sh.PictureLink, dr.dir), true
 		if sh.Picture != nil {
 			target, external = dr.media(sh.Picture), false
@@ -155,6 +165,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 	if sh.Alt != "" {
 		x.Attr("descr", sh.Alt)
 	}
+	dr.writeClick(x, sh)
 	x.End()
 	at := *sh
 	at.Frame.X, at.Frame.Y = 0, 0 // the graphic at the origin of the drawing
@@ -162,7 +173,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 	case picture:
 		x.Raw(`<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`)
 		x.Raw(`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`)
-		writePicture(x, &at, 0, name, rel)
+		dr.writePicture(x, &at, 0, name, rel)
 		x.Raw(`</a:graphicData></a:graphic>`)
 	case sh.Kind == model.GroupShape:
 		x.Raw(`<wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="` + nsWPG + `"><wpg:wgp><wpg:cNvGrpSpPr/>`)
@@ -171,7 +182,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		x.Raw(`</wpg:wgp></a:graphicData></a:graphic>`)
 	default:
 		x.Raw(`<wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="` + nsWPS + `">`)
-		writeShape(x, &at, 0, "", text)
+		dr.writeShape(x, &at, 0, "", text)
 		x.Raw(`</a:graphicData></a:graphic>`)
 	}
 	x.End()
@@ -189,7 +200,7 @@ func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text fun
 		switch sh.Kind {
 		case model.PictureShape:
 			if rel := dr.rels[sh]; rel != "" {
-				writePicture(x, sh, id, name, rel)
+				dr.writePicture(x, sh, id, name, rel)
 			}
 		case model.GroupShape:
 			if depth < model.MaxGroupDepth {
@@ -200,7 +211,7 @@ func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text fun
 			}
 		case model.TableShape:
 		default:
-			writeShape(x, sh, id, name, text)
+			dr.writeShape(x, sh, id, name, text)
 		}
 	}
 }
@@ -208,11 +219,14 @@ func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text fun
 // writePicture writes the picture sh, of ID id, as pic:pic: its picture,
 // which rel points to, held or linked, at its frame, turned and flipped as
 // it is, with its outline.
-func writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, rel string) {
+func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, rel string) {
 	x.Raw(`<pic:pic><pic:nvPicPr>`)
 	x.Start("pic:cNvPr")
 	x.AttrInt("id", int64(id))
 	x.Attr("name", name)
+	if id != 0 {
+		dr.writeClick(x, sh) // that of a drawing of its own is on its docPr
+	}
 	x.End()
 	x.Raw(`<pic:cNvPicPr/></pic:nvPicPr>`)
 	x.Start("pic:blipFill")
@@ -262,7 +276,7 @@ func writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, rel string) {
 // w:txbxContent, those of a rectangle and an ellipse white and centered as
 // Word makes them; the text of a text box from its top, that of the others
 // in their middle.
-func writeShape(x *xmlx.Writer, sh *model.Shape, id int, name string, text func(p *model.Paragraph)) {
+func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name string, text func(p *model.Paragraph)) {
 	x.Raw(`<wps:wsp>`)
 	if id != 0 {
 		x.Start("wps:cNvPr")
@@ -271,6 +285,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, name string, text func(
 		if sh.Alt != "" {
 			x.Attr("descr", sh.Alt)
 		}
+		dr.writeClick(x, sh)
 		x.End()
 	}
 	switch sh.Kind {
@@ -311,4 +326,12 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, name string, text func(
 	x.Raw(`<a:noAutofit/>`)
 	x.End()
 	x.Raw(`</wps:wsp>`)
+}
+
+// writeClick writes the a:hlinkClick of the link a click on sh opens,
+// nothing for none.
+func (dr *drawings) writeClick(x *xmlx.Writer, sh *model.Shape) {
+	if rel := dr.clicks[sh]; rel != "" {
+		dml.WriteClick(x, sh.Action, rel)
+	}
 }

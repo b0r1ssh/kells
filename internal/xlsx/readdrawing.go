@@ -35,11 +35,12 @@ func (r *reader) readDrawing(part string, sh *model.Sheet) ([]int, error) {
 	}
 	byID := map[string]opc.Rel{}
 	for _, rel := range rels {
-		if !rel.External {
+		if !rel.External && !strings.HasPrefix(rel.Target, "#") { // a place in the workbook stays as it is
 			rel.Target = opc.Resolve(part, rel.Target)
 		}
 		byID[rel.ID] = rel
 	}
+	r.drawingRels = byID
 	text := dml.TextReader{Theme: r.theme, Link: func(id string) string {
 		if rel, ok := byID[id]; ok && rel.External && rel.Type == opc.RelHyperlink {
 			return rel.Target
@@ -167,7 +168,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case xdr("cNvPr"):
-					sh.Alt = attr(se, "descr")
+					return r.readNonVisual(x, se, sh)
 				case xdr("cNvSpPr"):
 					textBox = on(attr(se, "txBox"))
 				}
@@ -195,6 +196,25 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 	return sh, err
 }
 
+// readNonVisual reads the xdr:cNvPr se of the shape sh: its alternative
+// text, and the link a click on it opens.
+func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Shape) error {
+	sh.Alt = attr(se, "descr")
+	return x.Children(func(se xml.StartElement) error {
+		if se.Name != (xml.Name{Space: opc.NSDrawing, Local: "hlinkClick"}) {
+			return nil
+		}
+		a, _ := dml.ReadClick(se, func(id string) (opc.Rel, bool) {
+			rel, ok := r.drawingRels[id]
+			return rel, ok
+		})
+		if a.Kind == model.LinkAction {
+			sh.Action = a
+		}
+		return nil
+	})
+}
+
 // readGroup reads an xdr:grpSp, at depth among groups: its frame and its
 // shapes, from its top left corner, turned and flipped as it is; nil for a
 // group of no shape, or of one kells does not read, as a chart, which the
@@ -210,7 +230,7 @@ func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.Tex
 		case xdr("nvGrpSpPr"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == xdr("cNvPr") {
-					g.Alt = attr(se, "descr")
+					return r.readNonVisual(x, se, g)
 				}
 				return nil
 			})
@@ -251,7 +271,7 @@ func (r *reader) readPicture(x *xmlx.Reader, rels map[string]opc.Rel) (*model.Sh
 		case xdr("nvPicPr"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == xdr("cNvPr") {
-					sh.Alt = attr(se, "descr")
+					return r.readNonVisual(x, se, sh)
 				}
 				return nil
 			})

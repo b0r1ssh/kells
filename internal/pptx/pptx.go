@@ -73,15 +73,18 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 	// The relationships of the slides, and their pictures.
 	var m media
 	type slideRels struct {
-		links      map[string]string
-		pictures   map[*model.Shape]string
+		links      *slideLinks
 		rels       []opc.Rel
 		background string
 	}
 	srels := make([]slideRels, len(p.Slides))
+	slides := make(map[*model.Slide]int, len(p.Slides))
 	for i, s := range p.Slides {
-		links, pictures, rels := slideRelsOf(s, &m, dir)
-		sr := slideRels{links: links, pictures: pictures, rels: rels}
+		slides[s] = i
+	}
+	for i, s := range p.Slides {
+		links, rels := slideRelsOf(s, &m, dir, slides)
+		sr := slideRels{links: links, rels: rels}
 		if s.BackgroundPicture != nil && !s.BackgroundColor.Set {
 			sr.background = "rId" + strconv.Itoa(len(rels)+2)
 			sr.rels = append(sr.rels, opc.Rel{ID: sr.background, Type: opc.RelImage, Target: "../media/" + m.name(s.BackgroundPicture)[len("ppt/media/"):]})
@@ -169,7 +172,7 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 			parts = append(parts, notesParts(s, i, notesMasterTarget)...)
 		}
 		parts = append(parts,
-			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSlide(x, s, sr.links, sr.pictures, sr.background) })},
+			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSlide(x, s, sr.links, sr.background) })},
 			opc.RelsPart(slideName(i), rels),
 		)
 	}
@@ -297,7 +300,7 @@ func writeModifyVerifier(x *xmlx.Writer, h *model.PasswordHash) {
 
 // writeShapes writes shapes, those of groups in p:grpSp, numbering them
 // from the shape ID after id.
-func writeShapes(x *xmlx.Writer, shapes []*model.Shape, layout model.Layout, id *int, links map[string]string, pictures map[*model.Shape]string, depth int) {
+func writeShapes(x *xmlx.Writer, shapes []*model.Shape, layout model.Layout, id *int, sl *slideLinks, depth int) {
 	for _, sh := range shapes {
 		*id++
 		switch {
@@ -307,24 +310,24 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, layout model.Layout, id 
 			}
 			x.Start("p:grpSp")
 			x.Start("p:nvGrpSpPr")
-			writeNonVisual(x, *id, "Group "+strconv.Itoa(*id-1), sh.Alt)
+			writeNonVisual(x, *id, "Group "+strconv.Itoa(*id-1), sh, sl)
 			x.Raw(`<p:cNvGrpSpPr/><p:nvPr/>`)
 			x.End()
 			dml.WriteGroupProperties(x, "p:grpSpPr", sh)
-			writeShapes(x, sh.Shapes, layout, id, links, pictures, depth+1)
+			writeShapes(x, sh.Shapes, layout, id, sl, depth+1)
 			x.End()
 		case sh.Kind == model.PictureShape:
-			if rel := pictures[sh]; rel != "" {
-				writePicture(x, sh, *id, rel)
+			if rel := sl.pictures[sh]; rel != "" {
+				writePicture(x, sh, *id, rel, sl)
 			}
 		case sh.Kind == model.TableShape:
 			if sh.Table != nil {
-				writeTable(x, sh, *id, links)
+				writeTable(x, sh, *id, sl)
 			}
 		case sh.Placeholder != model.NoPlaceholder:
-			writePlaceholder(x, sh, layout, *id, links)
+			writePlaceholder(x, sh, layout, *id, sl)
 		default:
-			writeShape(x, sh, *id, links)
+			writeShape(x, sh, *id, sl)
 		}
 	}
 }
@@ -332,7 +335,7 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, layout model.Layout, id 
 // writeSlide writes a slide: whether the slide show skips it, its
 // background, of picture of relationship background, then its shapes, in
 // the tree that holds them, whose own ID is 1.
-func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string, pictures map[*model.Shape]string, background string) {
+func writeSlide(x *xmlx.Writer, s *model.Slide, sl *slideLinks, background string) {
 	x.Start("p:sld")
 	x.Attr("xmlns:a", opc.NSDrawing)
 	x.Attr("xmlns:r", opc.NSRelationship)
@@ -344,7 +347,7 @@ func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string, picture
 	writeBackground(x, s, background)
 	x.Raw(`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`)
 	id := 1
-	writeShapes(x, s.Shapes, s.Layout, &id, links, pictures, 0)
+	writeShapes(x, s.Shapes, s.Layout, &id, sl, 0)
 	x.Raw(`</p:spTree>`)
 	x.End()
 	x.Raw(`<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`)

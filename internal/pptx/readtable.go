@@ -29,7 +29,7 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case pn("cNvPr"):
-					sh.Alt = attr(se, "descr")
+					return r.readNonVisual(x, se, sh)
 				case pn("nvPr"):
 					return r.readPlaceholderRef(x, sh)
 				}
@@ -89,7 +89,7 @@ func (r *reader) readGraphicFrame(x *xmlx.Reader) (*model.Shape, error) {
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case pn("cNvPr"):
-					sh.Alt = attr(se, "descr")
+					return r.readNonVisual(x, se, sh)
 				case pn("nvPr"):
 					return r.readPlaceholderRef(x, sh)
 				}

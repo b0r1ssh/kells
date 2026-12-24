@@ -138,7 +138,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 func (r *reader) setRels(name string, rels []opc.Rel) {
 	r.rels = make(map[string]opc.Rel, len(rels))
 	for _, rel := range rels {
-		if !rel.External {
+		if !rel.External && !strings.HasPrefix(rel.Target, "#") { // a place in the file stays as it is
 			rel.Target = opc.Resolve(name, rel.Target)
 		}
 		r.rels[rel.ID] = rel

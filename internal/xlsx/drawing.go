@@ -173,8 +173,16 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			}
 		}
 	})
-	pictures, links := map[string]string{}, map[string]string{}
+	pictures, links, clicks := map[string]string{}, map[string]string{}, map[*model.Shape]string{}
+	clickRels := map[string]string{}
 	for s := range model.AllShapes(d.sh.Drawings) {
+		if a := s.Action; a.Kind == model.LinkAction {
+			if clickRels[a.Target] == "" {
+				clickRels[a.Target] = prefix + strconv.Itoa(len(rels)+1)
+				rels = append(rels, dml.ClickRel(clickRels[a.Target], a))
+			}
+			clicks[s] = clickRels[a.Target]
+		}
 		if s.Picture != nil && pictures[d.media[s.Picture]] == "" {
 			id := prefix + strconv.Itoa(len(rels)+1)
 			pictures[d.media[s.Picture]] = id
@@ -202,7 +210,7 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 		x.Attr("xmlns:r", opc.NSRelationship)
 		x.RawAttrs(decls)
 		x.Raw(anchors.String())
-		w := &shapeWriter{x: x, id: maxShapeID(anchors.Bytes()), links: links, font: d.font, rel: func(s *model.Shape) string {
+		w := &shapeWriter{x: x, id: maxShapeID(anchors.Bytes()), links: links, clicks: clicks, font: d.font, rel: func(s *model.Shape) string {
 			if s.Picture != nil {
 				return pictures[d.media[s.Picture]]
 			}
@@ -267,11 +275,12 @@ func maxShapeID(anchors []byte) int {
 // the hyperlinks of their text, and font is the font their text takes
 // where it sets none, that of the cells.
 type shapeWriter struct {
-	x     *xmlx.Writer
-	id    int
-	rel   func(s *model.Shape) string
-	links map[string]string
-	font  model.RunFormat
+	x      *xmlx.Writer
+	id     int
+	rel    func(s *model.Shape) string
+	links  map[string]string
+	clicks map[*model.Shape]string // the relationship of the link a click opens
+	font   model.RunFormat
 }
 
 // writeAnchor writes the drawing s of the sheet sh in an
@@ -289,6 +298,9 @@ func writeAnchor(w *shapeWriter, sh *model.Sheet, s *model.Shape) {
 	}
 	at := *s
 	at.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
+	if rel, ok := w.clicks[s]; ok {
+		w.clicks[&at] = rel // the shape written is this copy, at its frame
+	}
 	x.Start("xdr:twoCellAnchor")
 	switch c.Move {
 	case model.MoveOnly:
@@ -318,6 +330,9 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		x.Attr("name", name)
 		if s.Alt != "" {
 			x.Attr("descr", s.Alt)
+		}
+		if rel := w.clicks[s]; rel != "" {
+			dml.WriteClick(x, s.Action, rel)
 		}
 		x.End()
 	}
