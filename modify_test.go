@@ -6,10 +6,31 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/b0r1ssh/kells/internal/crypt/protect"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
 // modifyHashes returns the hashes of the password to modify of f.
+// setModify sets the password asked before f is changed, as kells hashes
+// it: none for an empty password.
+func setModify(t testing.TB, f File, password string) {
+	t.Helper()
+	var hs []model.PasswordHash
+	if password != "" {
+		var err error
+		hs, err = protect.New(password)
+		check(t, err)
+	}
+	switch f := f.(type) {
+	case *Document:
+		f.model.ModifyPassword = hs
+	case *Presentation:
+		f.model.ModifyPassword = hs
+	case *Workbook:
+		f.model.ModifyPassword = hs
+	}
+}
+
 func modifyHashes(f File) []model.PasswordHash {
 	switch f := f.(type) {
 	case *Document:
@@ -42,10 +63,10 @@ func TestModifyPassword(t *testing.T) {
 			t.Parallel()
 			f, err := newFile(format.kind(), format)
 			check(t, err)
-			if f.HasModifyPassword() {
+			if len(modifyHashes(f)) > 0 {
 				t.Fatal("a new file asks a password to modify")
 			}
-			check(t, f.SetModifyPassword("kells"))
+			setModify(t, f, "kells")
 			b := bytesOf(t, f)
 			parts, _ := readZip(t, b)
 			if !bytes.Contains(parts[where[0]], []byte(where[1])) {
@@ -54,7 +75,7 @@ func TestModifyPassword(t *testing.T) {
 			read, err := readFrom(format.kind(), b)
 			check(t, err)
 			hs := modifyHashes(read)
-			if !read.HasModifyPassword() || len(hs) != 1 {
+			if len(hs) != 1 {
 				t.Fatalf("read back: %+v", hs)
 			}
 
@@ -65,13 +86,13 @@ func TestModifyPassword(t *testing.T) {
 				t.Errorf("saved again: %+v, want %+v", got, hs)
 			}
 
-			check(t, again.SetModifyPassword(""))
+			setModify(t, again, "")
 			b = bytesOf(t, again)
 			parts, _ = readZip(t, b)
 			if bytes.Contains(parts[where[0]], []byte(where[1])) {
 				t.Errorf("without a password, %s still holds %s", where[0], where[1])
 			}
-			if f, err := readFrom(format.kind(), b); err != nil || f.HasModifyPassword() {
+			if f, err := readFrom(format.kind(), b); err != nil || len(modifyHashes(f)) > 0 {
 				t.Errorf("without a password, read back: %v", err)
 			}
 		})
@@ -85,7 +106,7 @@ func TestModifyPasswordConverted(t *testing.T) {
 	dir := t.TempDir()
 	doc, err := NewDocument(Docx)
 	check(t, err)
-	check(t, doc.SetModifyPassword("kells"))
+	setModify(t, doc, "kells")
 	check(t, doc.Save(filepath.Join(dir, "set.odt")))
 	check(t, doc.Save(filepath.Join(dir, "set.docx")))
 	odt, err := OpenDocument(filepath.Join(dir, "set.odt"))
@@ -98,7 +119,7 @@ func TestModifyPasswordConverted(t *testing.T) {
 	check(t, docx.Save(filepath.Join(dir, "read.odt")))
 	read, err := OpenDocument(filepath.Join(dir, "read.odt"))
 	check(t, err)
-	if read.HasModifyPassword() {
+	if len(read.model.ModifyPassword) > 0 {
 		t.Error("the hash of Office read from a docx file went into an odt file")
 	}
 }
@@ -109,9 +130,8 @@ func TestModifyAndOpenPasswords(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "both.xlsx")
 	wb, err := NewWorkbook(Xlsx)
 	check(t, err)
-	wb.SetPassword("open")
-	check(t, wb.SetModifyPassword("modify"))
-	check(t, wb.Save(path))
+	setModify(t, wb, "modify")
+	check(t, wb.Save(path, WithPassword("open")))
 	b, err := os.ReadFile(path)
 	check(t, err)
 	if !bytes.HasPrefix(b, compoundSignature) {

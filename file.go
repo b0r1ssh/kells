@@ -31,38 +31,6 @@ func (f *file[M]) shared() *model.File { return f.model.Shared() }
 // Format returns the format of the file, the one it was created in.
 func (f *file[M]) Format() Format { return f.format }
 
-// SetPassword sets the password that Save and Write encrypt the file with:
-// a docx, pptx or xlsx file as AgileAES256 does, an odt, odp or ods file as
-// ODFAES256GCM does, unless enc chooses another encryption for the format
-// it is saved in; each encryption applies to the formats of its family. An
-// empty password removes the protection. A file opened with its password
-// keeps it until SetPassword changes it, and the encryption it was read
-// with, unless enc chooses another.
-func (f *file[M]) SetPassword(password string, enc ...Encryption) { f.protection.set(password, enc) }
-
-// SetModifyPassword sets the password office suites ask before they let
-// the file be changed: without it, Office and LibreOffice open it
-// read-only. The file keeps only a hash of the password, in the form of
-// each format, which kells does not check: it keeps it when saved in
-// another format. An empty password removes the protection. Unlike
-// SetPassword, it encrypts nothing. It fails where Go cannot hash the
-// password, in its FIPS 140-only mode, which refuses the SHA-1 of the hash
-// of LibreOffice.
-func (f *file[M]) SetModifyPassword(password string) error {
-	hs, err := modifyPassword(password)
-	if err != nil {
-		return err
-	}
-	f.shared().ModifyPassword = hs
-	return nil
-}
-
-// HasModifyPassword reports whether office suites ask a password before
-// they let the file be changed. A file read from one that asks a password
-// keeps it when saved in a format of the same family, but not in another,
-// whose hash differs, unless SetModifyPassword sets it again.
-func (f *file[M]) HasModifyPassword() bool { return len(f.shared().ModifyPassword) > 0 }
-
 // SetProperties replaces the properties of the file by p, after checking
 // them: a field left empty is cleared. To change one property, read them
 // with Properties, change it, then set them back.
@@ -101,15 +69,19 @@ func (f *file[M]) Touch(by string) { touch(&f.shared().Meta, by) }
 // docx or pptx file, linked pictures at a relative path point to the full
 // path from the folder of the file, as Word and PowerPoint find them only
 // so. A file read, saved in its format, keeps what kells does not model:
-// see Document, Presentation and Workbook.
-func (f *file[M]) Save(path string) error {
+// see Document, Presentation and Workbook. It keeps the password asked
+// before the file is changed, in a format of the same family. A file
+// opened with its password is saved with it, unless opts give another,
+// WithPassword, or none, WithoutPassword: see WithEncryption too.
+func (f *file[M]) Save(path string, opts ...Option) error {
 	format, err := saveFormat(path, f.format.kind())
 	if err != nil {
 		return err
 	}
 	dir := saveDir(path)
+	p := f.protection.with(optionsOf(opts))
 	if err := saveFile(path, func(w io.Writer) error {
-		return f.protection.write(w, format, func(w io.Writer) error { return writeModel(w, f.model, format, f.formats, dir) })
+		return p.write(w, format, func(w io.Writer) error { return writeModel(w, f.model, format, f.formats, dir) })
 	}); err != nil {
 		return fmt.Errorf("kells: saving %s: %w", path, err)
 	}
@@ -117,11 +89,13 @@ func (f *file[M]) Save(path string) error {
 }
 
 // Write writes the file to w, in its format, with what it keeps of the file
-// it was read from, as Save. Not knowing where the file goes, it keeps
-// relative links to pictures as they are, which Word and PowerPoint do not
-// find: save the file with Save, or link to full paths or URLs.
-func (f *file[M]) Write(w io.Writer) error {
-	if err := f.protection.write(w, f.format, func(w io.Writer) error { return writeModel(w, f.model, f.format, f.formats, "") }); err != nil {
+// it was read from and the protection opts give, as Save. Not knowing where
+// the file goes, it keeps relative links to pictures as they are, which
+// Word and PowerPoint do not find: save the file with Save, or link to full
+// paths or URLs.
+func (f *file[M]) Write(w io.Writer, opts ...Option) error {
+	p := f.protection.with(optionsOf(opts))
+	if err := p.write(w, f.format, func(w io.Writer) error { return writeModel(w, f.model, f.format, f.formats, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}
 	return nil

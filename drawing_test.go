@@ -190,8 +190,8 @@ func TestLinksSaved(t *testing.T) {
 
 	dir := t.TempDir()
 	for _, c := range []struct {
-		save  func(string) error
-		write func(io.Writer) error
+		save  func(string, ...Option) error
+		write func(io.Writer, ...Option) error
 		name  string
 		part  string
 	}{

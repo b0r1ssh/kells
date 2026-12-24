@@ -12,12 +12,17 @@ import (
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
-// Option tunes how a file is opened.
+// Option tunes how a file is opened, saved or written: WithPassword for
+// all three, WithoutPassword and WithEncryption for saving and writing,
+// which opening ignores.
 type Option func(*options)
 
-// options are what the options of a call tune.
+// options are what the options of a call tune; hasPassword tells a file
+// written without a password from one written as it was read.
 type options struct {
-	password string
+	password    string
+	hasPassword bool
+	enc         []Encryption
 }
 
 // optionsOf applies opts.
@@ -32,12 +37,31 @@ func optionsOf(opts []Option) options {
 }
 
 // WithPassword opens a file protected by password, which a wrong or
-// missing password does not open: the error then matches ErrPassword. The
-// file is saved again with the same password, unless SetPassword changes
-// it. A file that has no password ignores it, as do the files Office
-// protects without one, which it opens without asking.
+// missing password does not open: the error then matches ErrPassword. A
+// file that has no password ignores it, as do the files Office protects
+// without one, which it opens without asking.
+//
+// Given to Save or Write, it encrypts the file written with password: a
+// docx, pptx or xlsx file as AgileAES256 does, an odt, odp or ods file as
+// ODFAES256GCM does, unless WithEncryption chooses another. Without it or
+// WithoutPassword, a file opened with its password is written with it, in
+// the encryption it was read with, and another plain.
 func WithPassword(password string) Option {
-	return func(o *options) { o.password = password }
+	return func(o *options) { o.password, o.hasPassword = password, true }
+}
+
+// WithoutPassword writes the file Save or Write writes plain, even one
+// opened with its password.
+func WithoutPassword() Option {
+	return func(o *options) { o.password, o.hasPassword = "", true }
+}
+
+// WithEncryption chooses how Save and Write encrypt a file with its
+// password, for the formats of the family of enc: given twice, it chooses
+// one for each family, as a file saved in the other is converted. A file
+// written without a password ignores it.
+func WithEncryption(enc Encryption) Option {
+	return func(o *options) { o.enc = append(o.enc, enc) }
 }
 
 // Encryption is a way of encrypting a file with its password. Each
@@ -88,9 +112,15 @@ type protection struct {
 	read     Encryption
 }
 
-// set gives p password and the encryptions enc.
-func (p *protection) set(password string, enc []Encryption) {
-	p.password, p.enc = password, slices.Clone(enc)
+// with returns p with the password and the encryptions o gives.
+func (p protection) with(o options) protection {
+	if o.hasPassword {
+		p.password = o.password
+	}
+	if len(o.enc) > 0 {
+		p.enc = o.enc
+	}
+	return p
 }
 
 // encryption returns the encryption of a file saved in f: the last one
