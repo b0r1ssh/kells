@@ -25,8 +25,8 @@ const (
 	TIFF
 	BMP
 	WebP
-	EMF  // the metafile of Windows
-	WMF  // the older metafile of Windows
+	EMF // the metafile of Windows
+	WMF // the older metafile of Windows
 	// PICT is the metafile of the Mac, after the 512 bytes its file starts
 	// with, which LibreOffice shows and Office no longer does: it leaves
 	// the frame of the picture empty.
