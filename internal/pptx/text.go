@@ -4,12 +4,10 @@ import (
 	"math"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
-
-// hundredPercent is 100 % in the thousandths of a percent of DrawingML.
-const hundredPercent = 100000
 
 // The limits of DrawingML, in hundredths of a point: the widest spacing of
 // lines and paragraphs, and the sizes of fonts, the largest of which is the
@@ -23,14 +21,6 @@ const (
 // hundredths returns emu in hundredths of a point, the unit of DrawingML
 // font sizes and spacings.
 func hundredths(emu int64) int64 { return int64(math.Round(float64(emu) / model.HundredthPoint)) }
-
-func solidFill(x *xmlx.Writer, name string, c model.Color) {
-	x.Start(name)
-	x.Start("a:srgbClr")
-	x.Attr("val", c.Hex())
-	x.End()
-	x.End()
-}
 
 var aligns = [...]string{model.AlignLeft: "l", model.AlignCenter: "ctr", model.AlignRight: "r", model.AlignJustify: "just"}
 
@@ -92,7 +82,7 @@ func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
 		x.Start("a:lnSpc")
 		if ls.Value.Rule == model.LineMultiple {
 			x.Start("a:spcPct") // in thousandths of a percent
-			x.AttrInt("val", int64(math.Round(ls.Value.Multiple*hundredPercent)))
+			x.AttrInt("val", int64(math.Round(ls.Value.Multiple*dml.HundredPercent)))
 		} else {
 			x.Start("a:spcPts")
 			x.AttrInt("val", min(hundredths(ls.Value.Height), maxSpacing))
@@ -181,10 +171,10 @@ func writeRunFormat(x *xmlx.Writer, f model.RunFormat, link string) {
 		x.Attr("baseline", baseline)
 	}
 	if f.Color.Set {
-		solidFill(x, "a:solidFill", f.Color.Value)
+		dml.SolidFill(x, "a:solidFill", f.Color.Value)
 	}
 	if f.Highlight.Set {
-		solidFill(x, "a:highlight", f.Highlight.Value)
+		dml.SolidFill(x, "a:highlight", f.Highlight.Value)
 	}
 	for _, font := range []struct{ name, typeface string }{{"a:latin", f.Font}, {"a:ea", f.EastAsianFont}, {"a:cs", f.ComplexFont}} {
 		if font.typeface != "" {

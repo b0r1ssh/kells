@@ -12,10 +12,11 @@ import (
 // and footers, of a document, and their styles, fr1... or Mfr1..., one per
 // look; their pictures are named in shared.
 type drawings struct {
-	ids    map[*model.Shape]int
-	styles map[frameLook]string
-	order  []frameLook
-	pics   *pictureSet
+	ids      map[*model.Shape]int
+	styles   map[frameLook]string
+	order    []frameLook
+	pics     *pictureSet
+	graphics *odf.Graphics // those of the shapes but pictures
 }
 
 // frameLook is what the style of a frame sets: its wrap and its outline.
@@ -37,10 +38,14 @@ func lookOfFrame(sh *model.Shape) frameLook {
 // drawingsOf names the drawings of blocks, with prefix before the names
 // of their styles.
 func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
-	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings}
+	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings, graphics: odf.NewGraphics(prefix, true)}
 	model.Drawings(blocks, func(s *model.Shape) {
 		sh.frames++
 		dr.ids[s] = sh.frames
+		if s.Kind != model.PictureShape {
+			dr.graphics.Add(s)
+			return
+		}
 		if l := lookOfFrame(s); dr.styles[l] == "" {
 			dr.order = append(dr.order, l)
 			dr.styles[l] = prefix + "fr" + strconv.Itoa(len(dr.order))
@@ -52,7 +57,8 @@ func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
 	return dr
 }
 
-// write writes the styles of the frames: one in the line of the text sits
+// write writes the styles of the frames of pictures, then the graphic
+// styles of the other shapes. A frame in the line of the text sits
 // on its baseline; one anchored to its paragraph is placed from the left
 // of the paragraph and its top, the text running around it as Word wraps
 // it, an eighth of an inch away on either side of a square wrap.
@@ -97,12 +103,28 @@ func (dr *drawings) write(x *xmlx.Writer) {
 		x.End()
 		x.End()
 	}
+	dr.graphics.Write(x)
 }
 
 // writeDrawing writes the drawing sh in a paragraph: a frame holding its
 // picture, as a character or anchored to the paragraph, with its
-// description.
-func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape) {
+// description; another shape as odf.WriteShape writes it, as a character
+// or anchored to its paragraph or its page, its paragraphs with text.
+func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
+	if sh.Kind == model.TableShape {
+		return
+	}
+	if sh.Kind != model.PictureShape {
+		anchor := "paragraph"
+		switch {
+		case sh.Wrap == model.WrapInline:
+			anchor = "as-char"
+		case sh.Anchor == model.AnchorPage:
+			anchor = "page"
+		}
+		odf.WriteShape(x, sh, dr.graphics.Name(sh), anchor, dr.ids[sh]-1, text)
+		return
+	}
 	href := odf.Href(sh.PictureLink)
 	if sh.Picture != nil {
 		href = dr.pics.name(sh.Picture)

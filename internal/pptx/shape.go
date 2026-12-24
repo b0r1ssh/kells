@@ -3,6 +3,7 @@ package pptx
 import (
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -11,16 +12,6 @@ import (
 var shapeNames = [...]string{
 	model.TextBoxShape: "TextBox", model.RectangleShape: "Rectangle",
 	model.EllipseShape: "Oval", model.LineShape: "Straight Connector", model.PictureShape: "Picture",
-}
-
-var geometries = [...]string{
-	model.TextBoxShape: "rect", model.RectangleShape: "rect",
-	model.EllipseShape: "ellipse", model.LineShape: "line", model.PictureShape: "rect",
-}
-
-var arrowheads = [...]string{
-	model.NoArrowhead: "none", model.TriangleArrowhead: "triangle", model.StealthArrowhead: "stealth",
-	model.DiamondArrowhead: "diamond", model.OvalArrowhead: "oval", model.OpenArrowhead: "arrow",
 }
 
 // writeShape writes sh, of shape ID id: a line as a connector, the others
@@ -37,7 +28,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 		x.Start("p:nvPr")
 		x.End()
 		x.End()
-		writeShapeProperties(x, sh)
+		dml.WriteShapeProperties(x, "p:spPr", sh)
 		x.End()
 		return
 	}
@@ -52,7 +43,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 	x.Start("p:nvPr")
 	x.End()
 	x.End()
-	writeShapeProperties(x, sh)
+	dml.WriteShapeProperties(x, "p:spPr", sh)
 	x.Start("p:txBody")
 	x.Start("a:bodyPr")
 	x.Attr("wrap", "square")
@@ -88,64 +79,6 @@ func writeNonVisual(x *xmlx.Writer, id int, name, alt string) {
 	x.Attr("name", name)
 	if alt != "" {
 		x.Attr("descr", alt)
-	}
-	x.End()
-}
-
-// writeShapeProperties writes p:spPr: the frame, flipped as the shape is,
-// the geometry, the fill and the outline with the arrowheads of a line. A
-// text box without outline writes none, and a picture neither fill nor
-// outline it lacks, as PowerPoint does.
-func writeShapeProperties(x *xmlx.Writer, sh *model.Shape) {
-	x.Start("p:spPr")
-	x.Start("a:xfrm")
-	if sh.FlipH {
-		x.Attr("flipH", "1")
-	}
-	if sh.FlipV {
-		x.Attr("flipV", "1")
-	}
-	x.Start("a:off")
-	x.AttrInt("x", sh.Frame.X)
-	x.AttrInt("y", sh.Frame.Y)
-	x.End()
-	x.Start("a:ext")
-	x.AttrInt("cx", sh.Frame.Width)
-	x.AttrInt("cy", sh.Frame.Height)
-	x.End()
-	x.End()
-	x.Start("a:prstGeom")
-	x.Attr("prst", geometries[sh.Kind])
-	x.Raw(`<a:avLst/>`)
-	x.End()
-	if sh.Kind != model.LineShape && (sh.HasFill || sh.Kind != model.PictureShape) {
-		if sh.HasFill {
-			solidFill(x, "a:solidFill", sh.Fill)
-		} else {
-			x.Raw(`<a:noFill/>`)
-		}
-	}
-	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
-		x.Start("a:ln")
-		if sh.HasLine {
-			x.AttrInt("w", sh.LineWidth)
-			solidFill(x, "a:solidFill", sh.Line)
-		} else {
-			x.Raw(`<a:noFill/>`)
-		}
-		if sh.Kind == model.LineShape {
-			for _, end := range []struct {
-				name string
-				head model.Arrowhead
-			}{{"a:headEnd", sh.HeadEnd}, {"a:tailEnd", sh.TailEnd}} {
-				if end.head != model.NoArrowhead {
-					x.Start(end.name)
-					x.Attr("type", arrowheads[end.head])
-					x.End()
-				}
-			}
-		}
-		x.End()
 	}
 	x.End()
 }

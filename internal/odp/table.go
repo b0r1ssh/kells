@@ -148,11 +148,11 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 
 // writeTable writes the table sh in a frame: its columns and rows, a
 // merged range as its first cell spanning the cells ODF then covers.
-func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *graphicStyles) {
+func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics) {
 	t := sh.Table
 	f := sh.Frame
 	x.Start("draw:frame")
-	x.Attr("draw:style-name", graphics.name(sh))
+	x.Attr("draw:style-name", graphics.Name(sh))
 	x.Attr("svg:x", odf.Length(f.X))
 	x.Attr("svg:y", odf.Length(f.Y))
 	x.Attr("svg:width", odf.Length(f.Width))
@@ -197,6 +197,6 @@ func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.S
 		x.End()
 	}
 	x.End()
-	writeDesc(x, sh)
+	odf.WriteDesc(x, sh)
 	x.End()
 }

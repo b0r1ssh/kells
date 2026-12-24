@@ -40,6 +40,9 @@ type reader struct {
 	bstore  []msbin.Record
 	shapes  [2]map[uint32]msbin.Record
 	anchors map[int]anchor
+	// boxes are the characters of the text boxes of the main text and of
+	// the headers, in order, and the identifiers of their shapes.
+	boxes [2][]textBox
 	// bullets are the pictures of the picture bullets, which the hidden
 	// characters from bulletFrom to bulletTo of the main text hold.
 	bullets              []*model.Picture

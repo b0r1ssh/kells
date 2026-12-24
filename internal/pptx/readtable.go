@@ -3,6 +3,7 @@ package pptx
 import (
 	"encoding/xml"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -20,7 +21,7 @@ const (
 // kells does not take, or missing, is left out.
 func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 	sh := &model.Shape{Kind: model.PictureShape}
-	var look shapeLook
+	var look dml.Look
 	var embed, link string
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -43,9 +44,9 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 				return nil
 			})
 		case pn("spPr"):
-			return r.readShapeProperties(x, sh, &look)
+			return dml.ReadShapeProperties(x, sh, &look, r.theme)
 		case pn("style"):
-			return r.readStyle(x, &look)
+			return dml.ReadStyle(x, &look, r.theme)
 		}
 		return nil
 	})
@@ -69,10 +70,10 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 		return nil, nil
 	}
 	if ph, ok := r.placeholders[sh]; ok {
-		ph.framed = look.framed
+		ph.framed = look.Framed
 		r.placeholders[sh] = ph
 	}
-	r.applyLook(sh, &look)
+	look.Apply(sh, r.theme)
 	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	return sh, nil
 }
@@ -252,7 +253,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (tableCell, error
 				case an("lnB"):
 					b = &c.cell.Bottom
 				default:
-					if known, fills, col := r.theme.fill(x, se); known && fills {
+					if known, fills, col := r.theme.Fill(x, se); known && fills {
 						c.cell.Fill = model.Some(col)
 					}
 					return nil
@@ -285,7 +286,7 @@ func (r *reader) readBorder(x *xmlx.Reader, se xml.StartElement, b *model.Border
 	fills := false
 	var c model.Color
 	err := x.Children(func(se xml.StartElement) error {
-		if known, f, col := r.theme.fill(x, se); known {
+		if known, f, col := r.theme.Fill(x, se); known {
 			fills, c = f, col
 			return nil
 		}

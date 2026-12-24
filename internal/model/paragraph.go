@@ -55,19 +55,33 @@ const (
 )
 
 // BlockParagraphs calls fn on each paragraph of blocks, in order, with
-// those of the cells of its tables, row by row.
+// those of the cells of its tables, row by row, each followed by those of
+// the drawings it holds, such as text boxes.
 func BlockParagraphs(blocks []Block, fn func(p *Paragraph)) {
 	for _, b := range blocks {
 		switch b := b.(type) {
 		case *Paragraph:
-			fn(b)
+			paragraphAndDrawings(b, fn)
 		case *Table:
 			for _, row := range b.Cells {
 				for _, c := range row {
 					for _, p := range c.Paragraphs {
-						fn(p)
+						paragraphAndDrawings(p, fn)
 					}
 				}
+			}
+		}
+	}
+}
+
+// paragraphAndDrawings calls fn on p, then on the paragraphs of its
+// drawings.
+func paragraphAndDrawings(p *Paragraph, fn func(p *Paragraph)) {
+	fn(p)
+	for _, r := range p.Runs {
+		if r.Shape != nil {
+			for _, q := range r.Shape.Paragraphs {
+				paragraphAndDrawings(q, fn)
 			}
 		}
 	}

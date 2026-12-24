@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/codec"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -17,7 +18,7 @@ import (
 type reader struct {
 	zr     *zipx.Reader
 	p      *model.Presentation
-	themes map[string]*themeInfo // by the name of the master
+	themes map[string]*dml.Theme // by the name of the master
 	// masters gives the master of each layout, frames the placeholders of
 	// each layout and master, and layoutTypes the type of each layout.
 	masters     map[string]string
@@ -26,7 +27,7 @@ type reader struct {
 	// The slide read: its relationships, the targets in the package
 	// resolved, its theme, and the placeholders among its shapes.
 	rels         map[string]opc.Rel
-	theme        *themeInfo
+	theme        *dml.Theme
 	placeholders map[*model.Shape]phRef
 }
 
@@ -43,7 +44,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, p: &model.Presentation{}, themes: map[string]*themeInfo{},
+	r := &reader{zr: zr, p: &model.Presentation{}, themes: map[string]*dml.Theme{},
 		masters: map[string]string{}, frames: map[string][]phFrame{}, layoutTypes: map[string]string{}}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
@@ -125,11 +126,11 @@ func (r *reader) readThemeFonts(main string, rels []opc.Rel) {
 			continue
 		}
 		t := r.themeOf(opc.Resolve(main, rel.Target))
-		if t.major[0] != model.DefaultHeadingFont {
-			r.p.HeadingFont = t.major[0]
+		if f := t.Font("+mj-lt"); f != model.DefaultHeadingFont {
+			r.p.HeadingFont = f
 		}
-		if t.minor[0] != model.DefaultBodyFont {
-			r.p.BodyFont = t.minor[0]
+		if f := t.Font("+mn-lt"); f != model.DefaultBodyFont {
+			r.p.BodyFont = f
 		}
 		return
 	}
@@ -313,37 +314,11 @@ func (r *reader) readGroup(x *xmlx.Reader, outer transform, shapes *[]*model.Sha
 	})
 }
 
-// shapeLook is what p:spPr and p:style give a shape.
-type shapeLook struct {
-	framed            bool // whether p:spPr gives a frame
-	geometry          string
-	fillSet, lineFill bool // whether p:spPr sets its fill, and the fill of its outline
-	lineSet           bool // whether it has an outline element
-	styleFill         int64
-	styleLine         int64
-	styleFillColor    model.Color
-	styleLineColor    model.Color
-}
-
-// geometryKinds gives the kind of the shapes of each preset geometry kells
-// models; the others are read as rectangles, which keep their text.
-var geometryKinds = map[string]model.ShapeKind{
-	"rect": model.RectangleShape, "ellipse": model.EllipseShape,
-	"line": model.LineShape, "straightConnector1": model.LineShape,
-}
-
-// arrowheadKinds gives the arrowhead of each type of a:headEnd and
-// a:tailEnd.
-var arrowheadKinds = map[string]model.Arrowhead{
-	"triangle": model.TriangleArrowhead, "stealth": model.StealthArrowhead, "diamond": model.DiamondArrowhead,
-	"oval": model.OvalArrowhead, "arrow": model.OpenArrowhead,
-}
-
 // readShape reads p:sp, or p:cxnSp when connector: its kind, frame, fill,
 // outline, arrowheads, alternative text and paragraphs.
 func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error) {
 	sh := &model.Shape{Kind: model.RectangleShape}
-	var look shapeLook
+	var look dml.Look
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -360,9 +335,9 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 				return nil
 			})
 		case pn("spPr"):
-			return r.readShapeProperties(x, sh, &look)
+			return dml.ReadShapeProperties(x, sh, &look, r.theme)
 		case pn("style"):
-			return r.readStyle(x, &look)
+			return dml.ReadStyle(x, &look, r.theme)
 		case pn("txBody"):
 			return r.readTextBody(x, &sh.Paragraphs)
 		}
@@ -374,18 +349,11 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 	ph, placeholder := r.placeholders[sh]
 	if placeholder {
 		textBox = true // a placeholder of text
-		ph.framed = look.framed
+		ph.framed = look.Framed
 		r.placeholders[sh] = ph
 	}
-	switch kind, ok := geometryKinds[look.geometry]; {
-	case connector:
-		sh.Kind = model.LineShape
-	case ok && kind == model.LineShape, ok && kind == model.EllipseShape:
-		sh.Kind = kind
-	case textBox && (look.geometry == "" || look.geometry == "rect"):
-		sh.Kind = model.TextBoxShape
-	}
-	r.applyLook(sh, &look)
+	sh.Kind = look.Kind(connector, textBox)
+	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
 	} else {
@@ -397,123 +365,24 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 	return sh, nil
 }
 
-// applyLook gives sh the fill and the outline of the style of the theme
-// look names, where its own properties set none.
-func (r *reader) applyLook(sh *model.Shape, look *shapeLook) {
-	if !look.fillSet && look.styleFill > 0 {
-		sh.HasFill, sh.Fill = true, look.styleFillColor
-	}
-	if look.lineSet && !look.lineFill || !look.lineSet && look.styleLine > 0 {
-		if look.styleLine > 0 {
-			sh.HasLine, sh.Line = true, look.styleLineColor
-			if sh.LineWidth == 0 {
-				sh.LineWidth = model.Point
-				if ws := r.theme.lineWidths; int(look.styleLine) <= len(ws) && ws[look.styleLine-1] > 0 {
-					sh.LineWidth = ws[look.styleLine-1]
-				}
-			}
-		}
-	}
-	switch {
-	case !sh.HasLine:
-		sh.LineWidth = 0
-	case sh.LineWidth == 0:
-		sh.LineWidth = model.Pixel // the outline PowerPoint draws when it gives no width
-	}
-}
-
 // on reports whether the boolean attribute value v is true.
 func on(v string) bool { return v == "1" || v == "true" || v == "on" }
-
-// readShapeProperties reads p:spPr: the frame, the geometry, the fill and
-// the outline.
-func (r *reader) readShapeProperties(x *xmlx.Reader, sh *model.Shape, look *shapeLook) error {
-	return x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case an("xfrm"):
-			look.framed = true
-			sh.FlipH, sh.FlipV = on(attr(se, "flipH")), on(attr(se, "flipV"))
-			return x.Children(func(se xml.StartElement) error {
-				switch se.Name {
-				case an("off"):
-					sh.Frame.X, _ = number(se, "x")
-					sh.Frame.Y, _ = number(se, "y")
-				case an("ext"):
-					w, _ := number(se, "cx")
-					h, _ := number(se, "cy")
-					sh.Frame.Width, sh.Frame.Height = max(w, 0), max(h, 0)
-				}
-				return nil
-			})
-		case an("prstGeom"):
-			look.geometry = attr(se, "prst")
-		case an("custGeom"):
-			look.geometry = "custom"
-		case an("ln"):
-			look.lineSet = true
-			sh.LineWidth, _ = number(se, "w")
-			sh.LineWidth = max(sh.LineWidth, 0)
-			return x.Children(func(se xml.StartElement) error {
-				if known, fills, c := r.theme.fill(x, se); known {
-					look.lineFill, sh.HasLine, sh.Line = true, fills, c
-					return nil
-				}
-				switch se.Name {
-				case an("headEnd"):
-					sh.HeadEnd = arrowheadKinds[attr(se, "type")]
-				case an("tailEnd"):
-					sh.TailEnd = arrowheadKinds[attr(se, "type")]
-				}
-				return nil
-			})
-		default:
-			if known, fills, c := r.theme.fill(x, se); known {
-				look.fillSet, sh.HasFill, sh.Fill = true, fills, c
-			}
-		}
-		return nil
-	})
-}
-
-// readStyle reads p:style: the fill and the line of the theme the shape
-// takes, by their index, with their colors.
-func (r *reader) readStyle(x *xmlx.Reader, look *shapeLook) error {
-	return x.Children(func(se xml.StartElement) error {
-		var idx *int64
-		var c *model.Color
-		switch se.Name {
-		case an("fillRef"):
-			idx, c = &look.styleFill, &look.styleFillColor
-		case an("lnRef"):
-			idx, c = &look.styleLine, &look.styleLineColor
-		default:
-			return nil
-		}
-		*idx, _ = number(se, "idx")
-		return x.Children(func(se xml.StartElement) error {
-			if v, ok := r.theme.color(x, se); ok {
-				*c = v
-			}
-			return nil
-		})
-	})
-}
 
 // readTextBody reads p:txBody into ps: its paragraphs, shrunk as the
 // a:normAutofit of its body properties shrinks them to fit their shape, a
 // fit the model has not: the sizes their runs set scaled down by its font
 // scale, their line spacing narrowed by its reduction.
 func (r *reader) readTextBody(x *xmlx.Reader, ps *[]*model.Paragraph) error {
-	scale, reduction := int64(hundredPercent), int64(0)
+	scale, reduction := int64(dml.HundredPercent), int64(0)
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("bodyPr"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == an("normAutofit") {
-					if v, ok := number(se, "fontScale"); ok && v > 0 && v < hundredPercent {
+					if v, ok := number(se, "fontScale"); ok && v > 0 && v < dml.HundredPercent {
 						scale = v
 					}
-					if v, ok := number(se, "lnSpcReduction"); ok && v > 0 && v < hundredPercent {
+					if v, ok := number(se, "lnSpcReduction"); ok && v > 0 && v < dml.HundredPercent {
 						reduction = v
 					}
 				}
@@ -526,22 +395,22 @@ func (r *reader) readTextBody(x *xmlx.Reader, ps *[]*model.Paragraph) error {
 		}
 		return nil
 	})
-	if scale == hundredPercent && reduction == 0 {
+	if scale == dml.HundredPercent && reduction == 0 {
 		return err
 	}
 	for _, p := range *ps {
 		for i := range p.Runs {
 			if s := &p.Runs[i].Format.Size; s.Set {
-				s.Value = s.Value * scale / hundredPercent / model.HundredthPoint * model.HundredthPoint // whole hundredths of a point
+				s.Value = s.Value * scale / dml.HundredPercent / model.HundredthPoint * model.HundredthPoint // whole hundredths of a point
 			}
 		}
 		if reduction > 0 {
 			ls := &p.Format.LineSpacing
 			switch {
 			case !ls.Set:
-				*ls = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: 1 - float64(reduction)/hundredPercent})
+				*ls = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: 1 - float64(reduction)/dml.HundredPercent})
 			case ls.Value.Rule == model.LineMultiple:
-				ls.Value.Multiple = max(ls.Value.Multiple-float64(reduction)/hundredPercent, 0.1)
+				ls.Value.Multiple = max(ls.Value.Multiple-float64(reduction)/dml.HundredPercent, 0.1)
 			}
 		}
 	}
@@ -627,7 +496,7 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader, se xml.StartElement, para *
 		case an("lnSpc"):
 			spacing = func(pct, pts int64, isPct bool) {
 				if isPct {
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(pct) / hundredPercent})
+					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(pct) / dml.HundredPercent})
 				} else {
 					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: pts * model.HundredthPoint})
 				}
@@ -718,22 +587,22 @@ func (r *reader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.RunFo
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("solidFill"):
-			if known, fills, c := r.theme.fill(x, se); known && fills {
+			if known, fills, c := r.theme.Fill(x, se); known && fills {
 				f.Color = model.Some(c)
 			}
 		case an("highlight"):
 			return x.Children(func(se xml.StartElement) error {
-				if c, ok := r.theme.color(x, se); ok {
+				if c, ok := r.theme.Color(x, se); ok {
 					f.Highlight = model.Some(c)
 				}
 				return nil
 			})
 		case an("latin"):
-			f.Font = r.theme.font(attr(se, "typeface"))
+			f.Font = r.theme.Font(attr(se, "typeface"))
 		case an("ea"):
-			f.EastAsianFont = r.theme.font(attr(se, "typeface"))
+			f.EastAsianFont = r.theme.Font(attr(se, "typeface"))
 		case an("cs"):
-			f.ComplexFont = r.theme.font(attr(se, "typeface"))
+			f.ComplexFont = r.theme.Font(attr(se, "typeface"))
 		case an("hlinkClick"):
 			id, _ := xmlx.Attr(se, opc.NSRelationship, "id")
 			if rel, ok := r.rels[strings.TrimSpace(id)]; ok && rel.External && rel.Type == opc.RelHyperlink {

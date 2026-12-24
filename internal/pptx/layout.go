@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -148,12 +149,12 @@ func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, l
 	x.Start("p:spPr")
 	writeFrame(x, sh.Frame)
 	if sh.HasFill {
-		solidFill(x, "a:solidFill", sh.Fill)
+		dml.SolidFill(x, "a:solidFill", sh.Fill)
 	}
 	if sh.HasLine {
 		x.Start("a:ln")
 		x.AttrInt("w", sh.LineWidth)
-		solidFill(x, "a:solidFill", sh.Line)
+		dml.SolidFill(x, "a:solidFill", sh.Line)
 		x.End()
 	}
 	x.End()

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/b0r1ssh/kells/internal/codec"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -38,9 +39,9 @@ type reader struct {
 	titlePage, evenPages bool
 	field                field // the complex field of the paragraph read
 	watermarked          bool  // the paragraph read holds the watermark
-	// theme gives the fonts of the theme by the value of the w:*Theme
-	// attributes of w:rFonts.
-	theme map[string]string
+	// theme gives the colors of the theme, which shapes take, and its
+	// fonts, which w:rFonts names.
+	theme *dml.Theme
 	// breaks are the page and column breaks of the runs of the paragraph
 	// read, which breaker splits it at.
 	breaks  []model.RunBreak
@@ -68,7 +69,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		return nil, err
 	}
 	r := &reader{
-		zr: zr, d: &model.Document{},
+		zr: zr, d: &model.Document{}, theme: dml.NewTheme(),
 		styles: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
 		started: map[int]bool{}, rels: map[string]opc.Rel{},
 		styleLists: map[string]numPr{}, basedOn: map[string]string{},
@@ -838,19 +839,34 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 			}
 			return err
 		case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
-			// Its fallback, VML, holds what its choice holds.
+			// Its first choice kells reads, a shape of Word, or else its
+			// fallback, VML, which holds what its choice holds.
+			done := false
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name != (xml.Name{Space: xmlx.NSCompatibility, Local: "Fallback"}) {
-					return nil
+				switch {
+				case done:
+				case se.Name == xml.Name{Space: xmlx.NSCompatibility, Local: "Choice"} && understood(se):
+					done = true
+					return x.Children(func(se xml.StartElement) error {
+						if se.Name == w("drawing") {
+							sh, err := r.readDrawing(x)
+							shape(sh)
+							return err
+						}
+						return nil
+					})
+				case se.Name == xml.Name{Space: xmlx.NSCompatibility, Local: "Fallback"}:
+					done = true
+					return x.Children(func(se xml.StartElement) error {
+						if se.Name == w("pict") {
+							sh, err := r.readVMLPicture(x)
+							shape(sh)
+							return err
+						}
+						return nil
+					})
 				}
-				return x.Children(func(se xml.StartElement) error {
-					if se.Name == w("pict") {
-						sh, err := r.readVMLPicture(x)
-						shape(sh)
-						return err
-					}
-					return nil
-				})
+				return nil
 			})
 		case w("rPr"):
 			f, style, err := r.readRunFormat(x)

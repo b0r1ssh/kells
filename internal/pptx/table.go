@@ -3,6 +3,7 @@ package pptx
 import (
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -108,7 +109,7 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 				if b.Style == model.BorderDouble {
 					x.Attr("cmpd", "dbl")
 				}
-				solidFill(x, "a:solidFill", b.Color)
+				dml.SolidFill(x, "a:solidFill", b.Color)
 				if line.dash != "" {
 					x.Start("a:prstDash")
 					x.Attr("val", line.dash)
@@ -117,7 +118,7 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 				x.End()
 			}
 			if cell.Fill.Set {
-				solidFill(x, "a:solidFill", cell.Fill.Value)
+				dml.SolidFill(x, "a:solidFill", cell.Fill.Value)
 			}
 			x.End()
 			x.End()

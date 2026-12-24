@@ -7,7 +7,6 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
-	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
 // pictures names the pictures a presentation holds Pictures/image1.png...,
@@ -61,13 +60,4 @@ func (ps *pictures) href(sh *model.Shape) string {
 		return ps.name(sh.Picture)
 	}
 	return odf.Href(sh.PictureLink)
-}
-
-// writeDesc writes the alternative text of sh, when it has one.
-func writeDesc(x *xmlx.Writer, sh *model.Shape) {
-	if sh.Alt != "" {
-		x.Start("svg:desc")
-		x.Text(sh.Alt)
-		x.End()
-	}
 }
