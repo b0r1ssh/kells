@@ -83,6 +83,7 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 			look.lineSet = true
 			sh.LineWidth = number(se, "w")
 			sh.LineWidth = max(sh.LineWidth, 0)
+			sh.Cap = caps[attr(se, "cap")]
 			return x.Children(func(se xml.StartElement) error {
 				if known, fills, c := t.Fill(x, se); known {
 					look.lineFill, sh.HasLine, sh.Line = true, fills, c
@@ -90,9 +91,19 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 				}
 				switch se.Name {
 				case an("headEnd"):
-					sh.HeadEnd = arrowheadKinds[attr(se, "type")]
+					sh.HeadEnd, sh.HeadSize = arrowheadKinds[attr(se, "type")], arrowSize(se)
 				case an("tailEnd"):
-					sh.TailEnd = arrowheadKinds[attr(se, "type")]
+					sh.TailEnd, sh.TailSize = arrowheadKinds[attr(se, "type")], arrowSize(se)
+				case an("prstDash"):
+					sh.Dash = dashes[attr(se, "val")]
+				case an("custDash"):
+					sh.Dash = model.Dash // a dash of its own, which the model has not
+				case an("round"):
+					sh.Join = model.RoundJoin
+				case an("bevel"):
+					sh.Join = model.BevelJoin
+				case an("miter"):
+					sh.Join = model.MiterJoin
 				}
 				return nil
 			})
@@ -173,12 +184,45 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 	case sh.LineWidth == 0:
 		sh.LineWidth = model.Pixel // the outline PowerPoint draws when it gives no width
 	}
+	model.SettleOutline(sh)
 }
 
 // geometries are the preset geometries of the kinds of shapes but those
 // of a preset geometry of their own.
 var geometries = [...]string{
 	model.TextBoxShape: "rect", model.LineShape: "line", model.PictureShape: "rect",
+}
+
+// The values of the attributes and the elements of the outlines of
+// DrawingML, by those of the model: dashes, ends of lines and extents of
+// arrowheads.
+var (
+	dashNames = [...]string{
+		model.SolidLine: "solid", model.ShortDash: "sysDash", model.ShortDot: "sysDot", model.ShortDashDot: "sysDashDot",
+		model.ShortDashDotDot: "sysDashDotDot", model.Dot: "dot", model.Dash: "dash", model.LongDash: "lgDash",
+		model.DashDot: "dashDot", model.LongDashDot: "lgDashDot", model.LongDashDotDot: "lgDashDotDot",
+	}
+	capNames    = [...]string{model.FlatCap: "flat", model.RoundCap: "rnd", model.SquareCap: "sq"}
+	extentNames = [...]string{model.MediumArrow: "med", model.SmallArrow: "sm", model.LargeArrow: "lg"}
+	dashes      = invert[model.LineDash](dashNames[:])
+	caps        = invert[model.LineCap](capNames[:])
+	extents     = invert[model.ArrowExtent](extentNames[:])
+)
+
+// invert returns the values of names by their names, but the empty ones.
+func invert[T ~uint8](names []string) map[string]T {
+	m := make(map[string]T, len(names))
+	for i, n := range names {
+		if n != "" {
+			m[n] = T(i)
+		}
+	}
+	return m
+}
+
+// arrowSize returns the size of the arrowhead of a:headEnd or a:tailEnd se.
+func arrowSize(se xml.StartElement) model.ArrowSize {
+	return model.ArrowSize{Width: extents[attr(se, "w")], Length: extents[attr(se, "len")]}
 }
 
 // arrowheads are the types of a:headEnd and a:tailEnd of the arrowheads.
@@ -188,10 +232,10 @@ var arrowheads = [...]string{
 }
 
 // WriteShapeProperties writes the shape properties of sh, element, p:spPr
-// or another: the frame, flipped as the shape is,
-// the geometry, the fill and the outline with the arrowheads of a line. A
-// text box without outline writes none, and a picture neither fill nor
-// outline it lacks, as PowerPoint does.
+// or another: the frame, flipped as the shape is, the geometry, the fill
+// and the outline, its dashes, joins and ends, with the arrowheads of a
+// line and their sizes. A text box without outline writes none, and a
+// picture neither fill nor outline it lacks, as PowerPoint does.
 func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	x.Start(element)
 	x.Start("a:xfrm")
@@ -225,7 +269,23 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 		x.Start("a:ln")
 		if sh.HasLine {
 			x.AttrInt("w", sh.LineWidth)
+			if sh.Cap != model.DefaultCap {
+				x.Attr("cap", capNames[sh.Cap])
+			}
 			SolidFill(x, "a:solidFill", sh.Line)
+			if sh.Dash != model.SolidLine {
+				x.Start("a:prstDash")
+				x.Attr("val", dashNames[sh.Dash])
+				x.End()
+			}
+			switch sh.Join {
+			case model.RoundJoin:
+				x.Raw(`<a:round/>`)
+			case model.BevelJoin:
+				x.Raw(`<a:bevel/>`)
+			case model.MiterJoin:
+				x.Raw(`<a:miter lim="800000"/>`)
+			}
 		} else {
 			x.Raw(`<a:noFill/>`)
 		}
@@ -233,10 +293,17 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 			for _, end := range []struct {
 				name string
 				head model.Arrowhead
-			}{{"a:headEnd", sh.HeadEnd}, {"a:tailEnd", sh.TailEnd}} {
+				size model.ArrowSize
+			}{{"a:headEnd", sh.HeadEnd, sh.HeadSize}, {"a:tailEnd", sh.TailEnd, sh.TailSize}} {
 				if end.head != model.NoArrowhead {
 					x.Start(end.name)
 					x.Attr("type", arrowheads[end.head])
+					if end.size.Width != model.MediumArrow {
+						x.Attr("w", extentNames[end.size.Width])
+					}
+					if end.size.Length != model.MediumArrow {
+						x.Attr("len", extentNames[end.size.Length])
+					}
 					x.End()
 				}
 			}

@@ -107,6 +107,18 @@ func vmlOn(s string, def bool) bool {
 	return def
 }
 
+// The dashes, joins, ends and extents of arrowheads of a v:stroke.
+var (
+	vmlDashes = map[string]model.LineDash{
+		"shortdash": model.ShortDash, "shortdot": model.ShortDot, "shortdashdot": model.ShortDashDot,
+		"shortdashdotdot": model.ShortDashDotDot, "dot": model.Dot, "dash": model.Dash, "longdash": model.LongDash,
+		"dashdot": model.DashDot, "longdashdot": model.LongDashDot, "longdashdotdot": model.LongDashDotDot,
+	}
+	vmlJoins   = map[string]model.LineJoin{"round": model.RoundJoin, "bevel": model.BevelJoin, "miter": model.MiterJoin}
+	vmlCaps    = map[string]model.LineCap{"flat": model.FlatCap, "round": model.RoundCap, "square": model.SquareCap}
+	vmlExtents = map[string]model.ArrowExtent{"narrow": model.SmallArrow, "short": model.SmallArrow, "wide": model.LargeArrow, "long": model.LargeArrow}
+)
+
 // vmlArrowheads are the arrowheads of the v:stroke of a line.
 var vmlArrowheads = map[string]model.Arrowhead{
 	"block": model.TriangleArrowhead, "classic": model.StealthArrowhead, "diamond": model.DiamondArrowhead,
@@ -238,6 +250,9 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 				sh.LineWidth = max(w, 0)
 			}
 			sh.HeadEnd, sh.TailEnd = vmlArrowheads[attrNS(se, "startarrow")], vmlArrowheads[attrNS(se, "endarrow")]
+			sh.HeadSize = model.ArrowSize{Width: vmlExtents[attrNS(se, "startarrowwidth")], Length: vmlExtents[attrNS(se, "startarrowlength")]}
+			sh.TailSize = model.ArrowSize{Width: vmlExtents[attrNS(se, "endarrowwidth")], Length: vmlExtents[attrNS(se, "endarrowlength")]}
+			sh.Dash, sh.Join, sh.Cap = vmlDashes[attrNS(se, "dashstyle")], vmlJoins[attrNS(se, "joinstyle")], vmlCaps[attrNS(se, "endcap")]
 		case se.Name == v("imagedata"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && r.setPicture(sh, id) {
 				picture = true
@@ -288,13 +303,12 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 	}
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Paragraphs = false, nil
-	} else {
-		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	}
 	if sh.Kind == model.TextBoxShape && !vmlOn(attrNS(se, "stroked"), true) && attrNS(se, "strokecolor") == "" {
 		sh.HasLine = false
 	}
 	model.SettleText(sh)
+	model.SettleOutline(sh)
 	if group == nil {
 		vmlPlace(sh, se, style)
 	}

@@ -360,8 +360,6 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
-	} else {
-		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	}
 	if len(sh.Paragraphs) == 1 && dml.IsEmpty(sh.Paragraphs[0]) {
 		sh.Paragraphs = nil // the paragraph a text body needs

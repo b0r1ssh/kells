@@ -74,7 +74,6 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 		r.placeholders[sh] = ph
 	}
 	look.Apply(sh, r.theme)
-	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	return sh, nil
 }
 

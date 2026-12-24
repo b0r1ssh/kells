@@ -70,7 +70,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.
 	x.Attr("office:version", odf.Version)
 	fonts.Write(x)
 	x.Start("office:styles")
-	odf.WriteMarkers(x, markers...)
+	odf.WriteStrokes(x, markers...)
 	// LibreOffice gives its own parents to the headings, the title and the
 	// subtitle, which then do not inherit from Normal as in Word: what
 	// Normal sets goes to the defaults too, which every style inherits.

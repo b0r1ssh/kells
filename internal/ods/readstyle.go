@@ -128,6 +128,9 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 		case se.Name == name(odf.NSStyle, "default-style") && attr(se, odf.NSStyle, "family") == "graphic":
 			r.graphics.Default = &odf.GraphicStyle{}
 			return odf.ReadGraphicStyle(x, r.graphics.Default)
+		case se.Name == name(odf.NSDraw, "stroke-dash"):
+			r.graphics.AddDash(se)
+			return nil
 		case se.Name != name(odf.NSStyle, "style"):
 			return nil
 		}

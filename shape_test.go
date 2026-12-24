@@ -163,7 +163,7 @@ func TestShapesWritten(t *testing.T) {
 			"content.xml": {
 				`<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#2F528F" svg:stroke-width="0.0353cm" draw:fill="solid" draw:fill-color="#4472C4" draw:auto-grow-height="false" draw:textarea-vertical-align="middle" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"/></style:style>`,
 				`<style:graphic-properties draw:stroke="none" draw:fill="none" draw:auto-grow-height="false" draw:textarea-vertical-align="middle" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"/>`,
-				`<style:graphic-properties draw:stroke="solid" svg:stroke-color="#4472C4" svg:stroke-width="0.0265cm" draw:marker-start="Circle" draw:marker-start-width="0.2117cm" draw:marker-end="Arrow" draw:marker-end-width="0.2117cm"/>`,
+				`<style:graphic-properties draw:stroke="solid" svg:stroke-color="#4472C4" svg:stroke-width="0.0265cm" draw:marker-start="msArrowOvalEnd_20_5" draw:marker-start-width="0.2117cm" draw:marker-end="msArrowEnd_20_5" draw:marker-end-width="0.2117cm"/>`,
 				`<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>`,
 				`<style:style style:name="T1" style:family="text"><style:text-properties fo:color="#FFFFFF"/></style:style>`,
 				`<draw:custom-shape draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><text:p text:style-name="P1"><text:span text:style-name="T1">Rectangle</text:span></text:p>` +
@@ -174,7 +174,7 @@ func TestShapesWritten(t *testing.T) {
 				`<draw:frame draw:style-name="gr5" svg:x="1cm" svg:y="12cm" svg:width="10cm" svg:height="2cm"><draw:text-box><text:p>Box</text:p></draw:text-box></draw:frame>`,
 			},
 			"styles.xml": {
-				`<office:styles><draw:marker draw:name="Arrow" svg:viewBox="0 0 20 30" svg:d="M10 0l-10 30h20z"/><draw:marker draw:name="Circle" svg:viewBox="0 0 20 20"`,
+				`<office:styles><draw:marker draw:name="msArrowEnd_20_5" draw:display-name="msArrowEnd 5" svg:viewBox="0 0 20 30" svg:d="M10 0L0 30 20 30Z"/><draw:marker draw:name="msArrowOvalEnd_20_5" draw:display-name="msArrowOvalEnd 5" svg:viewBox="0 0 20 20"`,
 			},
 		},
 	}

@@ -199,8 +199,6 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
-	} else {
-		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	}
 	if len(sh.Paragraphs) == 1 && dml.IsEmpty(sh.Paragraphs[0]) {
 		sh.Paragraphs = nil // the paragraph a text body needs
@@ -322,6 +320,5 @@ func (r *reader) readPicture(x *xmlx.Reader, rels map[string]opc.Rel) (*model.Sh
 	}
 	look.Apply(sh, r.theme)
 	sh.HasFill, sh.Fill = false, 0
-	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	return sh, nil
 }

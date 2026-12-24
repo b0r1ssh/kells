@@ -317,7 +317,6 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 		msbin.SetGeometry(sh, sp)
 	}
 	msbin.Paint(sh, props, nil, true, true)
-	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	sh.Paragraphs = rd.boxText(sp, props, drawing)
 	sh.Text = msbin.TextFrame(props)
 	model.SettleText(sh)

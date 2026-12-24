@@ -319,7 +319,7 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 			s.Picture = msbin.Picture(store[i-1], nil)
 		}
 		msbin.Paint(s, props, scheme, false, false)
-		s.HasFill, s.HeadEnd, s.TailEnd = false, model.NoArrowhead, model.NoArrowhead
+		s.HasFill = false
 		return msbin.FinishPicture(s, props, "")
 	}
 	switch {
@@ -335,7 +335,6 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 		s.Kind = model.DrawnShape // of the geometry of its type, once placed
 	}
 	msbin.Paint(s, props, scheme, true, true)
-	s.HeadEnd, s.TailEnd = model.NoArrowhead, model.NoArrowhead
 	s.Text = msbin.TextFrame(props)
 	return s
 }

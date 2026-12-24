@@ -29,12 +29,20 @@ type Shape struct {
 	Line      Color
 	LineWidth int64
 	HasLine   bool
+	// Dash, Join and Cap are how the outline is drawn: its dashes, the
+	// corners where it turns and the ends of its lines; their zero values
+	// leave the joins and the ends to office suites.
+	Dash LineDash
+	Join LineJoin
+	Cap  LineCap
 	// Start and End are the shapes a line joins, a connector: none for a
 	// free end.
 	Start, End Connection
-	// The arrowheads of a line, at its start and at its end.
-	HeadEnd, TailEnd Arrowhead
-	Paragraphs       []*Paragraph
+	// The arrowheads of a line, at its start and at its end, and their
+	// sizes.
+	HeadEnd, TailEnd   Arrowhead
+	HeadSize, TailSize ArrowSize
+	Paragraphs         []*Paragraph
 	// Text is how the paragraphs sit in the frame.
 	Text TextFrame
 	// The picture of a PictureShape: Picture, held in the file, or
@@ -91,6 +99,83 @@ type Geometry struct {
 	// Path is the outline of a freeform shape, in place of a preset.
 	Path *Path
 }
+
+// LineDash is the dashes of an outline, as DrawingML and the binary
+// formats give them, in the order of the binary formats: the short ones
+// in proportion to the width of the line.
+type LineDash uint8
+
+// The dashes of outlines.
+const (
+	SolidLine LineDash = iota
+	ShortDash
+	ShortDot
+	ShortDashDot
+	ShortDashDotDot
+	Dot
+	Dash
+	LongDash
+	DashDot
+	LongDashDot
+	LongDashDotDot
+)
+
+// LineJoin is the corners where an outline turns.
+type LineJoin uint8
+
+// The joins of outlines; office suites draw them round unless told
+// otherwise.
+const (
+	DefaultJoin LineJoin = iota
+	RoundJoin
+	BevelJoin
+	MiterJoin
+)
+
+// LineCap is the ends of the lines of an outline.
+type LineCap uint8
+
+// The ends of lines; office suites draw them flat unless told otherwise.
+const (
+	DefaultCap LineCap = iota
+	FlatCap
+	RoundCap
+	SquareCap
+)
+
+// SettleOutline drops what the outline of sh does not draw, as files keep
+// it: the arrowheads of a shape but a line, the dashes, the joins and the
+// ends of no outline, and the sizes of no arrowheads.
+func SettleOutline(sh *Shape) {
+	if sh.Kind != LineShape {
+		sh.HeadEnd, sh.TailEnd = NoArrowhead, NoArrowhead
+	}
+	if !sh.HasLine {
+		sh.Dash, sh.Join, sh.Cap = SolidLine, DefaultJoin, DefaultCap
+	}
+	if sh.HeadEnd == NoArrowhead {
+		sh.HeadSize = ArrowSize{}
+	}
+	if sh.TailEnd == NoArrowhead {
+		sh.TailSize = ArrowSize{}
+	}
+}
+
+// ArrowSize is the width and the length of an arrowhead.
+type ArrowSize struct {
+	Width, Length ArrowExtent
+}
+
+// ArrowExtent is a width or a length of an arrowhead, in proportion to the
+// width of its line.
+type ArrowExtent uint8
+
+// The extents of arrowheads, medium the default.
+const (
+	MediumArrow ArrowExtent = iota
+	SmallArrow
+	LargeArrow
+)
 
 // Connection is the shape an end of a connector joins, at one of its
 // connection sites: those of its preset geometry in DrawingML, in their
