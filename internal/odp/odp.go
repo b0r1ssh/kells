@@ -246,7 +246,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *o
 	f := sh.Frame
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", graphics.Name(sh))
-	odf.WritePosition(x, f, sh.Rotation)
+	odf.WritePosition(x, f, odf.PictureRotation(sh))
 	x.Attr("svg:width", odf.Length(f.Width))
 	x.Attr("svg:height", odf.Length(f.Height))
 	x.Start("draw:image")

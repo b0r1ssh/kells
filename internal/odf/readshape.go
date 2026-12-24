@@ -29,6 +29,7 @@ type GraphicStyle struct {
 	// whether the text runs along its outline.
 	hPos, hRel, vPos, vRel model.Opt[string]
 	contour, contourMode   model.Opt[string]
+	mirror                 model.Opt[string] // of a picture
 	// The border of a frame, fo:border, which LibreOffice draws around
 	// a picture.
 	Border      model.Border
@@ -61,6 +62,7 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	opt(&g.vRel, NSStyle, "vertical-rel")
 	opt(&g.contour, NSStyle, "wrap-contour")
 	opt(&g.contourMode, NSStyle, "wrap-contour-mode")
+	opt(&g.mirror, NSStyle, "mirror")
 	if v, ok := xmlx.Attr(se, NSLoext, "writing-mode"); ok {
 		g.writingMode = model.Some(strings.TrimSpace(v))
 	}
@@ -122,7 +124,7 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 			{&out.vAlign, &g.vAlign}, {&out.wrapOption, &g.wrapOption}, {&out.grow, &g.grow},
 			{&out.shrink, &g.shrink}, {&out.fitToSize, &g.fitToSize}, {&out.writingMode, &g.writingMode},
 			{&out.hPos, &g.hPos}, {&out.hRel, &g.hRel}, {&out.vPos, &g.vPos}, {&out.vRel, &g.vRel},
-			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode},
+			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode}, {&out.mirror, &g.mirror},
 		} {
 			if !o.to.Set {
 				*o.to = *o.from
@@ -161,8 +163,16 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 }
 
 // Apply gives sh the outline of g, and its arrowheads to a line, its fill
-// to the other shapes.
+// to the other shapes, its mirroring to a picture: one mirrored across and
+// turned half a turn is one mirrored down.
 func (g GraphicStyle) Apply(sh *model.Shape) {
+	if sh.Kind == model.PictureShape {
+		sh.FlipH, sh.FlipV = g.Mirrored()
+		if sh.FlipH && !sh.FlipV && sh.Rotation == model.FullTurn/2 {
+			// Mirrored down, as LibreOffice mirrors a picture of a slide.
+			sh.FlipH, sh.FlipV, sh.Rotation = false, true, 0
+		}
+	}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape {
 		sh.Text = g.textFrame()
 	}
@@ -174,6 +184,21 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 	} else if g.fill.Set && g.fill.Value != "none" {
 		sh.HasFill, sh.Fill = true, g.fillColor.Value
 	}
+}
+
+// Mirrored reports whether a picture of style g shows mirrored across and
+// down: on every page, the odd ones or the even ones, as LibreOffice shows
+// it on a slide.
+func (g GraphicStyle) Mirrored() (horizontal, vertical bool) {
+	for m := range strings.FieldsSeq(g.mirror.Value) {
+		switch m {
+		case "horizontal", "horizontal-on-odd", "horizontal-on-even":
+			horizontal = true
+		case "vertical":
+			vertical = true
+		}
+	}
+	return horizontal, vertical
 }
 
 // Wrap returns how the text flows around a floating drawing of a text

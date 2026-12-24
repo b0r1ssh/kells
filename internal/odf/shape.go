@@ -24,6 +24,7 @@ type look struct {
 	wrap         model.Wrap
 	across, down model.Placement
 	text         model.TextFrame // of a text box, a rectangle or an ellipse
+	flipH, flipV bool            // of a picture
 }
 
 func lookOf(sh *model.Shape, inText bool) look {
@@ -34,6 +35,12 @@ func lookOf(sh *model.Shape, inText bool) look {
 			l.kind = model.TextBoxShape
 		}
 		l.text = sh.Text
+	}
+	if sh.Kind == model.PictureShape {
+		l.flipH, l.flipV = sh.FlipH, sh.FlipV
+		if !inText { // as PictureRotation turns it
+			l.flipH, l.flipV = sh.FlipH != sh.FlipV, false
+		}
 	}
 	if sh.HasFill {
 		l.fill = sh.Fill
@@ -91,7 +98,8 @@ func (g *Graphics) Name(sh *model.Shape) string { return g.names[lookOf(sh, g.in
 // outline unless set. A drawing of a text document sits on the baseline
 // in the line of its text, or else is placed from the left and the top
 // of its paragraph or its page, the text running around it as Word wraps
-// it, an eighth of an inch away on either side of a square wrap.
+// it, an eighth of an inch away on either side of a square wrap. A picture
+// mirrored is so by its style.
 func (g *Graphics) Write(x *xmlx.Writer) {
 	for _, l := range g.order {
 		x.Start("style:style")
@@ -127,12 +135,39 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		if l.kind == model.TextBoxShape || l.kind == model.RectangleShape {
 			writeTextFrame(x, l.kind, l.text)
 		}
+		if m := Mirror(l.flipH, l.flipV); m != "" {
+			x.Attr("style:mirror", m)
+		}
 		if l.inText {
 			WritePlace(x, l.wrap, l.across, l.down)
 		}
 		x.End()
 		x.End()
 	}
+}
+
+// PictureRotation returns the turn of the picture sh of a slide or a
+// sheet, which LibreOffice mirrors across only: one mirrored down is
+// mirrored across, as its graphic style says, and turned half a turn more.
+func PictureRotation(sh *model.Shape) int32 {
+	if sh.FlipV {
+		return model.Turn(sh.Rotation, model.FullTurn/2)
+	}
+	return sh.Rotation
+}
+
+// Mirror returns the style:mirror of a picture mirrored across, when
+// horizontal, and down, when vertical; "" for one that is not.
+func Mirror(horizontal, vertical bool) string {
+	switch {
+	case horizontal && vertical:
+		return "horizontal vertical"
+	case horizontal:
+		return "horizontal"
+	case vertical:
+		return "vertical"
+	}
+	return ""
 }
 
 // The style:horizontal-rel and style:vertical-rel of the floating drawings

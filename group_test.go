@@ -256,3 +256,95 @@ func TestSheetGroups(t *testing.T) {
 		}
 	}
 }
+
+// flips are how the shapes of flipShapes are mirrored.
+var flips = [][2]bool{{true, false}, {false, true}, {true, true}, {false, true}}
+
+// flipShapes adds, with add, the shapes TestFlips writes: a picture
+// mirrored across, a rectangle mirrored down, an ellipse both ways, a
+// picture mirrored down, and, with group, two rectangles grouped then
+// mirrored across, which swap sides.
+func flipShapes(t *testing.T, add func(kind ShapeKind, i int) (*Shape, error), group func(shapes ...*Shape) (*Shape, error)) {
+	t.Helper()
+	for i, f := range flips {
+		sh, err := add([]ShapeKind{Picture, Rectangle, Ellipse, Picture}[i], i)
+		check(t, err)
+		sh.SetFlipped(f[0], f[1])
+	}
+	left, err := add(Rectangle, 4)
+	check(t, err)
+	right, err := add(Rectangle, 6)
+	check(t, err)
+	left.AddParagraph("left")
+	g, err := group(left, right)
+	check(t, err)
+	g.SetFlipped(true, false)
+	if h, v := g.Flipped(); h || v {
+		t.Errorf("a group mirrored itself: %v %v", h, v)
+	}
+}
+
+// checkFlips checks the shapes of flipShapes read back.
+func checkFlips(t *testing.T, format Format, got []*Shape) {
+	t.Helper()
+	if len(got) != 5 {
+		t.Fatalf("%v: %d shapes", format, len(got))
+	}
+	for i, want := range flips {
+		if h, v := got[i].Flipped(); h != want[0] || v != want[1] || got[i].Rotation() != 0 {
+			t.Errorf("%v: %v mirrored %v %v, turned %v°, want %v", format, got[i].Kind(), h, v, got[i].Rotation(), want)
+		}
+	}
+	members := got[4].Shapes()
+	if len(members) != 2 || members[0].Text() != "left" {
+		t.Fatalf("%v: %d shapes in the group", format, len(members))
+	}
+	if h, _ := members[0].Flipped(); !h || members[0].Frame().X <= members[1].Frame().X {
+		t.Errorf("%v: the group did not mirror its shapes: %v at %v, the other at %v", format, h, members[0].Frame().X, members[1].Frame().X)
+	}
+}
+
+// TestFlips writes and reads shapes mirrored, in the three families.
+func TestFlips(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Pptx, Odp} {
+		pres, _ := NewPresentation(format)
+		s := pres.AddSlide()
+		flipShapes(t, func(kind ShapeKind, i int) (*Shape, error) {
+			frame := Rect{X: Cm(float64(3 * i)), Width: Cm(2), Height: Cm(1)}
+			if kind == Picture {
+				return s.AddPicture(frame, testPNG(t, 20, 10))
+			}
+			return s.AddShape(kind, frame), nil
+		}, s.GroupShapes)
+		checkFlips(t, format, rereadPresentation(t, pres).Slides()[0].Shapes())
+	}
+	for _, format := range []Format{Docx, Odt} {
+		doc, _ := NewDocument(format)
+		p := doc.AddParagraph("shapes")
+		flipShapes(t, func(kind ShapeKind, i int) (*Shape, error) {
+			frame := Rect{X: Cm(float64(3 * i)), Width: Cm(2), Height: Cm(1)}
+			if kind == Picture {
+				return p.AddPicture(frame, testPNG(t, 20, 10))
+			}
+			return p.AddShape(kind, frame)
+		}, p.GroupShapes)
+		checkFlips(t, format, reread(t, doc).Paragraphs()[0].Shapes())
+	}
+	for _, format := range []Format{Xlsx, Ods} {
+		book, _ := NewWorkbook(format)
+		sheet, _ := book.AddSheet("Shapes")
+		flipShapes(t, func(kind ShapeKind, i int) (*Shape, error) {
+			if kind == Picture {
+				return sheet.AddPicture(cellRef(1, 3*i), testPNG(t, 20, 10))
+			}
+			return sheet.AddShape(kind, cellRef(1, 3*i)+":"+cellRef(2, 3*i+1))
+		}, sheet.GroupShapes)
+		var b bytes.Buffer
+		check(t, book.Write(&b))
+		read, err := ReadWorkbook(bytes.NewReader(b.Bytes()), int64(b.Len()))
+		check(t, err)
+		checkFlips(t, format, read.Sheets()[0].Shapes())
+	}
+}
