@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/codec"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -294,6 +295,40 @@ func writeModifyVerifier(x *xmlx.Writer, h *model.PasswordHash) {
 	x.End()
 }
 
+// writeShapes writes shapes, those of groups in p:grpSp, numbering them
+// from the shape ID after id.
+func writeShapes(x *xmlx.Writer, shapes []*model.Shape, layout model.Layout, id *int, links map[string]string, pictures map[*model.Shape]string, depth int) {
+	for _, sh := range shapes {
+		*id++
+		switch {
+		case sh.Kind == model.GroupShape:
+			if depth >= model.MaxGroupDepth {
+				continue
+			}
+			x.Start("p:grpSp")
+			x.Start("p:nvGrpSpPr")
+			writeNonVisual(x, *id, "Group "+strconv.Itoa(*id-1), sh.Alt)
+			x.Raw(`<p:cNvGrpSpPr/><p:nvPr/>`)
+			x.End()
+			dml.WriteGroupProperties(x, "p:grpSpPr", sh)
+			writeShapes(x, sh.Shapes, layout, id, links, pictures, depth+1)
+			x.End()
+		case sh.Kind == model.PictureShape:
+			if rel := pictures[sh]; rel != "" {
+				writePicture(x, sh, *id, rel)
+			}
+		case sh.Kind == model.TableShape:
+			if sh.Table != nil {
+				writeTable(x, sh, *id, links)
+			}
+		case sh.Placeholder != model.NoPlaceholder:
+			writePlaceholder(x, sh, layout, *id, links)
+		default:
+			writeShape(x, sh, *id, links)
+		}
+	}
+}
+
 // writeSlide writes a slide: whether the slide show skips it, its
 // background, of picture of relationship background, then its shapes, in
 // the tree that holds them, whose own ID is 1.
@@ -308,25 +343,8 @@ func writeSlide(x *xmlx.Writer, s *model.Slide, links map[string]string, picture
 	x.Start("p:cSld")
 	writeBackground(x, s, background)
 	x.Raw(`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`)
-	for i, sh := range s.Shapes {
-		switch sh.Kind {
-		case model.PictureShape:
-			if rel := pictures[sh]; rel != "" {
-				writePicture(x, sh, i+2, rel)
-			}
-			continue
-		case model.TableShape:
-			if sh.Table != nil {
-				writeTable(x, sh, i+2, links)
-			}
-			continue
-		}
-		if sh.Placeholder != model.NoPlaceholder {
-			writePlaceholder(x, sh, s.Layout, i+2, links)
-			continue
-		}
-		writeShape(x, sh, i+2, links)
-	}
+	id := 1
+	writeShapes(x, s.Shapes, s.Layout, &id, links, pictures, 0)
 	x.Raw(`</p:spTree>`)
 	x.End()
 	x.Raw(`<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`)

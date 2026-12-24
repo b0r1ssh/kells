@@ -16,6 +16,8 @@ import (
 func wp(local string) xml.Name  { return xml.Name{Space: nsWP, Local: local} }
 func a(local string) xml.Name   { return xml.Name{Space: opc.NSDrawing, Local: local} }
 func wps(local string) xml.Name { return xml.Name{Space: nsWPS, Local: local} }
+func wpg(local string) xml.Name { return xml.Name{Space: nsWPG, Local: local} }
+func pic(local string) xml.Name { return xml.Name{Space: nsPic, Local: local} }
 
 // readDrawing reads a w:drawing: a picture in the line of the text or
 // anchored to its paragraph, at its offsets, with its wrap, its alt text,
@@ -34,6 +36,8 @@ func (r *reader) readDrawing(x *xmlx.Reader) (*model.Shape, error) {
 			if v, _ := xmlx.Attr(se, "", "behindDoc"); v == "1" || v == "true" {
 				s.Wrap = model.WrapBehind
 			}
+			z, _ := strconv.ParseUint(attrNS(se, "relativeHeight"), 10, 32)
+			s.Z = int(z)
 		}
 		picture := false
 		err := x.Children(func(se xml.StartElement) error {
@@ -86,16 +90,28 @@ func emu(se xml.StartElement, local string) int64 {
 	return max(n, 0)
 }
 
-// readGraphic reads the a:graphic of a drawing into s: a shape of Word, or
-// a picture and its outline. It reports whether the graphic is a shape or
-// a picture kells keeps.
+// readGraphic reads the a:graphic of a drawing into s: a shape of Word, a
+// group of them, or a picture, turned and flipped as it is, and its
+// outline. It reports whether the graphic is a shape, a group or a picture
+// kells keeps.
 func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 	found := false
 	err := walk(x, func(se xml.StartElement) error {
 		switch se.Name {
 		case wps("wsp"):
 			found = true
-			return r.readShape(x, s)
+			frame := s.Frame
+			err := r.readShape(x, s)
+			s.Frame = frame // the frame of the drawing; that of the shape is at its origin
+			return err
+		case wpg("wgp"):
+			frame := s.Frame
+			err := r.readGroup(x, s, 0)
+			found = len(s.Shapes) > 0
+			s.Frame = frame // the frame of the drawing, of the group at its origin
+			return err
+		case a("xfrm"):
+			s.Rotation, s.FlipH, s.FlipV = dml.Rotation(se), attrNS(se, "flipH") == "1", attrNS(se, "flipV") == "1"
 		case a("blip"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "embed"); ok && !found {
 				found = r.setPicture(s, id)
@@ -206,16 +222,56 @@ func cssLength(s, name string) int64 {
 	return 0
 }
 
-// readShape reads the wps:wsp of a drawing into sh, which holds the frame
-// of the drawing: its kind, its fill and outline, from its properties or
-// the style of the theme, its arrowheads and the paragraphs of its text,
-// those of the cells of its tables included.
+// readGroup reads a wpg:wgp or a wpg:grpSp, at depth among groups, into
+// the group g: its frame and its shapes, from its top left corner, turned
+// and flipped as it is.
+func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
+	var gs dml.GroupSpace
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case wpg("grpSpPr"):
+			var err error
+			gs, err = dml.ReadGroupProperties(x)
+			return err
+		case wps("wsp"):
+			sh := &model.Shape{}
+			g.Shapes = append(g.Shapes, sh)
+			return r.readShape(x, sh)
+		case pic("pic"):
+			sh := &model.Shape{Kind: model.PictureShape}
+			found, err := r.readGraphic(x, sh)
+			if found {
+				g.Shapes = append(g.Shapes, sh)
+			}
+			return err
+		case wpg("grpSp"):
+			if depth+1 >= model.MaxGroupDepth {
+				return nil
+			}
+			sh := &model.Shape{Kind: model.GroupShape}
+			err := r.readGroup(x, sh, depth+1)
+			if len(sh.Shapes) > 0 {
+				g.Shapes = append(g.Shapes, sh)
+			}
+			return err
+		}
+		return nil
+	})
+	gs.Settle(g)
+	return err
+}
+
+// readShape reads a wps:wsp into sh: its frame, its kind, its fill and
+// outline, from its properties or the style of the theme, its arrowheads,
+// its alternative text and the paragraphs of its text, those of the cells
+// of its tables included.
 func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
-	frame := sh.Frame
 	var look dml.Look
 	textBox, connector := false, false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case wps("cNvPr"):
+			sh.Alt = attrNS(se, "descr")
 		case wps("cNvSpPr"):
 			v, _ := xmlx.Attr(se, "", "txBox")
 			textBox = v == "1" || v == "true" || v == "on"
@@ -235,7 +291,6 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 		}
 		return nil
 	})
-	sh.Frame = frame // the frame of the drawing; that of the shape is at its origin
 	sh.Kind = look.Kind(connector, textBox)
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
@@ -274,11 +329,12 @@ func (r *reader) readTextBox(x *xmlx.Reader, sh *model.Shape) error {
 }
 
 // understood reports whether kells reads what the mc:Choice se requires:
-// the shapes of Word alone, under the prefix Word gives them.
+// the shapes of Word and their groups alone, under the prefixes Word gives
+// them.
 func understood(se xml.StartElement) bool {
 	v, _ := xmlx.Attr(se, "", "Requires")
 	for p := range strings.FieldsSeq(v) {
-		if p != "wps" {
+		if p != "wps" && p != "wpg" {
 			return false
 		}
 	}

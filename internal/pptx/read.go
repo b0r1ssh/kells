@@ -165,7 +165,7 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 				case pn("bg"):
 					return r.readBackground(x, s)
 				case pn("spTree"):
-					return r.readShapes(x, identity, &s.Shapes)
+					return r.readShapes(x, 0, &s.Shapes)
 				}
 				return nil
 			})
@@ -204,38 +204,20 @@ func resolveRels(name string, rels []opc.Rel) map[string]opc.Rel {
 	return byID
 }
 
-// transform maps the frames of the shapes of a group, in its own space, to
-// the slide: x on the slide is offX + (x - childX) * scaleX.
-type transform struct {
-	offX, offY, childX, childY int64
-	scaleX, scaleY             float64
+// readShapes reads the shapes of a shape tree or a group, at depth among
+// groups, into shapes.
+func (r *reader) readShapes(x *xmlx.Reader, depth int, shapes *[]*model.Shape) error {
+	return x.Children(func(se xml.StartElement) error { return r.readElement(x, se, depth, shapes) })
 }
 
-var identity = transform{scaleX: 1, scaleY: 1}
-
-func (t transform) apply(f model.Rect) model.Rect {
-	return model.Rect{
-		X:      t.offX + int64(float64(f.X-t.childX)*t.scaleX),
-		Y:      t.offY + int64(float64(f.Y-t.childY)*t.scaleY),
-		Width:  int64(float64(f.Width) * t.scaleX),
-		Height: int64(float64(f.Height) * t.scaleY),
-	}
-}
-
-// readShapes reads the shapes of a shape tree or a group into shapes, the
-// shapes of its groups among them, mapped by t to the slide.
-func (r *reader) readShapes(x *xmlx.Reader, t transform, shapes *[]*model.Shape) error {
-	return x.Children(func(se xml.StartElement) error { return r.readElement(x, se, t, shapes) })
-}
-
-// readElement reads se, an element of a shape tree or a group: a shape, a
-// group of shapes, or the alternate content of one.
-func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, t transform, shapes *[]*model.Shape) error {
+// readElement reads se, an element of a shape tree or a group, at depth
+// among groups: a shape, a group of shapes, or the alternate content of
+// one.
+func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, depth int, shapes *[]*model.Shape) error {
 	switch se.Name {
 	case pn("sp"), pn("cxnSp"):
 		sh, err := r.readShape(x, se.Name == pn("cxnSp"))
 		if sh != nil {
-			sh.Frame = t.apply(sh.Frame)
 			*shapes = append(*shapes, sh)
 		}
 		return err
@@ -246,18 +228,20 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, t transform, s
 		}
 		sh, err := read(x)
 		if sh != nil {
-			sh.Frame = t.apply(sh.Frame)
 			*shapes = append(*shapes, sh)
 		}
 		return err
 	case pn("grpSp"):
-		return r.readGroup(x, t, shapes)
+		if depth >= model.MaxGroupDepth {
+			return nil
+		}
+		return r.readGroup(x, depth, shapes)
 	case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
 		// Its fallback holds what its choice holds, in a form older
 		// programs read.
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == (xml.Name{Space: xmlx.NSCompatibility, Local: "Fallback"}) {
-				return r.readShapes(x, t, shapes)
+				return r.readShapes(x, depth, shapes)
 			}
 			return nil
 		})
@@ -265,53 +249,33 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, t transform, s
 	return nil
 }
 
-// readGroup reads p:grpSp: its shapes, mapped from its own space to the
-// slide.
-func (r *reader) readGroup(x *xmlx.Reader, outer transform, shapes *[]*model.Shape) error {
-	t := outer
-	return x.Children(func(se xml.StartElement) error {
-		if se.Name != pn("grpSpPr") {
-			return r.readElement(x, se, t, shapes) // a shape of the group
-		}
-		return x.Children(func(se xml.StartElement) error {
-			if se.Name != an("xfrm") {
-				return nil
-			}
-			var off, ext, chOff, chExt model.Rect
-			err := x.Children(func(se xml.StartElement) error {
-				px, _ := number(se, "x")
-				py, _ := number(se, "y")
-				cx, _ := number(se, "cx")
-				cy, _ := number(se, "cy")
-				switch se.Name {
-				case an("off"):
-					off.X, off.Y = px, py
-				case an("ext"):
-					ext.Width, ext.Height = cx, cy
-				case an("chOff"):
-					chOff.X, chOff.Y = px, py
-				case an("chExt"):
-					chExt.Width, chExt.Height = cx, cy
+// readGroup reads p:grpSp, at depth among groups: its alternative text,
+// its frame and its shapes, from its top left corner, turned and mirrored
+// as it is; nothing for a group of no shape.
+func (r *reader) readGroup(x *xmlx.Reader, depth int, shapes *[]*model.Shape) error {
+	g := &model.Shape{Kind: model.GroupShape}
+	var gs dml.GroupSpace
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case pn("nvGrpSpPr"):
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name == pn("cNvPr") {
+					g.Alt = attr(se, "descr")
 				}
 				return nil
 			})
-			inner := transform{offX: off.X, offY: off.Y, childX: chOff.X, childY: chOff.Y, scaleX: 1, scaleY: 1}
-			if chExt.Width > 0 {
-				inner.scaleX = float64(ext.Width) / float64(chExt.Width)
-			}
-			if chExt.Height > 0 {
-				inner.scaleY = float64(ext.Height) / float64(chExt.Height)
-			}
-			// The group's own place on the slide, mapped by the groups
-			// around it.
-			o := outer.apply(model.Rect{X: inner.offX, Y: inner.offY})
-			inner.offX, inner.offY = o.X, o.Y
-			inner.scaleX *= outer.scaleX
-			inner.scaleY *= outer.scaleY
-			t = inner
+		case pn("grpSpPr"):
+			var err error
+			gs, err = dml.ReadGroupProperties(x)
 			return err
-		})
+		}
+		return r.readElement(x, se, depth+1, &g.Shapes) // a shape of the group
 	})
+	if len(g.Shapes) > 0 {
+		gs.Settle(g)
+		*shapes = append(*shapes, g)
+	}
+	return err
 }
 
 // readShape reads p:sp, or p:cxnSp when connector: its kind, frame, fill,

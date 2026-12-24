@@ -51,7 +51,7 @@ func (m *media) parts() []opc.Part {
 func slideRelsOf(s *model.Slide, m *media, dir string) (links map[string]string, pictures map[*model.Shape]string, rels []opc.Rel) {
 	links, pictures = map[string]string{}, map[*model.Shape]string{}
 	next := func() string { return "rId" + strconv.Itoa(len(rels)+2) }
-	for _, sh := range s.Shapes {
+	for sh := range model.AllShapes(s.Shapes) {
 		for _, p := range shapeParagraphs(sh) {
 			for _, r := range p.Runs {
 				if r.Link != "" && links[r.Link] == "" {
@@ -62,7 +62,7 @@ func slideRelsOf(s *model.Slide, m *media, dir string) (links map[string]string,
 		}
 	}
 	targets := map[string]string{}
-	for _, sh := range s.Shapes {
+	for sh := range model.AllShapes(s.Shapes) {
 		if sh.Kind != model.PictureShape {
 			continue
 		}

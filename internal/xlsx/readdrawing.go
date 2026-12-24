@@ -91,6 +91,10 @@ func (r *reader) readDrawing(part string, sh *model.Sheet) ([]int, error) {
 					var err error
 					s, err = r.readPicture(x, byID)
 					return err
+				case xdr("grpSp"):
+					var err error
+					s, err = r.readGroup(x, byID, text, 0)
+					return err
 				}
 				return nil
 			})
@@ -189,6 +193,51 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 		sh.Paragraphs = nil // the paragraph a text body needs
 	}
 	return sh, err
+}
+
+// readGroup reads an xdr:grpSp, at depth among groups: its frame and its
+// shapes, from its top left corner, turned and flipped as it is; nil for a
+// group of no shape, or of one kells does not read, as a chart, which the
+// drawing then keeps as it is.
+func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.TextReader, depth int) (*model.Shape, error) {
+	g := &model.Shape{Kind: model.GroupShape}
+	var gs dml.GroupSpace
+	whole := depth < model.MaxGroupDepth
+	err := x.Children(func(se xml.StartElement) error {
+		var sh *model.Shape
+		var err error
+		switch se.Name {
+		case xdr("nvGrpSpPr"):
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name == xdr("cNvPr") {
+					g.Alt = attr(se, "descr")
+				}
+				return nil
+			})
+		case xdr("grpSpPr"):
+			gs, err = dml.ReadGroupProperties(x)
+			return err
+		case xdr("sp"), xdr("cxnSp"):
+			sh, err = r.readShape(x, se.Name == xdr("cxnSp"), text)
+		case xdr("pic"):
+			sh, err = r.readPicture(x, rels)
+		case xdr("grpSp"):
+			if whole {
+				sh, err = r.readGroup(x, rels, text, depth+1)
+			}
+		}
+		if sh == nil {
+			whole = false
+		} else {
+			g.Shapes = append(g.Shapes, sh)
+		}
+		return err
+	})
+	if err != nil || !whole || len(g.Shapes) == 0 {
+		return nil, err
+	}
+	gs.Settle(g)
+	return g, nil
 }
 
 // readPicture reads an xdr:pic: its picture, held in the package or linked
