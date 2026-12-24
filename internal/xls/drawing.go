@@ -203,7 +203,7 @@ func (sr *sheetReader) settleDrawings() {
 				return drawn(sp)
 			})
 			if g != nil && ok {
-				g.Cells = cells
+				g.Cells, g.Action = cells, msbin.Click(msbin.ShapeProps(kids[0]), sr.decode)
 				sr.sh.Drawings = append(sr.sh.Drawings, g)
 			}
 		}
@@ -265,7 +265,7 @@ func (sr *sheetReader) place(sp msbin.Record) (model.CellAnchor, model.Rect, boo
 func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []model.Color) *model.Shape {
 	s := &model.Shape{}
 	props := msbin.ShapeProps(sp)
-	s.Alt = props[msbin.PropDescription].Text()
+	s.Alt, s.Action = props[msbin.PropDescription].Text(), msbin.Click(props, sr.decode)
 	typ, flags, ok := msbin.ShapeType(sp)
 	if !ok {
 		return nil

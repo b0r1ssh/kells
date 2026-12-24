@@ -175,6 +175,9 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 // moved by dx and dy, place writing the attributes that place a drawing of
 // the text, at telling whether it stands at its position.
 func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64, place func(), at bool, text func(p *model.Paragraph), depth int) {
+	if odf.StartLink(x, s) {
+		defer x.End()
+	}
 	moved := *placedLike(s, top)
 	moved.Frame.X += dx
 	moved.Frame.Y += dy
@@ -197,7 +200,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64
 	case model.PictureShape:
 		dr.writePicture(x, s, &moved, place, at)
 	default:
-		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, at, text)
+		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, text)
 	}
 }
 

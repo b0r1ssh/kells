@@ -123,10 +123,10 @@ var placeholderNames = [...]string{model.TitlePlaceholder: "Title", model.Subtit
 // writePlaceholder writes the placeholder sh of a slide of layout l, of
 // shape ID id: its role, which gives it the formatting of the master, its
 // frame, its fill and outline when it sets them, and its text.
-func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, links map[string]string) {
+func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, sl *slideLinks) {
 	x.Start("p:sp")
 	x.Start("p:nvSpPr")
-	writeNonVisual(x, id, placeholderNames[sh.Placeholder]+" "+strconv.Itoa(id-1), sh.Alt)
+	writeNonVisual(x, id, placeholderNames[sh.Placeholder]+" "+strconv.Itoa(id-1), sh, sl)
 	x.Raw(`<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>`)
 	x.Start("p:nvPr")
 	x.Start("p:ph")
@@ -160,7 +160,7 @@ func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, l
 	x.End()
 	x.Raw(`<p:txBody><a:bodyPr/><a:lstStyle/>`)
 	for _, p := range sh.Paragraphs {
-		dml.WriteParagraph(x, p, links)
+		dml.WriteParagraph(x, p, sl.text)
 	}
 	if len(sh.Paragraphs) == 0 {
 		x.Raw(`<a:p><a:endParaRPr lang="en-US"/></a:p>`)

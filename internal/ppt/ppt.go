@@ -69,6 +69,11 @@ type reader struct {
 	// of the hyperlinks, by their id.
 	fonts []string
 	links map[uint32]string
+	// places are the places of the hyperlinks to slides of the
+	// presentation, by their id; jumps the shapes a click on which goes to
+	// one, with that place.
+	places map[uint32]string
+	jumps  map[*model.Shape]string
 	// masters gives the persist id of each master, by its slide id, and
 	// schemes the color scheme of each master read, by its slide id.
 	masters map[uint32]uint32
@@ -140,7 +145,7 @@ type Codec struct{}
 // password when encrypted. It returns the key of an encrypted file, nil
 // for another, and whether it needs the password.
 func read(doc, cu, pics []byte, password string) (*model.Presentation, *offcrypto.BinaryKey, bool, error) {
-	rd := &reader{doc: doc, pics: pics, pictures: map[int]*model.Picture{}, links: map[uint32]string{}, masters: map[uint32]uint32{},
+	rd := &reader{doc: doc, pics: pics, pictures: map[int]*model.Picture{}, links: map[uint32]string{}, places: map[uint32]string{}, jumps: map[*model.Shape]string{}, masters: map[uint32]uint32{},
 		schemes: map[uint32][]model.Color{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{},
 		notesByID: map[uint32]listEntry{}, notesBySlide: map[uint32]listEntry{}}
 	docRef, cryptRef, err := rd.currentEdit(cu)
@@ -334,6 +339,7 @@ func (rd *reader) readDocument(d record) {
 	for i, e := range slides {
 		rd.p.Slides = append(rd.p.Slides, rd.slide(rd.firstNumber+i, e))
 	}
+	rd.resolveJumps(slides)
 	rd.readThemeFonts()
 }
 
@@ -427,8 +433,8 @@ func (rd *reader) readFonts(env record) {
 }
 
 // readLinks reads the targets of the hyperlinks of the list of external
-// objects list: a URL or a path, and where in it, after a #. The links to
-// a slide of the presentation, which have only a place, are left out.
+// objects list: a URL or a path, and where in it, after a #; and the
+// places of those to a slide of the presentation, which have only one.
 func (rd *reader) readLinks(list record) {
 	for _, h := range list.Children() {
 		if h.Type != rtExternalHyperlink {
@@ -451,6 +457,8 @@ func (rd *reader) readLinks(list record) {
 		}
 		if target != "" {
 			rd.links[id] = target
+		} else if location != "" {
+			rd.places[id] = location
 		}
 	}
 }

@@ -121,6 +121,9 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 	if place == nil {
 		place = func() {}
 	}
+	if odf.StartLink(x, s) {
+		defer x.End()
+	}
 	switch s.Kind {
 	case model.GroupShape:
 		x.Start("draw:g")
@@ -139,7 +142,7 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 		return
 	case model.PictureShape:
 	default:
-		odf.WriteShape(x, s, d.graphics.Name(s), place, true, func(p *model.Paragraph) {
+		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, func(p *model.Paragraph) {
 			x.Start("text:p")
 			if name := d.text.Paragraph(p); name != "" {
 				x.Attr("text:style-name", name)

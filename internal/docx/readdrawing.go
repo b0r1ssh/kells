@@ -68,6 +68,7 @@ func (r *reader) readDrawing(x *xmlx.Reader) (*model.Shape, error) {
 				s.Wrap = model.WrapTopBottom
 			case wp("docPr"):
 				s.Alt, _ = xmlx.Attr(se, "", "descr")
+				return r.readClick(x, s)
 			case a("graphic"):
 				var err error
 				picture, err = r.readGraphic(x, s)
@@ -112,6 +113,10 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 			return err
 		case a("xfrm"):
 			s.Rotation, s.FlipH, s.FlipV = dml.Rotation(se), attrNS(se, "flipH") == "1", attrNS(se, "flipV") == "1"
+		case a("hlinkClick"):
+			if act, _ := dml.ReadClick(se, r.rel); act.Kind == model.LinkAction && s.Action.Kind == model.NoAction {
+				s.Action = act // a drawing of its own has it on its docPr
+			}
 		case a("blip"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "embed"); ok && !found {
 				found = r.setPicture(s, id)
@@ -272,6 +277,7 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 		switch se.Name {
 		case wps("cNvPr"):
 			sh.Alt = attrNS(se, "descr")
+			return r.readClick(x, sh)
 		case wps("cNvSpPr"):
 			v, _ := xmlx.Attr(se, "", "txBox")
 			textBox = v == "1" || v == "true" || v == "on"
@@ -339,4 +345,23 @@ func understood(se xml.StartElement) bool {
 		}
 	}
 	return v != ""
+}
+
+// readClick reads what a click on sh does, from the a:hlinkClick of its
+// docPr or its cNvPr: the link it opens.
+func (r *reader) readClick(x *xmlx.Reader, sh *model.Shape) error {
+	return x.Children(func(se xml.StartElement) error {
+		if se.Name == a("hlinkClick") {
+			if act, _ := dml.ReadClick(se, r.rel); act.Kind == model.LinkAction {
+				sh.Action = act
+			}
+		}
+		return nil
+	})
+}
+
+// rel returns the relationship of ID id of the part read.
+func (r *reader) rel(id string) (opc.Rel, bool) {
+	rel, ok := r.rels[id]
+	return rel, ok
 }

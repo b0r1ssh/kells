@@ -213,6 +213,7 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 		Wrap:  model.WrapSquare,
 	}
 	sh.Frame, sh.Rotation = msbin.Unturned(sh.Frame, props), msbin.Rotation(props)
+	sh.Action = msbin.Click(props, ansi)
 	// The flags of the FSPA: what it is placed from, horizontally at its
 	// bit 1 and vertically at its bit 3, 1 for the page; its wrap from its
 	// bit 5; the text above it at its bit 14, which the booleans of the
@@ -248,7 +249,7 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 		if g == nil {
 			return nil, ""
 		}
-		g.Wrap, g.Anchor = sh.Wrap, sh.Anchor
+		g.Wrap, g.Anchor, g.Action = sh.Wrap, sh.Anchor, sh.Action
 		return g, ""
 	}
 	if pib, ok := props[msbin.PropPib]; ok {
@@ -262,7 +263,7 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 // or 1, unplaced: a picture, or a shape drawn as drawn draws it.
 func (rd *reader) member(sp msbin.Record, drawing int) *model.Shape {
 	props := msbin.ShapeProps(sp)
-	sh := &model.Shape{Kind: model.PictureShape}
+	sh := &model.Shape{Kind: model.PictureShape, Action: msbin.Click(props, ansi)}
 	if pib, ok := props[msbin.PropPib]; ok {
 		sh.Picture = rd.storePicture(int(pib.Value))
 		return msbin.FinishPicture(sh, props, "")
@@ -334,3 +335,7 @@ func (rd *reader) boxText(sp msbin.Record, props map[uint16]msbin.Prop, drawing 
 	}
 	return ps
 }
+
+// ansi turns the path of a file moniker of a hyperlink, in the code page of
+// Windows Word writes it in, into text.
+func ansi(b []byte) string { return msbin.Decode(b, 1252) }

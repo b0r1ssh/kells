@@ -39,6 +39,7 @@ const (
 	PropPibName     = 0x0105 // where a picture linked to is
 	PropPibFlags    = 0x0106 // what PropPibName is
 	PropDescription = 0x0381 // the alternative text
+	PropHyperlink   = 0x0382 // the Hyperlink Object a click on the shape opens
 	PropPosRelH     = 0x0390 // what a shape is placed from across: 0 the margin, 1 the page, 2 the text
 	PropPosRelV     = 0x0392 // what it is placed from down: 0 the margin, 1 the page, 2 the text
 	PropGroupShape  = 0x03BF // the booleans of shapes, behind the text among them

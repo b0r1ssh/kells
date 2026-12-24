@@ -70,7 +70,7 @@ func (s *Slide) GroupShapes(shapes ...*Shape) (*Shape, error) {
 	}
 	g := newGroup(ms, frames)
 	regroup(&s.model.Shapes, places, g)
-	return &Shape{model: g, in: &s.model.Shapes}, nil
+	return &Shape{model: g, in: &s.model.Shapes, pres: s.pres}, nil
 }
 
 // GroupShapes groups drawings of the sheet, two at least, as
@@ -155,7 +155,7 @@ func (sh *Shape) Shapes() []*Shape {
 	}
 	shapes := make([]*Shape, len(sh.model.Shapes))
 	for i, m := range sh.model.Shapes {
-		shapes[i] = &Shape{model: m, doc: sh.doc, sheet: sh.sheet, in: &sh.model.Shapes, group: sh.model}
+		shapes[i] = &Shape{model: m, doc: sh.doc, sheet: sh.sheet, in: &sh.model.Shapes, group: sh.model, pres: sh.pres}
 	}
 	return shapes
 }
@@ -177,7 +177,7 @@ func (sh *Shape) Ungroup() ([]*Shape, error) {
 	for i, m := range ms {
 		m.Frame.X += origin.X
 		m.Frame.Y += origin.Y
-		shapes[i] = &Shape{model: m, doc: sh.doc, sheet: sh.sheet, in: sh.in, group: sh.group}
+		shapes[i] = &Shape{model: m, doc: sh.doc, sheet: sh.sheet, in: sh.in, group: sh.group, pres: sh.pres}
 	}
 	undo := func() {
 		for _, m := range ms {

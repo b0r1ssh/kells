@@ -155,6 +155,8 @@ type sp struct {
 	ole                           bool
 	textbox                       []record // the records of its OfficeArtClientTextbox
 	hasTextbox                    bool
+	click                         record // its InteractiveInfo of a click
+	hasClick                      bool
 }
 
 // parseSp decodes the shape of the OfficeArtSpContainer c.
@@ -196,6 +198,10 @@ func parseSp(c record) *sp {
 					}
 				case rtExObjRefAtom:
 					s.ole = true
+				case rtInteractiveInfo:
+					if d.Instance == 0 {
+						s.click, s.hasClick = d, true
+					}
 				}
 			}
 		case msbin.RecClientTextbox:
@@ -363,6 +369,7 @@ func (sc *scope) group(g record, m space, depth int) *model.Shape {
 	}
 	grp := model.GroupAt(frame, members)
 	grp.Alt = self.props[msbin.PropDescription].Text()
+	sc.click(self, grp)
 	model.TurnShapes(grp, msbin.Rotation(self.props), self.flags&fspFlipH != 0, self.flags&fspFlipV != 0)
 	return grp
 }
@@ -383,6 +390,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		FlipH: s.flags&fspFlipH != 0, FlipV: s.flags&fspFlipV != 0,
 		Alt: s.props[msbin.PropDescription].Text(),
 	}
+	sc.click(s, sh)
 	if pib, picture := s.props[msbin.PropPib]; picture || s.typ == sptPictureFrame {
 		// A picture, held in the file or linked to, with its outline.
 		sh.Kind = model.PictureShape
@@ -465,4 +473,17 @@ func (sc *scope) textOf(s *sp) []*model.Paragraph {
 		return sc.paragraphs(&gs[0])
 	}
 	return nil
+}
+
+// click gives sh what a click on the shape s does, a jump to a slide
+// resolved once the slides are read.
+func (sc *scope) click(s *sp, sh *model.Shape) {
+	if !s.hasClick {
+		return
+	}
+	a, place := sc.rd.action(s.click)
+	sh.Action = a
+	if place != "" {
+		sc.rd.jumps[sh] = place
+	}
 }
