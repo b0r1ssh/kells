@@ -38,6 +38,10 @@ type fib struct {
 	// ccpText and ccpFtn are the lengths of the main text and of the
 	// footnotes, in characters: the text of the headers comes after them.
 	ccpText, ccpFtn int
+	// The lengths of the stories after them: the headers, the macros, the
+	// comments, the endnotes, then the text boxes of the main text, before
+	// those of the headers.
+	ccpHdd, ccpMcr, ccpAtn, ccpEdn, ccpTxbx int
 	// fcLcb are the offsets and sizes of the structures of the table
 	// stream.
 	fcLcb [][2]uint32
@@ -71,6 +75,11 @@ func readFIB(b []byte) (*fib, error) {
 	}
 	if cslw > 4 {
 		f.ccpFtn = max(0, int(binx.I32(b, lw+4*4)))
+	}
+	for i, n := range []*int{&f.ccpHdd, &f.ccpMcr, &f.ccpAtn, &f.ccpEdn, &f.ccpTxbx} {
+		if cslw > 5+i {
+			*n = max(0, int(binx.I32(b, lw+4*(5+i))))
+		}
 	}
 	n := int(binx.U16(b, off))
 	off += 2

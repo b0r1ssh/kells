@@ -29,7 +29,10 @@ func readWith(c *cfb.Reader, password string) (*model.Document, bool, error) {
 // cells, borders and a fill, and pictures in the line of the text and
 // floating; bullets.doc a list of a picture bullet; page.doc a page setup,
 // headers and footers, their fields and picture, and a watermark;
-// password.doc text.doc of the password "kells", encrypted with RC4.
+// password.doc text.doc of the password "kells", encrypted with RC4;
+// shapes.doc rectangles, an ellipse, a text box and a line floating from
+// their paragraph, a rectangle from the page, and an ellipse in the line
+// of the text.
 
 // readTextDoc reads testdata/text.doc.
 func readTextDoc(t testing.TB) *model.Document { return readTestdata(t, "text.doc") }
@@ -295,7 +298,7 @@ func TestReadErrors(t *testing.T) {
 // FuzzRead fuzzes the .doc files Read reads: it may not panic, whatever
 // the file.
 func FuzzRead(f *testing.F) {
-	for _, name := range []string{"text.doc", "tables.doc", "bullets.doc", "page.doc", "password.doc"} {
+	for _, name := range []string{"text.doc", "tables.doc", "bullets.doc", "page.doc", "password.doc", "shapes.doc"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)

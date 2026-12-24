@@ -33,11 +33,14 @@ const (
 
 // The properties of shapes read ([MS-ODRAW] 2.3).
 const (
+	PropLTxid       = 0x0080 // the text box of the shape: its index from 1, in the high word
 	PropGText       = 0x00C0 // the text of WordArt
 	PropPib         = 0x0104 // the picture, from 1 in the pictures of the drawing group
 	PropPibName     = 0x0105 // where a picture linked to is
 	PropPibFlags    = 0x0106 // what PropPibName is
 	PropDescription = 0x0381 // the alternative text
+	PropPosRelH     = 0x0390 // what a shape is placed from across: 0 the margin, 1 the page, 2 the text
+	PropPosRelV     = 0x0392 // what it is placed from down: 0 the margin, 1 the page, 2 the text
 	PropGroupShape  = 0x03BF // the booleans of shapes, behind the text among them
 )
 
@@ -195,6 +198,32 @@ func ShapeID(sp Record) (uint32, bool) {
 		return 0, false
 	}
 	return le.Uint32(f.Data), true
+}
+
+// The flags of an FSP read ([MS-ODRAW] 2.2.40).
+const (
+	FSPFlipH     = 0x0040
+	FSPFlipV     = 0x0080
+	FSPConnector = 0x0100
+)
+
+// The types of shapes kells tells apart (MSOSPT).
+const (
+	SptRectangle         = 1
+	SptEllipse           = 3
+	SptLine              = 20
+	SptStraightConnector = 32
+	SptTextBox           = 202
+)
+
+// ShapeType returns the type of the shape of the SpContainer sp, MSOSPT,
+// and the flags of its FSP.
+func ShapeType(sp Record) (typ uint16, flags uint32, ok bool) {
+	f, ok := sp.Child(RecFSP)
+	if !ok || len(f.Data) < 8 {
+		return 0, 0, false
+	}
+	return f.Instance, le.Uint32(f.Data[4:]), true
 }
 
 // Picture returns the picture of the OfficeArtFBSE fbse: the blip that

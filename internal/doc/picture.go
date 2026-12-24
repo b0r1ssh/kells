@@ -1,6 +1,8 @@
 package doc
 
 import (
+	"slices"
+
 	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
@@ -8,10 +10,19 @@ import (
 
 // The structures of the table stream that place drawings.
 const (
-	fcPlcSpaMom = 40 // the anchors of the floating shapes of the main text
-	fcPlcSpaHdr = 41 // those of the headers and footers
-	fcDggInfo   = 50 // the OfficeArt content: pictures and drawings
+	fcPlcSpaMom      = 40 // the anchors of the floating shapes of the main text
+	fcPlcSpaHdr      = 41 // those of the headers and footers
+	fcDggInfo        = 50 // the OfficeArt content: pictures and drawings
+	fcPlcftxbxTxt    = 56 // the text boxes of the main text
+	fcPlcfHdrtxbxTxt = 58 // those of the headers and footers
 )
+
+// textBox is the text of a text box: its characters, and the identifier
+// of its shape.
+type textBox struct {
+	start, end int
+	shape      uint32
+}
 
 // anchor is the FSPA of a floating shape, and the drawing of its shape: 0
 // for the main text, 1 for the headers and footers.
@@ -63,6 +74,19 @@ func (rd *reader) readArt() {
 		anchors := newPLC(rd.fib.get(rd.tbl, at.fc), 26)
 		for i := range anchors.n {
 			rd.anchors[at.base+anchors.cp(i)] = anchor{fspa: anchors.data(i), drawing: drawing}
+		}
+	}
+	f := rd.fib
+	boxes := f.ccpText + f.ccpFtn + f.ccpHdd + f.ccpMcr + f.ccpAtn + f.ccpEdn
+	for drawing, at := range [2]struct{ fc, base int }{{fcPlcftxbxTxt, boxes}, {fcPlcfHdrtxbxTxt, boxes + f.ccpTxbx}} {
+		// An FTXBXS for each text box, its lid the shape that shows it
+		// but in a chain of boxes, then one that names none.
+		texts := newPLC(rd.fib.get(rd.tbl, at.fc), 22)
+		for i := range texts.n {
+			d := texts.data(i)
+			rd.boxes[drawing] = append(rd.boxes[drawing], textBox{
+				start: at.base + texts.cp(i), end: at.base + texts.cp(i+1), shape: binx.U32(d, 14),
+			})
 		}
 	}
 }
@@ -154,11 +178,11 @@ func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 	return msbin.FinishPicture(sh, props, link)
 }
 
-// floating returns the floating picture of the 0x08 character at cp: the
-// shape its FSPA anchors, at its offsets, with its wrap; or the text of
-// the WordArt it anchors, which is the watermark of the document, as Word
-// writes watermarks. It returns neither for another shape, which comes in
-// a later step.
+// floating returns the floating drawing of the 0x08 character at cp: the
+// shape its FSPA anchors, at its offsets, from the page or its paragraph,
+// with its wrap: a picture, a text box, a rectangle, an ellipse or a line;
+// or the text of the WordArt it anchors, which is the watermark of the
+// document, as Word writes watermarks.
 func (rd *reader) floating(cp int) (*model.Shape, string) {
 	a, ok := rd.anchors[cp]
 	f := a.fspa
@@ -173,20 +197,28 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	if text := props[msbin.PropGText].Text(); text != "" {
 		return nil, text
 	}
-	pib, ok := props[msbin.PropPib]
-	if !ok {
-		return nil, ""
-	}
 	left, top, right, bottom := int64(binx.I32(f, 4)), int64(binx.I32(f, 8)), int64(binx.I32(f, 12)), int64(binx.I32(f, 16))
 	sh := &model.Shape{
-		Kind:    model.PictureShape,
-		Frame:   model.Rect{X: left * model.Twip, Y: top * model.Twip, Width: max(right-left, 0) * model.Twip, Height: max(bottom-top, 0) * model.Twip},
-		Picture: rd.storePicture(int(pib.Value)),
-		Wrap:    model.WrapSquare,
+		Kind:  model.PictureShape,
+		Frame: model.Rect{X: left * model.Twip, Y: top * model.Twip, Width: max(right-left, 0) * model.Twip, Height: max(bottom-top, 0) * model.Twip},
+		Wrap:  model.WrapSquare,
 	}
-	// The flags of the FSPA: its wrap from its bit 5, the text above it
-	// at its bit 14, which the booleans of the shape say too.
+	// The flags of the FSPA: what it is placed from, horizontally at its
+	// bit 1 and vertically at its bit 3, 1 for the page; its wrap from its
+	// bit 5; the text above it at its bit 14, which the booleans of the
+	// shape say too.
 	flags := binx.U16(f, 20)
+	across, down := flags>>1&3 == 1, flags>>3&3 == 1
+	// Word 2000 and later place it by properties of the shape, which win.
+	if p, ok := props[msbin.PropPosRelH]; ok {
+		across = p.Value == 1
+	}
+	if p, ok := props[msbin.PropPosRelV]; ok {
+		down = p.Value == 1
+	}
+	if across && down {
+		sh.Anchor = model.AnchorPage
+	}
 	behind, set := props[msbin.PropGroupShape].Bool(msbin.BehindDocument)
 	switch {
 	case behind && set || flags&0x4000 != 0 && !set:
@@ -196,5 +228,74 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	case flags>>5&0xF == 3:
 		sh.Wrap = model.WrapInFront
 	}
-	return msbin.FinishPicture(sh, props, ""), ""
+	if pib, ok := props[msbin.PropPib]; ok {
+		sh.Picture = rd.storePicture(int(pib.Value))
+		return msbin.FinishPicture(sh, props, ""), ""
+	}
+	return rd.drawn(sh, sp, props, a.drawing), ""
+}
+
+// drawn gives sh, of the shape of the SpContainer sp of props in drawing
+// 0 or 1, what draws it: its kind, a line, an ellipse, a text box or a
+// rectangle, which the shapes the model does not draw are; its flips, its
+// fill, its outline and its arrowheads; and the paragraphs of its text
+// box. It returns nil for a shape of no type, such as a group.
+func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin.Prop, drawing int) *model.Shape {
+	typ, flags, ok := msbin.ShapeType(sp)
+	if !ok || typ == 0 {
+		return nil
+	}
+	sh.FlipH, sh.FlipV = flags&msbin.FSPFlipH != 0, flags&msbin.FSPFlipV != 0
+	sh.Alt = props[msbin.PropDescription].Text()
+	switch {
+	case typ == msbin.SptLine || flags&msbin.FSPConnector != 0 || typ == msbin.SptStraightConnector:
+		sh.Kind = model.LineShape
+		msbin.Paint(sh, props, nil, false, true)
+		sh.HasFill, sh.Fill = false, 0
+		return sh
+	case typ == msbin.SptTextBox:
+		sh.Kind = model.TextBoxShape
+	case typ == msbin.SptEllipse:
+		sh.Kind = model.EllipseShape
+	default:
+		sh.Kind = model.RectangleShape
+	}
+	msbin.Paint(sh, props, nil, true, true)
+	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
+	sh.Paragraphs = rd.boxText(sp, props, drawing)
+	return sh
+}
+
+// boxText returns the paragraphs of the text box of the shape sp of props
+// in drawing 0 or 1: those of the cells of its tables included, nil for a
+// shape without text.
+func (rd *reader) boxText(sp msbin.Record, props map[uint16]msbin.Prop, drawing int) []*model.Paragraph {
+	id, _ := msbin.ShapeID(sp)
+	boxes := rd.boxes[drawing]
+	i := slices.IndexFunc(boxes, func(b textBox) bool { return b.shape == id })
+	if t, ok := props[msbin.PropLTxid]; i < 0 && ok {
+		i = int(t.Value>>16) - 1 // its box by its index, in a chain of boxes
+	}
+	if i < 0 || i >= len(boxes) {
+		return nil
+	}
+	s := &story{rd: rd}
+	var ps []*model.Paragraph
+	for _, b := range s.blocks(boxes[i].start, boxes[i].end) {
+		switch b := b.(type) {
+		case *model.Paragraph:
+			ps = append(ps, b)
+		case *model.Table:
+			for _, row := range b.Cells {
+				for _, c := range row {
+					ps = append(ps, c.Paragraphs...)
+				}
+			}
+		}
+	}
+	// The mark that ends the box ends an empty paragraph after its text.
+	if n := len(ps); n > 0 && len(ps[n-1].Runs) == 0 {
+		ps = ps[:n-1]
+	}
+	return ps
 }
