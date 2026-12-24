@@ -18,6 +18,7 @@ type Look struct {
 	styleLine         int64
 	styleFillColor    model.Color
 	styleLineColor    model.Color
+	styleFontColor    model.Opt[model.Color]
 }
 
 // GeometryKinds gives the kind of the shapes of each preset geometry kells
@@ -96,6 +97,14 @@ func ReadStyle(x *xmlx.Reader, look *Look, t *Theme) error {
 			idx, c = &look.styleFill, &look.styleFillColor
 		case an("lnRef"):
 			idx, c = &look.styleLine, &look.styleLineColor
+		case an("fontRef"):
+			// The color of the text, its font one of the theme.
+			return x.Children(func(se xml.StartElement) error {
+				if v, ok := t.Color(x, se); ok {
+					look.styleFontColor = model.Some(v)
+				}
+				return nil
+			})
 		default:
 			return nil
 		}
@@ -109,9 +118,22 @@ func ReadStyle(x *xmlx.Reader, look *Look, t *Theme) error {
 	})
 }
 
-// Apply gives sh the fill and the outline of the style of t that l names,
-// where its own properties set none.
+// Apply gives sh the fill, the outline and the color of the text of the
+// style of t that l names, where its own properties, and the styles of
+// the paragraphs and the runs of a document, set none.
 func (l *Look) Apply(sh *model.Shape, t *Theme) {
+	if l.styleFontColor.Set {
+		for _, p := range sh.Paragraphs {
+			if p.Style != "" {
+				continue
+			}
+			for i := range p.Runs {
+				if !p.Runs[i].Format.Color.Set && p.Runs[i].Style == "" {
+					p.Runs[i].Format.Color = l.styleFontColor
+				}
+			}
+		}
+	}
 	if !l.fillSet && l.styleFill > 0 {
 		sh.HasFill, sh.Fill = true, l.styleFillColor
 	}
