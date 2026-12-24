@@ -219,25 +219,31 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	// bit 5; the text above it at its bit 14, which the booleans of the
 	// shape say too.
 	flags := binx.U16(f, 20)
-	across, down := flags>>1&3 == 1, flags>>3&3 == 1
+	sh.Across.From, sh.Down.From = placeFroms[flags>>1&3], placeFroms[flags>>3&3]
 	// Word 2000 and later place it by properties of the shape, which win.
-	if p, ok := props[msbin.PropPosRelH]; ok {
-		across = p.Value == 1
-	}
-	if p, ok := props[msbin.PropPosRelV]; ok {
-		down = p.Value == 1
-	}
-	if across && down {
-		sh.Anchor = model.AnchorPage
+	for _, p := range []struct {
+		rel, align uint16
+		to         *model.Placement
+	}{{msbin.PropPosRelH, msbin.PropPosH, &sh.Across}, {msbin.PropPosRelV, msbin.PropPosV, &sh.Down}} {
+		if v, ok := props[p.rel]; ok && int(v.Value) < len(placeFroms) {
+			p.to.From = placeFroms[v.Value]
+		}
+		if v, ok := props[p.align]; ok && int(v.Value) < len(placeAligns) {
+			p.to.Align = placeAligns[v.Value]
+		}
 	}
 	behind, set := props[msbin.PropGroupShape].Bool(msbin.BehindDocument)
-	switch {
+	switch wr := flags >> 5 & 0xF; {
 	case behind && set || flags&0x4000 != 0 && !set:
 		sh.Wrap = model.WrapBehind
-	case flags>>5&0xF == 1:
+	case wr == 1:
 		sh.Wrap = model.WrapTopBottom
-	case flags>>5&0xF == 3:
+	case wr == 3:
 		sh.Wrap = model.WrapInFront
+	case wr == 4:
+		sh.Wrap = model.WrapTight
+	case wr == 5:
+		sh.Wrap = model.WrapThrough
 	}
 	if grp.Type == msbin.RecSpgrContainer {
 		g := msbin.Group(grp, sh.Frame, func(sp msbin.Record, self bool) *model.Shape {
@@ -249,7 +255,7 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 		if g == nil {
 			return nil, ""
 		}
-		g.Wrap, g.Anchor, g.Action = sh.Wrap, sh.Anchor, sh.Action
+		g.Wrap, g.Across, g.Down, g.Action = sh.Wrap, sh.Across, sh.Down, sh.Action
 		return g, ""
 	}
 	if pib, ok := props[msbin.PropPib]; ok {
@@ -299,6 +305,8 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 	msbin.Paint(sh, props, nil, true, true)
 	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	sh.Paragraphs = rd.boxText(sp, props, drawing)
+	sh.Text = msbin.TextFrame(props)
+	model.SettleText(sh)
 	return sh
 }
 
@@ -339,3 +347,14 @@ func (rd *reader) boxText(sp msbin.Record, props map[uint16]msbin.Prop, drawing 
 // ansi turns the path of a file moniker of a hyperlink, in the code page of
 // Windows Word writes it in, into text.
 func ansi(b []byte) string { return msbin.Decode(b, 1252) }
+
+// placeFroms are what a floating drawing is placed from, by the bx and by
+// of its FSPA, and its PropPosRelH and PropPosRelV: the margin, the page,
+// the text, its column across and its paragraph down, then the character
+// across and the line down.
+var placeFroms = [...]model.PlaceFrom{model.FromMargin, model.FromPage, model.FromText, model.FromCharacter}
+
+// placeAligns are how a floating drawing is placed, by its PropPosH and
+// PropPosV.
+var placeAligns = [...]model.PlaceAlign{model.PlaceOffset, model.PlaceStart, model.PlaceCenter, model.PlaceEnd,
+	model.PlaceInside, model.PlaceOutside}

@@ -75,7 +75,7 @@ type sheetReader struct {
 	// objects of its shapes and the texts of their text boxes, in order.
 	art   []byte
 	objs  []uint16
-	texts [][]*model.Paragraph
+	texts []txoBox
 }
 
 // readSheet reads the substream of the sheet sh at pos, of the BOUNDSHEET

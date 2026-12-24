@@ -140,6 +140,8 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 	x.Attr("xmlns:dom", odf.NSDOM)
 	if !tables.empty() {
 		x.Attr("xmlns:table", odf.NSTable)
+	}
+	if !tables.empty() || graphics.Extended() {
 		x.Attr("xmlns:loext", odf.NSLoext)
 	}
 	x.Attr("office:version", odf.Version)

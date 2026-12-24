@@ -44,26 +44,16 @@ func (r *reader) readDrawing(x *xmlx.Reader) (*model.Shape, error) {
 			switch se.Name {
 			case wp("extent"):
 				s.Frame.Width, s.Frame.Height = emu(se, "cx"), emu(se, "cy")
-			case wp("positionH"), wp("positionV"):
-				horizontal := se.Name == wp("positionH")
-				if v, _ := xmlx.Attr(se, "", "relativeFrom"); v == "page" {
-					s.Anchor = model.AnchorPage
-				}
-				return x.Children(func(se xml.StartElement) error {
-					if se.Name != wp("posOffset") {
-						return nil
-					}
-					text, err := x.Text()
-					v, _ := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
-					if horizontal {
-						s.Frame.X = v
-					} else {
-						s.Frame.Y = v
-					}
-					return err
-				})
-			case wp("wrapSquare"), wp("wrapTight"), wp("wrapThrough"):
+			case wp("positionH"):
+				return readPosition(x, se, &s.Across, &s.Frame.X)
+			case wp("positionV"):
+				return readPosition(x, se, &s.Down, &s.Frame.Y)
+			case wp("wrapSquare"):
 				s.Wrap = model.WrapSquare
+			case wp("wrapTight"):
+				s.Wrap = model.WrapTight
+			case wp("wrapThrough"):
+				s.Wrap = model.WrapThrough
 			case wp("wrapTopAndBottom"):
 				s.Wrap = model.WrapTopBottom
 			case wp("docPr"):
@@ -294,10 +284,14 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 				}
 				return r.readTextBox(x, sh)
 			})
+		case wps("bodyPr"):
+			_, _, err := dml.ReadBodyProperties(x, se, &sh.Text)
+			return err
 		}
 		return nil
 	})
 	sh.Kind = look.Kind(connector, textBox)
+	model.SettleText(sh)
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil

@@ -424,6 +424,10 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 		sh.Paragraphs = nil
 	}
 	look.Apply(sh)
+	model.SettleText(sh)
+	if sh.Placeholder != model.NoPlaceholder {
+		sh.Text = model.TextFrame{} // a placeholder takes that of its master, which its presentation style holds
+	}
 	if sh.Kind == model.LineShape {
 		sh.Paragraphs = nil
 	}

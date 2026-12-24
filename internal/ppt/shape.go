@@ -449,6 +449,10 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	msbin.Paint(sh, s.props, sc.scheme, filled, lined)
 	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	sh.Paragraphs = paras
+	if sh.Placeholder == model.NoPlaceholder { // a placeholder takes that of its master
+		sh.Text = msbin.TextFrame(s.props)
+		model.SettleText(sh)
+	}
 	return sh
 }
 

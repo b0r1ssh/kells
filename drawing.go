@@ -19,6 +19,8 @@ const (
 	WrapTopBottom             // the text above and below it, none beside
 	WrapInFront               // over the text, which ignores it
 	WrapBehind                // under the text, which ignores it
+	WrapTight                 // the text along its outline
+	WrapThrough               // the text along its outline and in its hollows
 )
 
 // Anchor is what a floating drawing of a document is placed from.
@@ -41,7 +43,7 @@ func (a Anchor) String() string {
 
 // String returns the name of the wrap, such as "WrapSquare".
 func (w Wrap) String() string {
-	names := [...]string{"WrapInline", "WrapSquare", "WrapTopBottom", "WrapInFront", "WrapBehind"}
+	names := [...]string{"WrapInline", "WrapSquare", "WrapTopBottom", "WrapInFront", "WrapBehind", "WrapTight", "WrapThrough"}
 	if w >= 0 && int(w) < len(names) {
 		return names[w]
 	}
@@ -146,7 +148,7 @@ func (sh *Shape) SetWrap(w Wrap) error {
 	if sh.doc == nil || sh.group != nil {
 		return fmt.Errorf("kells: a wrap for the %v of a slide, a sheet or a group, where no text flows", sh.Kind())
 	}
-	if w < WrapInline || w > WrapBehind {
+	if w < WrapInline || w > WrapThrough {
 		return fmt.Errorf("kells: unknown wrap %d", w)
 	}
 	sh.model.Wrap = model.Wrap(w)
@@ -157,11 +159,12 @@ func (sh *Shape) SetWrap(w Wrap) error {
 // WrapInline for one in the line of the text and for the shapes of slides.
 func (sh *Shape) Wrap() Wrap { return Wrap(sh.model.Wrap) }
 
-// SetAnchor sets what a floating drawing of a document is placed from, at
-// the position of its frame: its paragraph, X from the left margin and Y
-// from the top of the paragraph, or the page, from its edges. A drawing in
-// the line of the text keeps it for when SetWrap makes it float. It fails
-// for the shapes of slides and unknown anchors.
+// SetAnchor sets what a floating drawing of a document is placed from both
+// ways, at the position of its frame or as SetPosition aligns it: its
+// paragraph, X from the left margin and Y from the top of the paragraph,
+// or the page, from its edges. A drawing in the line of the text keeps it
+// for when SetWrap makes it float. It fails for the shapes of slides,
+// sheets and groups, and for unknown anchors.
 func (sh *Shape) SetAnchor(a Anchor) error {
 	if sh.doc == nil || sh.group != nil {
 		return fmt.Errorf("kells: an anchor for the %v of a slide, a sheet or a group, placed by SetFrame or SetCells", sh.Kind())
@@ -169,10 +172,81 @@ func (sh *Shape) SetAnchor(a Anchor) error {
 	if a < AnchorParagraph || a > AnchorPage {
 		return fmt.Errorf("kells: unknown anchor %d", a)
 	}
-	sh.model.Anchor = model.Anchor(a)
+	from := model.FromText
+	if a == AnchorPage {
+		from = model.FromPage
+	}
+	sh.model.Across.From, sh.model.Down.From = from, from
 	return nil
 }
 
-// Anchor returns what a floating drawing of a document is placed from,
-// AnchorParagraph for the shapes of slides.
-func (sh *Shape) Anchor() Anchor { return Anchor(sh.model.Anchor) }
+// Anchor returns what a floating drawing of a document is placed from:
+// AnchorPage when it is the page both ways, else AnchorParagraph, as for
+// the shapes of slides; Position says more.
+func (sh *Shape) Anchor() Anchor {
+	if model.OnPage(sh.model) {
+		return AnchorPage
+	}
+	return AnchorParagraph
+}
+
+// PositionFrom is what a floating drawing of a document is placed from
+// along one axis.
+type PositionFrom int
+
+// What drawings are placed from.
+const (
+	FromText        PositionFrom = iota // the column of the text across, the paragraph down
+	FromMargin                          // the margins of the page
+	FromPage                            // the edges of the page
+	FromCharacter                       // the character the drawing is anchored to across, its line down
+	FromStartMargin                     // the left margin across, the top margin down
+	FromEndMargin                       // the right margin across, the bottom margin down
+)
+
+// PositionAlignment is how a floating drawing of a document is placed
+// along one axis.
+type PositionAlignment int
+
+// How drawings are placed.
+const (
+	AtOffset        PositionAlignment = iota // at the position of its frame, X across and Y down
+	PositionStart                            // at the left, or the top
+	PositionCenter                           // in the middle
+	PositionEnd                              // at the right, or the bottom
+	PositionInside                           // on the side of the binding, which pages facing each other swap
+	PositionOutside                          // on the other side
+)
+
+// Position is where a floating drawing of a document is placed along one
+// axis: from what, and how.
+type Position struct {
+	From  PositionFrom
+	Align PositionAlignment
+}
+
+// SetPosition sets where a floating drawing of a document is placed,
+// across and down: from what, at the position of its frame or aligned. A
+// drawing in the line of the text keeps it for when SetWrap makes it
+// float. It fails for the shapes of slides, sheets and groups, and for
+// positions kells does not know.
+func (sh *Shape) SetPosition(across, down Position) error {
+	if sh.doc == nil || sh.group != nil {
+		return fmt.Errorf("kells: a position for the %v of a slide, a sheet or a group, placed by SetFrame or SetCells", sh.Kind())
+	}
+	for _, p := range []Position{across, down} {
+		if p.From < FromText || p.From > FromEndMargin || p.Align < AtOffset || p.Align > PositionOutside {
+			return fmt.Errorf("kells: unknown position %+v", p)
+		}
+	}
+	sh.model.Across = model.Placement{From: model.PlaceFrom(across.From), Align: model.PlaceAlign(across.Align)}
+	sh.model.Down = model.Placement{From: model.PlaceFrom(down.From), Align: model.PlaceAlign(down.Align)}
+	return nil
+}
+
+// Position returns where a floating drawing of a document is placed,
+// across and down.
+func (sh *Shape) Position() (across, down Position) {
+	a, d := sh.model.Across, sh.model.Down
+	return Position{PositionFrom(a.From), PositionAlignment(a.Align)}, Position{PositionFrom(d.From), PositionAlignment(d.Align)}
+}

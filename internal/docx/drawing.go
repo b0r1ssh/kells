@@ -123,7 +123,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		x.Attr("distT", "0")
 		x.Attr("distB", "0")
 		side := "114300" // an eighth of an inch on either side, as Word does
-		if sh.Wrap != model.WrapSquare {
+		if sh.Wrap != model.WrapSquare && sh.Wrap != model.WrapTight && sh.Wrap != model.WrapThrough {
 			side = "0"
 		}
 		x.Attr("distL", side)
@@ -139,12 +139,8 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		x.Attr("layoutInCell", "1")
 		x.Attr("allowOverlap", "1")
 		x.Raw(`<wp:simplePos x="0" y="0"/>`)
-		across, down := "column", "paragraph"
-		if sh.Anchor == model.AnchorPage {
-			across, down = "page", "page"
-		}
-		x.Raw(`<wp:positionH relativeFrom="` + across + `"><wp:posOffset>` + strconv.FormatInt(sh.Frame.X, 10) + `</wp:posOffset></wp:positionH>`)
-		x.Raw(`<wp:positionV relativeFrom="` + down + `"><wp:posOffset>` + strconv.FormatInt(sh.Frame.Y, 10) + `</wp:posOffset></wp:positionV>`)
+		writePosition(x, "wp:positionH", sh.Across, sh.Frame.X, true)
+		writePosition(x, "wp:positionV", sh.Down, sh.Frame.Y, false)
 	}
 	x.Start("wp:extent")
 	x.AttrInt("cx", sh.Frame.Width)
@@ -158,6 +154,12 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		x.Raw(`<wp:wrapTopAndBottom/>`)
 	case model.WrapInFront, model.WrapBehind:
 		x.Raw(`<wp:wrapNone/>`)
+	case model.WrapTight, model.WrapThrough:
+		// Along the outline the model has not: that of the frame, in the
+		// space of 21600 by 21600 of the polygons of Word.
+		element := map[model.Wrap]string{model.WrapTight: "wp:wrapTight", model.WrapThrough: "wp:wrapThrough"}[sh.Wrap]
+		x.Raw(`<` + element + ` wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/>` +
+			`<wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></` + element + `>`)
 	}
 	x.Start("wp:docPr")
 	x.Attr("id", id)
@@ -309,22 +311,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name str
 		x.End()
 		x.End()
 	}
-	x.Start("wps:bodyPr")
-	x.Attr("rot", "0")
-	x.Attr("vert", "horz")
-	x.Attr("wrap", "square")
-	x.Attr("lIns", "91440") // a tenth of an inch at the sides, half that above and below
-	x.Attr("tIns", "45720")
-	x.Attr("rIns", "91440")
-	x.Attr("bIns", "45720")
-	if sh.Kind == model.TextBoxShape {
-		x.Attr("anchor", "t")
-	} else {
-		x.Attr("anchor", "ctr")
-	}
-	x.Attr("anchorCtr", "0")
-	x.Raw(`<a:noAutofit/>`)
-	x.End()
+	dml.WriteBodyProperties(x, "wps:bodyPr", sh)
 	x.Raw(`</wps:wsp>`)
 }
 

@@ -13,16 +13,17 @@ import (
 // share one. A drawing of a text document is placed in its text, as its
 // wrap and its anchor say.
 type look struct {
-	kind       model.ShapeKind
-	hasFill    bool
-	fill       model.Color
-	hasLine    bool
-	line       model.Color
-	width      int64
-	head, tail model.Arrowhead
-	inText     bool
-	wrap       model.Wrap
-	anchor     model.Anchor
+	kind         model.ShapeKind
+	hasFill      bool
+	fill         model.Color
+	hasLine      bool
+	line         model.Color
+	width        int64
+	head, tail   model.Arrowhead
+	inText       bool
+	wrap         model.Wrap
+	across, down model.Placement
+	text         model.TextFrame // of a text box, a rectangle or an ellipse
 }
 
 func lookOf(sh *model.Shape, inText bool) look {
@@ -32,6 +33,7 @@ func lookOf(sh *model.Shape, inText bool) look {
 		if sh.Kind == model.TextBoxShape {
 			l.kind = model.TextBoxShape
 		}
+		l.text = sh.Text
 	}
 	if sh.HasFill {
 		l.fill = sh.Fill
@@ -44,7 +46,7 @@ func lookOf(sh *model.Shape, inText bool) look {
 		l.head, l.tail = sh.HeadEnd, sh.TailEnd
 	}
 	if inText {
-		l.wrap, l.anchor = sh.Wrap, sh.Anchor
+		l.wrap, l.across, l.down = sh.Wrap, sh.Across, sh.Down
 	}
 	return l
 }
@@ -122,39 +124,57 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 				x.Attr(end.attr+"-width", Length(max(3*l.width, 6*model.Point)))
 			}
 		}
-		switch l.kind {
-		case model.TextBoxShape:
-			x.Attr("draw:auto-grow-height", "false")
-			x.Attr("draw:auto-grow-width", "false")
-			writePadding(x)
-		case model.RectangleShape:
-			x.Attr("draw:auto-grow-height", "false")
-			x.Attr("draw:textarea-vertical-align", "middle")
-			writePadding(x)
+		if l.kind == model.TextBoxShape || l.kind == model.RectangleShape {
+			writeTextFrame(x, l.kind, l.text)
 		}
 		if l.inText {
-			writePlace(x, l.wrap, l.anchor)
+			WritePlace(x, l.wrap, l.across, l.down)
 		}
 		x.End()
 		x.End()
 	}
 }
 
-// writePlace writes where a drawing of a text document sits: on the
-// baseline in the line of the text, or from the left and the top of its
-// paragraph or its page, the text running around it as its wrap says.
-func writePlace(x *xmlx.Writer, wrap model.Wrap, anchor model.Anchor) {
+// The style:horizontal-rel and style:vertical-rel of the floating drawings
+// of a text document, by what they are placed from.
+var (
+	relAcross = [...]string{model.FromText: "paragraph", model.FromMargin: "page-content", model.FromPage: "page",
+		model.FromCharacter: "char", model.FromStartMargin: "page-start-margin", model.FromEndMargin: "page-end-margin"}
+	relDown = [...]string{model.FromText: "paragraph", model.FromMargin: "page-content", model.FromPage: "page",
+		model.FromCharacter: "line", model.FromStartMargin: "page-content-top", model.FromEndMargin: "page-content-bottom"}
+)
+
+// The style:horizontal-pos and style:vertical-pos of the floating drawings
+// of a text document, by how they are placed; ODF puts none inside or
+// outside from top to bottom.
+var (
+	posAcross = [...]string{model.PlaceOffset: "from-left", model.PlaceStart: "left", model.PlaceCenter: "center",
+		model.PlaceEnd: "right", model.PlaceInside: "inside", model.PlaceOutside: "outside"}
+	posDown = [...]string{model.PlaceOffset: "from-top", model.PlaceStart: "top", model.PlaceCenter: "middle",
+		model.PlaceEnd: "bottom", model.PlaceInside: "top", model.PlaceOutside: "bottom"}
+)
+
+// WritePlace writes where a drawing of a text document sits: on the
+// baseline in the line of the text, or placed across and down, the text
+// running around it as its wrap says.
+func WritePlace(x *xmlx.Writer, wrap model.Wrap, across, down model.Placement) {
 	if wrap == model.WrapInline {
 		x.Attr("style:vertical-pos", "top")
 		x.Attr("style:vertical-rel", "baseline")
 		return
 	}
 	switch wrap {
-	case model.WrapSquare:
+	case model.WrapSquare, model.WrapTight, model.WrapThrough:
 		x.Attr("style:wrap", "parallel")
 		x.Attr("style:number-wrapped-paragraphs", "no-limit")
 		x.Attr("fo:margin-left", "0.3175cm")
 		x.Attr("fo:margin-right", "0.3175cm")
+		if wrap != model.WrapSquare {
+			// Along its outline, or in its hollows too, as LibreOffice
+			// reads the wraps of Word.
+			x.Attr("style:wrap-contour", "true")
+			x.Attr("style:wrap-contour-mode", map[model.Wrap]string{model.WrapTight: "outside", model.WrapThrough: "full"}[wrap])
+		}
 	case model.WrapTopBottom:
 		x.Attr("style:wrap", "none")
 	case model.WrapInFront:
@@ -164,24 +184,68 @@ func writePlace(x *xmlx.Writer, wrap model.Wrap, anchor model.Anchor) {
 		x.Attr("style:wrap", "run-through")
 		x.Attr("style:run-through", "background")
 	}
-	from := "paragraph"
-	if anchor == model.AnchorPage {
-		from = "page"
-	}
-	x.Attr("style:horizontal-pos", "from-left")
-	x.Attr("style:horizontal-rel", from)
-	x.Attr("style:vertical-pos", "from-top")
-	x.Attr("style:vertical-rel", from)
+	x.Attr("style:horizontal-pos", posAcross[across.Align])
+	x.Attr("style:horizontal-rel", relAcross[across.From])
+	x.Attr("style:vertical-pos", posDown[down.Align])
+	x.Attr("style:vertical-rel", relDown[down.From])
 }
 
-// writePadding writes the space between the edges of a shape and its
-// text, that of PowerPoint: 0.1 inch at the sides, 0.05 inch above and
-// below. PowerPoint sets none of its own on a shape of an odp file.
-func writePadding(x *xmlx.Writer) {
-	x.Attr("fo:padding-top", "0.127cm")
-	x.Attr("fo:padding-bottom", "0.127cm")
-	x.Attr("fo:padding-left", "0.254cm")
-	x.Attr("fo:padding-right", "0.254cm")
+// AnchorType returns the text:anchor-type of a drawing of a text document,
+// sh: as a character in the line of its text, on the page when placed from
+// it both ways, to a character when placed from one, else to its
+// paragraph.
+func AnchorType(sh *model.Shape) string {
+	switch {
+	case sh.Wrap == model.WrapInline:
+		return "as-char"
+	case model.OnPage(sh):
+		return "page"
+	case sh.Across.From == model.FromCharacter || sh.Down.From == model.FromCharacter:
+		return "char"
+	}
+	return "paragraph"
+}
+
+// writeTextFrame writes how the text sits in a shape of kind, a text box
+// or a rectangle, of text frame f: where from top to bottom, whether the
+// shape grows to fit it or it shrinks, the space between the edges of the
+// shape and the text, which PowerPoint gives a shape of an odp file that
+// sets none, whether it wraps and its direction.
+func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
+	insets, anchor := model.TextLayout(&model.Shape{Kind: kind, Text: f})
+	x.Attr("draw:auto-grow-height", strconv.FormatBool(f.AutoFit == model.GrowShape))
+	if kind == model.TextBoxShape {
+		x.Attr("draw:auto-grow-width", "false")
+	}
+	x.Attr("draw:textarea-vertical-align", [...]string{model.VAlignTop: "top", model.VAlignMiddle: "middle", model.VAlignBottom: "bottom"}[anchor])
+	if f.AutoFit == model.ShrinkText {
+		x.Attr("style:shrink-to-fit", "true")
+	}
+	x.Attr("fo:padding-top", Length(insets.Top))
+	x.Attr("fo:padding-bottom", Length(insets.Bottom))
+	x.Attr("fo:padding-left", Length(insets.Left))
+	x.Attr("fo:padding-right", Length(insets.Right))
+	if f.NoWrap {
+		x.Attr("fo:wrap-option", "no-wrap")
+	}
+	switch f.Direction {
+	case model.Vertical:
+		x.Attr("loext:writing-mode", "tb-rl90")
+	case model.Vertical270:
+		x.Attr("loext:writing-mode", "bt-lr")
+	}
+}
+
+// Extended reports whether the graphic styles use the extensions of
+// LibreOffice, whose namespace, loext, the part then declares: the
+// directions of vertical text.
+func (g *Graphics) Extended() bool {
+	for _, l := range g.order {
+		if l.text.Direction != model.Horizontal {
+			return true
+		}
+	}
+	return false
 }
 
 // markers are the arrowheads, under the names LibreOffice gives them, each

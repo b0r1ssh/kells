@@ -31,9 +31,9 @@ func (sr *sheetReader) drawing(r *record) bool {
 			sr.objs = append(sr.objs, 0)
 		}
 	case recTxo:
-		var text []*model.Paragraph
-		text, more = sr.txo(r)
-		sr.texts = append(sr.texts, text)
+		var box txoBox
+		box, more = sr.txo(r)
+		sr.texts = append(sr.texts, box)
 	default:
 		return false
 	}
@@ -43,15 +43,43 @@ func (sr *sheetReader) drawing(r *record) bool {
 	return true
 }
 
+// txoBox is the text of a text box of a TXO record: its paragraphs, and
+// how it sits in the box, where from top to bottom and its direction.
+type txoBox struct {
+	paras []*model.Paragraph
+	frame model.TextFrame
+}
+
+// txoAnchors are the anchors of the text of a TXO record by its value,
+// those that spread the lines at the top.
+var txoAnchors = map[uint16]model.VAlign{1: model.VAlignTop, 2: model.VAlignMiddle, 3: model.VAlignBottom, 4: model.VAlignTop, 7: model.VAlignTop}
+
+// txoDirections are the directions of the text of a TXO record by its
+// rotation: the letters stacked run down as a turned text does.
+var txoDirections = map[uint16]model.TextDirection{1: model.Vertical, 2: model.Vertical270, 3: model.Vertical}
+
 // txoAligns are the alignments of the text of a TXO record by its value.
 var txoAligns = map[uint16]model.Align{1: model.AlignLeft, 2: model.AlignCenter, 3: model.AlignRight, 4: model.AlignJustify, 7: model.AlignJustify}
 
-// txo returns the paragraphs of the text of a TXO record r, and the
-// CONTINUE records after it that hold something else: its characters
-// come first, each record of them a byte that says whether they take two
-// bytes, then those characters; then come the runs of their fonts, each
-// the character it starts at and its font.
-func (sr *sheetReader) txo(r *record) ([]*model.Paragraph, [][]byte) {
+// txo returns the text box of a TXO record r, and the CONTINUE records
+// after it that hold something else: its characters come first, each
+// record of them a byte that says whether they take two bytes, then those
+// characters; then come the runs of their fonts, each the character it
+// starts at and its font.
+func (sr *sheetReader) txo(r *record) (txoBox, [][]byte) {
+	var box txoBox
+	if a, ok := txoAnchors[binx.U16(r.data, 0)>>4&7]; ok {
+		box.frame.Anchor = model.Some(a)
+	}
+	box.frame.Direction = txoDirections[binx.U16(r.data, 2)]
+	paras, more := sr.txoText(r)
+	box.paras = paras
+	return box, more
+}
+
+// txoText returns the paragraphs of the text of a TXO record r, and the
+// CONTINUE records after it that hold something else.
+func (sr *sheetReader) txoText(r *record) ([]*model.Paragraph, [][]byte) {
 	n, size := int(binx.U16(r.data, 10)), int(binx.U16(r.data, 12))
 	var u []uint16
 	more := r.more
@@ -150,8 +178,8 @@ func (sr *sheetReader) settleDrawings() {
 	obj, texts := 0, 0
 	// next returns the type of the object of the shape sp and the
 	// paragraphs of its text box, which come in the order of the shapes.
-	next := func(sp msbin.Record) (uint16, []*model.Paragraph) {
-		ot, text := uint16(0), []*model.Paragraph(nil)
+	next := func(sp msbin.Record) (uint16, txoBox) {
+		ot, text := uint16(0), txoBox{}
 		if _, ok := sp.Child(msbin.RecClientData); ok && obj < len(sr.objs) {
 			ot = sr.objs[obj]
 			obj++
@@ -171,7 +199,15 @@ func (sr *sheetReader) settleDrawings() {
 		}
 		s := sr.look(sp, store, scheme)
 		if s != nil && s.Kind != model.LineShape && s.Kind != model.PictureShape {
-			s.Paragraphs = text
+			s.Paragraphs = text.paras
+			// Excel keeps where the text sits and its direction in the TXO.
+			if text.frame.Anchor.Set {
+				s.Text.Anchor = text.frame.Anchor
+			}
+			if text.frame.Direction != model.Horizontal {
+				s.Text.Direction = text.frame.Direction
+			}
+			model.SettleText(s)
 		}
 		return s
 	}
@@ -295,5 +331,6 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 	}
 	msbin.Paint(s, props, scheme, true, true)
 	s.HeadEnd, s.TailEnd = model.NoArrowhead, model.NoArrowhead
+	s.Text = msbin.TextFrame(props)
 	return s
 }

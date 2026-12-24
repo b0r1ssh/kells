@@ -19,6 +19,16 @@ type GraphicStyle struct {
 	strokeWidth            model.Opt[int64]
 	markerStart, markerEnd model.Opt[string]
 	wrap, runThrough       model.Opt[string]
+	// How the text sits in the shape: its padding, top, bottom, left and
+	// right, where from top to bottom, whether it wraps, whether the shape
+	// grows to fit it or it shrinks, and its direction.
+	padding                          [4]model.Opt[int64]
+	vAlign, wrapOption, grow, shrink model.Opt[string]
+	fitToSize, writingMode           model.Opt[string]
+	// Where a drawing of a text document is placed, across and down, and
+	// whether the text runs along its outline.
+	hPos, hRel, vPos, vRel model.Opt[string]
+	contour, contourMode   model.Opt[string]
 	// The border of a frame, fo:border, which LibreOffice draws around
 	// a picture.
 	Border      model.Border
@@ -39,6 +49,31 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	opt(&g.markerEnd, NSDraw, "marker-end")
 	opt(&g.wrap, NSStyle, "wrap")
 	opt(&g.runThrough, NSStyle, "run-through")
+	opt(&g.vAlign, NSDraw, "textarea-vertical-align")
+	opt(&g.wrapOption, NSFO, "wrap-option")
+	opt(&g.grow, NSDraw, "auto-grow-height")
+	opt(&g.shrink, NSStyle, "shrink-to-fit")
+	opt(&g.fitToSize, NSDraw, "fit-to-size")
+	opt(&g.writingMode, NSStyle, "writing-mode")
+	opt(&g.hPos, NSStyle, "horizontal-pos")
+	opt(&g.hRel, NSStyle, "horizontal-rel")
+	opt(&g.vPos, NSStyle, "vertical-pos")
+	opt(&g.vRel, NSStyle, "vertical-rel")
+	opt(&g.contour, NSStyle, "wrap-contour")
+	opt(&g.contourMode, NSStyle, "wrap-contour-mode")
+	if v, ok := xmlx.Attr(se, NSLoext, "writing-mode"); ok {
+		g.writingMode = model.Some(strings.TrimSpace(v))
+	}
+	if v, ok := ParseLength(attr(se, NSFO, "padding")); ok {
+		for i := range g.padding {
+			g.padding[i] = model.Some(max(v, 0))
+		}
+	}
+	for i, side := range []string{"padding-top", "padding-bottom", "padding-left", "padding-right"} {
+		if v, ok := ParseLength(attr(se, NSFO, side)); ok {
+			g.padding[i] = model.Some(max(v, 0))
+		}
+	}
 	if c, ok := ParseColor(attr(se, NSSVG, "stroke-color")); ok {
 		g.strokeColor = model.Some(c)
 	}
@@ -84,9 +119,18 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		for _, o := range []struct{ to, from *model.Opt[string] }{
 			{&out.stroke, &g.stroke}, {&out.fill, &g.fill}, {&out.markerStart, &g.markerStart},
 			{&out.markerEnd, &g.markerEnd}, {&out.wrap, &g.wrap}, {&out.runThrough, &g.runThrough},
+			{&out.vAlign, &g.vAlign}, {&out.wrapOption, &g.wrapOption}, {&out.grow, &g.grow},
+			{&out.shrink, &g.shrink}, {&out.fitToSize, &g.fitToSize}, {&out.writingMode, &g.writingMode},
+			{&out.hPos, &g.hPos}, {&out.hRel, &g.hRel}, {&out.vPos, &g.vPos}, {&out.vRel, &g.vRel},
+			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode},
 		} {
 			if !o.to.Set {
 				*o.to = *o.from
+			}
+		}
+		for i := range out.padding {
+			if !out.padding[i].Set {
+				out.padding[i] = g.padding[i]
 			}
 		}
 		if !out.strokeColor.Set {
@@ -119,6 +163,9 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 // Apply gives sh the outline of g, and its arrowheads to a line, its fill
 // to the other shapes.
 func (g GraphicStyle) Apply(sh *model.Shape) {
+	if sh.Kind == model.TextBoxShape || sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape {
+		sh.Text = g.textFrame()
+	}
 	if g.stroke.Set && g.stroke.Value != "none" {
 		sh.HasLine, sh.Line, sh.LineWidth = true, g.strokeColor.Value, g.strokeWidth.Value
 	}
@@ -139,9 +186,57 @@ func (g GraphicStyle) Wrap() model.Wrap {
 		}
 		return model.WrapInFront
 	case "parallel", "left", "right", "dynamic", "biggest":
-		return model.WrapSquare
+		switch {
+		case g.contour.Value != "true":
+			return model.WrapSquare
+		case g.contourMode.Value == "outside":
+			return model.WrapTight
+		}
+		return model.WrapThrough
 	}
 	return model.WrapTopBottom
+}
+
+// placeFroms are what floating drawings are placed from, by their
+// style:horizontal-rel and style:vertical-rel.
+var placeFroms = map[string]model.PlaceFrom{
+	"paragraph": model.FromText, "paragraph-content": model.FromText, "frame": model.FromText, "frame-content": model.FromText,
+	"page-content": model.FromMargin, "page": model.FromPage,
+	"char": model.FromCharacter, "line": model.FromCharacter, "baseline": model.FromCharacter, "text": model.FromCharacter,
+	"page-start-margin": model.FromStartMargin, "paragraph-start-margin": model.FromStartMargin,
+	"frame-start-margin": model.FromStartMargin, "page-content-top": model.FromStartMargin,
+	"page-end-margin": model.FromEndMargin, "paragraph-end-margin": model.FromEndMargin,
+	"frame-end-margin": model.FromEndMargin, "page-content-bottom": model.FromEndMargin,
+}
+
+// placeAligns are how floating drawings are placed, by their
+// style:horizontal-pos and style:vertical-pos; the others are at svg:x or
+// svg:y.
+var placeAligns = map[string]model.PlaceAlign{
+	"left": model.PlaceStart, "top": model.PlaceStart, "center": model.PlaceCenter, "middle": model.PlaceCenter,
+	"right": model.PlaceEnd, "bottom": model.PlaceEnd, "inside": model.PlaceInside, "outside": model.PlaceOutside,
+}
+
+// Placements returns where g places a floating drawing of a text document
+// of the text:anchor-type anchor, across and down: on the page, from its
+// edges where g says nothing, to a character, from its line.
+func (g GraphicStyle) Placements(anchor string) (across, down model.Placement) {
+	across = model.Placement{From: placeFroms[g.hRel.Value], Align: placeAligns[g.hPos.Value]}
+	down = model.Placement{From: placeFroms[g.vRel.Value], Align: placeAligns[g.vPos.Value]}
+	switch anchor {
+	case "page":
+		if !g.hRel.Set {
+			across.From = model.FromPage
+		}
+		if !g.vRel.Set {
+			down.From = model.FromPage
+		}
+	case "char":
+		if !g.vRel.Set {
+			down.From = model.FromCharacter
+		}
+	}
+	return across, down
 }
 
 // Arrowhead returns the arrowhead of a marker, by the names LibreOffice
@@ -264,4 +359,41 @@ func ReadImage(zr *zipx.Reader, sh *model.Shape, se xml.StartElement) error {
 		sh.Kind, sh.PictureLink = model.PictureShape, Unhref(href)
 	}
 	return nil
+}
+
+// textFrame returns how g says the text sits in a shape, its unset fields
+// those of the shape's kind.
+func (g GraphicStyle) textFrame() model.TextFrame {
+	var f model.TextFrame
+	if p := g.padding; p[0].Set || p[1].Set || p[2].Set || p[3].Set {
+		in := model.DefaultInsets
+		for i, v := range []*int64{&in.Top, &in.Bottom, &in.Left, &in.Right} {
+			if p[i].Set {
+				*v = p[i].Value
+			}
+		}
+		f.Insets = model.Some(in)
+	}
+	switch g.vAlign.Value {
+	case "top", "justify":
+		f.Anchor = model.Some(model.VAlignTop)
+	case "middle":
+		f.Anchor = model.Some(model.VAlignMiddle)
+	case "bottom":
+		f.Anchor = model.Some(model.VAlignBottom)
+	}
+	f.NoWrap = g.wrapOption.Value == "no-wrap"
+	switch {
+	case g.shrink.Value == "true" || g.fitToSize.Value == "shrink-to-fit":
+		f.AutoFit = model.ShrinkText
+	case g.grow.Value == "true":
+		f.AutoFit = model.GrowShape
+	}
+	switch g.writingMode.Value {
+	case "tb-rl90", "tb-rl", "tb":
+		f.Direction = model.Vertical
+	case "bt-lr":
+		f.Direction = model.Vertical270
+	}
+	return f
 }

@@ -157,7 +157,7 @@ func TestShapesWritten(t *testing.T) {
 			`<a:pPr algn="l"/><a:r><a:t>Left</a:t></a:r>`,
 			`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>`,
 			`<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="5" name="Straight Connector 4"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm flipH="1" flipV="1"><a:off x="720000" y="2520000"/><a:ext cx="4320000" cy="720000"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="9525"><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill><a:headEnd type="oval"/><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>`,
-			`<p:cNvPr id="6" name="TextBox 5"/><p:cNvSpPr txBox="1"/>`, `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>`,
+			`<p:cNvPr id="6" name="TextBox 5"/><p:cNvSpPr txBox="1"/>`, `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" rtlCol="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/>`,
 		}},
 		Odp: {
 			"content.xml": {

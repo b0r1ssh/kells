@@ -30,6 +30,8 @@ type Shape struct {
 	// The arrowheads of a line, at its start and at its end.
 	HeadEnd, TailEnd Arrowhead
 	Paragraphs       []*Paragraph
+	// Text is how the paragraphs sit in the frame.
+	Text TextFrame
 	// The picture of a PictureShape: Picture, held in the file, or
 	// PictureLink, the target of a picture kept out of it, a URL or a path
 	// relative to the file.
@@ -45,10 +47,9 @@ type Shape struct {
 	// Wrap places a drawing of a document: in the line of its text, or
 	// floating at its Anchor, the text flowing around it.
 	Wrap Wrap
-	// Anchor is what a floating drawing of a document is placed from: its
-	// paragraph, Frame.X from the left margin and Frame.Y from the top of
-	// the paragraph, or the page, both from the edges of the page.
-	Anchor Anchor
+	// Across and Down place a floating drawing of a document, across and
+	// down: what from, and how, at its frame or aligned.
+	Across, Down Placement
 	// Cells places a drawing of a sheet by its cells.
 	Cells CellAnchor
 	// Placeholder makes a text box of a slide a placeholder of its layout,
@@ -121,16 +122,49 @@ const (
 	WrapTopBottom      // the text above and below it, none beside
 	WrapInFront        // over the text, which ignores it
 	WrapBehind         // under the text, which ignores it
+	WrapTight          // the text along its outline
+	WrapThrough        // the text along its outline and in its hollows
 )
 
-// Anchor is what a floating drawing of a document is placed from.
-type Anchor uint8
+// Placement places a floating drawing of a document along one axis: from
+// what, at the offset of its frame, Frame.X across and Frame.Y down, or
+// aligned there.
+type Placement struct {
+	From  PlaceFrom
+	Align PlaceAlign
+}
 
-// The anchors.
+// PlaceFrom is what a floating drawing of a document is placed from along
+// one axis.
+type PlaceFrom uint8
+
+// What drawings are placed from.
 const (
-	AnchorParagraph Anchor = iota // the left margin and the top of its paragraph
-	AnchorPage                    // the edges of the page
+	FromText        PlaceFrom = iota // the column of the text across, its paragraph down
+	FromMargin                       // the margins of the page
+	FromPage                         // the edges of the page
+	FromCharacter                    // the character it is anchored to across, its line down
+	FromStartMargin                  // the left margin across, the top margin down
+	FromEndMargin                    // the right margin across, the bottom margin down
 )
+
+// PlaceAlign is how a floating drawing of a document is placed along one
+// axis.
+type PlaceAlign uint8
+
+// How drawings are placed.
+const (
+	PlaceOffset  PlaceAlign = iota // at the offset of its frame
+	PlaceStart                     // at the left, or the top
+	PlaceCenter                    // in the middle
+	PlaceEnd                       // at the right, or the bottom
+	PlaceInside                    // on the side of the binding, which pages facing each other swap
+	PlaceOutside                   // on the other side
+)
+
+// OnPage reports whether the drawing sh is placed from the edges of the
+// page both ways.
+func OnPage(sh *Shape) bool { return sh.Across.From == FromPage && sh.Down.From == FromPage }
 
 // CellAnchor places a drawing of a sheet by its cells: its top left
 // corner at From, its bottom right corner at To, which it keeps when its

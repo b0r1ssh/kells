@@ -210,6 +210,7 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 		return nil, nil
 	default:
 		look.Apply(sh)
+		model.SettleText(sh)
 		if sh.Kind == model.LineShape {
 			sh.Paragraphs = nil
 		}
@@ -223,13 +224,12 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 // its page, wrapped as its style says, among the other drawings as its
 // draw:z-index says.
 func placeDrawing(sh *model.Shape, se xml.StartElement, look odf.GraphicStyle) {
-	switch attr(se, odf.NSText, "anchor-type") {
+	switch anchor := attr(se, odf.NSText, "anchor-type"); anchor {
 	case "as-char":
 		sh.Wrap, sh.Frame.X, sh.Frame.Y = model.WrapInline, 0, 0
-	case "page":
-		sh.Wrap, sh.Anchor = look.Wrap(), model.AnchorPage
 	default:
 		sh.Wrap = look.Wrap()
+		sh.Across, sh.Down = look.Placements(anchor)
 	}
 	if sh.Wrap != model.WrapInline {
 		sh.Z, _ = strconv.Atoi(attr(se, odf.NSDraw, "z-index"))
@@ -282,7 +282,7 @@ func (r *reader) readGroup(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 		}
 		sh, err := r.readFloating(x, se, depth+1)
 		if sh != nil {
-			sh.Wrap, sh.Anchor, sh.Z = model.WrapInline, model.AnchorParagraph, 0 // the group's
+			sh.Wrap, sh.Across, sh.Down, sh.Z = model.WrapInline, model.Placement{}, model.Placement{}, 0 // the group's
 			members = append(members, sh)
 		}
 		return err

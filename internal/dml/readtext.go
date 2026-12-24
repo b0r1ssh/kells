@@ -24,26 +24,19 @@ func numberOK(se xml.StartElement, local string) (int64, bool) {
 	return v, err == nil
 }
 
-// ReadTextBody reads a text body, p:txBody, xdr:txBody or another, into ps: its paragraphs, shrunk as the
-// a:normAutofit of its body properties shrinks them to fit their shape, a
-// fit the model has not: the sizes their runs set scaled down by its font
-// scale, their line spacing narrowed by its reduction.
-func (t TextReader) ReadTextBody(x *xmlx.Reader, ps *[]*model.Paragraph) error {
+// ReadTextBody reads a text body, p:txBody, xdr:txBody or another: its
+// paragraphs into ps, shrunk as the a:normAutofit of its body properties
+// shrinks them to fit their shape, the sizes their runs set scaled down by
+// its font scale, their line spacing narrowed by its reduction; and its
+// body properties into f.
+func (t TextReader) ReadTextBody(x *xmlx.Reader, ps *[]*model.Paragraph, f *model.TextFrame) error {
 	scale, reduction := int64(HundredPercent), int64(0)
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("bodyPr"):
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name == an("normAutofit") {
-					if v, ok := numberOK(se, "fontScale"); ok && v > 0 && v < HundredPercent {
-						scale = v
-					}
-					if v, ok := numberOK(se, "lnSpcReduction"); ok && v > 0 && v < HundredPercent {
-						reduction = v
-					}
-				}
-				return nil
-			})
+			var err error
+			scale, reduction, err = ReadBodyProperties(x, se, f)
+			return err
 		case an("p"):
 			para, err := t.ReadParagraph(x)
 			*ps = append(*ps, para)
