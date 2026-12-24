@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -99,6 +100,6 @@ func writePicture(x *xmlx.Writer, sh *model.Shape, id int, rel string) {
 	x.End()
 	x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
 	x.End()
-	writeShapeProperties(x, sh)
+	dml.WriteShapeProperties(x, "p:spPr", sh)
 	x.End()
 }

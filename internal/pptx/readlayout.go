@@ -338,14 +338,14 @@ func (r *reader) readBackground(x *xmlx.Reader, s *model.Slide) error {
 						return nil
 					})
 				}
-				if known, fills, c := r.theme.fill(x, se); known && fills {
+				if known, fills, c := r.theme.Fill(x, se); known && fills {
 					s.BackgroundColor = model.Some(c)
 				}
 				return nil
 			})
 		case pn("bgRef"):
 			return x.Children(func(se xml.StartElement) error {
-				if c, ok := r.theme.color(x, se); ok {
+				if c, ok := r.theme.Color(x, se); ok {
 					s.BackgroundColor = model.Some(c)
 				}
 				return nil
