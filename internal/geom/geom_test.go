@@ -184,9 +184,22 @@ func TestMSOGeometry(t *testing.T) {
 			t.Errorf("type %d: %v %v, want %v", c.spt, g, ok, c.want)
 		}
 	}
-	// A freeform, a trapezoid, which no preset draws wide at the top, and
-	// lines.
-	for _, spt := range []int{0, 8, 20, 32, 34} {
+	// The trapezoid, which no preset draws wide at the top, is a path.
+	g, ok := MSOGeometry(8, nil, 21600, 21600)
+	if !ok || g.Path == nil {
+		t.Fatalf("trapezoid: %+v %v", g, ok)
+	}
+	if got := ends(*g.Path); got[1] != (model.PathPoint{X: 21600, Y: 0}) || got[2] != (model.PathPoint{X: 16200, Y: 21600}) {
+		t.Errorf("trapezoid: %v", got)
+	}
+	if typ, mods := ODFType(g); typ != "non-primitive" || mods != nil {
+		t.Errorf("the type of a path: %q %v", typ, mods)
+	}
+	if p := Outline(g, 100, 50); p.Width != 100 || ends(p)[2] != (model.PathPoint{X: 75, Y: 50}) || p.TextArea[2] != 87.5 {
+		t.Errorf("the trapezoid stretched: %v %v", ends(p), p.TextArea)
+	}
+	// A freeform and lines.
+	for _, spt := range []int{0, 20, 32, 34} {
 		if _, ok := MSOGeometry(spt, nil, 1, 1); ok {
 			t.Errorf("type %d has a preset geometry", spt)
 		}

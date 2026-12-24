@@ -283,14 +283,15 @@ func (rd *reader) member(sp msbin.Record, drawing int) *model.Shape {
 	return rd.drawn(sh, sp, props, drawing)
 }
 
-// drawn gives sh, of the shape of the SpContainer sp of props in drawing
-// 0 or 1, what draws it: its kind, a line, a text box or a shape of the
-// preset geometry of its type, a rectangle for a type of none; its flips, its
-// fill, its outline and its arrowheads; and the paragraphs of its text
-// box. It returns nil for a shape of no type, such as a group.
+// drawn gives sh, of the shape of the SpContainer sp of props in drawing 0
+// or 1, what draws it: its kind, a line, a text box or a shape of the
+// preset geometry of its type, a rectangle for a type of none; its flips,
+// its fill, its outline and its arrowheads; and the paragraphs of its text
+// box. It returns nil for a shape of no type and no vertex, such as a
+// group.
 func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin.Prop, drawing int) *model.Shape {
 	typ, flags, ok := msbin.ShapeType(sp)
-	if !ok || typ == 0 {
+	if !ok || !msbin.Drawn(int(typ), props) {
 		return nil
 	}
 	sh.FlipH, sh.FlipV = flags&msbin.FSPFlipH != 0, flags&msbin.FSPFlipV != 0
