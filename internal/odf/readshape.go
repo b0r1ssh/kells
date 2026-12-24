@@ -2,8 +2,11 @@ package odf
 
 import (
 	"encoding/xml"
+	"math"
+	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/geom"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 	"github.com/b0r1ssh/kells/internal/zipx"
@@ -173,7 +176,7 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 			sh.FlipH, sh.FlipV, sh.Rotation = false, true, 0
 		}
 	}
-	if sh.Kind == model.TextBoxShape || sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape {
+	if sh.Kind == model.TextBoxShape || sh.Kind == model.PresetShape {
 		sh.Text = g.textFrame()
 	}
 	if g.stroke.Set && g.stroke.Value != "none" {
@@ -286,15 +289,15 @@ func Arrowhead(marker string) model.Arrowhead {
 // ShapeKinds gives the kind of the shape each element kells reads draws.
 // A frame is a text box when it holds a draw:text-box.
 var ShapeKinds = map[xml.Name]model.ShapeKind{
-	{Space: NSDraw, Local: "rect"}: model.RectangleShape, {Space: NSDraw, Local: "ellipse"}: model.EllipseShape,
-	{Space: NSDraw, Local: "circle"}: model.EllipseShape, {Space: NSDraw, Local: "custom-shape"}: model.RectangleShape,
+	{Space: NSDraw, Local: "rect"}: model.PresetShape, {Space: NSDraw, Local: "ellipse"}: model.PresetShape,
+	{Space: NSDraw, Local: "circle"}: model.PresetShape, {Space: NSDraw, Local: "custom-shape"}: model.PresetShape,
 	{Space: NSDraw, Local: "frame"}: model.TextBoxShape, {Space: NSDraw, Local: "line"}: model.LineShape,
 	{Space: NSDraw, Local: "connector"}: model.LineShape,
 }
 
 // ReadShape reads the shape se of kind: its frame, or its points for a
-// line, its alternative text, and its geometry, which makes a custom
-// shape an ellipse or flips it. text reads into sh the paragraphs of its
+// line, its alternative text, and its geometry, the preset its type says
+// for a custom shape, which may flip it. text reads into sh the paragraphs of its
 // draw:text-box, or else of a text:p, text:h or text:list, which a line
 // and a frame have none of; other reads another child of it kells keeps,
 // such as a picture. It reports whether the shape holds a draw:text-box.
@@ -304,6 +307,9 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		return v
 	}
 	sh := &model.Shape{Kind: kind}
+	if se.Name.Local == "ellipse" || se.Name.Local == "circle" {
+		sh.Geometry.Preset = "ellipse"
+	}
 	if kind == model.LineShape {
 		x1, y1, x2, y2 := length("x1"), length("y1"), length("x2"), length("y2")
 		sh.Frame = model.Rect{X: min(x1, x2), Y: min(y1, y2), Width: max(x1, x2) - min(x1, x2), Height: max(y1, y2) - min(y1, y2)}
@@ -331,9 +337,8 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 			textBox = true
 			return text(sh, se)
 		case xml.Name{Space: NSDraw, Local: "enhanced-geometry"}:
-			switch attr(se, NSDraw, "type") {
-			case "ellipse", "circle":
-				sh.Kind = model.EllipseShape
+			if kind == model.PresetShape {
+				sh.Geometry = presetOf(se, sh.Frame)
 			}
 			sh.FlipH = attr(se, NSDraw, "mirror-horizontal") == "true"
 			sh.FlipV = attr(se, NSDraw, "mirror-vertical") == "true"
@@ -352,6 +357,27 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		sh.Paragraphs = nil // the empty paragraph of a shape without text
 	}
 	return sh, textBox, err
+}
+
+// presetOf returns the preset geometry of the draw:enhanced-geometry se of
+// a custom shape of frame f: the preset of DrawingML or the shape of
+// LibreOffice its draw:type names, with its draw:modifiers; a rectangle
+// for another type.
+func presetOf(se xml.StartElement, f model.Rect) model.Geometry {
+	typ := attr(se, NSDraw, "type")
+	if typ == "circle" {
+		return model.Geometry{Preset: "ellipse"}
+	}
+	var modifiers []float64
+	for m := range strings.FieldsSeq(attr(se, NSDraw, "modifiers")) {
+		v, err := strconv.ParseFloat(m, 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || len(modifiers) == 16 {
+			break
+		}
+		modifiers = append(modifiers, v)
+	}
+	g, _ := geom.ODFGeometry(typ, modifiers, float64(f.Width), float64(f.Height))
+	return g
 }
 
 // ReadGraphicStyle reads the graphic properties of a graphic style into g.

@@ -19,9 +19,9 @@ func TestTurn(t *testing.T) {
 func TestTurnShapes(t *testing.T) {
 	t.Parallel()
 
-	inner := &Shape{Kind: RectangleShape, Frame: Rect{Width: 10, Height: 10}}
+	inner := &Shape{Kind: PresetShape, Frame: Rect{Width: 10, Height: 10}}
 	nested := &Shape{Kind: GroupShape, Frame: Rect{X: 100, Width: 20, Height: 20}, Shapes: []*Shape{inner}}
-	left := &Shape{Kind: RectangleShape, Frame: Rect{Width: 40, Height: 20}, Rotation: 10 * 60000}
+	left := &Shape{Kind: PresetShape, Frame: Rect{Width: 40, Height: 20}, Rotation: 10 * 60000}
 	g := &Shape{Kind: GroupShape, Frame: Rect{Width: 120, Height: 40}, Shapes: []*Shape{left, nested}}
 	TurnShapes(g, 0, true, false)
 	// Mirrored across: the left shape to the right, its turn the other way.

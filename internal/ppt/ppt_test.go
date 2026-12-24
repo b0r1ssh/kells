@@ -89,9 +89,12 @@ func TestRead(t *testing.T) {
 	for _, sh := range shapes {
 		kinds = append(kinds, sh.Kind)
 	}
-	if want := []model.ShapeKind{model.TextBoxShape, model.RectangleShape, model.EllipseShape, model.LineShape,
-		model.RectangleShape, model.GroupShape}; !reflect.DeepEqual(kinds, want) {
+	if want := []model.ShapeKind{model.TextBoxShape, model.PresetShape, model.PresetShape, model.LineShape,
+		model.PresetShape, model.GroupShape}; !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("kinds %v, want %v", kinds, want)
+	}
+	if p := shapes[2].Geometry.Preset; p != "ellipse" {
+		t.Errorf("the ellipse is a %q", p)
 	}
 	if got, want := append(texts(shapes), texts(shapes[5].Shapes)...), [][]string{
 		{"Bold red plain\nafter break", "Centered italic underlined", "See the site and E=mc2"},
@@ -268,7 +271,7 @@ func TestReadBuilt(t *testing.T) {
 	if l := got[6]; l.Kind != model.LineShape || l.FlipH || l.Rotation != 90*60000 || l.Frame != (model.Rect{X: 222250, Y: 95250, Width: 31750, Height: 158750}) {
 		t.Errorf("turned connector %+v", l)
 	}
-	if r := got[7]; r.Kind != model.RectangleShape || !r.HasFill || r.Fill != 0x00FF00 || r.HasLine {
+	if r := got[7]; r.Kind != model.PresetShape || !r.HasFill || r.Fill != 0x00FF00 || r.HasLine {
 		t.Errorf("shape of the scheme %+v", r)
 	}
 }

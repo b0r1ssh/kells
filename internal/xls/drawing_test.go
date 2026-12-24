@@ -21,9 +21,9 @@ func TestReadDrawings(t *testing.T) {
 		text     string
 	}{
 		{model.PictureShape, model.CellPoint{Col: 1, Row: 2}, model.CellPoint{Col: 2, Row: 6}, ""},
-		{model.RectangleShape, model.CellPoint{Col: 3, Row: 2}, model.CellPoint{Col: 4, Row: 5}, "Rectangle"},
-		{model.RectangleShape, model.CellPoint{Col: 6, Row: 2}, model.CellPoint{Col: 7, Row: 5}, "Ellipse"},
-		{model.RectangleShape, model.CellPoint{Col: 1, Row: 8}, model.CellPoint{Col: 3, Row: 10}, "Zone de texte\nsur deux lignes"},
+		{model.PresetShape, model.CellPoint{Col: 3, Row: 2}, model.CellPoint{Col: 4, Row: 5}, "Rectangle"},
+		{model.PresetShape, model.CellPoint{Col: 6, Row: 2}, model.CellPoint{Col: 7, Row: 5}, "Ellipse"},
+		{model.PresetShape, model.CellPoint{Col: 1, Row: 8}, model.CellPoint{Col: 3, Row: 10}, "Zone de texte\nsur deux lignes"},
 		{model.LineShape, model.CellPoint{Col: 5, Row: 8}, model.CellPoint{Col: 7, Row: 10}, ""},
 	}
 	if len(got) != len(want) {
@@ -203,7 +203,7 @@ func TestReadDrawingsBuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := wb.Sheets[0].Drawings
-	kinds := []model.ShapeKind{model.TextBoxShape, model.LineShape, model.RectangleShape, model.GroupShape, model.EllipseShape}
+	kinds := []model.ShapeKind{model.TextBoxShape, model.LineShape, model.PresetShape, model.GroupShape, model.PresetShape}
 	if len(got) != len(kinds) {
 		t.Fatalf("%d drawings, want %d", len(got), len(kinds))
 	}
@@ -211,6 +211,9 @@ func TestReadDrawingsBuilt(t *testing.T) {
 		if got[i].Kind != k {
 			t.Errorf("drawing %d: %v, want %v", i, got[i].Kind, k)
 		}
+	}
+	if p := got[4].Geometry.Preset; p != "ellipse" {
+		t.Errorf("the ellipse is a %q", p)
 	}
 	tb := got[0]
 	w, h := int64(model.ExcelColumnWidth), int64(model.ExcelRowHeight)

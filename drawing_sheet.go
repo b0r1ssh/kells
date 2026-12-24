@@ -87,12 +87,13 @@ func (s *Sheet) AddPicture(ref string, picture []byte) (*Shape, error) {
 
 // AddShape adds a shape of kind over the cells of rng, one cell, such as
 // "B2", or a rectangle given by two of them, such as "B2:D5", in front of
-// the other drawings of the sheet, as Excel adds one: a rectangle or an
-// ellipse, filled in blue with a darker outline, their text white and
-// centered; a text box, white with a black outline; or a line across the
-// cells, from their top left to their bottom right. It moves with its
-// cells and keeps their size as they change theirs. A kind kells does not
-// know adds a rectangle, as do Picture and TableFrame.
+// the other drawings of the sheet, as Excel adds one: a rectangle, an
+// ellipse or another shape of a preset geometry, filled in blue with a
+// darker outline, their text white and centered; a text box, white with a
+// black outline; or a line across the cells, from their top left to their
+// bottom right. It moves with its cells and keeps their size as they change
+// theirs. A kind kells does not know adds a rectangle, as do Picture and
+// TableFrame.
 func (s *Sheet) AddShape(kind ShapeKind, rng string) (*Shape, error) {
 	from, to, err := cellCorners(rng)
 	if err != nil {

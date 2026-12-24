@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/geom"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -165,20 +167,21 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 		return nil, nil
 	}
 	style := vmlStyle(attrNS(se, "style"))
-	sh := &model.Shape{Kind: model.RectangleShape}
+	sh := &model.Shape{Kind: model.PresetShape}
+	spt := msbin.SptRectangle // its shape type, as the binary formats give them
 	switch se.Name.Local {
 	case "oval":
-		sh.Kind = model.EllipseShape
+		spt = msbin.SptEllipse
+	case "roundrect":
+		spt = msbin.SptRoundRectangle
 	case "line":
 		sh.Kind = model.LineShape
-	case "rect", "roundrect", "polyline", "arc", "curve":
+	case "rect", "polyline", "arc", "curve":
 	case "shape", "image":
-		switch spt := vmlType(se); spt {
-		case 202:
+		switch spt = vmlType(se); spt {
+		case msbin.SptTextBox:
 			sh.Kind = model.TextBoxShape
-		case 3:
-			sh.Kind = model.EllipseShape
-		case 20, 32:
+		case msbin.SptLine, msbin.SptStraightConnector:
 			sh.Kind = model.LineShape
 		}
 	case "group":
@@ -187,8 +190,11 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 		return nil, nil
 	}
 	sh.Frame = vmlFrame(style, group)
-	if sh.Kind == model.LineShape {
+	switch sh.Kind {
+	case model.LineShape:
 		vmlLine(sh, se, style, group)
+	case model.PresetShape:
+		sh.Geometry, _ = geom.MSOGeometry(spt, vmlAdjust(se), float64(sh.Frame.Width), float64(sh.Frame.Height))
 	}
 	sh.Rotation = model.Turn(int32(math.Round(vmlNumber(style["rotation"])*60000)), 0)
 	flip := style["flip"]
@@ -306,6 +312,34 @@ func vmlType(se xml.StartElement) int {
 		return n
 	}
 	return 0
+}
+
+// vmlAdjust returns the adjust values of the VML shape se, as the binary
+// formats store them: those of its adj, a list of numbers some of which
+// it leaves out, or the radius of the corners of a v:roundrect, out of
+// 21600, from its arcsize, a fraction, a percentage or a fraction of
+// 65536.
+func vmlAdjust(se xml.StartElement) map[int]int32 {
+	adj := map[int]int32{}
+	if se.Name.Local == "roundrect" {
+		if v := strings.TrimSpace(attrNS(se, "arcsize")); v != "" {
+			f, _ := strconv.ParseFloat(strings.TrimRight(v, "f%"), 64)
+			switch {
+			case strings.HasSuffix(v, "f"):
+				f /= 65536
+			case strings.HasSuffix(v, "%"):
+				f /= 100
+			}
+			adj[0] = int32(math.Round(min(max(f, 0), 1) * 21600))
+		}
+		return adj
+	}
+	for i, v := range strings.Split(attrNS(se, "adj"), ",") {
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 32); err == nil && i < 10 {
+			adj[i] = int32(n)
+		}
+	}
+	return adj
 }
 
 // vmlInsets returns the insets of a v:textbox, "left,top,right,bottom",

@@ -221,6 +221,7 @@ func (sr *sheetReader) settleDrawings() {
 			cells, frame, ok := sr.place(c)
 			if s := drawn(c); s != nil && ok {
 				s.Cells, s.Frame, s.Rotation = cells, frame, msbin.Rotation(msbin.ShapeProps(c))
+				msbin.SetGeometry(s, c)
 				sr.sh.Drawings = append(sr.sh.Drawings, s)
 			}
 		case msbin.RecSpgrContainer:
@@ -294,8 +295,8 @@ func (sr *sheetReader) place(sp msbin.Record) (model.CellAnchor, model.Rect, boo
 }
 
 // look returns the shape of the SpContainer sp, unplaced: a picture, of
-// the pictures of store, a line, a text box, an ellipse or a rectangle,
-// which the shapes the model does not draw are, its colors by index from
+// the pictures of store, a line, a text box or a shape of a preset
+// geometry, which msbin.SetGeometry gives it once placed, its colors by index from
 // scheme. It returns nil for a shape of no type, or a picture kells does
 // not take.
 func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []model.Color) *model.Shape {
@@ -324,10 +325,8 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 		return s
 	case typ == msbin.SptTextBox:
 		s.Kind = model.TextBoxShape
-	case typ == msbin.SptEllipse:
-		s.Kind = model.EllipseShape
 	default:
-		s.Kind = model.RectangleShape
+		s.Kind = model.PresetShape // of the geometry of its type, once placed
 	}
 	msbin.Paint(s, props, scheme, true, true)
 	s.HeadEnd, s.TailEnd = model.NoArrowhead, model.NoArrowhead

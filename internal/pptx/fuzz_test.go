@@ -33,9 +33,9 @@ func seedPresentation() *model.Presentation {
 		}}, {Shapes: []*model.Shape{
 			{Kind: model.TextBoxShape, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000},
 				Paragraphs: text(model.Run{Text: "Sales "}, model.Run{Text: "up\t12%", Format: bold}, model.Run{Text: " here", Link: "https://example.com"})},
-			{Kind: model.RectangleShape, Frame: model.Rect{X: 360000, Y: 1440000, Width: 1800000, Height: 900000},
+			{Kind: model.PresetShape, Frame: model.Rect{X: 360000, Y: 1440000, Width: 1800000, Height: 900000},
 				HasFill: true, Fill: 0x4472C4, HasLine: true, Line: 0x2F528F, LineWidth: 12700, Alt: "box", Paragraphs: text(model.Run{Text: "a\nb"})},
-			{Kind: model.EllipseShape, Frame: model.Rect{X: 2520000, Y: 1440000, Width: 900000, Height: 900000}},
+			{Kind: model.PresetShape, Geometry: model.Geometry{Preset: "ellipse"}, Frame: model.Rect{X: 2520000, Y: 1440000, Width: 900000, Height: 900000}},
 			{Kind: model.LineShape, Frame: model.Rect{X: 360000, Y: 2880000, Width: 1800000, Height: 360000}, FlipH: true,
 				HasLine: true, Line: 0x008000, LineWidth: 25400, HeadEnd: model.OvalArrowhead, TailEnd: model.TriangleArrowhead},
 			{Kind: model.PictureShape, Frame: model.Rect{X: 4320000, Y: 360000, Width: 360000, Height: 360000}, Picture: seedPicture(), Alt: "picture",

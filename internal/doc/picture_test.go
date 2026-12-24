@@ -27,7 +27,7 @@ func TestReadShapes(t *testing.T) {
 			texts = append(texts, strings.Join(lines, "|"))
 		}
 	}
-	if kinds[model.RectangleShape] < 3 || kinds[model.TextBoxShape] < 3 || kinds[model.LineShape] != 1 {
+	if kinds[model.PresetShape] < 3 || kinds[model.TextBoxShape] < 3 || kinds[model.LineShape] != 1 {
 		t.Errorf("kinds %v", kinds)
 	}
 	if got := strings.Join(texts, " / "); !strings.Contains(got, "Rectangle") || !strings.Contains(got, "Zone de texte|sur deux lignes") || !strings.Contains(got, "Page") {
@@ -38,7 +38,7 @@ func TestReadShapes(t *testing.T) {
 		switch {
 		case sh.Kind == model.LineShape:
 			line = sh
-		case sh.Kind == model.RectangleShape && model.OnPage(sh):
+		case sh.Kind == model.PresetShape && model.OnPage(sh):
 			page = sh
 		}
 	}
@@ -49,7 +49,7 @@ func TestReadShapes(t *testing.T) {
 		t.Errorf("rectangle of the page %+v", page)
 	}
 	for _, sh := range shapes {
-		if sh.Kind == model.RectangleShape && sh.Across.From == model.FromText && sh.Frame.X > 300000 && sh.Frame.X < 420000 &&
+		if sh.Kind == model.PresetShape && sh.Across.From == model.FromText && sh.Frame.X > 300000 && sh.Frame.X < 420000 &&
 			(!sh.HasFill || sh.Fill != 0x4472C4 || !sh.HasLine || sh.Line != 0x2F528F) {
 			t.Errorf("rectangle %+v", sh)
 		}

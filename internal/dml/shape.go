@@ -1,8 +1,12 @@
 package dml
 
 import (
+	"cmp"
 	"encoding/xml"
+	"strconv"
+	"strings"
 
+	"github.com/b0r1ssh/kells/internal/geom"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -10,8 +14,9 @@ import (
 // Look is what the shape properties and the style of a shape give it,
 // before the shape takes it with Apply.
 type Look struct {
-	Framed            bool // whether the shape properties give a frame
-	Geometry          string
+	Framed            bool   // whether the shape properties give a frame
+	geometry          string // the preset of a:prstGeom, "custom" for a:custGeom
+	adjust            map[string]int64
 	fillSet, lineFill bool // whether they set the fill, and the fill of the outline
 	lineSet           bool // whether they have an outline element
 	styleFill         int64
@@ -19,13 +24,6 @@ type Look struct {
 	styleFillColor    model.Color
 	styleLineColor    model.Color
 	styleFontColor    model.Opt[model.Color]
-}
-
-// GeometryKinds gives the kind of the shapes of each preset geometry kells
-// models; the others are read as rectangles, which keep their text.
-var GeometryKinds = map[string]model.ShapeKind{
-	"rect": model.RectangleShape, "ellipse": model.EllipseShape,
-	"line": model.LineShape, "straightConnector1": model.LineShape,
 }
 
 // arrowheadKinds gives the arrowhead of each type of a:headEnd and
@@ -58,9 +56,25 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 				return nil
 			})
 		case an("prstGeom"):
-			look.Geometry = attr(se, "prst")
+			look.geometry = attr(se, "prst")
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name != an("avLst") {
+					return nil
+				}
+				return x.Children(func(se xml.StartElement) error {
+					if v, ok := strings.CutPrefix(attr(se, "fmla"), "val "); ok && se.Name == an("gd") {
+						if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+							if look.adjust == nil {
+								look.adjust = map[string]int64{}
+							}
+							look.adjust[attr(se, "name")] = n
+						}
+					}
+					return nil
+				})
+			})
 		case an("custGeom"):
-			look.Geometry = "custom"
+			look.geometry = "custom"
 		case an("ln"):
 			look.lineSet = true
 			sh.LineWidth = number(se, "w")
@@ -157,10 +171,10 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 	}
 }
 
-// geometries are the preset geometries of the kinds of shapes.
+// geometries are the preset geometries of the kinds of shapes but those
+// of a preset geometry of their own.
 var geometries = [...]string{
-	model.TextBoxShape: "rect", model.RectangleShape: "rect",
-	model.EllipseShape: "ellipse", model.LineShape: "line", model.PictureShape: "rect",
+	model.TextBoxShape: "rect", model.LineShape: "line", model.PictureShape: "rect",
 }
 
 // arrowheads are the types of a:headEnd and a:tailEnd of the arrowheads.
@@ -195,10 +209,7 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	x.AttrInt("cy", sh.Frame.Height)
 	x.End()
 	x.End()
-	x.Start("a:prstGeom")
-	x.Attr("prst", geometries[sh.Kind])
-	x.Raw(`<a:avLst/>`)
-	x.End()
+	writeGeometry(x, sh)
 	if sh.Kind != model.LineShape && (sh.HasFill || sh.Kind != model.PictureShape) {
 		if sh.HasFill {
 			SolidFill(x, "a:solidFill", sh.Fill)
@@ -231,6 +242,57 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	x.End()
 }
 
+// ShapeName returns the name Office gives sh before its number: by its
+// kind from names, those of a format, or after its preset for a shape of a
+// preset geometry, a rectangle and an ellipse being "Rectangle" and
+// "Oval" ("RightArrow" for "rightArrow").
+func ShapeName(names []string, sh *model.Shape) string {
+	switch {
+	case sh.Kind != model.PresetShape:
+		if int(sh.Kind) < len(names) {
+			return names[sh.Kind]
+		}
+		return ""
+	case sh.Geometry.Preset == "":
+		return "Rectangle"
+	case sh.Geometry.Preset == "ellipse":
+		return "Oval"
+	}
+	return strings.ToUpper(sh.Geometry.Preset[:1]) + sh.Geometry.Preset[1:]
+}
+
+// writeGeometry writes the preset geometry of sh, with the adjust values
+// of a shape of a preset geometry that sets some, in the order of its
+// definition: all of them, the defaults it leaves included, as PowerPoint
+// writes them, which takes a star5 or a hexagon missing its hf or its vf
+// for a damaged file.
+func writeGeometry(x *xmlx.Writer, sh *model.Shape) {
+	x.Start("a:prstGeom")
+	if sh.Kind != model.PresetShape {
+		x.Attr("prst", geometries[sh.Kind])
+		x.Raw(`<a:avLst/>`)
+		x.End()
+		return
+	}
+	x.Attr("prst", cmp.Or(sh.Geometry.Preset, "rect"))
+	x.Start("a:avLst")
+	if len(sh.Geometry.Adjust) > 0 {
+		names, defaults := geom.Adjusts(sh.Geometry.Preset)
+		for i, n := range names {
+			v, ok := sh.Geometry.Adjust[n]
+			if !ok {
+				v = defaults[i]
+			}
+			x.Start("a:gd")
+			x.Attr("name", n)
+			x.Attr("fmla", "val "+strconv.FormatInt(v, 10))
+			x.End()
+		}
+	}
+	x.End()
+	x.End()
+}
+
 // SolidFill writes the fill of color c, in the element name: a:solidFill,
 // a:highlight or another.
 func SolidFill(x *xmlx.Writer, name string, c model.Color) {
@@ -241,18 +303,24 @@ func SolidFill(x *xmlx.Writer, name string, c model.Color) {
 	x.End()
 }
 
-// Kind returns the kind of a shape of look l: a line when it is a
-// connector, a text box when textBox and its geometry is a rectangle, a
-// line or an ellipse by its geometry, a rectangle otherwise, which keeps
-// its text.
-func (l *Look) Kind(connector, textBox bool) model.ShapeKind {
-	switch kind, ok := GeometryKinds[l.Geometry]; {
-	case connector:
-		return model.LineShape
-	case ok && (kind == model.LineShape || kind == model.EllipseShape):
-		return kind
-	case textBox && (l.Geometry == "" || l.Geometry == "rect"):
-		return model.TextBoxShape
+// SetKind gives sh, a shape of look l, its kind: a line when it is a
+// connector or its geometry that of a line, which "lineInv" flips, a text
+// box when textBox and its geometry is a rectangle, a shape of its preset
+// geometry otherwise, one kells does not know making a rectangle, which
+// keeps its text.
+func (l *Look) SetKind(sh *model.Shape, connector, textBox bool) {
+	switch {
+	case connector || geom.IsLine(l.geometry):
+		sh.Kind = model.LineShape
+		if l.geometry == "lineInv" {
+			sh.FlipV = !sh.FlipV
+		}
+	case textBox && (l.geometry == "" || l.geometry == "rect"):
+		sh.Kind = model.TextBoxShape
+	default:
+		sh.Kind = model.PresetShape
+		if geom.Preset(l.geometry) != nil && l.geometry != "rect" {
+			sh.Geometry = model.Geometry{Preset: l.geometry, Adjust: l.adjust}
+		}
 	}
-	return model.RectangleShape
 }

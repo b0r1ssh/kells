@@ -6,8 +6,10 @@ import "iter"
 // rectangle, an ellipse or a line, which may hold text, a line aside, a
 // picture or a table, or a group of shapes.
 type Shape struct {
-	Kind  ShapeKind
-	Frame Rect
+	Kind ShapeKind
+	// Geometry is the outline of a PresetShape.
+	Geometry Geometry
+	Frame    Rect
 	// FlipH and FlipV mirror the shape: a line goes from the top left of
 	// its frame to its bottom right, or from another corner when flipped.
 	FlipH, FlipV bool
@@ -64,13 +66,26 @@ type ShapeKind int
 // The kinds of shapes.
 const (
 	TextBoxShape ShapeKind = iota
-	RectangleShape
-	EllipseShape
+	PresetShape            // a shape of the outline its Geometry gives, which holds text
 	LineShape
 	PictureShape
 	TableShape
 	GroupShape
 )
+
+// Geometry is the outline of a PresetShape: a preset geometry of
+// DrawingML, which ODF and the binary formats draw too. The zero Geometry
+// is a rectangle.
+type Geometry struct {
+	// Preset names the preset as DrawingML does: "ellipse", "rightArrow"...;
+	// "" for a rectangle.
+	Preset string
+	// Adjust holds the adjust values of the preset that differ from its
+	// defaults, by their names ("adj", "adj1"...), in the units of
+	// DrawingML: most in 100,000ths of the shorter side of the frame,
+	// angles in 60,000ths of a degree.
+	Adjust map[string]int64
+}
 
 // MaxGroupDepth bounds the groups in groups readers read, and so what
 // walks the shapes of groups.
@@ -197,12 +212,12 @@ type Rect struct {
 	X, Y, Width, Height int64
 }
 
-// ShapeParagraph returns p as a paragraph of sh shows it: in a rectangle or
-// an ellipse, centered unless it sets its own alignment, and white where
-// it sets no color, as PowerPoint and Word make shapes. Writers whose
-// format gives shapes no such default write it so.
+// ShapeParagraph returns p as a paragraph of sh shows it: in a shape of a
+// preset geometry, centered unless it sets its own alignment, and white
+// where it sets no color, as PowerPoint and Word make shapes. Writers
+// whose format gives shapes no such default write it so.
 func ShapeParagraph(sh *Shape, p *Paragraph) *Paragraph {
-	if sh.Kind != RectangleShape && sh.Kind != EllipseShape {
+	if sh.Kind != PresetShape {
 		return p
 	}
 	q := *p

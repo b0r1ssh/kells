@@ -183,7 +183,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 		}
 		return nil
 	})
-	sh.Kind = look.Kind(connector, textBox)
+	look.SetKind(sh, connector, textBox)
 	model.SettleText(sh)
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {

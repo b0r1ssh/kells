@@ -229,7 +229,7 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, dx, dy int64, write func
 // events writes its event listeners.
 func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics, pics *odf.Pictures, events func()) {
 	if sh.Kind != model.PictureShape {
-		odf.WriteShape(x, sh, graphics.Name(sh), nil, events, true, func(p *model.Paragraph) {
+		odf.WriteShape(x, sh, graphics.Name(sh), nil, events, true, odf.DrawUnit, func(p *model.Paragraph) {
 			x.Start("text:p")
 			if name := styles.Paragraph(p); name != "" {
 				x.Attr("text:style-name", name)

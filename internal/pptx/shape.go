@@ -10,15 +10,14 @@ import (
 
 // The names PowerPoint gives the shapes it adds, before their number.
 var shapeNames = [...]string{
-	model.TextBoxShape: "TextBox", model.RectangleShape: "Rectangle",
-	model.EllipseShape: "Oval", model.LineShape: "Straight Connector", model.PictureShape: "Picture",
+	model.TextBoxShape: "TextBox", model.LineShape: "Straight Connector", model.PictureShape: "Picture",
 }
 
 // writeShape writes sh, of shape ID id: a line as a connector, the others
 // as shapes holding their text, wrapped in their frame; that of a text box
 // from its top, that of the others white and centered both ways.
 func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
-	name := shapeNames[sh.Kind] + " " + strconv.Itoa(id-1)
+	name := dml.ShapeName(shapeNames[:], sh) + " " + strconv.Itoa(id-1)
 	if sh.Kind == model.LineShape {
 		x.Start("p:cxnSp")
 		x.Start("p:nvCxnSpPr")

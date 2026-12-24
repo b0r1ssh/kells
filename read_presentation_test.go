@@ -69,13 +69,13 @@ func normalizeSlides(p *model.Presentation, format Format) []*model.Slide {
 						qo(o)
 					}
 					f.LineSpacing.Value.Height = q(f.LineSpacing.Value.Height)
-					if (sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape) && !f.Align.Set {
+					if sh.Kind == model.PresetShape && !f.Align.Set {
 						f.Align = model.Some(model.AlignCenter)
 					}
 				}
 				for i := range para.Runs {
 					rf := &para.Runs[i].Format
-					if format == Odp && (sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape) && !rf.Color.Set {
+					if format == Odp && sh.Kind == model.PresetShape && !rf.Color.Set {
 						rf.Color = model.Some[model.Color](0xFFFFFF)
 					}
 					if format == Pptx && rf.SmallCaps.Set && rf.SmallCaps.Value && rf.Caps.Set && rf.Caps.Value {
@@ -253,7 +253,7 @@ func TestReadGroups(t *testing.T) {
 			if w, ok := want[sh.Text()]; !ok || f != w {
 				t.Errorf("%q: frame %+v, want %+v", sh.Text(), f, w)
 			}
-			if c, ok := sh.FillColor(); !ok || c != RGB(0, 0xB0, 0x50) || sh.Kind() != Rectangle {
+			if c, ok := sh.FillColor(); !ok || c != RGB(0, 0xB0, 0x50) || sh.Kind() != RightArrow {
 				t.Errorf("%q: kind %v, fill %v", sh.Text(), sh.Kind(), c)
 			}
 		}
