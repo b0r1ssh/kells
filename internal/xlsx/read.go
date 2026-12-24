@@ -36,8 +36,10 @@ const maxColumnsOfBook = 1 << 22
 type reader struct {
 	zr *zipx.Reader
 	wb *model.Workbook
-	// drawingRels are the relationships of the drawing read, by ID.
+	// drawingRels are the relationships of the drawing read, by ID, and
+	// conns joins its connectors to their shapes.
 	drawingRels map[string]opc.Rel
+	conns       dml.Connections
 	// strings are the shared strings; xfs the cell formats of styles.xml,
 	// by their index, with the colors they use.
 	strings []string

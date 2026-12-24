@@ -76,6 +76,13 @@ type xmlDef struct {
 		R string `xml:"r,attr"`
 		B string `xml:"b,attr"`
 	} `xml:"rect"`
+	Sites []struct {
+		Ang string `xml:"ang,attr"`
+		Pos struct {
+			X string `xml:"x,attr"`
+			Y string `xml:"y,attr"`
+		} `xml:"pos"`
+	} `xml:"cxnLst>cxn"`
 	Paths []struct {
 		W      string `xml:"w,attr"`
 		H      string `xml:"h,attr"`
@@ -110,6 +117,9 @@ func (x *xmlDef) def() *Def {
 	}
 	if x.Rect != nil {
 		d.Rect = [4]string{x.Rect.L, x.Rect.T, x.Rect.R, x.Rect.B}
+	}
+	for _, c := range x.Sites {
+		d.Sites = append(d.Sites, [3]string{c.Ang, c.Pos.X, c.Pos.Y})
 	}
 	for _, p := range x.Paths {
 		pd := PathDef{Fill: fills[p.Fill], NoStroke: p.Stroke == "0" || p.Stroke == "false"}

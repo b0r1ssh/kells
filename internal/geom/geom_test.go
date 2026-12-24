@@ -3,6 +3,7 @@ package geom
 import (
 	"maps"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -239,5 +240,26 @@ func TestODFGeometry(t *testing.T) {
 	}
 	if g, ok := ODFGeometry(typ, m, 1, 1); !ok || g.Preset != star.Preset || !maps.Equal(g.Adjust, star.Adjust) {
 		t.Errorf("ODFGeometry(%s, %v) = %v", typ, m, g)
+	}
+}
+
+func TestSites(t *testing.T) {
+	t.Parallel()
+
+	// A rectangle, a path and a preset of none: the middles of the sides,
+	// from the top counterclockwise.
+	want := []Site{{model.PathPoint{X: 50, Y: 0}, 270}, {model.PathPoint{X: 0, Y: 20}, 180}, {model.PathPoint{X: 50, Y: 40}, 90}, {model.PathPoint{X: 100, Y: 20}, 0}}
+	for _, g := range []model.Geometry{{}, {Path: &model.Path{}}, {Preset: "nothing"}} {
+		if got := Sites(g, 100, 40); !slices.Equal(got, want) {
+			t.Errorf("%+v: sites %v", g, got)
+		}
+	}
+	// A right arrow: its tip at the right, its head adjusted.
+	got := Sites(model.Geometry{Preset: "rightArrow", Adjust: map[string]int64{"adj2": 25000}}, 100, 40)
+	if len(got) != 4 || got[3].At != (model.PathPoint{X: 100, Y: 20}) || got[0].At.X != 90 {
+		t.Errorf("right arrow sites %v", got)
+	}
+	if n := len(Sites(model.Geometry{Preset: "ellipse"}, 10, 10)); n != 8 {
+		t.Errorf("%d sites on an ellipse", n)
 	}
 }

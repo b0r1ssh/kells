@@ -13,7 +13,8 @@ var shapeNames = [...]string{
 	model.TextBoxShape: "TextBox", model.LineShape: "Straight Connector", model.PictureShape: "Picture",
 }
 
-// writeShape writes sh, of shape ID id: a line as a connector, the others
+// writeShape writes sh, of shape ID id: a line as a connector, which joins
+// the shapes it joins by their IDs, the others
 // as shapes holding their text, wrapped in their frame; that of a text box
 // from its top, that of the others white and centered both ways.
 func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
@@ -23,6 +24,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 		x.Start("p:nvCxnSpPr")
 		writeNonVisual(x, id, name, sh, sl)
 		x.Start("p:cNvCxnSpPr")
+		dml.WriteEnds(x, sh, sl.ids)
 		x.End()
 		x.Start("p:nvPr")
 		x.End()

@@ -19,19 +19,21 @@ type ShapeKind int
 
 // The kinds of shapes.
 const (
-	TextBox    ShapeKind = iota // text, without fill nor outline
-	Rectangle                   //
-	Ellipse                     //
-	Line                        // a straight line, which shows no text
-	Picture                     // a picture, which shows no text
-	TableFrame                  // a table, its text in its cells
-	Group                       // shapes grouped, which move as one
-	Freeform                    // a shape of a path, which holds text
+	TextBox         ShapeKind = iota // text, without fill nor outline
+	Rectangle                        //
+	Ellipse                          //
+	Line                             // a straight line, which shows no text
+	Picture                          // a picture, which shows no text
+	TableFrame                       // a table, its text in its cells
+	Group                            // shapes grouped, which move as one
+	Freeform                         // a shape of a path, which holds text
+	ElbowConnector                   // a line that bends at right angles, which may join shapes
+	CurvedConnector                  // a curved line, which may join shapes
 )
 
 // String returns "text box", "rectangle", "ellipse", "line", "picture",
-// "table", "group", "freeform", or the name of a preset in words: "right
-// arrow" for RightArrow.
+// "table", "group", "freeform", "elbow connector", "curved connector", or
+// the name of a preset in words: "right arrow" for RightArrow.
 func (k ShapeKind) String() string {
 	switch k {
 	case TextBox:
@@ -50,6 +52,10 @@ func (k ShapeKind) String() string {
 		return "group"
 	case Freeform:
 		return "freeform"
+	case ElbowConnector:
+		return "elbow connector"
+	case CurvedConnector:
+		return "curved connector"
 	}
 	if k >= AccentBorderCallout1 && int(k-AccentBorderCallout1) < len(presets) {
 		return presets[k-AccentBorderCallout1].words
@@ -90,9 +96,15 @@ func newShape(kind ShapeKind, frame Rect) *model.Shape {
 	switch kind {
 	case TextBox:
 		sh.Kind = model.TextBoxShape
-	case Line:
+	case Line, ElbowConnector, CurvedConnector:
 		sh.Kind = model.LineShape
 		sh.Line, sh.LineWidth, sh.HasLine = model.Color(lineDefault.rgb()), int64(lineWidth), true
+		switch kind {
+		case ElbowConnector:
+			sh.Geometry.Preset = elbowPreset
+		case CurvedConnector:
+			sh.Geometry.Preset = curvedPreset
+		}
 	default:
 		sh.Kind = model.DrawnShape
 		sh.Geometry.Preset, _ = presetOf(kind)
@@ -174,7 +186,7 @@ func (sh *Shape) Kind() ShapeKind {
 		}
 		return Rectangle
 	case model.LineShape:
-		return Line
+		return connectorKind(sh.model.Geometry)
 	case model.PictureShape:
 		return Picture
 	case model.TableShape:

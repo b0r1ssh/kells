@@ -176,6 +176,8 @@ func (sr *sheetReader) settleDrawings() {
 	}
 	scheme[64], scheme[65] = 0x000000, 0xFFFFFF
 	obj, texts := 0, 0
+	spids := map[uint32]*model.Shape{} // the shapes read, by id, which the rules of connectors join them by
+	defer msbin.Connect(dg, spids)
 	// next returns the type of the object of the shape sp and the
 	// paragraphs of its text box, which come in the order of the shapes.
 	next := func(sp msbin.Record) (uint16, txoBox) {
@@ -198,6 +200,9 @@ func (sr *sheetReader) settleDrawings() {
 			return nil
 		}
 		s := sr.look(sp, store, scheme)
+		if id, ok := msbin.ShapeID(sp); ok && s != nil {
+			spids[id] = s
+		}
 		if s != nil && s.Kind != model.LineShape && s.Kind != model.PictureShape {
 			s.Paragraphs = text.paras
 			// Excel keeps where the text sits and its direction in the TXO.
@@ -320,6 +325,7 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 	switch {
 	case typ == msbin.SptLine || flags&msbin.FSPConnector != 0 || typ == msbin.SptStraightConnector:
 		s.Kind = model.LineShape
+		s.Geometry = msbin.LineGeometry(int(typ), props, s.Frame)
 		msbin.Paint(s, props, scheme, false, true)
 		s.HasFill, s.Fill = false, 0
 		return s

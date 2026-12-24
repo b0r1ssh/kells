@@ -114,7 +114,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 	if name := layout.tables[tableLook{sh.Hidden, sh.TabColor}]; name != "" {
 		x.Attr("table:style-name", name)
 	}
-	inCells, fixed := anchorsOf(sh)
+	inCells, fixed := d.anchorsOf(sh)
 	if len(fixed) > 0 {
 		x.Start("table:shapes")
 		for _, s := range fixed {

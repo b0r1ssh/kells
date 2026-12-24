@@ -29,6 +29,9 @@ type Shape struct {
 	Line      Color
 	LineWidth int64
 	HasLine   bool
+	// Start and End are the shapes a line joins, a connector: none for a
+	// free end.
+	Start, End Connection
 	// The arrowheads of a line, at its start and at its end.
 	HeadEnd, TailEnd Arrowhead
 	Paragraphs       []*Paragraph
@@ -87,6 +90,15 @@ type Geometry struct {
 	Adjust map[string]int64
 	// Path is the outline of a freeform shape, in place of a preset.
 	Path *Path
+}
+
+// Connection is the shape an end of a connector joins, at one of its
+// connection sites: those of its preset geometry in DrawingML, in their
+// order, or the middles of the sides of a freeform shape, from the top
+// counterclockwise. A nil Shape is a free end.
+type Connection struct {
+	Shape *Shape
+	Site  int
 }
 
 // MaxGroupDepth bounds the groups in groups readers read, and so what

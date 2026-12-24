@@ -33,6 +33,8 @@ type reader struct {
 	// part of that slide, which slides gives once all are read.
 	jumps  map[*model.Shape]string
 	slides map[string]*model.Slide
+	// conns joins the connectors of the shape tree read to their shapes.
+	conns dml.Connections
 }
 
 // Read reads the presentation of the package of src, a pptx file: its
@@ -176,7 +178,9 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 				case pn("bg"):
 					return r.readBackground(x, s)
 				case pn("spTree"):
-					return r.readShapes(x, 0, &s.Shapes)
+					err := r.readShapes(x, 0, &s.Shapes)
+					r.conns.Resolve()
+					return err
 				}
 				return nil
 			})
@@ -289,11 +293,12 @@ func (r *reader) readGroup(x *xmlx.Reader, depth int, shapes *[]*model.Shape) er
 	return err
 }
 
-// readNonVisual reads the p:cNvPr se of the shape sh: its alternative
-// text, and what a click on it does, a jump to a slide resolved once the
-// slides are read.
+// readNonVisual reads the p:cNvPr se of the shape sh: its ID, which
+// connectors join it by, its alternative text, and what a click on it
+// does, a jump to a slide resolved once the slides are read.
 func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Shape) error {
 	sh.Alt = attr(se, "descr")
+	r.conns.Shape(attr(se, "id"), sh)
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != an("hlinkClick") {
 			return nil
@@ -325,6 +330,8 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 					return r.readNonVisual(x, se, sh)
 				case pn("cNvSpPr"):
 					textBox = on(attr(se, "txBox"))
+				case pn("cNvCxnSpPr"):
+					return r.conns.ReadEnds(x, sh)
 				case pn("nvPr"):
 					return r.readPlaceholderRef(x, sh)
 				}

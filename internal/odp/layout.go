@@ -283,10 +283,11 @@ func placeholderParagraph(sh *model.Shape, l model.Layout, p *model.Paragraph) *
 // frame of its class, its presentation style, and its paragraphs, those of
 // content each in lists as deep as its level; a placeholder without text
 // as such, which Impress shows with a prompt.
-func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, styles *odf.Styles, ps *placeholderStyles, events func()) {
+func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, styles *odf.Styles, ps *placeholderStyles, ids map[*model.Shape]string, events func()) {
 	f := sh.Frame
 	x.Start("draw:frame")
 	x.Attr("presentation:style-name", ps.name(sh, l))
+	odf.WriteID(x, sh, ids)
 	odf.WritePosition(x, f, sh.Rotation)
 	x.Attr("svg:width", odf.Length(f.Width))
 	x.Attr("svg:height", odf.Length(f.Height))

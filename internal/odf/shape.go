@@ -329,20 +329,21 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 	}
 }
 
-// WriteShape writes sh, a text box, a shape of a preset geometry or a
-// line, of the graphic style style: a text box as a draw:frame holding a
+// WriteShape writes sh, a text box, a shape of a preset geometry or a line,
+// of the graphic style style: a text box as a draw:frame holding a
 // draw:text-box, a shape of a preset geometry as a draw:custom-shape
 // holding its paragraphs, which wraps their text, as LibreOffice writes
 // them, its geometry in units of unit EMU, DrawUnit or TextUnit, a line as
-// a draw:line between its points; each with its alternative text where
-// ODF puts it. place, when not nil, writes after its style the attributes
-// that place it: text:anchor-type and draw:z-index in a text document,
-// table:end-cell-address and the like in a spreadsheet. at tells whether
-// it stands at the position of its frame, which a shape in the line of the
-// text does not. events, when not nil, writes its office:event-listeners
-// where ODF puts them. paragraph writes each of its paragraphs, as
-// ShapeParagraph shows them.
-func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, paragraph func(p *model.Paragraph)) {
+// a draw:line between its points, or as a draw:connector, of the glue
+// points of the shapes it joins by the IDs ids gives them; each with its
+// ID, and its alternative text where ODF puts it. place, when not nil,
+// writes after its style the attributes that place it: text:anchor-type and
+// draw:z-index in a text document, table:end-cell-address and the like in a
+// spreadsheet. at tells whether it stands at the position of its frame,
+// which a shape in the line of the text does not. events, when not nil,
+// writes its office:event-listeners where ODF puts them. paragraph writes
+// each of its paragraphs, as ShapeParagraph shows them.
+func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, ids map[*model.Shape]string, paragraph func(p *model.Paragraph)) {
 	f := sh.Frame
 	if place == nil {
 		place = func() {}
@@ -352,9 +353,25 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	}
 	if sh.Kind == model.LineShape {
 		x1, y1, x2, y2 := LinePoints(sh)
-		x.Start("draw:line")
-		x.Attr("draw:style-name", style)
-		place()
+		if isConnector(sh) {
+			x.Start("draw:connector")
+			x.Attr("draw:style-name", style)
+			place()
+			x.Attr("draw:type", connectorType(sh))
+			for _, e := range []struct {
+				shape, pin string
+				c          model.Connection
+			}{{"draw:start-shape", "draw:start-glue-point", sh.Start}, {"draw:end-shape", "draw:end-glue-point", sh.End}} {
+				if id := ids[e.c.Shape]; e.c.Shape != nil && id != "" {
+					x.Attr(e.shape, id)
+					x.AttrInt(e.pin, int64(geom.SideOf(e.c.Shape, e.c.Site)))
+				}
+			}
+		} else {
+			x.Start("draw:line")
+			x.Attr("draw:style-name", style)
+			place()
+		}
 		x.Attr("svg:x1", Length(x1))
 		x.Attr("svg:y1", Length(y1))
 		x.Attr("svg:x2", Length(x2))
@@ -371,6 +388,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	x.Start(element)
 	x.Attr("draw:style-name", style)
 	place()
+	WriteID(x, sh, ids)
 	if at {
 		WritePosition(x, f, sh.Rotation)
 	}

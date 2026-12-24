@@ -38,6 +38,7 @@ type reader struct {
 	looks    looks // the styles of tables, columns and rows
 	styles   *styles
 	graphics *odf.GraphicStyles // of the drawings
+	conns    odf.Connections    // joins the connectors of the sheet read to their shapes
 	// columns is how many more columns the sheets may hold, over the
 	// workbook.
 	columns int
@@ -161,6 +162,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 							}
 							return nil
 						})
+						r.conns.Resolve()
 						t.settle(r, sh)
 						settleDrawings(sh, t.placed, t.z)
 						return err

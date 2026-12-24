@@ -34,6 +34,7 @@ func (r *reader) readPage(x *xmlx.Reader, se xml.StartElement, s *model.Slide) e
 		}
 		return r.readElement(x, se, &s.Shapes, 0)
 	})
+	r.conns.Resolve()
 	objects := r.pageLayouts[attr(se, odf.NSPresentation, "presentation-page-layout-name")]
 	title, subtitle, content := false, false, false
 	for _, o := range objects {

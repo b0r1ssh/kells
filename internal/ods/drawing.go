@@ -1,6 +1,7 @@
 package ods
 
 import (
+	"maps"
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/formula"
@@ -29,13 +30,16 @@ type drawings struct {
 	// does not tell.
 	z     map[*model.Shape]int
 	count int // the drawings of the workbook
+	// ids gives the shapes connectors join the IDs they join them by.
+	ids map[*model.Shape]string
 }
 
 // drawingsOf gathers what the drawings of sheets need.
 func drawingsOf(sheets []*model.Sheet) *drawings {
 	d := &drawings{graphics: odf.NewGraphics("", false), text: odf.NewStyles(""), pictures: &odf.Pictures{Base: "image"},
-		z: map[*model.Shape]int{}}
-	for _, sh := range sheets {
+		z: map[*model.Shape]int{}, ids: map[*model.Shape]string{}}
+	for i, sh := range sheets {
+		maps.Copy(d.ids, odf.ConnectionIDs(sh.Drawings, "t"+strconv.Itoa(i+1)+"c"))
 		for i, s := range sh.Drawings {
 			d.z[s] = i
 			d.count++
@@ -53,6 +57,14 @@ func drawingsOf(sheets []*model.Sheet) *drawings {
 	return d
 }
 
+// moved gives copy, the shape s moved to where it is written, the ID of
+// s, which connectors join it by.
+func (d *drawings) moved(s, copy *model.Shape) {
+	if id, ok := d.ids[s]; ok {
+		d.ids[copy] = id
+	}
+}
+
 // addFonts adds to fonts those of the text of the drawings of sheets.
 func (d *drawings) addFonts(sheets []*model.Sheet, fonts *odf.Fonts) {
 	for _, sh := range sheets {
@@ -67,11 +79,15 @@ func (d *drawings) addFonts(sheets []*model.Sheet, fonts *odf.Fonts) {
 }
 
 // anchorsOf returns the drawings of sh placed in its cells, by row and by
-// column, and those placed on the sheet, which keep their place.
-func anchorsOf(sh *model.Sheet) (map[int]map[int][]*model.Shape, []*model.Shape) {
+// column, and those placed on the sheet, which keep their place. A turned
+// line is placed unturned, as ODF draws lines, by its ends.
+func (d *drawings) anchorsOf(sh *model.Sheet) (map[int]map[int][]*model.Shape, []*model.Shape) {
 	inCells := map[int]map[int][]*model.Shape{}
 	var fixed []*model.Shape
 	for _, s := range sh.Drawings {
+		if s.Kind == model.LineShape && s.Rotation != 0 && s.Cells.Move != model.Fixed {
+			s = d.unturned(sh, s)
+		}
 		if s.Cells.Move == model.Fixed {
 			fixed = append(fixed, s)
 			continue
@@ -83,6 +99,31 @@ func anchorsOf(sh *model.Sheet) (map[int]map[int][]*model.Shape, []*model.Shape)
 		inCells[f.Row][f.Col] = append(inCells[f.Row][f.Col], s)
 	}
 	return inCells, fixed
+}
+
+// unturned returns a copy of the turned line s of the sheet sh, unturned,
+// over the cells its ends span, mirrored to run between them: turned on
+// the frame its cells give with the sizes of Excel, as kells places its
+// drawings.
+func (d *drawings) unturned(sh *model.Sheet, s *model.Shape) *model.Shape {
+	const columnWidth, rowHeight = model.ExcelColumnWidth, model.ExcelRowHeight
+	c := s.Cells
+	x0, y0 := sh.Place(c.From, columnWidth, rowHeight)
+	x1, y1 := sh.Place(c.To, columnWidth, rowHeight)
+	if c.Move == model.MoveOnly {
+		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
+	}
+	on := *s
+	on.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
+	ax, ay, bx, by := odf.LinePoints(&on)
+	out := *s
+	out.Rotation, out.FlipH, out.FlipV = 0, bx < ax, by < ay
+	out.Frame = model.Rect{X: min(ax, bx), Y: min(ay, by), Width: max(ax, bx) - min(ax, bx), Height: max(ay, by) - min(ay, by)}
+	out.Cells.From = sh.PointAt(out.Frame.X, out.Frame.Y, columnWidth, rowHeight)
+	out.Cells.To = sh.PointAt(out.Frame.X+out.Frame.Width, out.Frame.Y+out.Frame.Height, columnWidth, rowHeight)
+	d.z[&out] = d.z[s]
+	d.moved(s, &out)
+	return &out
 }
 
 // write writes the drawing s of the sheet sh: in its first cell, from its
@@ -97,6 +138,7 @@ func (d *drawings) write(x *xmlx.Writer, sh *model.Sheet, s *model.Shape) {
 		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
 	}
 	at := *s
+	d.moved(s, &at)
 	at.Frame = model.Rect{X: c.From.X, Y: c.From.Y, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
 	if c.Move == model.Fixed {
 		at.Frame.X, at.Frame.Y = x0, y0
@@ -133,6 +175,7 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 		if depth < model.MaxGroupDepth {
 			for _, m := range s.Shapes {
 				moved := *m
+				d.moved(m, &moved)
 				moved.Frame.X += s.Frame.X
 				moved.Frame.Y += s.Frame.Y
 				d.writeShape(x, &moved, nil, depth+1)
@@ -142,7 +185,7 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 		return
 	case model.PictureShape:
 	default:
-		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, odf.DrawUnit, func(p *model.Paragraph) {
+		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, odf.DrawUnit, d.ids, func(p *model.Paragraph) {
 			x.Start("text:p")
 			if name := d.text.Paragraph(p); name != "" {
 				x.Attr("text:style-name", name)
@@ -159,6 +202,7 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", d.graphics.Name(s))
 	place()
+	odf.WriteID(x, s, d.ids)
 	f := s.Frame
 	odf.WritePosition(x, f, odf.PictureRotation(s))
 	x.Attr("svg:width", odf.Length(f.Width))
