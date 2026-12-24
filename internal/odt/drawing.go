@@ -20,18 +20,19 @@ type drawings struct {
 	graphics *odf.Graphics // those of the shapes but pictures
 }
 
-// frameLook is what the style of a frame sets: its wrap, its placement
-// and its outline.
+// frameLook is what the style of a frame sets: its wrap, its placement,
+// its outline and its mirroring.
 type frameLook struct {
 	wrap         model.Wrap
 	across, down model.Placement
 	hasLine      bool
 	line         model.Color
 	width        int64
+	flipH, flipV bool
 }
 
 func lookOfFrame(sh *model.Shape) frameLook {
-	l := frameLook{wrap: sh.Wrap, hasLine: sh.HasLine}
+	l := frameLook{wrap: sh.Wrap, hasLine: sh.HasLine, flipH: sh.FlipH, flipV: sh.FlipV}
 	if sh.Wrap != model.WrapInline {
 		l.across, l.down = sh.Across, sh.Down
 	}
@@ -119,6 +120,9 @@ func (dr *drawings) write(x *xmlx.Writer) {
 			x.Attr("fo:border", strconv.FormatFloat(float64(l.width)/model.Point, 'f', -1, 64)+"pt solid "+odf.Color(l.line))
 		} else {
 			x.Attr("fo:border", "none")
+		}
+		if m := odf.Mirror(l.flipH, l.flipV); m != "" {
+			x.Attr("style:mirror", m)
 		}
 		x.End()
 		x.End()

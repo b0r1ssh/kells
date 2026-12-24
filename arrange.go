@@ -27,6 +27,23 @@ func (sh *Shape) SetRotation(degrees float64) {
 // frame, in degrees, from 0 to less than 360; 0 for a group.
 func (sh *Shape) Rotation() float64 { return float64(sh.model.Rotation) / 60000 }
 
+// SetFlipped mirrors the shape across, when horizontal, and down, when
+// vertical, about the center of its frame, before its turn, or takes its
+// mirroring away: a line then joins other corners of its frame, a picture
+// shows reversed. A group keeps no mirroring of its own: SetFlipped
+// mirrors its shapes about its center, each way set once more.
+func (sh *Shape) SetFlipped(horizontal, vertical bool) {
+	if sh.model.Kind == model.GroupShape {
+		model.TurnShapes(sh.model, 0, horizontal, vertical)
+		return
+	}
+	sh.model.FlipH, sh.model.FlipV = horizontal, vertical
+}
+
+// Flipped reports whether the shape is mirrored across and down; neither
+// for a group.
+func (sh *Shape) Flipped() (horizontal, vertical bool) { return sh.model.FlipH, sh.model.FlipV }
+
 // BringToFront puts the shape in front of the others of its slide, its
 // sheet or its group, or, for a floating drawing of a document, of the
 // other floating drawings of the document.
