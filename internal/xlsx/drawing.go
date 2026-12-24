@@ -216,6 +216,8 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			}
 			return links[s.PictureLink]
 		}}
+		w.ids = map[*model.Shape]int{}
+		shapeIDs(d.sh.Drawings, w.id, w.ids, 0)
 		for _, s := range d.sh.Drawings {
 			writeAnchor(w, d.sh, s)
 		}
@@ -281,6 +283,7 @@ type shapeWriter struct {
 	links  map[string]string
 	clicks map[*model.Shape]string // the relationship of the link a click opens
 	font   model.RunFormat
+	ids    map[*model.Shape]int // the IDs of the shapes, which connectors join them by
 }
 
 // writeAnchor writes the drawing s of the sheet sh in an
@@ -315,8 +318,23 @@ func writeAnchor(w *shapeWriter, sh *model.Sheet, s *model.Shape) {
 	x.End()
 }
 
+// shapeIDs gives each of shapes, and of the shapes of its groups, the ID
+// writeShape gives it, numbering them from the ID after id; it returns the
+// last ID.
+func shapeIDs(shapes []*model.Shape, id int, ids map[*model.Shape]int, depth int) int {
+	for _, s := range shapes {
+		id++
+		ids[s] = id
+		if s.Kind == model.GroupShape && depth < model.MaxGroupDepth {
+			id = shapeIDs(s.Shapes, id, ids, depth+1)
+		}
+	}
+	return id
+}
+
 // writeShape writes s, at depth among groups, at its frame: a picture as
-// xdr:pic, a line as xdr:cxnSp, a group as xdr:grpSp of its shapes, which
+// xdr:pic, a line as xdr:cxnSp, which joins the shapes it joins by their
+// IDs, a group as xdr:grpSp of its shapes, which
 // are at their frames from its top left corner, the others as xdr:sp
 // holding their text.
 func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
@@ -373,7 +391,9 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		x.Attr("macro", "")
 		x.Start("xdr:nvCxnSpPr")
 		nonVisual()
-		x.Raw(`<xdr:cNvCxnSpPr/>`)
+		x.Start("xdr:cNvCxnSpPr")
+		dml.WriteEnds(x, s, w.ids)
+		x.End()
 		x.End()
 		dml.WriteShapeProperties(x, "xdr:spPr", s)
 		x.End()

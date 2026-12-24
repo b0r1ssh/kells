@@ -14,8 +14,36 @@ func (s *Slide) Clone() *Slide {
 	for i, sh := range s.Shapes {
 		c.Shapes[i] = sh.Clone()
 	}
+	Reconnect(s.Shapes, c.Shapes)
 	c.Notes = cloneParagraphs(s.Notes)
 	return &c
+}
+
+// Reconnect makes the connectors of copy, the shapes of shapes cloned,
+// join the copies of the shapes they joined, and leaves free an end that
+// joined a shape left out of shapes.
+func Reconnect(shapes, copy []*Shape) {
+	copies := map[*Shape]*Shape{}
+	var all []*Shape
+	for sh := range AllShapes(copy) {
+		all = append(all, sh)
+	}
+	i := 0
+	for sh := range AllShapes(shapes) {
+		if i < len(all) {
+			copies[sh] = all[i]
+		}
+		i++
+	}
+	for _, sh := range all {
+		for _, c := range []*Connection{&sh.Start, &sh.End} {
+			if c.Shape != nil {
+				if c.Shape = copies[c.Shape]; c.Shape == nil {
+					*c = Connection{}
+				}
+			}
+		}
+	}
 }
 
 // Clone returns a copy of sh that shares nothing with it but its picture:

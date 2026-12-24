@@ -313,6 +313,9 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		x1, y1, x2, y2 := length("x1"), length("y1"), length("x2"), length("y2")
 		sh.Frame = model.Rect{X: min(x1, x2), Y: min(y1, y2), Width: max(x1, x2) - min(x1, x2), Height: max(y1, y2) - min(y1, y2)}
 		sh.FlipH, sh.FlipV = x1 > x2, y1 > y2
+		if se.Name.Local == "connector" {
+			sh.Geometry.Preset = connectorPresets[attr(se, NSDraw, "type")]
+		}
 	} else {
 		sh.Frame = model.Rect{X: length("x"), Y: length("y"), Width: max(length("width"), 0), Height: max(length("height"), 0)}
 		if t := attr(se, NSDraw, "transform"); t != "" {
@@ -369,6 +372,11 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 	}
 	return sh, textBox, err
 }
+
+// connectorPresets are the preset geometries of the draw:type of
+// connectors, which draw them alike: standard, the default, bends at
+// right angles.
+var connectorPresets = map[string]string{"": "bentConnector3", "standard": "bentConnector3", "lines": "bentConnector3", "curve": "curvedConnector3"}
 
 // ReadGraphicStyle reads the graphic properties of a graphic style into g.
 func ReadGraphicStyle(x *xmlx.Reader, g *GraphicStyle) error {

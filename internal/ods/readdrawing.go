@@ -79,6 +79,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	if err != nil {
 		return nil, err
 	}
+	r.conns.Read(se, s)
 	switch {
 	case s.Kind == model.PictureShape:
 		s.Paragraphs = nil

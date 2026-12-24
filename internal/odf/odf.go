@@ -33,6 +33,7 @@ const (
 	NSDOM          = "http://www.w3.org/2001/xml-events" // names the click of an event listener, dom:click
 	NSDC           = "http://purl.org/dc/elements/1.1/"
 	NSXLink        = "http://www.w3.org/1999/xlink"
+	NSXML          = "http://www.w3.org/XML/1998/namespace"
 	NSLoext        = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" // the extensions of LibreOffice
 )
 

@@ -27,6 +27,8 @@ type reader struct {
 	// which pageNames gives once all are read.
 	jumps     map[*model.Shape]string
 	pageNames map[string]*model.Slide
+	// conns joins the connectors of the page read to their shapes.
+	conns odf.Connections
 
 	zr       *zipx.Reader
 	p        *model.Presentation
@@ -392,6 +394,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	if err != nil {
 		return nil, err
 	}
+	r.conns.Read(se, sh)
 	if sh.Frame.Width == 0 && sh.Frame.Height == 0 && class != "" {
 		sh.Frame = r.masterFrames[r.pageMaster][class] // a placeholder where its master has it
 	}

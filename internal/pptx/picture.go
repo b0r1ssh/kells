@@ -52,6 +52,7 @@ type slideLinks struct {
 	text     map[string]string
 	pictures map[*model.Shape]string
 	clicks   map[*model.Shape]string
+	ids      map[*model.Shape]int // the IDs of the shapes, which connectors join them by
 }
 
 // slideRelsOf returns the relationships of slide s after the first, which

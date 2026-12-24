@@ -279,13 +279,17 @@ func writeGeometry(x *xmlx.Writer, sh *model.Shape) {
 		return
 	}
 	x.Start("a:prstGeom")
-	if sh.Kind != model.DrawnShape {
+	switch {
+	case sh.Kind == model.DrawnShape:
+		x.Attr("prst", cmp.Or(sh.Geometry.Preset, "rect"))
+	case sh.Kind == model.LineShape && sh.Geometry.Preset != "":
+		x.Attr("prst", sh.Geometry.Preset) // a bent or a curved connector
+	default:
 		x.Attr("prst", geometries[sh.Kind])
 		x.Raw(`<a:avLst/>`)
 		x.End()
 		return
 	}
-	x.Attr("prst", cmp.Or(sh.Geometry.Preset, "rect"))
 	x.Start("a:avLst")
 	if len(sh.Geometry.Adjust) > 0 {
 		names, defaults := geom.Adjusts(sh.Geometry.Preset)
@@ -315,7 +319,8 @@ func SolidFill(x *xmlx.Writer, name string, c model.Color) {
 }
 
 // SetKind gives sh, a shape of look l, its kind: a line when it is a
-// connector or its geometry that of a line, which "lineInv" flips, a text
+// connector or its geometry that of a line, which "lineInv" flips, of the
+// geometry of a bent or a curved connector, a text
 // box when textBox and its geometry is a rectangle, a shape of its custom
 // geometry drawn on its frame, or of its preset geometry otherwise, one
 // kells does not know making a rectangle, which keeps its text.
@@ -325,6 +330,9 @@ func (l *Look) SetKind(sh *model.Shape, connector, textBox bool) {
 		sh.Kind = model.LineShape
 		if l.geometry == "lineInv" {
 			sh.FlipV = !sh.FlipV
+		}
+		if geom.IsConnector(l.geometry) {
+			sh.Geometry = model.Geometry{Preset: l.geometry, Adjust: l.adjust}
 		}
 	case textBox && (l.geometry == "" || l.geometry == "rect"):
 		sh.Kind = model.TextBoxShape

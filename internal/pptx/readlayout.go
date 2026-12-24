@@ -249,7 +249,9 @@ func (r *reader) readNotes(name string) ([]*model.Paragraph, error) {
 			}
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == pn("spTree") {
-					return r.readShapes(x, 0, &shapes)
+					err := r.readShapes(x, 0, &shapes)
+					r.conns.Resolve()
+					return err
 				}
 				return nil
 			})

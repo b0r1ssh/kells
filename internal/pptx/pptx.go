@@ -332,6 +332,20 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, layout model.Layout, id 
 	}
 }
 
+// shapeIDs gives each of shapes, and of the shapes of its groups, the ID
+// writeShapes gives it, numbering them from the ID after id; it returns
+// the last ID.
+func shapeIDs(shapes []*model.Shape, id int, ids map[*model.Shape]int, depth int) int {
+	for _, sh := range shapes {
+		id++
+		ids[sh] = id
+		if sh.Kind == model.GroupShape && depth < model.MaxGroupDepth {
+			id = shapeIDs(sh.Shapes, id, ids, depth+1)
+		}
+	}
+	return id
+}
+
 // writeSlide writes a slide: whether the slide show skips it, its
 // background, of picture of relationship background, then its shapes, in
 // the tree that holds them, whose own ID is 1.
@@ -346,6 +360,8 @@ func writeSlide(x *xmlx.Writer, s *model.Slide, sl *slideLinks, background strin
 	x.Start("p:cSld")
 	writeBackground(x, s, background)
 	x.Raw(`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`)
+	sl.ids = map[*model.Shape]int{}
+	shapeIDs(s.Shapes, 1, sl.ids, 0)
 	id := 1
 	writeShapes(x, s.Shapes, s.Layout, &id, sl, 0)
 	x.Raw(`</p:spTree>`)

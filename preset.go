@@ -13,7 +13,7 @@ import (
 // definition in ECMA-376 Part 1 draws it, in ODF and the binary formats
 // too. They hold text.
 const (
-	AccentBorderCallout1 ShapeKind = iota + Freeform + 1
+	AccentBorderCallout1 ShapeKind = iota + CurvedConnector + 1
 	AccentBorderCallout2
 	AccentBorderCallout3
 	AccentCallout1

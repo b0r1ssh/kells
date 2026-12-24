@@ -124,6 +124,7 @@ func (r *reader) readDrawing(part string, sh *model.Sheet) ([]int, error) {
 			return nil
 		})
 	})
+	r.conns.Resolve()
 	return modeled, err
 }
 
@@ -171,6 +172,8 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 					return r.readNonVisual(x, se, sh)
 				case xdr("cNvSpPr"):
 					textBox = on(attr(se, "txBox"))
+				case xdr("cNvCxnSpPr"):
+					return r.conns.ReadEnds(x, sh)
 				}
 				return nil
 			})
@@ -197,10 +200,12 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 	return sh, err
 }
 
-// readNonVisual reads the xdr:cNvPr se of the shape sh: its alternative
-// text, and the link a click on it opens.
+// readNonVisual reads the xdr:cNvPr se of the shape sh: its ID, which
+// connectors join it by, its alternative text, and the link a click on it
+// opens.
 func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Shape) error {
 	sh.Alt = attr(se, "descr")
+	r.conns.Shape(attr(se, "id"), sh)
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != (xml.Name{Space: opc.NSDrawing, Local: "hlinkClick"}) {
 			return nil

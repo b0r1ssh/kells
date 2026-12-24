@@ -379,12 +379,13 @@ var loTypes = func() map[string]int {
 // IsLine reports whether the preset geometry name draws a line: a
 // straight one, or a connector, which shapes of a preset geometry are not.
 func IsLine(name string) bool {
-	for _, prefix := range []string{"straightConnector", "bentConnector", "curvedConnector"} {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return name == "line" || name == "lineInv"
+	return name == "line" || name == "lineInv" || strings.HasPrefix(name, "straightConnector") || IsConnector(name)
+}
+
+// IsConnector reports whether the preset geometry name is that of a bent
+// or a curved connector, which a line takes.
+func IsConnector(name string) bool {
+	return strings.HasPrefix(name, "bentConnector") || strings.HasPrefix(name, "curvedConnector")
 }
 
 // MSOGeometry returns the geometry of a shape of type spt of the binary
@@ -397,6 +398,27 @@ func MSOGeometry(spt int, adj map[int]int32, w, h float64) (model.Geometry, bool
 	if !ok || IsLine(t.preset) {
 		return model.Geometry{}, false
 	}
+	return t.stored(adj, w, h), true
+}
+
+// MSOConnector returns the geometry of a line of the type spt of the
+// binary formats, with the adjust values its properties set: that of a
+// bent or a curved connector, or none for a straight line; false for a
+// type of no line.
+func MSOConnector(spt int, adj map[int]int32, w, h float64) (model.Geometry, bool) {
+	t, ok := msoTypes[spt]
+	if !ok || !IsLine(t.preset) {
+		return model.Geometry{}, false
+	}
+	if !IsConnector(t.preset) {
+		return model.Geometry{}, true
+	}
+	return t.stored(adj, w, h), true
+}
+
+// stored returns the geometry of a shape of type t with the adjust values
+// adj as they are stored, defaults filled in.
+func (t msoType) stored(adj map[int]int32, w, h float64) model.Geometry {
 	m := make([]float64, len(t.def))
 	for i := range m {
 		v, set := adj[i]
@@ -409,7 +431,7 @@ func MSOGeometry(spt int, adj map[int]int32, w, h float64) (model.Geometry, bool
 			m[i] = float64(v)
 		}
 	}
-	return t.geometry(m, w, h), true
+	return t.geometry(m, w, h)
 }
 
 // ODFGeometry returns the geometry of an ODF custom shape of the
