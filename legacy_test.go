@@ -457,7 +457,7 @@ func TestOpenPpt(t *testing.T) {
 		return out
 	}
 	want := texts(pres)
-	if len(pres.Slides()) != 2 || len(want) != 9 || want[1] != "Box" {
+	if len(pres.Slides()) != 2 || len(want) != 8 || want[1] != "Box" {
 		t.Fatalf("%d slides, texts %q", len(pres.Slides()), want)
 	}
 

@@ -44,6 +44,7 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 		case an("xfrm"):
 			look.Framed = true
 			sh.FlipH, sh.FlipV = on(attr(se, "flipH")), on(attr(se, "flipV"))
+			sh.Rotation = Rotation(se)
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case an("off"):
@@ -176,6 +177,9 @@ var arrowheads = [...]string{
 func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	x.Start(element)
 	x.Start("a:xfrm")
+	if sh.Rotation != 0 {
+		x.AttrInt("rot", int64(sh.Rotation))
+	}
 	if sh.FlipH {
 		x.Attr("flipH", "1")
 	}

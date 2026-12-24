@@ -19,6 +19,38 @@ import (
 // such as a chart. Its frame is where se places it, from the top left of
 // its cell or of the sheet.
 func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement) (*model.Shape, error) {
+	return r.readShape(x, se, 0)
+}
+
+// readShape reads the drawing se at depth among groups: a draw:g as a
+// group of its shapes, from its top left corner, with its description,
+// the others as readDrawing reads them.
+func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*model.Shape, error) {
+	if se.Name == name(odf.NSDraw, "g") {
+		if depth >= model.MaxGroupDepth {
+			return nil, nil
+		}
+		var members []*model.Shape
+		alt := ""
+		err := x.Children(func(se xml.StartElement) error {
+			if se.Name == name(odf.NSSVG, "desc") {
+				t, err := x.Text()
+				alt = strings.TrimSpace(t)
+				return err
+			}
+			sh, err := r.readShape(x, se, depth+1)
+			if sh != nil {
+				members = append(members, sh)
+			}
+			return err
+		})
+		if len(members) == 0 {
+			return nil, err
+		}
+		g := model.GroupOf(members)
+		g.Alt = alt
+		return g, err
+	}
 	kind, ok := odf.ShapeKinds[se.Name]
 	if !ok {
 		return nil, nil

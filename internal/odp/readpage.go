@@ -33,7 +33,7 @@ func (r *reader) readPage(x *xmlx.Reader, se xml.StartElement, s *model.Slide) e
 			return r.readNotes(x, s)
 		}
 		if se.Name == name(odf.NSDraw, "g") {
-			return r.readShapes(x, &s.Shapes)
+			return r.readG(x, &s.Shapes, 0)
 		}
 		kind, ok := odf.ShapeKinds[se.Name]
 		if !ok {

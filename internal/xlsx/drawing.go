@@ -23,7 +23,7 @@ var drawingNamespaces = map[string]string{"xdr": nsXDR, "a": opc.NSDrawing, "r":
 // The names Excel gives the shapes it adds, before their number.
 var shapeNames = [...]string{
 	model.TextBoxShape: "TextBox", model.RectangleShape: "Rectangle", model.EllipseShape: "Oval",
-	model.LineShape: "Straight Connector", model.PictureShape: "Picture",
+	model.LineShape: "Straight Connector", model.PictureShape: "Picture", model.GroupShape: "Group",
 }
 
 // sheetDrawing is the drawing the writer writes for a sheet: its pictures
@@ -63,7 +63,7 @@ func drawingOf(wb *model.Workbook, sh *model.Sheet, i int, media *mediaSet, writ
 		d.part = "xl/drawings/drawing" + strconv.Itoa(i+1) + ".xml"
 		*written = append(*written, opc.Part{Name: d.part}, opc.Part{Name: opc.RelsName(d.part)})
 	}
-	for _, s := range sh.Drawings {
+	for s := range model.AllShapes(sh.Drawings) {
 		if s.Picture != nil {
 			name, isNew := media.name(s.Picture)
 			d.media[s.Picture] = name
@@ -174,7 +174,7 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 		}
 	})
 	pictures, links := map[string]string{}, map[string]string{}
-	for _, s := range d.sh.Drawings {
+	for s := range model.AllShapes(d.sh.Drawings) {
 		if s.Picture != nil && pictures[d.media[s.Picture]] == "" {
 			id := prefix + strconv.Itoa(len(rels)+1)
 			pictures[d.media[s.Picture]] = id
@@ -202,14 +202,14 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 		x.Attr("xmlns:r", opc.NSRelationship)
 		x.RawAttrs(decls)
 		x.Raw(anchors.String())
-		id := maxShapeID(anchors.Bytes())
-		for _, s := range d.sh.Drawings {
-			id++
-			rel := pictures[d.media[s.Picture]]
-			if s.Picture == nil {
-				rel = links[s.PictureLink]
+		w := &shapeWriter{x: x, id: maxShapeID(anchors.Bytes()), links: links, font: d.font, rel: func(s *model.Shape) string {
+			if s.Picture != nil {
+				return pictures[d.media[s.Picture]]
 			}
-			writeAnchor(x, d.sh, s, id, rel, links, d.font)
+			return links[s.PictureLink]
+		}}
+		for _, s := range d.sh.Drawings {
+			writeAnchor(w, d.sh, s)
 		}
 		x.End()
 	})}
@@ -262,12 +262,23 @@ func maxShapeID(anchors []byte) int {
 	return n
 }
 
-// writeAnchor writes the drawing s of the sheet sh, of shape ID id, in an
+// shapeWriter writes the shapes of a drawing, numbering them after id:
+// rel gives the relationship of the picture of a shape, links those of
+// the hyperlinks of their text, and font is the font their text takes
+// where it sets none, that of the cells.
+type shapeWriter struct {
+	x     *xmlx.Writer
+	id    int
+	rel   func(s *model.Shape) string
+	links map[string]string
+	font  model.RunFormat
+}
+
+// writeAnchor writes the drawing s of the sheet sh in an
 // xdr:twoCellAnchor: between its cells, or from its first cell at its own
-// size, as Excel places them, its frame from them. rel is the relationship
-// of its picture, links those of the hyperlinks of its text, and font the
-// font its text takes where it sets none, that of the cells.
-func writeAnchor(x *xmlx.Writer, sh *model.Sheet, s *model.Shape, id int, rel string, links map[string]string, font model.RunFormat) {
+// size, as Excel places them, its frame from them.
+func writeAnchor(w *shapeWriter, sh *model.Sheet, s *model.Shape) {
+	x := w.x
 	c := s.Cells
 	x0, y0 := sh.Place(c.From, model.ExcelColumnWidth, model.ExcelRowHeight)
 	x1, y1 := sh.Place(c.To, model.ExcelColumnWidth, model.ExcelRowHeight)
@@ -287,9 +298,22 @@ func writeAnchor(x *xmlx.Writer, sh *model.Sheet, s *model.Shape, id int, rel st
 	}
 	writeCellPoint(x, "xdr:from", c.From)
 	writeCellPoint(x, "xdr:to", to)
+	w.writeShape(&at, 0)
+	x.Raw(`<xdr:clientData/>`)
+	x.End()
+}
+
+// writeShape writes s, at depth among groups, at its frame: a picture as
+// xdr:pic, a line as xdr:cxnSp, a group as xdr:grpSp of its shapes, which
+// are at their frames from its top left corner, the others as xdr:sp
+// holding their text.
+func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
+	x := w.x
+	w.id++
+	id := w.id
 	name := shapeNames[s.Kind] + " " + strconv.Itoa(id-1)
-	nonVisual := func(element string) {
-		x.Start(element)
+	nonVisual := func() {
+		x.Start("xdr:cNvPr")
 		x.AttrInt("id", int64(id))
 		x.Attr("name", name)
 		if s.Alt != "" {
@@ -298,46 +322,59 @@ func writeAnchor(x *xmlx.Writer, sh *model.Sheet, s *model.Shape, id int, rel st
 		x.End()
 	}
 	switch s.Kind {
+	case model.GroupShape:
+		x.Start("xdr:grpSp")
+		x.Start("xdr:nvGrpSpPr")
+		nonVisual()
+		x.Raw(`<xdr:cNvGrpSpPr/>`)
+		x.End()
+		dml.WriteGroupProperties(x, "xdr:grpSpPr", s)
+		if depth < model.MaxGroupDepth {
+			for _, m := range s.Shapes {
+				w.writeShape(m, depth+1)
+			}
+		}
+		x.End()
 	case model.PictureShape:
 		x.Start("xdr:pic")
 		x.Start("xdr:nvPicPr")
-		nonVisual("xdr:cNvPr")
+		nonVisual()
 		x.Raw(`<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>`)
 		x.End()
 		x.Start("xdr:blipFill")
 		x.Start("a:blip")
 		if s.Picture != nil {
-			x.Attr("r:embed", rel)
+			x.Attr("r:embed", w.rel(s))
 		} else {
-			x.Attr("r:link", rel)
+			x.Attr("r:link", w.rel(s))
 		}
 		x.End()
 		x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
 		x.End()
-		dml.WriteShapeProperties(x, "xdr:spPr", &at)
+		dml.WriteShapeProperties(x, "xdr:spPr", s)
 		x.End()
 	case model.LineShape:
 		x.Start("xdr:cxnSp")
 		x.Attr("macro", "")
 		x.Start("xdr:nvCxnSpPr")
-		nonVisual("xdr:cNvPr")
+		nonVisual()
 		x.Raw(`<xdr:cNvCxnSpPr/>`)
 		x.End()
-		dml.WriteShapeProperties(x, "xdr:spPr", &at)
+		dml.WriteShapeProperties(x, "xdr:spPr", s)
 		x.End()
 	default:
 		x.Start("xdr:sp")
 		x.Attr("macro", "")
 		x.Attr("textlink", "")
 		x.Start("xdr:nvSpPr")
-		nonVisual("xdr:cNvPr")
+		nonVisual()
 		if s.Kind == model.TextBoxShape {
 			x.Raw(`<xdr:cNvSpPr txBox="1"/>`)
 		} else {
 			x.Raw(`<xdr:cNvSpPr/>`)
 		}
 		x.End()
-		dml.WriteShapeProperties(x, "xdr:spPr", &at)
+		dml.WriteShapeProperties(x, "xdr:spPr", s)
 		x.Start("xdr:txBody")
 		// The text is not clipped to the shape, which kells does not give
 		// the margins of: a text that does not fit stays seen.
@@ -352,11 +389,11 @@ func writeAnchor(x *xmlx.Writer, sh *model.Sheet, s *model.Shape, id int, rel st
 		x.End()
 		x.Start("a:lstStyle")
 		x.Start("a:lvl1pPr")
-		dml.WriteRunFormat(x, "a:defRPr", model.RunFormat{Font: font.Font, Size: font.Size}, "")
+		dml.WriteRunFormat(x, "a:defRPr", model.RunFormat{Font: w.font.Font, Size: w.font.Size}, "")
 		x.End()
 		x.End()
 		for _, p := range s.Paragraphs {
-			dml.WriteParagraph(x, model.ShapeParagraph(s, p), links)
+			dml.WriteParagraph(x, model.ShapeParagraph(s, p), w.links)
 		}
 		if len(s.Paragraphs) == 0 {
 			x.Raw(`<a:p/>`) // a text body holds a paragraph at least
@@ -364,8 +401,6 @@ func writeAnchor(x *xmlx.Writer, sh *model.Sheet, s *model.Shape, id int, rel st
 		x.End()
 		x.End()
 	}
-	x.Raw(`<xdr:clientData/>`)
-	x.End()
 }
 
 // writeCellPoint writes p, a corner of a drawing, as the element name:

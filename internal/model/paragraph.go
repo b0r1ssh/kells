@@ -75,24 +75,30 @@ func BlockParagraphs(blocks []Block, fn func(p *Paragraph)) {
 }
 
 // paragraphAndDrawings calls fn on p, then on the paragraphs of its
-// drawings.
+// drawings and of the shapes of their groups.
 func paragraphAndDrawings(p *Paragraph, fn func(p *Paragraph)) {
 	fn(p)
 	for _, r := range p.Runs {
-		if r.Shape != nil {
-			for _, q := range r.Shape.Paragraphs {
+		if r.Shape == nil {
+			continue
+		}
+		for sh := range AllShapes([]*Shape{r.Shape}) {
+			for _, q := range sh.Paragraphs {
 				paragraphAndDrawings(q, fn)
 			}
 		}
 	}
 }
 
-// Drawings calls fn on each drawing of the paragraphs of blocks, in order.
+// Drawings calls fn on each drawing of the paragraphs of blocks, in order,
+// and on the shapes of their groups, after the group.
 func Drawings(blocks []Block, fn func(sh *Shape)) {
 	BlockParagraphs(blocks, func(p *Paragraph) {
 		for _, r := range p.Runs {
 			if r.Shape != nil {
-				fn(r.Shape)
+				for sh := range AllShapes([]*Shape{r.Shape}) {
+					fn(sh)
+				}
 			}
 		}
 	})

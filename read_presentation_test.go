@@ -231,17 +231,36 @@ func TestReadGroups(t *testing.T) {
 		"fallback": {X: 5, Y: 5, Width: 5, Height: 5},
 	}
 	shapes := pres.Slides()[0].Shapes()
-	if len(shapes) != len(want) {
-		t.Fatalf("%d shapes, want %d", len(shapes), len(want))
+	if len(shapes) != 3 || shapes[1].Kind() != Group || len(shapes[1].Shapes()) != 2 || shapes[1].Shapes()[1].Kind() != Group {
+		t.Fatalf("%d shapes, the second %v", len(shapes), shapes[1].Kind())
 	}
-	for _, sh := range shapes {
-		w, ok := want[sh.Text()]
-		if !ok || sh.Frame() != w {
-			t.Errorf("%q: frame %+v, want %+v", sh.Text(), sh.Frame(), w)
+	if f := shapes[1].Frame(); f != (Rect{X: 10000, Y: 20000, Width: 2000, Height: 2000}) {
+		t.Errorf("group frame %+v", f)
+	}
+	// The shapes on the slide, those of groups from the corner of their
+	// group.
+	got := 0
+	var walk func(shapes []*Shape, x, y Length)
+	walk = func(shapes []*Shape, x, y Length) {
+		for _, sh := range shapes {
+			f := sh.Frame()
+			f.X, f.Y = f.X+x, f.Y+y
+			if sh.Kind() == Group {
+				walk(sh.Shapes(), f.X, f.Y)
+				continue
+			}
+			got++
+			if w, ok := want[sh.Text()]; !ok || f != w {
+				t.Errorf("%q: frame %+v, want %+v", sh.Text(), f, w)
+			}
+			if c, ok := sh.FillColor(); !ok || c != RGB(0, 0xB0, 0x50) || sh.Kind() != Rectangle {
+				t.Errorf("%q: kind %v, fill %v", sh.Text(), sh.Kind(), c)
+			}
 		}
-		if c, ok := sh.FillColor(); !ok || c != RGB(0, 0xB0, 0x50) || sh.Kind() != Rectangle {
-			t.Errorf("%q: kind %v, fill %v", sh.Text(), sh.Kind(), c)
-		}
+	}
+	walk(shapes, 0, 0)
+	if got != len(want) {
+		t.Errorf("%d shapes, want %d", got, len(want))
 	}
 }
 

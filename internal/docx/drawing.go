@@ -15,6 +15,7 @@ const (
 	nsWP  = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 	nsPic = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 	nsWPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+	nsWPG = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"
 )
 
 // drawings gives the drawings of a document their IDs, unique in the
@@ -24,12 +25,18 @@ type drawings struct {
 	dir      string                  // the folder of the file, for links
 	ids      map[*model.Shape]int    // the docPr IDs, from 1
 	rels     map[*model.Shape]string // the relationship of the picture
+	stack    map[*model.Shape]int    // the place of each floating drawing, back to front
 	pictures []*model.Picture
 	parts    []opc.Part
 }
 
-func newDrawings(dir string) *drawings {
-	return &drawings{dir: dir, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}}
+// newDrawings returns the drawings of d, the file in the folder dir.
+func newDrawings(dir string, d *model.Document) *drawings {
+	dr := &drawings{dir: dir, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}, stack: map[*model.Shape]int{}}
+	for i, sh := range d.Floating() {
+		dr.stack[sh] = i
+	}
+	return dr
 }
 
 // add numbers the drawings of blocks, the text of one part, and returns
@@ -79,7 +86,7 @@ func (dr *drawings) media(pic *model.Picture) string {
 // The names Word gives the drawings it adds, before their number.
 var drawingNames = [...]string{
 	model.TextBoxShape: "Text Box", model.RectangleShape: "Rectangle", model.EllipseShape: "Oval",
-	model.LineShape: "Straight Connector", model.PictureShape: "Picture",
+	model.LineShape: "Straight Connector", model.PictureShape: "Picture", model.GroupShape: "Group",
 }
 
 // writeDrawing writes the drawing sh in a run: in the line of the text,
@@ -112,7 +119,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		x.Attr("distL", side)
 		x.Attr("distR", side)
 		x.Attr("simplePos", "0")
-		x.AttrInt("relativeHeight", int64(251658240+dr.ids[sh]))
+		x.AttrInt("relativeHeight", int64(251658240+1024*(dr.stack[sh]+1)))
 		if sh.Wrap == model.WrapBehind {
 			x.Attr("behindDoc", "1")
 		} else {
@@ -149,23 +156,65 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		x.Attr("descr", sh.Alt)
 	}
 	x.End()
-	if picture {
+	at := *sh
+	at.Frame.X, at.Frame.Y = 0, 0 // the graphic at the origin of the drawing
+	switch {
+	case picture:
 		x.Raw(`<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`)
-		writePicture(x, sh, name, rel)
-	} else {
-		x.Raw(`<wp:cNvGraphicFramePr/>`)
-		writeShape(x, sh, text)
+		x.Raw(`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`)
+		writePicture(x, &at, 0, name, rel)
+		x.Raw(`</a:graphicData></a:graphic>`)
+	case sh.Kind == model.GroupShape:
+		x.Raw(`<wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="` + nsWPG + `"><wpg:wgp><wpg:cNvGrpSpPr/>`)
+		dml.WriteGroupProperties(x, "wpg:grpSpPr", &at)
+		dr.writeMembers(x, sh.Shapes, text, 0)
+		x.Raw(`</wpg:wgp></a:graphicData></a:graphic>`)
+	default:
+		x.Raw(`<wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="` + nsWPS + `">`)
+		writeShape(x, &at, 0, "", text)
+		x.Raw(`</a:graphicData></a:graphic>`)
 	}
 	x.End()
 	x.End()
 	x.End()
 }
 
-// writePicture writes the a:graphic of the picture sh, which rel points
-// to, held or linked, with its outline.
-func writePicture(x *xmlx.Writer, sh *model.Shape, name, rel string) {
-	x.Raw(`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>`)
-	x.Raw(`<pic:nvPicPr><pic:cNvPr id="0" name="` + name + `"/><pic:cNvPicPr/></pic:nvPicPr>`)
+// writeMembers writes the shapes of a group, at depth among groups, as
+// the shapes of a wpg:wgp or a wpg:grpSp, at their frames in the space of
+// the group, which is that of its frame from its top left corner.
+func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text func(p *model.Paragraph), depth int) {
+	for _, sh := range shapes {
+		id := dr.ids[sh]
+		name := drawingNames[sh.Kind] + " " + strconv.Itoa(id)
+		switch sh.Kind {
+		case model.PictureShape:
+			if rel := dr.rels[sh]; rel != "" {
+				writePicture(x, sh, id, name, rel)
+			}
+		case model.GroupShape:
+			if depth < model.MaxGroupDepth {
+				x.Raw(`<wpg:grpSp><wpg:cNvGrpSpPr/>`)
+				dml.WriteGroupProperties(x, "wpg:grpSpPr", sh)
+				dr.writeMembers(x, sh.Shapes, text, depth+1)
+				x.Raw(`</wpg:grpSp>`)
+			}
+		case model.TableShape:
+		default:
+			writeShape(x, sh, id, name, text)
+		}
+	}
+}
+
+// writePicture writes the picture sh, of ID id, as pic:pic: its picture,
+// which rel points to, held or linked, at its frame, turned and flipped as
+// it is, with its outline.
+func writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, rel string) {
+	x.Raw(`<pic:pic><pic:nvPicPr>`)
+	x.Start("pic:cNvPr")
+	x.AttrInt("id", int64(id))
+	x.Attr("name", name)
+	x.End()
+	x.Raw(`<pic:cNvPicPr/></pic:nvPicPr>`)
 	x.Start("pic:blipFill")
 	x.Start("a:blip")
 	if sh.Picture != nil {
@@ -177,12 +226,26 @@ func writePicture(x *xmlx.Writer, sh *model.Shape, name, rel string) {
 	x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
 	x.End()
 	x.Start("pic:spPr")
-	x.Raw(`<a:xfrm><a:off x="0" y="0"/>`)
+	x.Start("a:xfrm")
+	if sh.Rotation != 0 {
+		x.AttrInt("rot", int64(sh.Rotation))
+	}
+	if sh.FlipH {
+		x.Attr("flipH", "1")
+	}
+	if sh.FlipV {
+		x.Attr("flipV", "1")
+	}
+	x.Start("a:off")
+	x.AttrInt("x", sh.Frame.X)
+	x.AttrInt("y", sh.Frame.Y)
+	x.End()
 	x.Start("a:ext")
 	x.AttrInt("cx", sh.Frame.Width)
 	x.AttrInt("cy", sh.Frame.Height)
 	x.End()
-	x.Raw(`</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`)
+	x.End()
+	x.Raw(`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`)
 	if sh.HasLine {
 		x.Start("a:ln")
 		x.AttrInt("w", sh.LineWidth)
@@ -190,16 +253,26 @@ func writePicture(x *xmlx.Writer, sh *model.Shape, name, rel string) {
 		x.End()
 	}
 	x.End()
-	x.Raw(`</pic:pic></a:graphicData></a:graphic>`)
+	x.Raw(`</pic:pic>`)
 }
 
-// writeShape writes the a:graphic of the shape sh, a text box, a
-// rectangle, an ellipse or a line, as Word writes it: a wps:wsp, at the
-// origin of its drawing, its paragraphs in w:txbxContent, those of a
-// rectangle and an ellipse white and centered as Word makes them; the
-// text of a text box from its top, that of the others in their middle.
-func writeShape(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
-	x.Raw(`<a:graphic><a:graphicData uri="` + nsWPS + `"><wps:wsp>`)
+// writeShape writes the shape sh, a text box, a rectangle, an ellipse or
+// a line, as Word writes it: a wps:wsp, of ID id and named name in a group
+// (id 0 for a drawing of its own), at its frame, its paragraphs in
+// w:txbxContent, those of a rectangle and an ellipse white and centered as
+// Word makes them; the text of a text box from its top, that of the others
+// in their middle.
+func writeShape(x *xmlx.Writer, sh *model.Shape, id int, name string, text func(p *model.Paragraph)) {
+	x.Raw(`<wps:wsp>`)
+	if id != 0 {
+		x.Start("wps:cNvPr")
+		x.AttrInt("id", int64(id))
+		x.Attr("name", name)
+		if sh.Alt != "" {
+			x.Attr("descr", sh.Alt)
+		}
+		x.End()
+	}
 	switch sh.Kind {
 	case model.LineShape:
 		x.Raw(`<wps:cNvCnPr/>`)
@@ -208,9 +281,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) 
 	default:
 		x.Raw(`<wps:cNvSpPr/>`)
 	}
-	at := *sh
-	at.Frame.X, at.Frame.Y = 0, 0
-	dml.WriteShapeProperties(x, "wps:spPr", &at)
+	dml.WriteShapeProperties(x, "wps:spPr", sh)
 	if sh.Kind != model.LineShape && (len(sh.Paragraphs) > 0 || sh.Kind == model.TextBoxShape) {
 		x.Start("wps:txbx")
 		x.Start("w:txbxContent")
@@ -239,5 +310,5 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) 
 	x.Attr("anchorCtr", "0")
 	x.Raw(`<a:noAutofit/>`)
 	x.End()
-	x.Raw(`</wps:wsp></a:graphicData></a:graphic>`)
+	x.Raw(`</wps:wsp>`)
 }

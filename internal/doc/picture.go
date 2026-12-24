@@ -92,8 +92,8 @@ func (rd *reader) readArt() {
 }
 
 // indexShapes indexes the shapes of the group grp into shapes by their
-// ids, not the groups, nor the first shape of a group, which is the group
-// itself.
+// ids: each shape, and each group, an SpgrContainer, by the id of its
+// first shape, which is the group itself.
 func (rd *reader) indexShapes(grp msbin.Record, shapes map[uint32]msbin.Record, depth int) {
 	if depth > maxArtDepth {
 		return
@@ -105,6 +105,11 @@ func (rd *reader) indexShapes(grp msbin.Record, shapes map[uint32]msbin.Record, 
 				shapes[id] = c
 			}
 		case msbin.RecSpgrContainer:
+			if kids := c.Children(); len(kids) > 0 && kids[0].Type == msbin.RecSpContainer {
+				if id, ok := msbin.ShapeID(kids[0]); ok {
+					shapes[id] = c
+				}
+			}
 			rd.indexShapes(c, shapes, depth+1)
 		}
 	}
@@ -193,6 +198,10 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	if !ok {
 		return nil, ""
 	}
+	grp := sp
+	if sp.Type == msbin.RecSpgrContainer {
+		sp = sp.Children()[0] // the group itself
+	}
 	props := msbin.ShapeProps(sp)
 	if text := props[msbin.PropGText].Text(); text != "" {
 		return nil, text
@@ -203,6 +212,7 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 		Frame: model.Rect{X: left * model.Twip, Y: top * model.Twip, Width: max(right-left, 0) * model.Twip, Height: max(bottom-top, 0) * model.Twip},
 		Wrap:  model.WrapSquare,
 	}
+	sh.Frame, sh.Rotation = msbin.Unturned(sh.Frame, props), msbin.Rotation(props)
 	// The flags of the FSPA: what it is placed from, horizontally at its
 	// bit 1 and vertically at its bit 3, 1 for the page; its wrap from its
 	// bit 5; the text above it at its bit 14, which the booleans of the
@@ -228,11 +238,36 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 	case flags>>5&0xF == 3:
 		sh.Wrap = model.WrapInFront
 	}
+	if grp.Type == msbin.RecSpgrContainer {
+		g := msbin.Group(grp, sh.Frame, func(sp msbin.Record, self bool) *model.Shape {
+			if self {
+				return nil
+			}
+			return rd.member(sp, a.drawing)
+		})
+		if g == nil {
+			return nil, ""
+		}
+		g.Wrap, g.Anchor = sh.Wrap, sh.Anchor
+		return g, ""
+	}
 	if pib, ok := props[msbin.PropPib]; ok {
 		sh.Picture = rd.storePicture(int(pib.Value))
 		return msbin.FinishPicture(sh, props, ""), ""
 	}
 	return rd.drawn(sh, sp, props, a.drawing), ""
+}
+
+// member returns the shape of the SpContainer sp of a group in drawing 0
+// or 1, unplaced: a picture, or a shape drawn as drawn draws it.
+func (rd *reader) member(sp msbin.Record, drawing int) *model.Shape {
+	props := msbin.ShapeProps(sp)
+	sh := &model.Shape{Kind: model.PictureShape}
+	if pib, ok := props[msbin.PropPib]; ok {
+		sh.Picture = rd.storePicture(int(pib.Value))
+		return msbin.FinishPicture(sh, props, "")
+	}
+	return rd.drawn(sh, sp, props, drawing)
 }
 
 // drawn gives sh, of the shape of the SpContainer sp of props in drawing

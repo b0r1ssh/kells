@@ -10,8 +10,8 @@ import (
 func newGraphicStyles(p *model.Presentation) *odf.Graphics {
 	g := odf.NewGraphics("", false)
 	for _, s := range p.Slides {
-		for _, sh := range s.Shapes {
-			if sh.Placeholder == model.NoPlaceholder {
+		for sh := range model.AllShapes(s.Shapes) {
+			if sh.Placeholder == model.NoPlaceholder && sh.Kind != model.GroupShape {
 				g.Add(sh)
 			}
 		}

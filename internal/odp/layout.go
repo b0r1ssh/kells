@@ -209,7 +209,7 @@ func lookOfPlaceholder(sh *model.Shape, l model.Layout) placeholderLook {
 func placeholderStylesOf(p *model.Presentation) *placeholderStyles {
 	ps := &placeholderStyles{names: map[placeholderLook]string{}}
 	for _, s := range p.Slides {
-		for _, sh := range s.Shapes {
+		for sh := range model.AllShapes(s.Shapes) {
 			if sh.Placeholder == model.NoPlaceholder {
 				continue
 			}

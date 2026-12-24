@@ -152,8 +152,15 @@ func TestReadDrawingsBuilt(t *testing.T) {
 	box, boxText := spOf(msbin.SptTextBox, nil, 2, [8]int{1, 512, 1, 128, 3, 0, 4, 0}, true)
 	line, _ := spOf(msbin.SptLine, []uint32{msbin.PropLineColor, 0x0800000C}, 0, [8]int{4, 0, 6, 0, 6, 0, 8, 0}, false)
 	rect, _ := spOf(msbin.SptRectangle, []uint32{msbin.PropFillColor, 0x0800000A}, 1, [8]int{0, 0, 10, 0, 2, 0, 12, 0}, false)
-	inner, _ := spOf(msbin.SptRectangle, nil, 0, [8]int{0, 0, 14, 0, 1, 0, 15, 0}, false)
-	innerGroup, _ := spOf(0, nil, 0, [8]int{0, 0, 14, 0, 1, 0, 15, 0}, false)
+	// A group turned a quarter turn, whose anchor, A15:C17, is the box of
+	// the group turned, as Office stores it, its space 1000 by 1000, and a
+	// rectangle over its left half.
+	innerGroup, _ := spOf(0, []uint32{msbin.PropRotation, 90 << 16}, 0, [8]int{0, 0, 14, 0, 2, 0, 16, 0}, false)
+	innerGroup = bytes.Replace(innerGroup, art(msbin.RecFSP, 0, le32(1024, 0x0A00)),
+		append(art(msbin.RecFSPGR, 1, le32(0, 0, 1000, 1000)), art(msbin.RecFSP, 0, le32(1025, 0x0A01))...), 1)
+	innerGroup = append(le16(0xF, msbin.RecSpContainer), append(le32(uint32(len(innerGroup)-8)), innerGroup[8:]...)...)
+	inner := art(msbin.RecSpContainer, 0, art(msbin.RecFSP, msbin.SptRectangle, le32(1026, 0x0A00)), opt(),
+		art(msbin.RecChildAnchor, 0, le32(0, 0, 500, 1000)), art(msbin.RecClientData, 0))
 	note, noteText := spOf(msbin.SptTextBox, nil, 0, [8]int{5, 0, 1, 0, 7, 0, 3, 0}, true)
 	oval, ovalText := spOf(msbin.SptEllipse, nil, 0, [8]int{8, 0, 1, 0, 9, 0, 3, 0}, true)
 	nested := append(le16(0xF, msbin.RecSpgrContainer), le32(uint32(len(innerGroup)+len(inner)))...)
@@ -196,7 +203,7 @@ func TestReadDrawingsBuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := wb.Sheets[0].Drawings
-	kinds := []model.ShapeKind{model.TextBoxShape, model.LineShape, model.RectangleShape, model.EllipseShape}
+	kinds := []model.ShapeKind{model.TextBoxShape, model.LineShape, model.RectangleShape, model.GroupShape, model.EllipseShape}
 	if len(got) != len(kinds) {
 		t.Fatalf("%d drawings, want %d", len(got), len(kinds))
 	}
@@ -233,7 +240,17 @@ func TestReadDrawingsBuilt(t *testing.T) {
 	if r := got[2]; r.Cells.Move != model.Fixed || !r.HasFill || r.Fill != 0xFF0000 {
 		t.Errorf("rectangle %v %v %06x", r.Cells.Move, r.HasFill, r.Fill)
 	}
-	if shapeText(got[3]) != "Oval" {
-		t.Errorf("ellipse text %q", shapeText(got[3]))
+	// The group, its frame the box of its anchor turned back, 2 rows wide
+	// and 2 columns high: its rectangle, over its left half, turned with
+	// it about its center, to its top half.
+	if g := got[3]; g.Frame.Width != 2*h || g.Frame.Height != 2*w || len(g.Shapes) != 1 ||
+		g.Shapes[0].Rotation != 90*60000 || g.Shapes[0].Frame != (model.Rect{X: h / 2, Y: -h / 2, Width: h, Height: 2 * w}) {
+		t.Errorf("group %+v, shapes %d", g.Frame, len(g.Shapes))
+		for _, sh := range g.Shapes {
+			t.Logf("%v %+v %d", sh.Kind, sh.Frame, sh.Rotation)
+		}
+	}
+	if shapeText(got[4]) != "Oval" {
+		t.Errorf("ellipse text %q", shapeText(got[4]))
 	}
 }

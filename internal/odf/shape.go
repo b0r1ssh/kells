@@ -3,6 +3,7 @@ package odf
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -244,13 +245,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place func(), at 
 		place = func() {}
 	}
 	if sh.Kind == model.LineShape {
-		x1, y1, x2, y2 := f.X, f.Y, f.X+f.Width, f.Y+f.Height
-		if sh.FlipH {
-			x1, x2 = x2, x1
-		}
-		if sh.FlipV {
-			y1, y2 = y2, y1
-		}
+		x1, y1, x2, y2 := LinePoints(sh)
 		x.Start("draw:line")
 		x.Attr("draw:style-name", style)
 		place()
@@ -270,8 +265,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place func(), at 
 	x.Attr("draw:style-name", style)
 	place()
 	if at {
-		x.Attr("svg:x", Length(f.X))
-		x.Attr("svg:y", Length(f.Y))
+		WritePosition(x, f, sh.Rotation)
 	}
 	x.Attr("svg:width", Length(f.Width))
 	x.Attr("svg:height", Length(f.Height))
@@ -287,7 +281,14 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place func(), at 
 		x.End()
 		WriteDesc(x, sh) // a frame after its content
 	} else {
-		x.Raw(geometries[sh.Kind])
+		geometry := geometries[sh.Kind]
+		if sh.FlipV {
+			geometry = strings.Replace(geometry, " ", ` draw:mirror-vertical="true" `, 1)
+		}
+		if sh.FlipH {
+			geometry = strings.Replace(geometry, " ", ` draw:mirror-horizontal="true" `, 1)
+		}
+		x.Raw(geometry)
 	}
 	x.End()
 }

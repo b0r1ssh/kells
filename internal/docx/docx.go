@@ -30,7 +30,7 @@ type Codec struct{}
 func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	dir := opts.Dir
 	props, rels := opc.Properties(&d.Meta)
-	dr := newDrawings(dir)
+	dr := newDrawings(dir, d)
 	body := linksOf(d.Body, dr)
 	hfs := headersFootersOf(d, dr)
 	ids := styleIDs(d)
@@ -100,6 +100,7 @@ func writeNamespaces(x *xmlx.Writer, l links) {
 		x.Attr("xmlns:a", opc.NSDrawing)
 		x.Attr("xmlns:pic", nsPic)
 		x.Attr("xmlns:wps", nsWPS)
+		x.Attr("xmlns:wpg", nsWPG)
 	}
 }
 

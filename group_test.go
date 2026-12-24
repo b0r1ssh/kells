@@ -1,0 +1,258 @@
+package kells
+
+import (
+	"bytes"
+	"math"
+	"testing"
+)
+
+// near tells whether two lengths are within a hundredth of a millimetre,
+// what ODF keeps of them.
+func nearLength(a, b Length) bool { return a-b < 360 && b-a < 360 }
+
+func nearFrame(a, b Rect) bool {
+	return nearLength(a.X, b.X) && nearLength(a.Y, b.Y) && nearLength(a.Width, b.Width) && nearLength(a.Height, b.Height)
+}
+
+// TestSlideGroups writes and reads a turned shape, a group of a group, and
+// shapes stacked again.
+func TestSlideGroups(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Pptx, Odp} {
+		pres, _ := NewPresentation(format)
+		s := pres.AddSlide()
+		turned := s.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(4), Height: Cm(2)})
+		turned.AddParagraph("turned")
+		turned.SetRotation(30)
+		oval := s.AddShape(Ellipse, Rect{X: Cm(8), Y: Cm(2), Width: Cm(2), Height: Cm(2)})
+		line := s.AddLine(Point{X: Cm(12), Y: Cm(4)}, Point{X: Cm(10), Y: Cm(2)})
+		pic, err := s.AddPicture(Rect{X: Cm(8), Y: Cm(6), Width: Cm(2), Height: Cm(1)}, testPNG(t, 20, 10))
+		check(t, err)
+		inner, err := s.GroupShapes(line, oval)
+		check(t, err)
+		outer, err := s.GroupShapes(pic, inner)
+		check(t, err)
+		outer.SetAltText("both")
+		front := s.AddTextBox(Rect{X: Cm(1), Y: Cm(8), Width: Cm(3), Height: Cm(1)}, "front")
+		front.SendToBack()
+		turned.BringToFront()
+
+		if f := outer.Frame(); f != (Rect{X: Cm(8), Y: Cm(2), Width: Cm(4), Height: Cm(5)}) {
+			t.Errorf("%v: group over %+v", format, f)
+		}
+		var b bytes.Buffer
+		check(t, pres.Write(&b))
+		read, err := ReadPresentation(bytes.NewReader(b.Bytes()), int64(b.Len()))
+		check(t, err)
+		got := read.Slides()[0].Shapes()
+		if len(got) != 3 || got[0].Text() != "front" || got[1].Kind() != Group || got[2].Text() != "turned" {
+			t.Fatalf("%v: %d shapes, %v %v", format, len(got), got[0].Kind(), got[len(got)-1].Kind())
+		}
+		if r := got[2].Rotation(); math.Abs(r-30) > 0.01 || !nearFrame(got[2].Frame(), turned.Frame()) {
+			t.Errorf("%v: turned %v° over %+v, want 30° over %+v", format, r, got[2].Frame(), turned.Frame())
+		}
+		g := got[1]
+		if !nearFrame(g.Frame(), outer.Frame()) || g.AltText() != "both" && format == Pptx {
+			t.Errorf("%v: group over %+v, %q", format, g.Frame(), g.AltText())
+		}
+		members := g.Shapes()
+		// In their order on the slide: the nested group behind the picture.
+		if len(members) != 2 || members[0].Kind() != Group || members[1].Kind() != Picture {
+			t.Fatalf("%v: %d shapes in the group", format, len(members))
+		}
+		if f := members[1].Frame(); !nearFrame(f, Rect{Y: Cm(4), Width: Cm(2), Height: Cm(1)}) {
+			t.Errorf("%v: picture at %+v in the group", format, f)
+		}
+		nested := members[0].Shapes()
+		if len(nested) != 2 || nested[0].Kind() != Ellipse || nested[1].Kind() != Line {
+			t.Fatalf("%v: %d shapes in the nested group", format, len(nested))
+		}
+		start, end := nested[1].Endpoints()
+		nf := members[0].Frame()
+		if !nearLength(start.X+nf.X, Cm(4)) || !nearLength(start.Y+nf.Y, Cm(2)) || !nearLength(end.X+nf.X, Cm(2)) || !nearLength(end.Y+nf.Y, 0) {
+			t.Errorf("%v: line from %v to %v in a group at %v", format, start, end, nf)
+		}
+	}
+}
+
+func TestShapeRotation(t *testing.T) {
+	t.Parallel()
+
+	pres, _ := NewPresentation(Pptx)
+	sh := pres.AddSlide().AddShape(Rectangle, Rect{Width: Cm(2), Height: Cm(1)})
+	for _, c := range []struct{ set, want float64 }{{30, 30}, {-90, 270}, {720.5, 0.5}, {math.NaN(), 0}, {360, 0}} {
+		sh.SetRotation(c.set)
+		if got := sh.Rotation(); math.Abs(got-c.want) > 1e-6 {
+			t.Errorf("SetRotation(%v): %v, want %v", c.set, got, c.want)
+		}
+	}
+}
+
+func TestGroupErrors(t *testing.T) {
+	t.Parallel()
+
+	pres, _ := NewPresentation(Pptx)
+	s := pres.AddSlide()
+	a := s.AddShape(Rectangle, Rect{Width: Cm(1), Height: Cm(1)})
+	other := pres.AddSlide().AddShape(Rectangle, Rect{})
+	if _, err := s.GroupShapes(a); err == nil {
+		t.Error("a group of one shape")
+	}
+	if _, err := s.GroupShapes(a, other); err == nil {
+		t.Error("a group of the shape of another slide")
+	}
+	if _, err := a.Ungroup(); err == nil {
+		t.Error("a rectangle ungrouped")
+	}
+	b := s.AddShape(Ellipse, Rect{X: Cm(2), Width: Cm(1), Height: Cm(1)})
+	g, err := s.GroupShapes(a, b, a)
+	check(t, err)
+	if _, err := s.GroupShapes(g.Shapes()[0], g); err == nil {
+		t.Error("a shape of a group grouped with its group")
+	}
+	shapes, err := g.Ungroup()
+	check(t, err)
+	if len(shapes) != 2 || shapes[1].Frame().X != Cm(2) || len(s.Shapes()) != 2 {
+		t.Errorf("ungrouped into %d shapes, %d on the slide", len(shapes), len(s.Shapes()))
+	}
+	if _, err := g.Ungroup(); err == nil {
+		t.Error("a group ungrouped twice")
+	}
+}
+
+// TestDocumentGroups writes and reads a group of floating drawings, a
+// group in it, a turned picture, and drawings stacked again.
+func TestDocumentGroups(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Docx, Odt} {
+		doc, _ := NewDocument(format)
+		p := doc.AddParagraph("drawings")
+		rect, err := p.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(3), Height: Cm(2)})
+		check(t, err)
+		rect.AddParagraph("in the group")
+		oval, err := p.AddShape(Ellipse, Rect{X: Cm(5), Y: Cm(1), Width: Cm(2), Height: Cm(2)})
+		check(t, err)
+		line, err := p.AddLine(Point{X: Cm(5), Y: Cm(4)}, Point{X: Cm(8), Y: Cm(3)})
+		check(t, err)
+		pic, err := p.AddPicture(Rect{X: Cm(10), Y: Cm(1), Width: Cm(2), Height: Cm(1)}, testPNG(t, 20, 10))
+		check(t, err)
+		check(t, pic.SetWrap(WrapInFront))
+		pic.SetRotation(45)
+		inner, err := p.GroupShapes(oval, line)
+		check(t, err)
+		g, err := p.GroupShapes(rect, inner)
+		check(t, err)
+		g.SetAltText("group")
+		box, err := doc.AddParagraph("").AddTextBox(Rect{X: Cm(2), Y: Cm(5), Width: Cm(3), Height: Cm(1)}, "box")
+		check(t, err)
+		box.SendToBack()
+		pic.SendBackward()
+
+		var b bytes.Buffer
+		check(t, doc.Write(&b))
+		read, err := ReadDocument(bytes.NewReader(b.Bytes()), int64(b.Len()))
+		check(t, err)
+		stack := read.FloatingShapes()
+		if len(stack) != 3 || stack[0].Text() != "box" || stack[1].Kind() != Picture || stack[2].Kind() != Group {
+			t.Fatalf("%v: %d floating drawings", format, len(stack))
+		}
+		if r := stack[1].Rotation(); math.Abs(r-45) > 0.01 || !nearFrame(stack[1].Frame(), pic.Frame()) {
+			t.Errorf("%v: picture turned %v° over %+v", format, r, stack[1].Frame())
+		}
+		rg := stack[2]
+		if !nearFrame(rg.Frame(), Rect{X: Cm(1), Y: Cm(1), Width: Cm(7), Height: Cm(3)}) || rg.Wrap() != WrapInFront || rg.AltText() != "group" {
+			t.Errorf("%v: group over %+v, %v, %q", format, rg.Frame(), rg.Wrap(), rg.AltText())
+		}
+		members := rg.Shapes()
+		if len(members) != 2 || members[0].Text() != "in the group" || members[1].Kind() != Group {
+			t.Fatalf("%v: %d shapes in the group", format, len(members))
+		}
+		if f := members[0].Frame(); !nearFrame(f, Rect{Width: Cm(3), Height: Cm(2)}) {
+			t.Errorf("%v: rectangle at %+v in the group", format, f)
+		}
+		nested := members[1].Shapes()
+		if len(nested) != 2 || nested[0].Kind() != Ellipse || nested[1].Kind() != Line {
+			t.Fatalf("%v: %d shapes in the nested group", format, len(nested))
+		}
+		nf := members[1].Frame()
+		start, end := nested[1].Endpoints()
+		if !nearFrame(nf, Rect{X: Cm(4), Width: Cm(3), Height: Cm(3)}) || !nearLength(start.Y+nf.Y, Cm(3)) || !nearLength(end.X+nf.X, Cm(7)) {
+			t.Errorf("%v: nested group at %+v, line from %v to %v", format, nf, start, end)
+		}
+		if err := members[0].SetWrap(WrapSquare); err == nil {
+			t.Errorf("%v: a wrap for the shape of a group", format)
+		}
+		shapes, err := rg.Ungroup()
+		check(t, err)
+		if len(shapes) != 2 || len(read.Paragraphs()[0].Shapes()) != 3 || !nearFrame(shapes[0].Frame(), Rect{X: Cm(1), Y: Cm(1), Width: Cm(3), Height: Cm(2)}) {
+			t.Errorf("%v: ungrouped into %d, the paragraph holds %d", format, len(shapes), len(read.Paragraphs()[0].Shapes()))
+		}
+	}
+}
+
+// TestSheetGroups writes and reads a group of drawings of a sheet, a group
+// in it, and a turned picture.
+func TestSheetGroups(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Xlsx, Ods} {
+		book, _ := NewWorkbook(format)
+		sh, _ := book.AddSheet("Groups")
+		rect, err := sh.AddShape(Rectangle, "C3:D5")
+		check(t, err)
+		rect.AddParagraph("rectangle")
+		oval, err := sh.AddShape(Ellipse, "F3:G5")
+		check(t, err)
+		line, err := sh.AddLine("H10", "C8")
+		check(t, err)
+		inner, err := sh.GroupShapes(oval, line)
+		check(t, err)
+		g, err := sh.GroupShapes(rect, inner)
+		check(t, err)
+		if from, to := g.Cells(); from != "C3" || to != "H10" {
+			t.Errorf("%v: group over %s-%s", format, from, to)
+		}
+		pic, err := sh.AddPicture("J3", testPNG(t, 120, 60))
+		check(t, err)
+		pic.SetRotation(30)
+		pic.SendToBack()
+
+		var b bytes.Buffer
+		check(t, book.Write(&b))
+		read, err := ReadWorkbook(bytes.NewReader(b.Bytes()), int64(b.Len()))
+		check(t, err)
+		got := read.Sheets()[0].Shapes()
+		if len(got) != 2 || got[0].Kind() != Picture || got[1].Kind() != Group {
+			t.Fatalf("%v: %d drawings", format, len(got))
+		}
+		if r := got[0].Rotation(); math.Abs(r-30) > 0.01 {
+			t.Errorf("%v: picture turned %v°", format, r)
+		}
+		if from, to := got[1].Cells(); from != "C3" || to != "H10" {
+			t.Errorf("%v: group read over %s-%s", format, from, to)
+		}
+		members := got[1].Shapes()
+		if len(members) != 2 || members[0].Text() != "rectangle" || members[1].Kind() != Group || len(members[1].Shapes()) != 2 {
+			t.Fatalf("%v: %d shapes in the group", format, len(members))
+		}
+		col, row := Length(64*9525), Length(15*12700)
+		// The oval of F3:G5 and the line from C8 to H10: the nested group
+		// spans C3 to H10 too.
+		if f := members[1].Frame(); !nearFrame(f, Rect{Width: 5 * col, Height: 7 * row}) {
+			t.Errorf("%v: nested group at %+v", format, f)
+		}
+		if from, _ := members[0].Cells(); from != "" {
+			t.Errorf("%v: cells %q for the shape of a group", format, from)
+		}
+		if err := members[0].SetCells("A1"); err == nil {
+			t.Errorf("%v: cells set for the shape of a group", format)
+		}
+		shapes, err := got[1].Ungroup()
+		check(t, err)
+		if from, to := shapes[0].Cells(); len(shapes) != 2 || from != "C3" || to != "E6" {
+			t.Errorf("%v: ungrouped rectangle over %s-%s", format, from, to)
+		}
+	}
+}

@@ -24,10 +24,11 @@ const (
 	Line                        // a straight line, which shows no text
 	Picture                     // a picture, which shows no text
 	TableFrame                  // a table, its text in its cells
+	Group                       // shapes grouped, which move as one
 )
 
-// String returns "text box", "rectangle", "ellipse", "line", "picture" or
-// "table".
+// String returns "text box", "rectangle", "ellipse", "line", "picture",
+// "table" or "group".
 func (k ShapeKind) String() string {
 	switch k {
 	case TextBox:
@@ -42,6 +43,8 @@ func (k ShapeKind) String() string {
 		return "picture"
 	case TableFrame:
 		return "table"
+	case Group:
+		return "group"
 	}
 	return fmt.Sprintf("ShapeKind(%d)", int(k))
 }
@@ -70,7 +73,7 @@ var (
 func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
 	sh := newShape(kind, frame)
 	s.model.Shapes = append(s.model.Shapes, sh)
-	return &Shape{model: sh}
+	return &Shape{model: sh, in: &s.model.Shapes}
 }
 
 // newShape returns a shape of kind in frame, as AddShape adds it.
@@ -124,19 +127,25 @@ func (s *Slide) AddTextBox(frame Rect, text string) *Shape {
 func (s *Slide) Shapes() []*Shape {
 	shapes := make([]*Shape, len(s.model.Shapes))
 	for i, sh := range s.model.Shapes {
-		shapes[i] = &Shape{model: sh}
+		shapes[i] = &Shape{model: sh, in: &s.model.Shapes}
 	}
 	return shapes
 }
 
-// Shape is a shape of a slide or a drawing of a document: a text box, a
-// rectangle, an ellipse, a line, a picture or a table. Text boxes,
-// rectangles and ellipses hold paragraphs of text; a table holds them in
-// its cells.
+// Shape is a shape of a slide or a drawing of a document or a sheet: a
+// text box, a rectangle, an ellipse, a line, a picture, a table or a group
+// of shapes. Text boxes, rectangles and ellipses hold paragraphs of text;
+// a table holds them in its cells.
 type Shape struct {
 	model *model.Shape
 	doc   *model.Document // the document of a drawing, nil on a slide
 	sheet *model.Sheet    // the sheet of a drawing, nil on a slide
+	// in is the list that holds the shape, back to front: the shapes of
+	// its slide, the drawings of its sheet or the shapes of its group; nil
+	// for a drawing of the text of a document, which its Z orders.
+	in *[]*model.Shape
+	// group is the group the shape is a shape of, nil for none.
+	group *model.Shape
 }
 
 func modelRect(r Rect) model.Rect {
@@ -156,6 +165,8 @@ func (sh *Shape) Kind() ShapeKind {
 		return Picture
 	case model.TableShape:
 		return TableFrame
+	case model.GroupShape:
+		return Group
 	}
 	return TextBox
 }
@@ -165,7 +176,7 @@ func (sh *Shape) Kind() ShapeKind {
 // left corner of the sheet, where its cells place it.
 func (sh *Shape) Frame() Rect {
 	f := sh.model.Frame
-	if sh.sheet != nil {
+	if sh.sheet != nil && sh.group == nil {
 		f = sheetFrame(sh.sheet, sh.model)
 	}
 	return Rect{X: Length(f.X), Y: Length(f.Y), Width: Length(f.Width), Height: Length(f.Height)}

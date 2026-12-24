@@ -110,7 +110,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 		for _, para := range s.Notes {
 			styles.Add(para)
 		}
-		for _, sh := range s.Shapes {
+		for sh := range model.AllShapes(s.Shapes) {
 			for _, para := range sh.Paragraphs {
 				styles.Add(placeholderParagraph(sh, s.Layout, model.ShapeParagraph(sh, para)))
 			}
@@ -164,19 +164,18 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 		if s.Layout != model.BlankLayout {
 			x.Attr("presentation:presentation-page-layout-name", pageLayoutNames[s.Layout])
 		}
-		for _, sh := range s.Shapes {
-			if sh.Kind == model.TableShape {
+		writeShapes(x, s.Shapes, 0, 0, func(sh *model.Shape) {
+			switch {
+			case sh.Kind == model.TableShape:
 				if sh.Table != nil {
 					tables.writeTable(x, sh, styles, graphics)
 				}
-				continue
-			}
-			if sh.Placeholder != model.NoPlaceholder {
+			case sh.Placeholder != model.NoPlaceholder:
 				writePlaceholder(x, sh, s.Layout, styles, placeholders)
-				continue
+			default:
+				writeShape(x, sh, styles, graphics, pics)
 			}
-			writeShape(x, sh, styles, graphics, pics)
-		}
+		}, 0)
 		if len(s.Notes) > 0 {
 			writeNotes(x, p, s, i+1, styles)
 		}
@@ -185,6 +184,30 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 	x.End()
 	x.End()
 	x.End()
+}
+
+// writeShapes writes shapes, moved by dx across and dy down to their place
+// on the page, write writing each, those of a group in a draw:g, with its
+// alternative text, from its top left corner.
+func writeShapes(x *xmlx.Writer, shapes []*model.Shape, dx, dy int64, write func(sh *model.Shape), depth int) {
+	for _, sh := range shapes {
+		if sh.Kind == model.GroupShape {
+			if depth < model.MaxGroupDepth {
+				x.Start("draw:g")
+				odf.WriteDesc(x, sh)
+				writeShapes(x, sh.Shapes, dx+sh.Frame.X, dy+sh.Frame.Y, write, depth+1)
+				x.End()
+			}
+			continue
+		}
+		if dx != 0 || dy != 0 {
+			moved := *sh
+			moved.Frame.X += dx
+			moved.Frame.Y += dy
+			sh = &moved
+		}
+		write(sh)
+	}
 }
 
 // writeShape writes sh: a picture as a draw:frame holding a draw:image,
@@ -209,8 +232,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *o
 	f := sh.Frame
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", graphics.Name(sh))
-	x.Attr("svg:x", odf.Length(f.X))
-	x.Attr("svg:y", odf.Length(f.Y))
+	odf.WritePosition(x, f, sh.Rotation)
 	x.Attr("svg:width", odf.Length(f.Width))
 	x.Attr("svg:height", odf.Length(f.Height))
 	x.Start("draw:image")

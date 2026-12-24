@@ -143,8 +143,8 @@ func (p *Paragraph) Shapes() []*Shape {
 // frame, from its anchor: see SetAnchor. It fails for the shapes of slides
 // and unknown wraps.
 func (sh *Shape) SetWrap(w Wrap) error {
-	if sh.doc == nil {
-		return fmt.Errorf("kells: a wrap for the %v of a slide or a sheet, where no text flows", sh.Kind())
+	if sh.doc == nil || sh.group != nil {
+		return fmt.Errorf("kells: a wrap for the %v of a slide, a sheet or a group, where no text flows", sh.Kind())
 	}
 	if w < WrapInline || w > WrapBehind {
 		return fmt.Errorf("kells: unknown wrap %d", w)
@@ -163,8 +163,8 @@ func (sh *Shape) Wrap() Wrap { return Wrap(sh.model.Wrap) }
 // the line of the text keeps it for when SetWrap makes it float. It fails
 // for the shapes of slides and unknown anchors.
 func (sh *Shape) SetAnchor(a Anchor) error {
-	if sh.doc == nil {
-		return fmt.Errorf("kells: an anchor for the %v of a slide or a sheet, placed by SetFrame or SetCells", sh.Kind())
+	if sh.doc == nil || sh.group != nil {
+		return fmt.Errorf("kells: an anchor for the %v of a slide, a sheet or a group, placed by SetFrame or SetCells", sh.Kind())
 	}
 	if a < AnchorParagraph || a > AnchorPage {
 		return fmt.Errorf("kells: unknown anchor %d", a)
