@@ -134,6 +134,12 @@ func hlink(row, col int, flags uint32, parts ...[]byte) []byte {
 	return rec(recHLink, le16(row, row, col, col), make([]byte, 16), le32(2, flags), bytes.Join(parts, nil))
 }
 
+// The classes of the monikers of hyperlinks ([MS-OSHARED] 2.3.7).
+var (
+	urlMoniker  = []byte{0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B}
+	fileMoniker = []byte{0x03, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}
+)
+
 // fileMonikerOf returns a file moniker of a path up levels up, of its
 // path in the code page of the workbook and, when uni is not empty, of
 // its Unicode extension.
