@@ -284,8 +284,8 @@ func (rd *reader) member(sp msbin.Record, drawing int) *model.Shape {
 }
 
 // drawn gives sh, of the shape of the SpContainer sp of props in drawing
-// 0 or 1, what draws it: its kind, a line, an ellipse, a text box or a
-// rectangle, which the shapes the model does not draw are; its flips, its
+// 0 or 1, what draws it: its kind, a line, a text box or a shape of the
+// preset geometry of its type, a rectangle for a type of none; its flips, its
 // fill, its outline and its arrowheads; and the paragraphs of its text
 // box. It returns nil for a shape of no type, such as a group.
 func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin.Prop, drawing int) *model.Shape {
@@ -303,10 +303,9 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 		return sh
 	case typ == msbin.SptTextBox:
 		sh.Kind = model.TextBoxShape
-	case typ == msbin.SptEllipse:
-		sh.Kind = model.EllipseShape
 	default:
-		sh.Kind = model.RectangleShape
+		sh.Kind = model.PresetShape
+		msbin.SetGeometry(sh, sp)
 	}
 	msbin.Paint(sh, props, nil, true, true)
 	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead

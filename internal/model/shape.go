@@ -7,7 +7,7 @@ import "iter"
 // picture or a table, or a group of shapes.
 type Shape struct {
 	Kind ShapeKind
-	// Geometry is the outline of a shape of a preset geometry.
+	// Geometry is the outline of a PresetShape.
 	Geometry Geometry
 	Frame    Rect
 	// FlipH and FlipV mirror the shape: a line goes from the top left of
@@ -66,15 +66,14 @@ type ShapeKind int
 // The kinds of shapes.
 const (
 	TextBoxShape ShapeKind = iota
-	RectangleShape
-	EllipseShape
+	PresetShape            // a shape of the outline its Geometry gives, which holds text
 	LineShape
 	PictureShape
 	TableShape
 	GroupShape
 )
 
-// Geometry is the outline of a shape: a preset geometry of
+// Geometry is the outline of a PresetShape: a preset geometry of
 // DrawingML, which ODF and the binary formats draw too. The zero Geometry
 // is a rectangle.
 type Geometry struct {
@@ -213,12 +212,12 @@ type Rect struct {
 	X, Y, Width, Height int64
 }
 
-// ShapeParagraph returns p as a paragraph of sh shows it: in a rectangle or
-// an ellipse, centered unless it sets its own alignment, and white where
-// it sets no color, as PowerPoint and Word make shapes. Writers whose
-// format gives shapes no such default write it so.
+// ShapeParagraph returns p as a paragraph of sh shows it: in a shape of a
+// preset geometry, centered unless it sets its own alignment, and white
+// where it sets no color, as PowerPoint and Word make shapes. Writers
+// whose format gives shapes no such default write it so.
 func ShapeParagraph(sh *Shape, p *Paragraph) *Paragraph {
-	if sh.Kind != RectangleShape && sh.Kind != EllipseShape {
+	if sh.Kind != PresetShape {
 		return p
 	}
 	q := *p

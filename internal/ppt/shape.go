@@ -12,7 +12,6 @@ import (
 
 // The shape types (MSOSPT) kells tells apart.
 const (
-	sptEllipse           = 3
 	sptArc               = 19
 	sptLine              = 20
 	sptStraightConnector = 32
@@ -441,10 +440,9 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 			}
 			paras = append(paras, p)
 		}
-	case s.typ == sptEllipse:
-		sh.Kind, filled, lined = model.EllipseShape, true, true
 	default:
-		sh.Kind, filled, lined = model.RectangleShape, !unfilledTypes[s.typ], true
+		sh.Kind, filled, lined = model.PresetShape, !unfilledTypes[s.typ], true
+		sh.Geometry = msbin.Geometry(int(s.typ), s.props, sh.Frame)
 	}
 	msbin.Paint(sh, s.props, sc.scheme, filled, lined)
 	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead

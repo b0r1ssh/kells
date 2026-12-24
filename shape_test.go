@@ -16,7 +16,7 @@ func TestShapes(t *testing.T) {
 	ellipse := s.AddShape(Ellipse, frame)
 	box := s.AddShape(TextBox, frame)
 	line := s.AddShape(Line, frame)
-	odd := s.AddShape(ShapeKind(42), frame)
+	odd := s.AddShape(ShapeKind(999), frame)
 
 	kinds := make([]string, 0, len(s.Shapes()))
 	for _, sh := range s.Shapes() {
@@ -25,7 +25,7 @@ func TestShapes(t *testing.T) {
 	if got := strings.Join(kinds, "|"); got != "rectangle|ellipse|text box|line|rectangle" {
 		t.Errorf("kinds %s", got)
 	}
-	if odd.Kind() != Rectangle || ShapeKind(42).String() != "ShapeKind(42)" {
+	if odd.Kind() != Rectangle || ShapeKind(999).String() != "ShapeKind(999)" {
 		t.Error("an unknown kind is no rectangle")
 	}
 	for _, sh := range []*Shape{rect, ellipse} {

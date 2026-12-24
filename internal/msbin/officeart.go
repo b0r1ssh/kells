@@ -213,6 +213,7 @@ const (
 // The types of shapes kells tells apart (MSOSPT).
 const (
 	SptRectangle         = 1
+	SptRoundRectangle    = 2
 	SptEllipse           = 3
 	SptLine              = 20
 	SptStraightConnector = 32

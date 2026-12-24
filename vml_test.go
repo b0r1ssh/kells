@@ -2,6 +2,7 @@ package kells
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 )
 
@@ -28,13 +29,17 @@ func TestVMLShapes(t *testing.T) {
 		pict(`<v:shape type="#_x0000_t202" style="position:absolute;margin-left:0;margin-top:72pt;width:100pt;height:20pt;z-index:-1" stroked="f">`+
 			`<v:textbox><w:txbxContent><w:p><w:r><w:t>behind</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape>`)+
 		pict(`<v:group style="position:absolute;margin-left:0;margin-top:100pt;width:100pt;height:50pt;z-index:4" coordsize="1000,500" coordorigin="0,0">`+
-			`<v:rect style="position:absolute;left:0;top:0;width:500;height:500"/><v:oval style="position:absolute;left:500;top:0;width:500;height:250"/></v:group>`))
+			`<v:rect style="position:absolute;left:0;top:0;width:500;height:500"/><v:oval style="position:absolute;left:500;top:0;width:500;height:250"/></v:group>`)+
+		pict(`<v:shape type="#_x0000_t13" adj="10800,5400" style="width:64pt;height:40pt"/>`)+
+		pict(`<v:shapetype id="_x0000_t5" o:spt="5"/><v:shape o:spt="5" adj="0" style="width:40pt;height:40pt"/>`)+
+		pict(`<v:roundrect arcsize="25%" style="width:40pt;height:20pt"/>`)+
+		pict(`<v:roundrect arcsize="16384f" style="width:40pt;height:20pt"/>`))
 	src := rebuild(t, parts, names)
 
 	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
 	shapes := read.Paragraphs()[0].Shapes()
-	if len(shapes) != 5 {
+	if len(shapes) != 9 {
 		t.Fatalf("%d shapes", len(shapes))
 	}
 	rect := shapes[0]
@@ -62,5 +67,17 @@ func TestVMLShapes(t *testing.T) {
 	g := shapes[4]
 	if g.Kind() != Group || len(g.Shapes()) != 2 || !nearFrame(g.Shapes()[1].Frame(), Rect{X: Pt(50), Width: Pt(50), Height: Pt(25)}) {
 		t.Errorf("group %v of %d shapes", g.Kind(), len(g.Shapes()))
+	}
+	// Shapes of the types of the binary formats, with their adjust values:
+	// a right arrow whose head starts halfway, on a frame 1.6 times wider
+	// than high, a triangle of its top at the left, rounded rectangles of
+	// corners a quarter of their height.
+	for i, want := range []struct {
+		kind ShapeKind
+		adj  []int
+	}{{RightArrow, []int{50000, 80000}}, {Triangle, []int{0}}, {RoundRectangle, []int{25000}}, {RoundRectangle, []int{25000}}} {
+		if sh := shapes[5+i]; sh.Kind() != want.kind || !slices.Equal(sh.Adjustments(), want.adj) {
+			t.Errorf("shape %d: %v adjusted %v, want %v %v", 5+i, sh.Kind(), sh.Adjustments(), want.kind, want.adj)
+		}
 	}
 }

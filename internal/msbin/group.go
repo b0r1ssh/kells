@@ -74,6 +74,7 @@ func group(g Record, frame model.Rect, shape func(sp Record, self bool) *model.S
 			}
 			p := ShapeProps(c)
 			sh.Frame, sh.Rotation = Unturned(f, p), Rotation(p)
+			SetGeometry(sh, c)
 			out.Shapes = append(out.Shapes, sh)
 		case RecSpgrContainer:
 			inner := c.Children()

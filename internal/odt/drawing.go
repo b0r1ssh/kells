@@ -177,7 +177,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64
 	case model.PictureShape:
 		dr.writePicture(x, s, &moved, place, at)
 	default:
-		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, text)
+		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, odf.TextUnit, text)
 	}
 }
 

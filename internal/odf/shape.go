@@ -1,10 +1,12 @@
 package odf
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/geom"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -29,8 +31,8 @@ type look struct {
 
 func lookOf(sh *model.Shape, inText bool) look {
 	l := look{kind: sh.Kind, hasFill: sh.HasFill, hasLine: sh.HasLine, inText: inText}
-	if sh.Kind == model.TextBoxShape || sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape {
-		l.kind = model.RectangleShape // what tells them apart: text boxes and lines
+	if sh.Kind == model.TextBoxShape || sh.Kind == model.PresetShape {
+		l.kind = model.PresetShape // what tells them apart: text boxes and lines
 		if sh.Kind == model.TextBoxShape {
 			l.kind = model.TextBoxShape
 		}
@@ -132,7 +134,7 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 				x.Attr(end.attr+"-width", Length(max(3*l.width, 6*model.Point)))
 			}
 		}
-		if l.kind == model.TextBoxShape || l.kind == model.RectangleShape {
+		if l.kind == model.TextBoxShape || l.kind == model.PresetShape {
 			writeTextFrame(x, l.kind, l.text)
 		}
 		if m := Mirror(l.flipH, l.flipV); m != "" {
@@ -327,19 +329,20 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 	}
 }
 
-// WriteShape writes sh, a text box, a rectangle, an ellipse or a line, of
-// the graphic style style: a text box as a draw:frame holding a
-// draw:text-box, a rectangle and an ellipse as draw:custom-shape holding
-// their paragraphs, which wraps their text, as LibreOffice writes them, a
-// line as a draw:line between its points; each with its alternative text
-// where ODF puts it. place, when not nil, writes after its style the
-// attributes that place it: text:anchor-type and draw:z-index in a text
-// document, table:end-cell-address and the like in a spreadsheet. at
-// tells whether it stands at the position of its frame, which a shape in
-// the line of the text does not. events, when not nil, writes its
-// office:event-listeners where ODF puts them. paragraph writes each of
-// its paragraphs, as ShapeParagraph shows them.
-func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, paragraph func(p *model.Paragraph)) {
+// WriteShape writes sh, a text box, a shape of a preset geometry or a
+// line, of the graphic style style: a text box as a draw:frame holding a
+// draw:text-box, a shape of a preset geometry as a draw:custom-shape
+// holding its paragraphs, which wraps their text, as LibreOffice writes
+// them, its geometry in units of unit EMU, DrawUnit or TextUnit, a line as
+// a draw:line between its points; each with its alternative text where
+// ODF puts it. place, when not nil, writes after its style the attributes
+// that place it: text:anchor-type and draw:z-index in a text document,
+// table:end-cell-address and the like in a spreadsheet. at tells whether
+// it stands at the position of its frame, which a shape in the line of the
+// text does not. events, when not nil, writes its office:event-listeners
+// where ODF puts them. paragraph writes each of its paragraphs, as
+// ShapeParagraph shows them.
+func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, paragraph func(p *model.Paragraph)) {
 	f := sh.Frame
 	if place == nil {
 		place = func() {}
@@ -387,24 +390,114 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		events() // a frame after its content, before its description
 		WriteDesc(x, sh)
 	} else {
-		geometry := geometries[sh.Kind]
-		if sh.FlipV {
-			geometry = strings.Replace(geometry, " ", ` draw:mirror-vertical="true" `, 1)
-		}
-		if sh.FlipH {
-			geometry = strings.Replace(geometry, " ", ` draw:mirror-horizontal="true" `, 1)
-		}
-		x.Raw(geometry)
+		writeGeometry(x, sh, unit)
 	}
 	x.End()
 }
 
-// geometries are the enhanced geometries of the custom shapes of
-// rectangles and ellipses, as LibreOffice writes them.
-var geometries = map[model.ShapeKind]string{
-	model.RectangleShape: `<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 Z N"/>`,
-	model.EllipseShape: `<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="ellipse" draw:text-areas="3163 3163 18437 18437" ` +
-		`draw:enhanced-path="U 10800 10800 10800 10800 0 360 Z N"/>`,
+// The units of the enhanced geometries of custom shapes, in which
+// LibreOffice reads the text areas of presets whatever their svg:viewBox:
+// hundredths of a millimetre in presentations and spreadsheets, twips in
+// text documents.
+const (
+	DrawUnit = 360
+	TextUnit = model.Twip
+)
+
+// geometries are the enhanced geometries of rectangles and ellipses, as
+// LibreOffice writes them: their view box, type, text area and path.
+var geometries = map[string][4]string{
+	"":        {"0 0 21600 21600", "rectangle", "", "M 0 0 L 21600 0 21600 21600 0 21600 Z N"},
+	"ellipse": {"0 0 21600 21600", "ellipse", "3163 3163 18437 18437", "U 10800 10800 10800 10800 0 360 Z N"},
+}
+
+// writeGeometry writes the draw:enhanced-geometry of sh, a shape of a
+// preset geometry, mirrored as it is: as LibreOffice writes a rectangle
+// and an ellipse, or else its outline drawn on its frame, in units of
+// unit EMU, and the draw:type and draw:modifiers by which LibreOffice
+// knows its preset.
+func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64) {
+	x.Start("draw:enhanced-geometry")
+	if sh.FlipH {
+		x.Attr("draw:mirror-horizontal", "true")
+	}
+	if sh.FlipV {
+		x.Attr("draw:mirror-vertical", "true")
+	}
+	g, ok := geometries[sh.Geometry.Preset]
+	if !ok {
+		g = enhanced(sh, unit)
+	}
+	x.Attr("svg:viewBox", g[0])
+	x.Attr("draw:type", g[1])
+	if g[2] != "" {
+		x.Attr("draw:text-areas", g[2])
+	}
+	if _, modifiers := geom.ODFType(sh.Geometry); !ok && len(modifiers) > 0 {
+		s := make([]string, len(modifiers))
+		for i, m := range modifiers {
+			s[i] = strconv.FormatInt(m, 10)
+		}
+		x.Attr("draw:modifiers", strings.Join(s, " "))
+	}
+	x.Attr("draw:enhanced-path", g[3])
+	x.End()
+}
+
+// enhanced returns the view box, type, text area and path of the enhanced
+// geometry of sh, its preset drawn on its frame in units of unit EMU.
+func enhanced(sh *model.Shape, unit float64) [4]string {
+	w, h := float64(max(sh.Frame.Width, 1)), float64(max(sh.Frame.Height, 1))
+	p := geom.Outline(sh.Geometry, w, h)
+	vw, vh := max(1, math.Round(w/unit)), max(1, math.Round(h/unit))
+	sx, sy := vw/w, vh/h
+	num := func(v float64) string { return strconv.FormatInt(int64(math.Round(v)), 10) }
+	var b strings.Builder
+	word := func(s string) {
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(s)
+	}
+	pt := func(q geom.Point) { word(num(q.X*sx) + " " + num(q.Y*sy)) }
+	for _, sp := range p.SubPaths {
+		for _, c := range sp.Commands {
+			switch c.Op {
+			case geom.MoveTo:
+				word("M")
+				pt(c.Pts[0])
+			case geom.LineTo:
+				word("L")
+				pt(c.Pts[0])
+			case geom.CubicTo:
+				word("C")
+				for _, q := range c.Pts {
+					pt(q)
+				}
+			case geom.Close:
+				word("Z")
+			}
+		}
+		if f := pathFills[sp.Fill]; f != "" {
+			word(f)
+		}
+		if sp.NoStroke {
+			word("S")
+		}
+		word("N")
+	}
+	area := ""
+	if ta := p.TextArea; ta != [4]float64{} {
+		area = num(ta[0]*sx) + " " + num(ta[1]*sy) + " " + num(ta[2]*sx) + " " + num(ta[3]*sy)
+	}
+	typ, _ := geom.ODFType(sh.Geometry)
+	return [4]string{"0 0 " + num(vw) + " " + num(vh), typ, area, b.String()}
+}
+
+// pathFills are the letters of the fills of the subpaths of enhanced
+// paths but the normal one.
+var pathFills = map[geom.Fill]string{
+	geom.NoFill: "F", geom.Darken: "H", geom.DarkenLess: "I", geom.Lighten: "J", geom.LightenLess: "K",
 }
 
 // StartLink starts the draw:a of the link a click on sh opens, which holds

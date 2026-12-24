@@ -13,7 +13,8 @@ type Slide struct {
 	pres  *model.Presentation
 }
 
-// ShapeKind is the kind of a shape.
+// ShapeKind is the kind of a shape: one of those below, or of the preset
+// geometries, RightArrow and the others.
 type ShapeKind int
 
 // The kinds of shapes.
@@ -28,7 +29,8 @@ const (
 )
 
 // String returns "text box", "rectangle", "ellipse", "line", "picture",
-// "table" or "group".
+// "table", "group", or the name of a preset in words: "right arrow" for
+// RightArrow.
 func (k ShapeKind) String() string {
 	switch k {
 	case TextBox:
@@ -45,6 +47,9 @@ func (k ShapeKind) String() string {
 		return "table"
 	case Group:
 		return "group"
+	}
+	if k > Group && int(k-Group-1) < len(presets) {
+		return presets[k-Group-1].words
 	}
 	return fmt.Sprintf("ShapeKind(%d)", int(k))
 }
@@ -65,11 +70,11 @@ var (
 )
 
 // AddShape adds a shape of kind kind, in frame, in front of the others: a
-// rectangle or an ellipse, filled in blue with a darker outline as
-// PowerPoint makes them; an empty text box; or a line across frame, from
-// its top left to its bottom right. A kind kells does not know adds a
-// rectangle, as do Picture and TableFrame, which AddPicture and AddTable
-// add. A negative width or height counts as zero.
+// rectangle, an ellipse or another shape of a preset geometry, filled in
+// blue with a darker outline as PowerPoint makes them; an empty text box;
+// or a line across frame, from its top left to its bottom right. A kind
+// kells does not know adds a rectangle, as do Picture and TableFrame, which
+// AddPicture and AddTable add. A negative width or height counts as zero.
 func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
 	sh := newShape(kind, frame)
 	s.model.Shapes = append(s.model.Shapes, sh)
@@ -85,12 +90,11 @@ func newShape(kind ShapeKind, frame Rect) *model.Shape {
 	case Line:
 		sh.Kind = model.LineShape
 		sh.Line, sh.LineWidth, sh.HasLine = model.Color(lineDefault.rgb()), int64(lineWidth), true
-	case Ellipse:
-		sh.Kind = model.EllipseShape
 	default:
-		sh.Kind = model.RectangleShape
+		sh.Kind = model.PresetShape
+		sh.Geometry.Preset, _ = presetOf(kind)
 	}
-	if sh.Kind == model.RectangleShape || sh.Kind == model.EllipseShape {
+	if sh.Kind == model.PresetShape {
 		sh.Fill, sh.HasFill = model.Color(shapeFill.rgb()), true
 		sh.Line, sh.LineWidth, sh.HasLine = model.Color(shapeLine.rgb()), int64(shapeWidth), true
 	}
@@ -133,9 +137,10 @@ func (s *Slide) Shapes() []*Shape {
 }
 
 // Shape is a shape of a slide or a drawing of a document or a sheet: a
-// text box, a rectangle, an ellipse, a line, a picture, a table or a group
-// of shapes. Text boxes, rectangles and ellipses hold paragraphs of text;
-// a table holds them in its cells.
+// text box, a rectangle, an ellipse or another shape of a preset geometry,
+// a line, a picture, a table or a group of shapes. Text boxes and the
+// shapes of a preset geometry hold paragraphs of text; a table holds them
+// in its cells.
 type Shape struct {
 	model *model.Shape
 	doc   *model.Document // the document of a drawing, nil on a slide
@@ -157,10 +162,11 @@ func modelRect(r Rect) model.Rect {
 // Kind returns the kind of the shape.
 func (sh *Shape) Kind() ShapeKind {
 	switch sh.model.Kind {
-	case model.RectangleShape:
+	case model.PresetShape:
+		if k, ok := presetKinds[sh.model.Geometry.Preset]; ok {
+			return k
+		}
 		return Rectangle
-	case model.EllipseShape:
-		return Ellipse
 	case model.LineShape:
 		return Line
 	case model.PictureShape:

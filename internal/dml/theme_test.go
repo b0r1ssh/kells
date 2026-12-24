@@ -66,18 +66,22 @@ func TestLookKind(t *testing.T) {
 		geometry           string
 		connector, textBox bool
 		want               model.ShapeKind
+		preset             string
 	}{
-		{"rect", false, false, model.RectangleShape},
-		{"rect", false, true, model.TextBoxShape},
-		{"", false, true, model.TextBoxShape},
-		{"ellipse", false, true, model.EllipseShape},
-		{"line", false, false, model.LineShape},
-		{"rect", true, false, model.LineShape},
-		{"star5", false, false, model.RectangleShape},
+		{"rect", false, false, model.PresetShape, ""},
+		{"rect", false, true, model.TextBoxShape, ""},
+		{"", false, true, model.TextBoxShape, ""},
+		{"ellipse", false, true, model.PresetShape, "ellipse"},
+		{"line", false, false, model.LineShape, ""},
+		{"rect", true, false, model.LineShape, ""},
+		{"star5", false, false, model.PresetShape, "star5"},
+		{"custom", false, false, model.PresetShape, ""},
+		{"notAPreset", false, false, model.PresetShape, ""},
 	} {
-		l := Look{Geometry: c.geometry}
-		if got := l.Kind(c.connector, c.textBox); got != c.want {
-			t.Errorf("%q %v %v: %v, want %v", c.geometry, c.connector, c.textBox, got, c.want)
+		l := Look{geometry: c.geometry}
+		var sh model.Shape
+		if l.SetKind(&sh, c.connector, c.textBox); sh.Kind != c.want || sh.Geometry.Preset != c.preset {
+			t.Errorf("%q %v %v: %v %q, want %v %q", c.geometry, c.connector, c.textBox, sh.Kind, sh.Geometry.Preset, c.want, c.preset)
 		}
 	}
 }

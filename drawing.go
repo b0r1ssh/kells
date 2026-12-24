@@ -89,14 +89,14 @@ func (p *Paragraph) AddLinkedPicture(frame Rect, target string) (*Shape, error) 
 }
 
 // AddShape adds a shape of kind kind at the end of the paragraph, floating
-// in front of its text, anchored to the paragraph at the position of
-// frame: a rectangle or an ellipse, filled in blue with a darker outline
-// as Word makes them, their text white and centered; a text box, white
-// with a black outline; or a line across frame, from its top left to its
-// bottom right. A kind kells does not know adds a rectangle, as do Picture
-// and TableFrame, which AddPicture and Document.AddTable add. SetWrap and
-// SetAnchor place it otherwise. It fails in the paragraphs of slides and
-// of shapes.
+// in front of its text, anchored to the paragraph at the position of frame:
+// a rectangle, an ellipse or another shape of a preset geometry, filled in
+// blue with a darker outline as Word makes them, their text white and
+// centered; a text box, white with a black outline; or a line across frame,
+// from its top left to its bottom right. A kind kells does not know adds a
+// rectangle, as do Picture and TableFrame, which AddPicture and
+// Document.AddTable add. SetWrap and SetAnchor place it otherwise. It fails
+// in the paragraphs of slides and of shapes.
 func (p *Paragraph) AddShape(kind ShapeKind, frame Rect) (*Shape, error) {
 	sh := newShape(kind, frame)
 	if sh.Kind == model.TextBoxShape {

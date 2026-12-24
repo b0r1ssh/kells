@@ -96,8 +96,8 @@ func (dr *drawings) media(pic *model.Picture) string {
 
 // The names Word gives the drawings it adds, before their number.
 var drawingNames = [...]string{
-	model.TextBoxShape: "Text Box", model.RectangleShape: "Rectangle", model.EllipseShape: "Oval",
-	model.LineShape: "Straight Connector", model.PictureShape: "Picture", model.GroupShape: "Group",
+	model.TextBoxShape: "Text Box", model.LineShape: "Straight Connector", model.PictureShape: "Picture",
+	model.GroupShape: "Group",
 }
 
 // writeDrawing writes the drawing sh in a run: in the line of the text,
@@ -111,7 +111,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		return
 	}
 	id := strconv.Itoa(dr.ids[sh])
-	name := drawingNames[sh.Kind] + " " + id
+	name := dml.ShapeName(drawingNames[:], sh) + " " + id
 	x.Start("w:r")
 	x.Start("w:drawing")
 	if sh.Wrap == model.WrapInline {
@@ -199,7 +199,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text func(p *model.Paragraph), depth int) {
 	for _, sh := range shapes {
 		id := dr.ids[sh]
-		name := drawingNames[sh.Kind] + " " + strconv.Itoa(id)
+		name := dml.ShapeName(drawingNames[:], sh) + " " + strconv.Itoa(id)
 		switch sh.Kind {
 		case model.PictureShape:
 			if rel := dr.rels[sh]; rel != "" {

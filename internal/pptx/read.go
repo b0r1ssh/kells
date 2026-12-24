@@ -313,7 +313,7 @@ func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Sh
 // readShape reads p:sp, or p:cxnSp when connector: its kind, frame, fill,
 // outline, arrowheads, alternative text and paragraphs.
 func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error) {
-	sh := &model.Shape{Kind: model.RectangleShape}
+	sh := &model.Shape{Kind: model.PresetShape}
 	var look dml.Look
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {
@@ -348,7 +348,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 		ph.framed = look.Framed
 		r.placeholders[sh] = ph
 	}
-	sh.Kind = look.Kind(connector, textBox)
+	look.SetKind(sh, connector, textBox)
 	model.SettleText(sh)
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {

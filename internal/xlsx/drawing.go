@@ -22,8 +22,8 @@ var drawingNamespaces = map[string]string{"xdr": nsXDR, "a": opc.NSDrawing, "r":
 
 // The names Excel gives the shapes it adds, before their number.
 var shapeNames = [...]string{
-	model.TextBoxShape: "TextBox", model.RectangleShape: "Rectangle", model.EllipseShape: "Oval",
-	model.LineShape: "Straight Connector", model.PictureShape: "Picture", model.GroupShape: "Group",
+	model.TextBoxShape: "TextBox", model.LineShape: "Straight Connector", model.PictureShape: "Picture",
+	model.GroupShape: "Group",
 }
 
 // sheetDrawing is the drawing the writer writes for a sheet: its pictures
@@ -323,7 +323,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 	x := w.x
 	w.id++
 	id := w.id
-	name := shapeNames[s.Kind] + " " + strconv.Itoa(id-1)
+	name := dml.ShapeName(shapeNames[:], s) + " " + strconv.Itoa(id-1)
 	nonVisual := func() {
 		x.Start("xdr:cNvPr")
 		x.AttrInt("id", int64(id))
