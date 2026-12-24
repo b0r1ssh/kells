@@ -480,8 +480,8 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 	var read func(s span) error
 	read = func(s span) error {
 		return x.Mixed(func(se xml.StartElement) error {
-			if se.Name == name(odf.NSDraw, "custom-shape") && r.inHeader {
-				return r.readWatermark(x, se)
+			if se.Name == name(odf.NSDraw, "custom-shape") && r.inHeader && strings.HasPrefix(attr(se, odf.NSDraw, "name"), "PowerPlusWaterMarkObject") {
+				return r.readWatermark(x, se) // the watermark, as Word and LibreOffice name it; the other shapes are drawings
 			}
 			if _, ok := odf.ShapeKinds[se.Name]; ok || se.Name == name(odf.NSDraw, "g") || se.Name == name(odf.NSDraw, "a") {
 				sh, err := r.readFloating(x, se, 0)

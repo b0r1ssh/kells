@@ -20,16 +20,21 @@ type drawings struct {
 	graphics *odf.Graphics // those of the shapes but pictures
 }
 
-// frameLook is what the style of a frame sets: its wrap and its outline.
+// frameLook is what the style of a frame sets: its wrap, its placement
+// and its outline.
 type frameLook struct {
-	wrap    model.Wrap
-	hasLine bool
-	line    model.Color
-	width   int64
+	wrap         model.Wrap
+	across, down model.Placement
+	hasLine      bool
+	line         model.Color
+	width        int64
 }
 
 func lookOfFrame(sh *model.Shape) frameLook {
 	l := frameLook{wrap: sh.Wrap, hasLine: sh.HasLine}
+	if sh.Wrap != model.WrapInline {
+		l.across, l.down = sh.Across, sh.Down
+	}
 	if sh.HasLine {
 		l.line, l.width = sh.Line, sh.LineWidth
 	}
@@ -94,15 +99,12 @@ func placedLike(s, top *model.Shape) *model.Shape {
 		return s
 	}
 	at := *s
-	at.Wrap, at.Anchor = top.Wrap, top.Anchor
+	at.Wrap, at.Across, at.Down = top.Wrap, top.Across, top.Down
 	return &at
 }
 
 // write writes the styles of the frames of pictures, then the graphic
-// styles of the other shapes. A frame in the line of the text sits
-// on its baseline; one anchored to its paragraph is placed from the left
-// of the paragraph and its top, the text running around it as Word wraps
-// it, an eighth of an inch away on either side of a square wrap.
+// styles of the other shapes, placed as odf.WritePlace places them.
 func (dr *drawings) write(x *xmlx.Writer) {
 	for _, l := range dr.order {
 		x.Start("style:style")
@@ -112,30 +114,7 @@ func (dr *drawings) write(x *xmlx.Writer) {
 		// based on Graphics, the one it gives pictures.
 		x.Attr("style:parent-style-name", "Graphics")
 		x.Start("style:graphic-properties")
-		if l.wrap == model.WrapInline {
-			x.Attr("style:vertical-pos", "top")
-			x.Attr("style:vertical-rel", "baseline")
-		} else {
-			switch l.wrap {
-			case model.WrapSquare:
-				x.Attr("style:wrap", "parallel")
-				x.Attr("style:number-wrapped-paragraphs", "no-limit")
-				x.Attr("fo:margin-left", "0.3175cm")
-				x.Attr("fo:margin-right", "0.3175cm")
-			case model.WrapTopBottom:
-				x.Attr("style:wrap", "none")
-			case model.WrapInFront:
-				x.Attr("style:wrap", "run-through")
-				x.Attr("style:run-through", "foreground")
-			case model.WrapBehind:
-				x.Attr("style:wrap", "run-through")
-				x.Attr("style:run-through", "background")
-			}
-			x.Attr("style:horizontal-pos", "from-left")
-			x.Attr("style:horizontal-rel", "paragraph")
-			x.Attr("style:vertical-pos", "from-top")
-			x.Attr("style:vertical-rel", "paragraph")
-		}
+		odf.WritePlace(x, l.wrap, l.across, l.down)
 		if l.hasLine {
 			x.Attr("fo:border", strconv.FormatFloat(float64(l.width)/model.Point, 'f', -1, 64)+"pt solid "+odf.Color(l.line))
 		} else {
@@ -153,13 +132,7 @@ func (dr *drawings) write(x *xmlx.Writer) {
 // odf.WriteShape writes it, as a character or anchored to its paragraph or
 // its page, its paragraphs with text.
 func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
-	anchor := "paragraph"
-	switch {
-	case sh.Wrap == model.WrapInline:
-		anchor = "as-char"
-	case sh.Anchor == model.AnchorPage:
-		anchor = "page"
-	}
+	anchor := odf.AnchorType(sh)
 	place := func() {
 		x.Attr("text:anchor-type", anchor)
 		x.AttrInt("draw:z-index", int64(dr.stack[sh]))

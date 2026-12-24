@@ -393,15 +393,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		x.Start("xdr:txBody")
 		// The text is not clipped to the shape, which kells does not give
 		// the margins of: a text that does not fit stays seen.
-		x.Start("a:bodyPr")
-		x.Attr("wrap", "square")
-		x.Attr("rtlCol", "0")
-		if s.Kind == model.TextBoxShape {
-			x.Attr("anchor", "t")
-		} else {
-			x.Attr("anchor", "ctr")
-		}
-		x.End()
+		dml.WriteBodyProperties(x, "a:bodyPr", s)
 		x.Start("a:lstStyle")
 		x.Start("a:lvl1pPr")
 		dml.WriteRunFormat(x, "a:defRPr", model.RunFormat{Font: w.font.Font, Size: w.font.Size}, "")

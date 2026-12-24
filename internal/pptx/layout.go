@@ -158,7 +158,9 @@ func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, s
 		x.End()
 	}
 	x.End()
-	x.Raw(`<p:txBody><a:bodyPr/><a:lstStyle/>`)
+	x.Raw(`<p:txBody>`)
+	dml.WriteBodyProperties(x, "a:bodyPr", sh)
+	x.Raw(`<a:lstStyle/>`)
 	for _, p := range sh.Paragraphs {
 		dml.WriteParagraph(x, p, sl.text)
 	}

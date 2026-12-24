@@ -119,14 +119,14 @@ func (p *Paragraph) GroupShapes(shapes ...*Shape) (*Shape, error) {
 		if sh.Wrap == model.WrapInline {
 			return nil, fmt.Errorf("kells: a %v in the line of the text to group: float it with SetWrap", (&Shape{model: sh}).Kind())
 		}
-		if sh.Anchor != ms[0].Anchor {
+		if sh.Across.From != ms[0].Across.From || sh.Down.From != ms[0].Down.From {
 			return nil, fmt.Errorf("kells: drawings to group placed from different anchors")
 		}
 		frames[i] = sh.Frame
 	}
 	first := *ms[0]
 	g := newGroup(ms, frames)
-	g.Wrap, g.Anchor, g.Z = first.Wrap, first.Anchor, first.Z
+	g.Wrap, g.Across, g.Down, g.Z = first.Wrap, model.Placement{From: first.Across.From}, model.Placement{From: first.Down.From}, first.Z
 	kept := false // the run of the first drawing, which the group takes
 	p.model.Runs = slices.DeleteFunc(p.model.Runs, func(r model.Run) bool {
 		if r.Shape == nil || !slices.Contains(ms, r.Shape) {
@@ -226,7 +226,7 @@ func (sh *Shape) ungroupText(ms []*model.Shape) bool {
 				}
 				runs := make([]model.Run, len(ms))
 				for k, m := range ms {
-					m.Wrap, m.Anchor, m.Z = g.Wrap, g.Anchor, g.Z
+					m.Wrap, m.Across, m.Down, m.Z = g.Wrap, g.Across, g.Down, g.Z
 					runs[k] = model.Run{Shape: m}
 				}
 				p.Runs = slices.Insert(slices.Delete(p.Runs, i, i+1), i, runs...)

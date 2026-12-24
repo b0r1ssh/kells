@@ -825,8 +825,12 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 			sh, err := r.readDrawing(x)
 			shape(sh)
 			return err
-		case w("pict"), xml.Name{Space: nsV, Local: "shape"}:
-			sh, err := r.readVMLPicture(x)
+		case w("pict"):
+			sh, err := r.readVML(x)
+			shape(sh)
+			return err
+		case xml.Name{Space: nsV, Local: "shape"}:
+			sh, err := r.readVMLShape(x, se, nil, 0)
 			shape(sh)
 			return err
 		case w("fldChar"):
@@ -859,7 +863,7 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 					done = true
 					return x.Children(func(se xml.StartElement) error {
 						if se.Name == w("pict") {
-							sh, err := r.readVMLPicture(x)
+							sh, err := r.readVML(x)
 							shape(sh)
 							return err
 						}

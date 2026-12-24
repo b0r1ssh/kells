@@ -2,7 +2,6 @@ package docx
 
 import (
 	"encoding/xml"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ func wp(local string) xml.Name  { return xml.Name{Space: nsWP, Local: local} }
 func a(local string) xml.Name   { return xml.Name{Space: opc.NSDrawing, Local: local} }
 func wps(local string) xml.Name { return xml.Name{Space: nsWPS, Local: local} }
 func wpg(local string) xml.Name { return xml.Name{Space: nsWPG, Local: local} }
+func wpc(local string) xml.Name { return xml.Name{Space: nsWPC, Local: local} }
 func pic(local string) xml.Name { return xml.Name{Space: nsPic, Local: local} }
 
 // readDrawing reads a w:drawing: a picture in the line of the text or
@@ -44,26 +44,16 @@ func (r *reader) readDrawing(x *xmlx.Reader) (*model.Shape, error) {
 			switch se.Name {
 			case wp("extent"):
 				s.Frame.Width, s.Frame.Height = emu(se, "cx"), emu(se, "cy")
-			case wp("positionH"), wp("positionV"):
-				horizontal := se.Name == wp("positionH")
-				if v, _ := xmlx.Attr(se, "", "relativeFrom"); v == "page" {
-					s.Anchor = model.AnchorPage
-				}
-				return x.Children(func(se xml.StartElement) error {
-					if se.Name != wp("posOffset") {
-						return nil
-					}
-					text, err := x.Text()
-					v, _ := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
-					if horizontal {
-						s.Frame.X = v
-					} else {
-						s.Frame.Y = v
-					}
-					return err
-				})
-			case wp("wrapSquare"), wp("wrapTight"), wp("wrapThrough"):
+			case wp("positionH"):
+				return readPosition(x, se, &s.Across, &s.Frame.X)
+			case wp("positionV"):
+				return readPosition(x, se, &s.Down, &s.Frame.Y)
+			case wp("wrapSquare"):
 				s.Wrap = model.WrapSquare
+			case wp("wrapTight"):
+				s.Wrap = model.WrapTight
+			case wp("wrapThrough"):
+				s.Wrap = model.WrapThrough
 			case wp("wrapTopAndBottom"):
 				s.Wrap = model.WrapTopBottom
 			case wp("docPr"):
@@ -105,7 +95,9 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 			err := r.readShape(x, s)
 			s.Frame = frame // the frame of the drawing; that of the shape is at its origin
 			return err
-		case wpg("wgp"):
+		case wpg("wgp"), wpc("wpc"):
+			// A group, or a canvas, whose shapes are in its space from its
+			// top left corner, as a group of no space of its own.
 			frame := s.Frame
 			err := r.readGroup(x, s, 0)
 			found = len(s.Shapes) > 0
@@ -172,59 +164,6 @@ func (r *reader) setPicture(s *model.Shape, id string) bool {
 	}
 	s.Picture = pic
 	return true
-}
-
-// readVMLPicture reads a w:pict, or a v:shape, of the documents of older
-// Word: a picture in the line of the text, of the size its style gives,
-// its picture that of its v:imagedata; nil for other shapes. The text of
-// WordArt is the watermark of the document, as Word writes watermarks.
-func (r *reader) readVMLPicture(x *xmlx.Reader) (*model.Shape, error) {
-	var sh *model.Shape
-	style := ""
-	err := walk(x, func(se xml.StartElement) error {
-		if text, ok := watermarkOf(se); ok {
-			if r.d.Watermark == "" {
-				r.d.Watermark = text
-			}
-			r.watermarked = true
-			return nil
-		}
-		switch {
-		case se.Name == xml.Name{Space: nsV, Local: "shape"}:
-			style, _ = xmlx.Attr(se, "", "style")
-		case se.Name == xml.Name{Space: nsV, Local: "imagedata"} && sh == nil:
-			id, ok := xmlx.Attr(se, opc.NSRelationship, "id")
-			s := &model.Shape{Kind: model.PictureShape}
-			if ok && r.setPicture(s, id) {
-				s.Frame.Width, s.Frame.Height = cssLength(style, "width"), cssLength(style, "height")
-				if s.Frame.Width == 0 || s.Frame.Height == 0 {
-					// A point a pixel, as Word sizes a picture of no size.
-					s.Frame.Width, s.Frame.Height = int64(s.Picture.PixelWidth)*model.Point, int64(s.Picture.PixelHeight)*model.Point
-				}
-				sh = s
-			}
-		}
-		return nil
-	})
-	return sh, err
-}
-
-// cssLength returns the length of property name in the CSS style s, in
-// EMU, 0 for none.
-func cssLength(s, name string) int64 {
-	for decl := range strings.SplitSeq(s, ";") {
-		k, v, ok := strings.Cut(decl, ":")
-		if !ok || strings.TrimSpace(k) != name {
-			continue
-		}
-		v = strings.TrimSpace(v)
-		for unit, f := range model.Units {
-			if n, err := strconv.ParseFloat(strings.TrimSuffix(v, unit), 64); err == nil && strings.HasSuffix(v, unit) && n > 0 && n < 1e6 {
-				return int64(math.Round(n * f))
-			}
-		}
-	}
-	return 0
 }
 
 // readGroup reads a wpg:wgp or a wpg:grpSp, at depth among groups, into
@@ -294,10 +233,14 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 				}
 				return r.readTextBox(x, sh)
 			})
+		case wps("bodyPr"):
+			_, _, err := dml.ReadBodyProperties(x, se, &sh.Text)
+			return err
 		}
 		return nil
 	})
 	sh.Kind = look.Kind(connector, textBox)
+	model.SettleText(sh)
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil

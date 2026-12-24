@@ -45,14 +45,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 	x.End()
 	dml.WriteShapeProperties(x, "p:spPr", sh)
 	x.Start("p:txBody")
-	x.Start("a:bodyPr")
-	x.Attr("wrap", "square")
-	x.Attr("rtlCol", "0")
-	if sh.Kind != model.TextBoxShape {
-		x.Attr("anchor", "ctr")
-	}
-	x.Raw(`<a:noAutofit/>`)
-	x.End()
+	dml.WriteBodyProperties(x, "a:bodyPr", sh)
 	if sh.Kind == model.TextBoxShape {
 		x.Raw(`<a:lstStyle/>`)
 	} else {
