@@ -3,16 +3,19 @@ package docx
 import (
 	"encoding/xml"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-func wp(local string) xml.Name { return xml.Name{Space: nsWP, Local: local} }
-func a(local string) xml.Name  { return xml.Name{Space: opc.NSDrawing, Local: local} }
+func wp(local string) xml.Name  { return xml.Name{Space: nsWP, Local: local} }
+func a(local string) xml.Name   { return xml.Name{Space: opc.NSDrawing, Local: local} }
+func wps(local string) xml.Name { return xml.Name{Space: nsWPS, Local: local} }
 
 // readDrawing reads a w:drawing: a picture in the line of the text or
 // anchored to its paragraph, at its offsets, with its wrap, its alt text,
@@ -39,6 +42,9 @@ func (r *reader) readDrawing(x *xmlx.Reader) (*model.Shape, error) {
 				s.Frame.Width, s.Frame.Height = emu(se, "cx"), emu(se, "cy")
 			case wp("positionH"), wp("positionV"):
 				horizontal := se.Name == wp("positionH")
+				if v, _ := xmlx.Attr(se, "", "relativeFrom"); v == "page" {
+					s.Anchor = model.AnchorPage
+				}
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name != wp("posOffset") {
 						return nil
@@ -80,12 +86,16 @@ func emu(se xml.StartElement, local string) int64 {
 	return max(n, 0)
 }
 
-// readGraphic reads the a:graphic of a drawing into s: its picture and its
-// outline. It reports whether the graphic is a picture kells keeps.
+// readGraphic reads the a:graphic of a drawing into s: a shape of Word, or
+// a picture and its outline. It reports whether the graphic is a shape or
+// a picture kells keeps.
 func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 	found := false
 	err := walk(x, func(se xml.StartElement) error {
 		switch se.Name {
+		case wps("wsp"):
+			found = true
+			return r.readShape(x, s)
 		case a("blip"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "embed"); ok && !found {
 				found = r.setPicture(s, id)
@@ -194,4 +204,83 @@ func cssLength(s, name string) int64 {
 		}
 	}
 	return 0
+}
+
+// readShape reads the wps:wsp of a drawing into sh, which holds the frame
+// of the drawing: its kind, its fill and outline, from its properties or
+// the style of the theme, its arrowheads and the paragraphs of its text,
+// those of the cells of its tables included.
+func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
+	frame := sh.Frame
+	var look dml.Look
+	textBox, connector := false, false
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case wps("cNvSpPr"):
+			v, _ := xmlx.Attr(se, "", "txBox")
+			textBox = v == "1" || v == "true" || v == "on"
+		case wps("cNvCnPr"):
+			connector = true
+		case wps("spPr"):
+			return dml.ReadShapeProperties(x, sh, &look, r.theme)
+		case wps("style"):
+			return dml.ReadStyle(x, &look, r.theme)
+		case wps("txbx"):
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name != w("txbxContent") {
+					return nil
+				}
+				return r.readTextBox(x, sh)
+			})
+		}
+		return nil
+	})
+	sh.Frame = frame // the frame of the drawing; that of the shape is at its origin
+	sh.Kind = look.Kind(connector, textBox)
+	look.Apply(sh, r.theme)
+	if sh.Kind == model.LineShape {
+		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
+	} else {
+		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
+	}
+	return err
+}
+
+// readTextBox reads a w:txbxContent, inside a run of the paragraph read,
+// into the paragraphs of sh, saving the state of that paragraph meanwhile.
+func (r *reader) readTextBox(x *xmlx.Reader, sh *model.Shape) error {
+	field, breaks, watermarked, breaker := r.field, slices.Clone(r.breaks), r.watermarked, r.breaker
+	r.breaks, r.breaker = nil, model.Breaker{}
+	var blocks []model.Block
+	err := r.readBlocks(x, &blocks)
+	r.breaker.End(&blocks)
+	r.field, r.breaks, r.watermarked, r.breaker = field, breaks, watermarked, breaker
+	for _, b := range blocks {
+		switch b := b.(type) {
+		case *model.Paragraph:
+			sh.Paragraphs = append(sh.Paragraphs, b)
+		case *model.Table:
+			for _, row := range b.Cells {
+				for _, c := range row {
+					sh.Paragraphs = append(sh.Paragraphs, c.Paragraphs...)
+				}
+			}
+		}
+	}
+	if len(sh.Paragraphs) == 1 && isEmpty(sh.Paragraphs[0]) {
+		sh.Paragraphs = nil // the paragraph a text box holds at least
+	}
+	return err
+}
+
+// understood reports whether kells reads what the mc:Choice se requires:
+// the shapes of Word alone, under the prefix Word gives them.
+func understood(se xml.StartElement) bool {
+	v, _ := xmlx.Attr(se, "", "Requires")
+	for p := range strings.FieldsSeq(v) {
+		if p != "wps" {
+			return false
+		}
+	}
+	return v != ""
 }

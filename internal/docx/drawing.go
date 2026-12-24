@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -13,6 +14,7 @@ import (
 const (
 	nsWP  = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 	nsPic = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+	nsWPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
 )
 
 // drawings gives the drawings of a document their IDs, unique in the
@@ -74,15 +76,24 @@ func (dr *drawings) media(pic *model.Picture) string {
 	return name
 }
 
-// writeDrawing writes the drawing sh in a run: a picture in the line of
-// the text, or anchored to its paragraph, positioned from the column and
-// the paragraph, the text flowing around it as its wrap says.
-func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape) {
+// The names Word gives the drawings it adds, before their number.
+var drawingNames = [...]string{
+	model.TextBoxShape: "Text Box", model.RectangleShape: "Rectangle", model.EllipseShape: "Oval",
+	model.LineShape: "Straight Connector", model.PictureShape: "Picture",
+}
+
+// writeDrawing writes the drawing sh in a run: in the line of the text,
+// or floating from its paragraph or its page, the text flowing around it
+// as its wrap says; a picture as pic:pic, the other shapes as wps:wsp,
+// whose paragraphs text writes.
+func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
+	picture := sh.Kind == model.PictureShape
 	rel := dr.rels[sh]
-	if rel == "" {
+	if picture && rel == "" || sh.Kind == model.TableShape {
 		return
 	}
 	id := strconv.Itoa(dr.ids[sh])
+	name := drawingNames[sh.Kind] + " " + id
 	x.Start("w:r")
 	x.Start("w:drawing")
 	if sh.Wrap == model.WrapInline {
@@ -111,8 +122,12 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape) {
 		x.Attr("layoutInCell", "1")
 		x.Attr("allowOverlap", "1")
 		x.Raw(`<wp:simplePos x="0" y="0"/>`)
-		x.Raw(`<wp:positionH relativeFrom="column"><wp:posOffset>` + strconv.FormatInt(sh.Frame.X, 10) + `</wp:posOffset></wp:positionH>`)
-		x.Raw(`<wp:positionV relativeFrom="paragraph"><wp:posOffset>` + strconv.FormatInt(sh.Frame.Y, 10) + `</wp:posOffset></wp:positionV>`)
+		across, down := "column", "paragraph"
+		if sh.Anchor == model.AnchorPage {
+			across, down = "page", "page"
+		}
+		x.Raw(`<wp:positionH relativeFrom="` + across + `"><wp:posOffset>` + strconv.FormatInt(sh.Frame.X, 10) + `</wp:posOffset></wp:positionH>`)
+		x.Raw(`<wp:positionV relativeFrom="` + down + `"><wp:posOffset>` + strconv.FormatInt(sh.Frame.Y, 10) + `</wp:posOffset></wp:positionV>`)
 	}
 	x.Start("wp:extent")
 	x.AttrInt("cx", sh.Frame.Width)
@@ -129,14 +144,28 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape) {
 	}
 	x.Start("wp:docPr")
 	x.Attr("id", id)
-	x.Attr("name", "Picture "+id)
+	x.Attr("name", name)
 	if sh.Alt != "" {
 		x.Attr("descr", sh.Alt)
 	}
 	x.End()
-	x.Raw(`<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`)
+	if picture {
+		x.Raw(`<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`)
+		writePicture(x, sh, name, rel)
+	} else {
+		x.Raw(`<wp:cNvGraphicFramePr/>`)
+		writeShape(x, sh, text)
+	}
+	x.End()
+	x.End()
+	x.End()
+}
+
+// writePicture writes the a:graphic of the picture sh, which rel points
+// to, held or linked, with its outline.
+func writePicture(x *xmlx.Writer, sh *model.Shape, name, rel string) {
 	x.Raw(`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>`)
-	x.Raw(`<pic:nvPicPr><pic:cNvPr id="0" name="Picture ` + id + `"/><pic:cNvPicPr/></pic:nvPicPr>`)
+	x.Raw(`<pic:nvPicPr><pic:cNvPr id="0" name="` + name + `"/><pic:cNvPicPr/></pic:nvPicPr>`)
 	x.Start("pic:blipFill")
 	x.Start("a:blip")
 	if sh.Picture != nil {
@@ -162,7 +191,53 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape) {
 	}
 	x.End()
 	x.Raw(`</pic:pic></a:graphicData></a:graphic>`)
+}
+
+// writeShape writes the a:graphic of the shape sh, a text box, a
+// rectangle, an ellipse or a line, as Word writes it: a wps:wsp, at the
+// origin of its drawing, its paragraphs in w:txbxContent, those of a
+// rectangle and an ellipse white and centered as Word makes them; the
+// text of a text box from its top, that of the others in their middle.
+func writeShape(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
+	x.Raw(`<a:graphic><a:graphicData uri="` + nsWPS + `"><wps:wsp>`)
+	switch sh.Kind {
+	case model.LineShape:
+		x.Raw(`<wps:cNvCnPr/>`)
+	case model.TextBoxShape:
+		x.Raw(`<wps:cNvSpPr txBox="1"/>`)
+	default:
+		x.Raw(`<wps:cNvSpPr/>`)
+	}
+	at := *sh
+	at.Frame.X, at.Frame.Y = 0, 0
+	dml.WriteShapeProperties(x, "wps:spPr", &at)
+	if sh.Kind != model.LineShape && (len(sh.Paragraphs) > 0 || sh.Kind == model.TextBoxShape) {
+		x.Start("wps:txbx")
+		x.Start("w:txbxContent")
+		for _, p := range sh.Paragraphs {
+			text(model.ShapeParagraph(sh, p))
+		}
+		if len(sh.Paragraphs) == 0 {
+			x.Raw(`<w:p/>`) // a text box holds a paragraph at least
+		}
+		x.End()
+		x.End()
+	}
+	x.Start("wps:bodyPr")
+	x.Attr("rot", "0")
+	x.Attr("vert", "horz")
+	x.Attr("wrap", "square")
+	x.Attr("lIns", "91440") // a tenth of an inch at the sides, half that above and below
+	x.Attr("tIns", "45720")
+	x.Attr("rIns", "91440")
+	x.Attr("bIns", "45720")
+	if sh.Kind == model.TextBoxShape {
+		x.Attr("anchor", "t")
+	} else {
+		x.Attr("anchor", "ctr")
+	}
+	x.Attr("anchorCtr", "0")
+	x.Raw(`<a:noAutofit/>`)
 	x.End()
-	x.End()
-	x.End()
+	x.Raw(`</wps:wsp></a:graphicData></a:graphic>`)
 }

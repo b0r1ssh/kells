@@ -68,6 +68,13 @@ var (
 // rectangle, as do Picture and TableFrame, which AddPicture and AddTable
 // add. A negative width or height counts as zero.
 func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
+	sh := newShape(kind, frame)
+	s.model.Shapes = append(s.model.Shapes, sh)
+	return &Shape{model: sh}
+}
+
+// newShape returns a shape of kind in frame, as AddShape adds it.
+func newShape(kind ShapeKind, frame Rect) *model.Shape {
 	sh := &model.Shape{Frame: modelRect(frame)}
 	switch kind {
 	case TextBox:
@@ -84,8 +91,16 @@ func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
 		sh.Fill, sh.HasFill = model.Color(shapeFill.rgb()), true
 		sh.Line, sh.LineWidth, sh.HasLine = model.Color(shapeLine.rgb()), int64(shapeWidth), true
 	}
-	s.model.Shapes = append(s.model.Shapes, sh)
-	return &Shape{model: sh}
+	return sh
+}
+
+// textLines returns the paragraphs of text, one per line.
+func textLines(text string) []*model.Paragraph {
+	var ps []*model.Paragraph
+	for line := range strings.SplitSeq(normalizeNewlines(text), "\n") {
+		ps = append(ps, newParagraph(line))
+	}
+	return ps
 }
 
 // AddLine adds a straight line from start to end, in front of the other
@@ -101,9 +116,7 @@ func (s *Slide) AddLine(start, end Point) *Shape {
 // as zero.
 func (s *Slide) AddTextBox(frame Rect, text string) *Shape {
 	sh := s.AddShape(TextBox, frame)
-	for line := range strings.SplitSeq(normalizeNewlines(text), "\n") {
-		sh.model.Paragraphs = append(sh.model.Paragraphs, newParagraph(line))
-	}
+	sh.model.Paragraphs = textLines(text)
 	return sh
 }
 
@@ -116,9 +129,10 @@ func (s *Slide) Shapes() []*Shape {
 	return shapes
 }
 
-// Shape is a shape of a slide: a text box, a rectangle, an ellipse, a line,
-// a picture or a table. Text boxes, rectangles and ellipses hold
-// paragraphs of text; a table holds them in its cells.
+// Shape is a shape of a slide or a drawing of a document: a text box, a
+// rectangle, an ellipse, a line, a picture or a table. Text boxes,
+// rectangles and ellipses hold paragraphs of text; a table holds them in
+// its cells.
 type Shape struct {
 	model *model.Shape
 	doc   *model.Document // the document of a drawing, nil on a slide

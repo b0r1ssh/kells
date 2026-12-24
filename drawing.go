@@ -12,8 +12,7 @@ import (
 type Wrap int
 
 // The wraps. A drawing WrapInline sits in the line of the text; the others
-// float, anchored to their paragraph at the position of their frame: X
-// from the left margin, Y from the top of the paragraph.
+// float at the position of their frame, from their anchor: see SetAnchor.
 const (
 	WrapInline    Wrap = iota // in the line of the text, as a character
 	WrapSquare                // the text on both sides of its frame
@@ -21,6 +20,24 @@ const (
 	WrapInFront               // over the text, which ignores it
 	WrapBehind                // under the text, which ignores it
 )
+
+// Anchor is what a floating drawing of a document is placed from.
+type Anchor int
+
+// The anchors.
+const (
+	AnchorParagraph Anchor = iota // X from the left margin, Y from the top of its paragraph
+	AnchorPage                    // X from the left edge of the page, Y from its top edge
+)
+
+// String returns the name of the anchor, such as "AnchorPage".
+func (a Anchor) String() string {
+	names := [...]string{"AnchorParagraph", "AnchorPage"}
+	if a >= 0 && int(a) < len(names) {
+		return names[a]
+	}
+	return "Anchor(" + strconv.Itoa(int(a)) + ")"
+}
 
 // String returns the name of the wrap, such as "WrapSquare".
 func (w Wrap) String() string {
@@ -34,7 +51,7 @@ func (w Wrap) String() string {
 // addDrawing adds sh at the end of the paragraph, in place of text.
 func (p *Paragraph) addDrawing(sh *model.Shape) (*Shape, error) {
 	if p.doc == nil {
-		return nil, fmt.Errorf("kells: a picture in the paragraph of a slide: use Slide.AddPicture")
+		return nil, fmt.Errorf("kells: a %v in the paragraph of a slide or a shape: add it to the slide", (&Shape{model: sh}).Kind())
 	}
 	p.model.Runs = append(p.model.Runs, model.Run{Shape: sh})
 	return &Shape{model: sh, doc: p.doc}, nil
@@ -69,6 +86,46 @@ func (p *Paragraph) AddLinkedPicture(frame Rect, target string) (*Shape, error) 
 	return p.addDrawing(&model.Shape{Kind: model.PictureShape, Frame: modelRect(frame), PictureLink: target})
 }
 
+// AddShape adds a shape of kind kind at the end of the paragraph, floating
+// in front of its text, anchored to the paragraph at the position of
+// frame: a rectangle or an ellipse, filled in blue with a darker outline
+// as Word makes them, their text white and centered; a text box, white
+// with a black outline; or a line across frame, from its top left to its
+// bottom right. A kind kells does not know adds a rectangle, as do Picture
+// and TableFrame, which AddPicture and Document.AddTable add. SetWrap and
+// SetAnchor place it otherwise. It fails in the paragraphs of slides and
+// of shapes.
+func (p *Paragraph) AddShape(kind ShapeKind, frame Rect) (*Shape, error) {
+	sh := newShape(kind, frame)
+	if sh.Kind == model.TextBoxShape {
+		sh.Fill, sh.HasFill = 0xFFFFFF, true
+		sh.Line, sh.LineWidth, sh.HasLine = 0, int64(Pt(0.5)), true
+	}
+	sh.Wrap = model.WrapInFront
+	return p.addDrawing(sh)
+}
+
+// AddLine adds a straight line from start to end at the end of the
+// paragraph, floating in front of its text, as AddShape adds it.
+func (p *Paragraph) AddLine(start, end Point) (*Shape, error) {
+	sh, err := p.AddShape(Line, Rect{})
+	if err == nil {
+		sh.setEndpoints(start, end)
+	}
+	return sh, err
+}
+
+// AddTextBox adds a text box of frame holding text, one paragraph per
+// line, at the end of the paragraph, floating in front of its text, as
+// AddShape adds it.
+func (p *Paragraph) AddTextBox(frame Rect, text string) (*Shape, error) {
+	sh, err := p.AddShape(TextBox, frame)
+	if err == nil {
+		sh.model.Paragraphs = textLines(text)
+	}
+	return sh, err
+}
+
 // Shapes returns the drawings of the paragraph, such as its pictures, in
 // order.
 func (p *Paragraph) Shapes() []*Shape {
@@ -82,10 +139,9 @@ func (p *Paragraph) Shapes() []*Shape {
 }
 
 // SetWrap sets how the text flows around a drawing of a document: in the
-// line of the text with WrapInline, or floating, anchored to its
-// paragraph at the position of its frame, X from the left margin and Y
-// from the top of the paragraph. It fails for the shapes of slides and
-// unknown wraps.
+// line of the text with WrapInline, or floating at the position of its
+// frame, from its anchor: see SetAnchor. It fails for the shapes of slides
+// and unknown wraps.
 func (sh *Shape) SetWrap(w Wrap) error {
 	if sh.doc == nil {
 		return fmt.Errorf("kells: a wrap for the %v of a slide, where no text flows", sh.Kind())
@@ -100,3 +156,23 @@ func (sh *Shape) SetWrap(w Wrap) error {
 // Wrap returns how the text flows around a drawing of a document,
 // WrapInline for one in the line of the text and for the shapes of slides.
 func (sh *Shape) Wrap() Wrap { return Wrap(sh.model.Wrap) }
+
+// SetAnchor sets what a floating drawing of a document is placed from, at
+// the position of its frame: its paragraph, X from the left margin and Y
+// from the top of the paragraph, or the page, from its edges. A drawing in
+// the line of the text keeps it for when SetWrap makes it float. It fails
+// for the shapes of slides and unknown anchors.
+func (sh *Shape) SetAnchor(a Anchor) error {
+	if sh.doc == nil {
+		return fmt.Errorf("kells: an anchor for the %v of a slide, placed on the slide", sh.Kind())
+	}
+	if a < AnchorParagraph || a > AnchorPage {
+		return fmt.Errorf("kells: unknown anchor %d", a)
+	}
+	sh.model.Anchor = model.Anchor(a)
+	return nil
+}
+
+// Anchor returns what a floating drawing of a document is placed from,
+// AnchorParagraph for the shapes of slides.
+func (sh *Shape) Anchor() Anchor { return Anchor(sh.model.Anchor) }

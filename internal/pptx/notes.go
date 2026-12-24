@@ -3,6 +3,7 @@ package pptx
 import (
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -93,7 +94,7 @@ func writeBackground(x *xmlx.Writer, s *model.Slide, rel string) {
 	x.Start("p:bg")
 	x.Start("p:bgPr")
 	if s.BackgroundColor.Set {
-		solidFill(x, "a:solidFill", s.BackgroundColor.Value)
+		dml.SolidFill(x, "a:solidFill", s.BackgroundColor.Value)
 	} else {
 		x.Start("a:blipFill")
 		x.Attr("dpi", "0")
