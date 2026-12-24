@@ -9,7 +9,8 @@ import (
 )
 
 // The types of the objects of shapes kells reads, of FtCmo ([MS-XLS]
-// 2.5.143): the others, groups, charts, comments, controls, it leaves out.
+// 2.5.143): the others, charts, comments, controls, it leaves out; groups
+// it reads as groups.
 var drawnObjects = map[uint16]bool{0x01: true, 0x02: true, 0x03: true, 0x06: true, 0x08: true, 0x1E: true}
 
 // drawing reads a record of the drawings of a sheet: a piece of its
@@ -147,53 +148,77 @@ func (sr *sheetReader) settleDrawings() {
 	}
 	scheme[64], scheme[65] = 0x000000, 0xFFFFFF
 	obj, texts := 0, 0
-	var walk func(grp msbin.Record, top bool, depth int)
-	walk = func(grp msbin.Record, top bool, depth int) {
-		if depth > 16 {
-			return
+	// next returns the type of the object of the shape sp and the
+	// paragraphs of its text box, which come in the order of the shapes.
+	next := func(sp msbin.Record) (uint16, []*model.Paragraph) {
+		ot, text := uint16(0), []*model.Paragraph(nil)
+		if _, ok := sp.Child(msbin.RecClientData); ok && obj < len(sr.objs) {
+			ot = sr.objs[obj]
+			obj++
 		}
-		for i, c := range grp.Children() {
-			if c.Type == msbin.RecSpgrContainer {
-				walk(c, false, depth+1)
+		if _, ok := sp.Child(msbin.RecClientTextbox); ok && texts < len(sr.texts) {
+			text = sr.texts[texts]
+			texts++
+		}
+		return ot, text
+	}
+	// drawn returns the shape of sp, with its text, nil for an object
+	// kells leaves out.
+	drawn := func(sp msbin.Record) *model.Shape {
+		ot, text := next(sp)
+		if !drawnObjects[ot] {
+			return nil
+		}
+		s := sr.look(sp, store, scheme)
+		if s != nil && s.Kind != model.LineShape && s.Kind != model.PictureShape {
+			s.Paragraphs = text
+		}
+		return s
+	}
+	for i, c := range root.Children() {
+		switch c.Type {
+		case msbin.RecSpContainer:
+			if i == 0 {
+				next(c) // the group of all the shapes
 				continue
 			}
-			if c.Type != msbin.RecSpContainer {
-				continue
-			}
-			ot, text := uint16(0), []*model.Paragraph(nil)
-			if _, ok := c.Child(msbin.RecClientData); ok && obj < len(sr.objs) {
-				ot = sr.objs[obj]
-				obj++
-			}
-			if _, ok := c.Child(msbin.RecClientTextbox); ok && texts < len(sr.texts) {
-				text = sr.texts[texts]
-				texts++
-			}
-			if !top || i == 0 || !drawnObjects[ot] {
-				continue // the group itself, a shape of a group, or an object kells leaves out
-			}
-			if s := sr.shape(c, store, scheme); s != nil {
-				if s.Kind != model.LineShape && s.Kind != model.PictureShape {
-					s.Paragraphs = text
-				}
+			cells, frame, ok := sr.place(c)
+			if s := drawn(c); s != nil && ok {
+				s.Cells, s.Frame, s.Rotation = cells, frame, msbin.Rotation(msbin.ShapeProps(c))
 				sr.sh.Drawings = append(sr.sh.Drawings, s)
+			}
+		case msbin.RecSpgrContainer:
+			// A group, placed by the anchor of its first shape, which is
+			// the group itself.
+			kids := c.Children()
+			if len(kids) == 0 {
+				continue
+			}
+			cells, frame, ok := sr.place(kids[0])
+			g := msbin.Group(c, frame, func(sp msbin.Record, self bool) *model.Shape {
+				if self {
+					next(sp)
+					return nil
+				}
+				return drawn(sp)
+			})
+			if g != nil && ok {
+				g.Cells = cells
+				sr.sh.Drawings = append(sr.sh.Drawings, g)
 			}
 		}
 	}
-	walk(root, true, 0)
 }
 
-// shape returns the shape of the SpContainer sp, placed by its anchor in
-// the cells of the sheet, the offsets of its corners in 1024ths of the
-// width of their column and in 256ths of the height of their row: a
-// picture, of the pictures of store, a line, a text box, an ellipse or a
-// rectangle, which the shapes the model does not draw are, its colors by
-// index from scheme. It returns nil for a shape without anchor, or a
-// picture kells does not take.
-func (sr *sheetReader) shape(sp msbin.Record, store []msbin.Record, scheme []model.Color) *model.Shape {
+// place returns where the SpContainer sp is placed by its anchor in the
+// cells of the sheet, the offsets of its corners in 1024ths of the width
+// of their column and in 256ths of the height of their row, and its frame
+// on the sheet, turned back where its anchor is that of the shape turned;
+// false for a shape without anchor.
+func (sr *sheetReader) place(sp msbin.Record) (model.CellAnchor, model.Rect, bool) {
 	a, ok := sp.Child(msbin.RecClientAnchor)
 	if !ok || len(a.Data) < 18 {
-		return nil
+		return model.CellAnchor{}, model.Rect{}, false
 	}
 	sh, d := sr.sh, a.Data
 	width, height := sr.width, sr.height
@@ -212,18 +237,33 @@ func (sr *sheetReader) shape(sp msbin.Record, store []msbin.Record, scheme []mod
 			Y: sh.RowHeight(row, height) * int64(min(binx.U16(d, off+6), 256)) / 256,
 		}
 	}
-	s := &model.Shape{Cells: model.CellAnchor{From: point(2), To: point(10)}}
+	cells := model.CellAnchor{From: point(2), To: point(10)}
 	// Its flags: kept in place when the cells move, kept in size when
 	// they change theirs.
 	switch flags := binx.U16(d, 0); {
 	case flags&1 != 0:
-		s.Cells.Move = model.Fixed
+		cells.Move = model.Fixed
 	case flags&2 != 0:
-		s.Cells.Move = model.MoveOnly
+		cells.Move = model.MoveOnly
 	}
-	x0, y0 := sh.Place(s.Cells.From, width, height)
-	x1, y1 := sh.Place(s.Cells.To, width, height)
-	s.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
+	x0, y0 := sh.Place(cells.From, width, height)
+	x1, y1 := sh.Place(cells.To, width, height)
+	frame := model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
+	if f := msbin.Unturned(frame, msbin.ShapeProps(sp)); f != frame {
+		frame = f
+		cells.From = sh.PointAt(f.X, f.Y, width, height)
+		cells.To = sh.PointAt(f.X+f.Width, f.Y+f.Height, width, height)
+	}
+	return cells, frame, true
+}
+
+// look returns the shape of the SpContainer sp, unplaced: a picture, of
+// the pictures of store, a line, a text box, an ellipse or a rectangle,
+// which the shapes the model does not draw are, its colors by index from
+// scheme. It returns nil for a shape of no type, or a picture kells does
+// not take.
+func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []model.Color) *model.Shape {
+	s := &model.Shape{}
 	props := msbin.ShapeProps(sp)
 	s.Alt = props[msbin.PropDescription].Text()
 	typ, flags, ok := msbin.ShapeType(sp)

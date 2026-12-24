@@ -321,16 +321,18 @@ func (sc *scope) members(g record, m space, depth int) []*model.Shape {
 				out = append(out, sh)
 			}
 		case c.Type == msbin.RecSpgrContainer && depth < maxDepth:
-			out = append(out, sc.group(c, m, depth+1)...)
+			if sh := sc.group(c, m, depth+1); sh != nil {
+				out = append(out, sh)
+			}
 		}
 	}
 	return out
 }
 
-// group returns the shapes of the group g, placed in the space m: the
-// table it stores, or its shapes, placed on the slide, as the model has
-// no groups.
-func (sc *scope) group(g record, m space, depth int) []*model.Shape {
+// group returns the group g, placed in the space m: the table it stores,
+// or a group of its shapes, from its top left corner, turned and flipped
+// as it is; nil for a group of no shape.
+func (sc *scope) group(g record, m space, depth int) *model.Shape {
 	kids := shapesOf(g)
 	if len(kids) == 0 || kids[0].Type != msbin.RecSpContainer {
 		return nil
@@ -352,10 +354,17 @@ func (sc *scope) group(g record, m space, depth int) []*model.Shape {
 	}
 	if p, ok := self.props[propTableProperties]; ok && p.Complex == nil && p.Value&1 != 0 {
 		if t := sc.table(self, kids[1:], frame, inner); t != nil {
-			return []*model.Shape{t}
+			return t
 		}
 	}
-	return sc.members(g, inner, depth)
+	members := sc.members(g, inner, depth)
+	if len(members) == 0 {
+		return nil
+	}
+	grp := model.GroupAt(frame, members)
+	grp.Alt = self.props[msbin.PropDescription].Text()
+	model.TurnShapes(grp, msbin.Rotation(self.props), self.flags&fspFlipH != 0, self.flags&fspFlipV != 0)
+	return grp
 }
 
 // shape returns the shape s, placed in the space m: a picture, a line, a
@@ -370,7 +379,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		return nil
 	}
 	sh := &model.Shape{
-		Frame: msbin.Unturned(frame, s.props),
+		Frame: msbin.Unturned(frame, s.props), Rotation: msbin.Rotation(s.props),
 		FlipH: s.flags&fspFlipH != 0, FlipV: s.flags&fspFlipV != 0,
 		Alt: s.props[msbin.PropDescription].Text(),
 	}
@@ -390,12 +399,6 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	switch {
 	case s.typ == sptLine || s.flags&fspConnector != 0 || s.typ >= sptStraightConnector && s.typ <= sptCurvedConnector5:
 		sh.Kind = model.LineShape
-		if msbin.QuarterTurns(s.props)%2 == 1 {
-			// The model does not turn shapes: a line turned by a quarter
-			// turn is the line drawn across its anchor, from its other
-			// corners, as PowerPoint stores vertical lines.
-			sh.Frame, sh.FlipH = frame, !sh.FlipH
-		}
 		msbin.Paint(sh, s.props, sc.scheme, false, true)
 		sh.HasFill, sh.Fill = false, 0
 		return sh

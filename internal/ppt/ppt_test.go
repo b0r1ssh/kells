@@ -90,12 +90,12 @@ func TestRead(t *testing.T) {
 		kinds = append(kinds, sh.Kind)
 	}
 	if want := []model.ShapeKind{model.TextBoxShape, model.RectangleShape, model.EllipseShape, model.LineShape,
-		model.RectangleShape, model.RectangleShape, model.RectangleShape}; !reflect.DeepEqual(kinds, want) {
+		model.RectangleShape, model.GroupShape}; !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("kinds %v, want %v", kinds, want)
 	}
-	if got, want := texts(shapes), [][]string{
+	if got, want := append(texts(shapes), texts(shapes[5].Shapes)...), [][]string{
 		{"Bold red plain\nafter break", "Centered italic underlined", "See the site and E=mc2"},
-		{"Box"}, nil, nil, {"Turned"}, {"A"}, {"B"},
+		{"Box"}, nil, nil, {"Turned"}, nil, {"A"}, {"B"},
 	}; !reflect.DeepEqual(got, want) {
 		t.Errorf("texts %q,\nwant %q", got, want)
 	}
@@ -135,9 +135,10 @@ func TestRead(t *testing.T) {
 	if r := shapes[4].Frame; r.Width != 1439863 || r.Height != 720725 {
 		t.Errorf("turned rectangle %+v", r)
 	}
-	// The shapes of the group, on the slide.
-	if a, b := shapes[5].Frame, shapes[6].Frame; a.X != 720725 || a.Y != 3959225 || b.X != 2160588 || b.Y != 4319588 {
-		t.Errorf("group %+v %+v", a, b)
+	// The shapes of the group, on the slide from the corner of the group.
+	g := shapes[5]
+	if a, b := g.Shapes[0].Frame, g.Shapes[1].Frame; g.Frame.X+a.X != 720725 || g.Frame.Y+a.Y != 3959225 || g.Frame.X+b.X != 2160588 || g.Frame.Y+b.Y != 4319588 {
+		t.Errorf("group %+v: %+v %+v", g.Frame, a, b)
 	}
 
 	content := p.Slides[1].Shapes
@@ -263,7 +264,8 @@ func TestReadBuilt(t *testing.T) {
 		f.Color != model.Some(model.Color(0x0000FF)) || f.Language != "en-US" || para.Format.Align != model.Some(model.AlignCenter) {
 		t.Errorf("formats of the fields %+v", para)
 	}
-	if l := got[6]; l.Kind != model.LineShape || !l.FlipH || l.Frame != (model.Rect{X: 158750, Y: 158750, Width: 158750, Height: 31750}) {
+	// Turned a quarter turn, its anchor the box of the line turned.
+	if l := got[6]; l.Kind != model.LineShape || l.FlipH || l.Rotation != 90*60000 || l.Frame != (model.Rect{X: 222250, Y: 95250, Width: 31750, Height: 158750}) {
 		t.Errorf("turned connector %+v", l)
 	}
 	if r := got[7]; r.Kind != model.RectangleShape || !r.HasFill || r.Fill != 0x00FF00 || r.HasLine {
@@ -408,7 +410,7 @@ func TestReadTableBuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := p.Slides[0].Shapes
-	if len(got) != 2 || got[0].Kind != model.TableShape || got[1].Kind != model.LineShape {
+	if len(got) != 2 || got[0].Kind != model.TableShape || got[1].Kind != model.GroupShape || len(got[1].Shapes) != 1 || got[1].Shapes[0].Kind != model.LineShape {
 		t.Fatalf("shapes %+v", got)
 	}
 	tbl := got[0].Table
