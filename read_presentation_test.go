@@ -69,13 +69,13 @@ func normalizeSlides(p *model.Presentation, format Format) []*model.Slide {
 						qo(o)
 					}
 					f.LineSpacing.Value.Height = q(f.LineSpacing.Value.Height)
-					if sh.Kind == model.PresetShape && !f.Align.Set {
+					if sh.Kind == model.DrawnShape && !f.Align.Set {
 						f.Align = model.Some(model.AlignCenter)
 					}
 				}
 				for i := range para.Runs {
 					rf := &para.Runs[i].Format
-					if format == Odp && sh.Kind == model.PresetShape && !rf.Color.Set {
+					if format == Odp && sh.Kind == model.DrawnShape && !rf.Color.Set {
 						rf.Color = model.Some[model.Color](0xFFFFFF)
 					}
 					if format == Pptx && rf.SmallCaps.Set && rf.SmallCaps.Value && rf.Caps.Set && rf.Caps.Value {

@@ -441,7 +441,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 			paras = append(paras, p)
 		}
 	default:
-		sh.Kind, filled, lined = model.PresetShape, !unfilledTypes[s.typ], true
+		sh.Kind, filled, lined = model.DrawnShape, !unfilledTypes[s.typ], true
 		sh.Geometry = msbin.Geometry(int(s.typ), s.props, sh.Frame)
 	}
 	msbin.Paint(sh, s.props, sc.scheme, filled, lined)

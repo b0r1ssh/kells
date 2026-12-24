@@ -11,14 +11,14 @@ import (
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-6*math.Max(1, math.Abs(b)) }
 
 // ends returns the points the commands of p end at.
-func ends(p Path) []Point {
-	var out []Point
+func ends(p model.Path) []model.PathPoint {
+	var out []model.PathPoint
 	for _, sp := range p.SubPaths {
 		for _, c := range sp.Commands {
 			switch c.Op {
-			case MoveTo, LineTo:
+			case model.MoveTo, model.LineTo:
 				out = append(out, c.Pts[0])
-			case CubicTo:
+			case model.CubicTo:
 				out = append(out, c.Pts[2])
 			}
 		}
@@ -67,7 +67,7 @@ func TestEllipse(t *testing.T) {
 	// A quarter of a cubic curve is close to the ellipse at its middle.
 	c := p.SubPaths[0].Commands[1]
 	start := ends(p)[0]
-	mid := Point{X: (c.Pts[0].X*3 + c.Pts[1].X*3 + start.X + c.Pts[2].X) / 8, Y: (c.Pts[0].Y*3 + c.Pts[1].Y*3 + start.Y + c.Pts[2].Y) / 8}
+	mid := model.PathPoint{X: (c.Pts[0].X*3 + c.Pts[1].X*3 + start.X + c.Pts[2].X) / 8, Y: (c.Pts[0].Y*3 + c.Pts[1].Y*3 + start.Y + c.Pts[2].Y) / 8}
 	x, y := (mid.X-500)/500, (mid.Y-300)/300
 	if math.Abs(math.Sqrt(x*x+y*y)-1) > 1e-3 {
 		t.Errorf("the curve strays from the ellipse: %v", mid)
@@ -87,11 +87,11 @@ func TestArcs(t *testing.T) {
 	t.Parallel()
 
 	p := Outline(model.Geometry{Preset: "roundRect", Adjust: map[string]int64{"adj": 50000}}, 1000, 600)
-	want := []Point{{0, 300}, {300, 0}, {700, 0}, {1000, 300}, {1000, 300}, {700, 600}, {300, 600}, {0, 300}}
+	want := []model.PathPoint{{X: 0, Y: 300}, {X: 300, Y: 0}, {X: 700, Y: 0}, {X: 1000, Y: 300}, {X: 1000, Y: 300}, {X: 700, Y: 600}, {X: 300, Y: 600}, {X: 0, Y: 300}}
 	got := ends(p)
-	var corners []Point
+	var corners []model.PathPoint
 	for i, pt := range got {
-		if i == 0 || p.SubPaths[0].Commands[i].Op != CubicTo || p.SubPaths[0].Commands[i+1].Op != CubicTo {
+		if i == 0 || p.SubPaths[0].Commands[i].Op != model.CubicTo || p.SubPaths[0].Commands[i+1].Op != model.CubicTo {
 			corners = append(corners, pt)
 		}
 	}
@@ -111,15 +111,15 @@ func TestArcs(t *testing.T) {
 	}
 	// An arc of more than a turn is drawn once round.
 	var b builder
-	b.moveTo(Point{X: 10, Y: 0})
+	b.moveTo(model.PathPoint{X: 10, Y: 0})
 	b.arcTo(10, 10, 0, 5*math.Pi, 1, 1)
 	if n := len(b.sp.Commands); n != 5 {
 		t.Errorf("%d commands for an arc of two turns and a half", n)
 	}
 	// A quadratic curve becomes the cubic curve it is.
 	b = builder{}
-	b.quadTo(Point{X: 3, Y: 3}, Point{X: 6, Y: 0})
-	if c := b.sp.Commands[1]; c.Op != CubicTo || !near(c.Pts[0].X, 2) || !near(c.Pts[1].X, 4) {
+	b.quadTo(model.PathPoint{X: 3, Y: 3}, model.PathPoint{X: 6, Y: 0})
+	if c := b.sp.Commands[1]; c.Op != model.CubicTo || !near(c.Pts[0].X, 2) || !near(c.Pts[1].X, 4) {
 		t.Errorf("quadratic curve as %+v", b.sp.Commands)
 	}
 }
@@ -150,7 +150,7 @@ func TestAdjusts(t *testing.T) {
 		{"sat2 10 0 1", 10}, {"sin 10 5400000", 10}, {"sqrt 16", 4}, {"tan 10 2700000", 10},
 		{"val ss", 50}, {"*/ w 1 0", 0}, {"+/ w 1 0", 0}, {"val nothing", 0}, {"sqrt -4", 0}, {"nothing 3", 0},
 	} {
-		if got := e.formula(parseGuide("g", c.fmla)); !near(got, c.want) {
+		if got := e.formula(ParseGuide("g", c.fmla)); !near(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.fmla, got, c.want)
 		}
 	}

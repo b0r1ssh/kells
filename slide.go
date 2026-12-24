@@ -26,11 +26,12 @@ const (
 	Picture                     // a picture, which shows no text
 	TableFrame                  // a table, its text in its cells
 	Group                       // shapes grouped, which move as one
+	Freeform                    // a shape of a path, which holds text
 )
 
 // String returns "text box", "rectangle", "ellipse", "line", "picture",
-// "table", "group", or the name of a preset in words: "right arrow" for
-// RightArrow.
+// "table", "group", "freeform", or the name of a preset in words: "right
+// arrow" for RightArrow.
 func (k ShapeKind) String() string {
 	switch k {
 	case TextBox:
@@ -47,9 +48,11 @@ func (k ShapeKind) String() string {
 		return "table"
 	case Group:
 		return "group"
+	case Freeform:
+		return "freeform"
 	}
-	if k > Group && int(k-Group-1) < len(presets) {
-		return presets[k-Group-1].words
+	if k >= AccentBorderCallout1 && int(k-AccentBorderCallout1) < len(presets) {
+		return presets[k-AccentBorderCallout1].words
 	}
 	return fmt.Sprintf("ShapeKind(%d)", int(k))
 }
@@ -91,10 +94,10 @@ func newShape(kind ShapeKind, frame Rect) *model.Shape {
 		sh.Kind = model.LineShape
 		sh.Line, sh.LineWidth, sh.HasLine = model.Color(lineDefault.rgb()), int64(lineWidth), true
 	default:
-		sh.Kind = model.PresetShape
+		sh.Kind = model.DrawnShape
 		sh.Geometry.Preset, _ = presetOf(kind)
 	}
-	if sh.Kind == model.PresetShape {
+	if sh.Kind == model.DrawnShape {
 		sh.Fill, sh.HasFill = model.Color(shapeFill.rgb()), true
 		sh.Line, sh.LineWidth, sh.HasLine = model.Color(shapeLine.rgb()), int64(shapeWidth), true
 	}
@@ -162,7 +165,10 @@ func modelRect(r Rect) model.Rect {
 // Kind returns the kind of the shape.
 func (sh *Shape) Kind() ShapeKind {
 	switch sh.model.Kind {
-	case model.PresetShape:
+	case model.DrawnShape:
+		if sh.model.Geometry.Path != nil {
+			return Freeform
+		}
 		if k, ok := presetKinds[sh.model.Geometry.Preset]; ok {
 			return k
 		}

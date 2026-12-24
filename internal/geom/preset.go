@@ -103,10 +103,10 @@ type xmlGuide struct {
 func (x *xmlDef) def() *Def {
 	d := &Def{}
 	for _, g := range x.Av {
-		d.Av = append(d.Av, parseGuide(g.Name, g.Fmla))
+		d.Av = append(d.Av, ParseGuide(g.Name, g.Fmla))
 	}
 	for _, g := range x.Gd {
-		d.Gd = append(d.Gd, parseGuide(g.Name, g.Fmla))
+		d.Gd = append(d.Gd, ParseGuide(g.Name, g.Fmla))
 	}
 	if x.Rect != nil {
 		d.Rect = [4]string{x.Rect.L, x.Rect.T, x.Rect.R, x.Rect.B}
@@ -131,13 +131,16 @@ func (x *xmlDef) def() *Def {
 }
 
 // fills are the fills of the fill attribute of the paths of DrawingML.
-var fills = map[string]Fill{
-	"none": NoFill, "lighten": Lighten, "lightenLess": LightenLess, "darken": Darken, "darkenLess": DarkenLess,
+var fills = map[string]model.PathFill{
+	"none": model.NoPathFill, "lighten": model.Lighten, "lightenLess": model.LightenLess, "darken": model.Darken, "darkenLess": model.DarkenLess,
 }
 
-// Outline draws the geometry g on a frame of w × h, a preset it does not
-// define as a rectangle.
-func Outline(g model.Geometry, w, h float64) Path {
+// Outline draws the geometry g on a frame of w × h: its path stretched
+// over the frame, or its preset, one it does not define as a rectangle.
+func Outline(g model.Geometry, w, h float64) model.Path {
+	if g.Path != nil {
+		return Stretch(*g.Path, w, h)
+	}
 	d := Preset(g.Preset)
 	if d == nil {
 		d = Preset("rect")
@@ -152,4 +155,31 @@ func Adjusts(name string) (names []string, defaults []int64) {
 		return d.Adjusts()
 	}
 	return nil, nil
+}
+
+// Stretch returns p stretched over a space of w × h.
+func Stretch(p model.Path, w, h float64) model.Path {
+	sx, sy := 1.0, 1.0
+	if p.Width > 0 {
+		sx = w / p.Width
+	}
+	if p.Height > 0 {
+		sy = h / p.Height
+	}
+	out := model.Path{Width: w, Height: h, SubPaths: make([]model.SubPath, len(p.SubPaths))}
+	for i, v := range p.TextArea {
+		out.TextArea[i] = v * []float64{sx, sy}[i%2]
+	}
+	for i, sp := range p.SubPaths {
+		n := model.SubPath{Fill: sp.Fill, NoStroke: sp.NoStroke, Commands: make([]model.PathCommand, len(sp.Commands))}
+		for j, c := range sp.Commands {
+			for k := range c.Pts {
+				c.Pts[k].X *= sx
+				c.Pts[k].Y *= sy
+			}
+			n.Commands[j] = c
+		}
+		out.SubPaths[i] = n
+	}
+	return out
 }

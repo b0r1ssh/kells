@@ -13,7 +13,7 @@ import (
 // definition in ECMA-376 Part 1 draws it, in ODF and the binary formats
 // too. They hold text.
 const (
-	AccentBorderCallout1 ShapeKind = iota + Group + 1
+	AccentBorderCallout1 ShapeKind = iota + Freeform + 1
 	AccentBorderCallout2
 	AccentBorderCallout3
 	AccentCallout1
@@ -376,8 +376,8 @@ func presetOf(k ShapeKind) (string, bool) {
 		return "", true
 	case k == Ellipse:
 		return "ellipse", true
-	case k > Group && int(k-Group-1) < len(presets):
-		return presets[k-Group-1].name, true
+	case k >= AccentBorderCallout1 && int(k-AccentBorderCallout1) < len(presets):
+		return presets[k-AccentBorderCallout1].name, true
 	}
 	return "", false
 }
@@ -386,7 +386,7 @@ func presetOf(k ShapeKind) (string, bool) {
 var presetKinds = func() map[string]ShapeKind {
 	m := map[string]ShapeKind{"": Rectangle, "ellipse": Ellipse}
 	for i, p := range presets {
-		m[p.name] = Group + 1 + ShapeKind(i)
+		m[p.name] = AccentBorderCallout1 + ShapeKind(i)
 	}
 	return m
 }()
@@ -400,7 +400,7 @@ var presetKinds = func() map[string]ShapeKind {
 // defaults, all of them for none. It fails for a shape of no preset
 // geometry, and for more values than its preset has.
 func (sh *Shape) SetAdjustments(values ...int) error {
-	if sh.model.Kind != model.PresetShape {
+	if sh.model.Kind != model.DrawnShape {
 		return fmt.Errorf("kells: adjust values for a %v, which has no preset geometry", sh.Kind())
 	}
 	names, defaults := geom.Adjusts(sh.model.Geometry.Preset)
@@ -422,12 +422,15 @@ func (sh *Shape) SetAdjustments(values ...int) error {
 // Adjustments returns the adjust values of a shape of a preset geometry,
 // those it leaves to their defaults included, in the order of the
 // definition of its preset, as SetAdjustments takes them; none for another
-// shape, or a preset of none.
+// shape, a freeform shape or a preset of none.
 func (sh *Shape) Adjustments() []int {
-	if sh.model.Kind != model.PresetShape {
+	if sh.model.Kind != model.DrawnShape || sh.model.Geometry.Path != nil {
 		return nil
 	}
 	names, defaults := geom.Adjusts(sh.model.Geometry.Preset)
+	if len(names) == 0 {
+		return nil
+	}
 	values := make([]int, len(names))
 	for i, n := range names {
 		v, ok := sh.model.Geometry.Adjust[n]

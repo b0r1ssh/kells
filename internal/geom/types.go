@@ -487,8 +487,12 @@ func settle(g model.Geometry) model.Geometry {
 
 // ODFType returns the draw:type and the draw:modifiers of an ODF custom
 // shape of the preset geometry g, by which LibreOffice knows the preset:
-// its adjust values in the order of its definition, defaults filled in.
+// its adjust values in the order of its definition, defaults filled in;
+// "non-primitive", LibreOffice's own, for a path.
 func ODFType(g model.Geometry) (typ string, modifiers []int64) {
+	if g.Path != nil {
+		return "non-primitive", nil
+	}
 	names, defs := Adjusts(g.Preset)
 	for i, n := range names {
 		v, ok := g.Adjust[n]

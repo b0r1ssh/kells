@@ -30,7 +30,7 @@ const (
 // table, whose text is in its cells, or a group.
 func (sh *Shape) holdsText(what string) error {
 	switch sh.model.Kind {
-	case model.TextBoxShape, model.PresetShape:
+	case model.TextBoxShape, model.DrawnShape:
 		return nil
 	}
 	return fmt.Errorf("kells: %s for a %v, which holds no text of its own", what, sh.Kind())

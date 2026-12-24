@@ -4,6 +4,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/b0r1ssh/kells/internal/model"
 )
 
 // Def is a geometry defined by guides, as DrawingML defines its presets
@@ -26,8 +28,8 @@ type Guide struct {
 	Args []string
 }
 
-// parseGuide parses the formula fmla of the guide name.
-func parseGuide(name, fmla string) Guide {
+// ParseGuide parses the formula fmla of the guide name.
+func ParseGuide(name, fmla string) Guide {
 	g := Guide{Name: name}
 	if f := strings.Fields(fmla); len(f) > 0 {
 		g.Op, g.Args = f[0], f[1:]
@@ -39,7 +41,7 @@ func parseGuide(name, fmla string) Guide {
 type PathDef struct {
 	// W and H are the space of the path; zero is that of the shape.
 	W, H     float64
-	Fill     Fill
+	Fill     model.PathFill
 	NoStroke bool
 	Cmds     []Cmd
 }
@@ -52,10 +54,20 @@ type Cmd struct {
 	Args []string
 }
 
+// MaxGuides and MaxCommands bound the guides and the commands of the paths
+// of a Def read from a file: Eval draws nothing of one of more guides.
+const (
+	MaxGuides   = 4096
+	MaxCommands = 1 << 16
+)
+
 // Eval draws d on a frame of w × h with the adjust values adj, which
 // override the defaults of d: the path, and its text area, are in the
 // space of the frame.
-func (d *Def) Eval(w, h float64, adj map[string]int64) Path {
+func (d *Def) Eval(w, h float64, adj map[string]int64) model.Path {
+	if len(d.Av)+len(d.Gd) > MaxGuides {
+		return model.Path{Width: w, Height: h}
+	}
 	e := newEnv(w, h)
 	for _, g := range d.Av {
 		if v, ok := adj[g.Name]; ok {
@@ -67,7 +79,7 @@ func (d *Def) Eval(w, h float64, adj map[string]int64) Path {
 	for _, g := range d.Gd {
 		e.vars[g.Name] = e.formula(g)
 	}
-	p := Path{Width: w, Height: h}
+	p := model.Path{Width: w, Height: h}
 	for _, pd := range d.Paths {
 		p.SubPaths = append(p.SubPaths, e.path(pd))
 	}
@@ -198,7 +210,7 @@ func (e *env) formula(g Guide) float64 {
 }
 
 // path draws a path of a definition in the space of the frame.
-func (e *env) path(pd PathDef) SubPath {
+func (e *env) path(pd PathDef) model.SubPath {
 	sx, sy := 1.0, 1.0
 	if pd.W > 0 {
 		sx = e.w / pd.W
@@ -206,13 +218,13 @@ func (e *env) path(pd PathDef) SubPath {
 	if pd.H > 0 {
 		sy = e.h / pd.H
 	}
-	b := builder{sp: SubPath{Fill: pd.Fill, NoStroke: pd.NoStroke}}
-	pt := func(c Cmd, i int) Point {
+	b := builder{sp: model.SubPath{Fill: pd.Fill, NoStroke: pd.NoStroke}}
+	pt := func(c Cmd, i int) model.PathPoint {
 		var x, y float64
 		if 2*i+1 < len(c.Args) {
 			x, y = e.value(c.Args[2*i]), e.value(c.Args[2*i+1])
 		}
-		return Point{X: x * sx, Y: y * sy}
+		return model.PathPoint{X: x * sx, Y: y * sy}
 	}
 	for _, c := range pd.Cmds {
 		switch c.Op {

@@ -16,7 +16,7 @@ func TestSetGeometry(t *testing.T) {
 		rec(1, RecFOPT, fopt(PropAdjust, uint32(5400))),
 	)
 	r, _, _ := ReadRecord(sp, 0)
-	sh := &model.Shape{Kind: model.PresetShape, Frame: model.Rect{Width: 4000, Height: 3000}}
+	sh := &model.Shape{Kind: model.DrawnShape, Frame: model.Rect{Width: 4000, Height: 3000}}
 	SetGeometry(sh, r)
 	if sh.Geometry.Preset != "roundRect" || sh.Geometry.Adjust["adj"] != 25000 {
 		t.Errorf("geometry %+v", sh.Geometry)

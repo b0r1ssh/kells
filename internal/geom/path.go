@@ -1,73 +1,26 @@
 package geom
 
-import "math"
+import (
+	"math"
 
-// Point is a point of a Path.
-type Point struct{ X, Y float64 }
-
-// Op is the operation of a Command.
-type Op uint8
-
-// The operations of paths. Curves are cubic Bézier curves: arcs and
-// quadratic curves become them.
-const (
-	MoveTo  Op = iota // starts a figure at Pts[0]
-	LineTo            // draws a straight line to Pts[0]
-	CubicTo           // draws a curve to Pts[2], by the control points Pts[0] and Pts[1]
-	Close             // draws a straight line back to the start of the figure
+	"github.com/b0r1ssh/kells/internal/model"
 )
-
-// Command is one step of a SubPath.
-type Command struct {
-	Op  Op
-	Pts [3]Point
-}
-
-// Fill is how a SubPath is filled.
-type Fill uint8
-
-// The fills of subpaths. The shaded ones darken or lighten the fill of the
-// shape, as the faces of a cube.
-const (
-	NormalFill Fill = iota
-	NoFill
-	Lighten
-	LightenLess
-	Darken
-	DarkenLess
-)
-
-// SubPath is a figure of a Path, filled and stroked on its own.
-type SubPath struct {
-	Commands []Command
-	Fill     Fill
-	NoStroke bool
-}
-
-// Path is an outline, in a space of Width × Height.
-type Path struct {
-	Width, Height float64
-	SubPaths      []SubPath
-	// TextArea is where the text of the shape goes: left, top, right and
-	// bottom. All zero is the whole space.
-	TextArea [4]float64
-}
 
 // builder builds a subpath, keeping track of the current point.
 type builder struct {
-	sp         SubPath
-	cur, start Point
+	sp         model.SubPath
+	cur, start model.PathPoint
 	open       bool // a figure is started
 }
 
-func (b *builder) add(op Op, pts ...Point) {
-	c := Command{Op: op}
+func (b *builder) add(op model.PathOp, pts ...model.PathPoint) {
+	c := model.PathCommand{Op: op}
 	copy(c.Pts[:], pts)
 	b.sp.Commands = append(b.sp.Commands, c)
 }
 
-func (b *builder) moveTo(p Point) {
-	b.add(MoveTo, p)
+func (b *builder) moveTo(p model.PathPoint) {
+	b.add(model.MoveTo, p)
 	b.cur, b.start, b.open = p, p, true
 }
 
@@ -79,29 +32,29 @@ func (b *builder) begin() {
 	}
 }
 
-func (b *builder) lineTo(p Point) {
+func (b *builder) lineTo(p model.PathPoint) {
 	b.begin()
-	b.add(LineTo, p)
+	b.add(model.LineTo, p)
 	b.cur = p
 }
 
-func (b *builder) cubicTo(c1, c2, p Point) {
+func (b *builder) cubicTo(c1, c2, p model.PathPoint) {
 	b.begin()
-	b.add(CubicTo, c1, c2, p)
+	b.add(model.CubicTo, c1, c2, p)
 	b.cur = p
 }
 
 // quadTo draws a quadratic curve as the cubic curve it is.
-func (b *builder) quadTo(q, p Point) {
+func (b *builder) quadTo(q, p model.PathPoint) {
 	p0 := b.cur
-	c1 := Point{X: p0.X + 2.0/3*(q.X-p0.X), Y: p0.Y + 2.0/3*(q.Y-p0.Y)}
-	c2 := Point{X: p.X + 2.0/3*(q.X-p.X), Y: p.Y + 2.0/3*(q.Y-p.Y)}
+	c1 := model.PathPoint{X: p0.X + 2.0/3*(q.X-p0.X), Y: p0.Y + 2.0/3*(q.Y-p0.Y)}
+	c2 := model.PathPoint{X: p.X + 2.0/3*(q.X-p.X), Y: p.Y + 2.0/3*(q.Y-p.Y)}
 	b.cubicTo(c1, c2, p)
 }
 
 func (b *builder) close() {
 	if b.open {
-		b.add(Close)
+		b.add(model.ClosePath)
 		b.cur, b.open = b.start, false
 	}
 }
@@ -161,14 +114,14 @@ func (b *builder) ellipse(cx, cy, rx, ry, t, dt float64) {
 	n := max(1, int(math.Ceil(math.Abs(dt)/(math.Pi/2)-1e-9)))
 	step := dt / float64(n)
 	k := 4.0 / 3 * math.Tan(step/4)
-	at := func(a float64) Point {
-		return Point{X: cx + rx*math.Cos(a), Y: cy + ry*math.Sin(a)}
+	at := func(a float64) model.PathPoint {
+		return model.PathPoint{X: cx + rx*math.Cos(a), Y: cy + ry*math.Sin(a)}
 	}
 	for i := range n {
 		a0, a1 := t+float64(i)*step, t+float64(i+1)*step
 		p0, p3 := at(a0), at(a1)
-		c1 := Point{X: p0.X - k*rx*math.Sin(a0), Y: p0.Y + k*ry*math.Cos(a0)}
-		c2 := Point{X: p3.X + k*rx*math.Sin(a1), Y: p3.Y - k*ry*math.Cos(a1)}
+		c1 := model.PathPoint{X: p0.X - k*rx*math.Sin(a0), Y: p0.Y + k*ry*math.Cos(a0)}
+		c2 := model.PathPoint{X: p3.X + k*rx*math.Sin(a1), Y: p3.Y - k*ry*math.Cos(a1)}
 		b.cubicTo(c1, c2, p3)
 	}
 }

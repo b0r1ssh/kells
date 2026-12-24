@@ -304,7 +304,7 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 	case typ == msbin.SptTextBox:
 		sh.Kind = model.TextBoxShape
 	default:
-		sh.Kind = model.PresetShape
+		sh.Kind = model.DrawnShape
 		msbin.SetGeometry(sh, sp)
 	}
 	msbin.Paint(sh, props, nil, true, true)

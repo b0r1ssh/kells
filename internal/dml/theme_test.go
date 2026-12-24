@@ -68,15 +68,15 @@ func TestLookKind(t *testing.T) {
 		want               model.ShapeKind
 		preset             string
 	}{
-		{"rect", false, false, model.PresetShape, ""},
+		{"rect", false, false, model.DrawnShape, ""},
 		{"rect", false, true, model.TextBoxShape, ""},
 		{"", false, true, model.TextBoxShape, ""},
-		{"ellipse", false, true, model.PresetShape, "ellipse"},
+		{"ellipse", false, true, model.DrawnShape, "ellipse"},
 		{"line", false, false, model.LineShape, ""},
 		{"rect", true, false, model.LineShape, ""},
-		{"star5", false, false, model.PresetShape, "star5"},
-		{"custom", false, false, model.PresetShape, ""},
-		{"notAPreset", false, false, model.PresetShape, ""},
+		{"star5", false, false, model.DrawnShape, "star5"},
+		{"custom", false, false, model.DrawnShape, ""},
+		{"notAPreset", false, false, model.DrawnShape, ""},
 	} {
 		l := Look{geometry: c.geometry}
 		var sh model.Shape

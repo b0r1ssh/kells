@@ -167,7 +167,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 		return nil, nil
 	}
 	style := vmlStyle(attrNS(se, "style"))
-	sh := &model.Shape{Kind: model.PresetShape}
+	sh := &model.Shape{Kind: model.DrawnShape}
 	spt := msbin.SptRectangle // its shape type, as the binary formats give them
 	switch se.Name.Local {
 	case "oval":
@@ -193,7 +193,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 	switch sh.Kind {
 	case model.LineShape:
 		vmlLine(sh, se, style, group)
-	case model.PresetShape:
+	case model.DrawnShape:
 		sh.Geometry, _ = geom.MSOGeometry(spt, vmlAdjust(se), float64(sh.Frame.Width), float64(sh.Frame.Height))
 	}
 	sh.Rotation = model.Turn(int32(math.Round(vmlNumber(style["rotation"])*60000)), 0)

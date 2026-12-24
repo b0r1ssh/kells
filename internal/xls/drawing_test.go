@@ -21,9 +21,9 @@ func TestReadDrawings(t *testing.T) {
 		text     string
 	}{
 		{model.PictureShape, model.CellPoint{Col: 1, Row: 2}, model.CellPoint{Col: 2, Row: 6}, ""},
-		{model.PresetShape, model.CellPoint{Col: 3, Row: 2}, model.CellPoint{Col: 4, Row: 5}, "Rectangle"},
-		{model.PresetShape, model.CellPoint{Col: 6, Row: 2}, model.CellPoint{Col: 7, Row: 5}, "Ellipse"},
-		{model.PresetShape, model.CellPoint{Col: 1, Row: 8}, model.CellPoint{Col: 3, Row: 10}, "Zone de texte\nsur deux lignes"},
+		{model.DrawnShape, model.CellPoint{Col: 3, Row: 2}, model.CellPoint{Col: 4, Row: 5}, "Rectangle"},
+		{model.DrawnShape, model.CellPoint{Col: 6, Row: 2}, model.CellPoint{Col: 7, Row: 5}, "Ellipse"},
+		{model.DrawnShape, model.CellPoint{Col: 1, Row: 8}, model.CellPoint{Col: 3, Row: 10}, "Zone de texte\nsur deux lignes"},
 		{model.LineShape, model.CellPoint{Col: 5, Row: 8}, model.CellPoint{Col: 7, Row: 10}, ""},
 	}
 	if len(got) != len(want) {
@@ -203,7 +203,7 @@ func TestReadDrawingsBuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := wb.Sheets[0].Drawings
-	kinds := []model.ShapeKind{model.TextBoxShape, model.LineShape, model.PresetShape, model.GroupShape, model.PresetShape}
+	kinds := []model.ShapeKind{model.TextBoxShape, model.LineShape, model.DrawnShape, model.GroupShape, model.DrawnShape}
 	if len(got) != len(kinds) {
 		t.Fatalf("%d drawings, want %d", len(got), len(kinds))
 	}

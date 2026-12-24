@@ -27,7 +27,7 @@ func Geometry(spt int, props map[uint16]Prop, f model.Rect) model.Geometry {
 // frame, the preset geometry of its type when it is a shape of a preset
 // geometry.
 func SetGeometry(sh *model.Shape, sp Record) {
-	if sh.Kind != model.PresetShape {
+	if sh.Kind != model.DrawnShape {
 		return
 	}
 	typ, _, _ := ShapeType(sp)
