@@ -296,12 +296,36 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 	})
 }
 
-// readShapes reads the shapes of a page or a group into shapes, those of
-// its groups among them.
-func (r *reader) readShapes(x *xmlx.Reader, shapes *[]*model.Shape) error {
+// readG reads a draw:g, at depth among groups, into a group of its shapes,
+// from its top left corner, which it adds to shapes; nothing for a group
+// of no shape.
+func (r *reader) readG(x *xmlx.Reader, shapes *[]*model.Shape, depth int) error {
+	if depth >= model.MaxGroupDepth {
+		return nil
+	}
+	var members []*model.Shape
+	var desc string
+	err := r.readGroup(x, &members, &desc, depth+1)
+	if len(members) > 0 {
+		g := model.GroupOf(members)
+		g.Alt = desc
+		*shapes = append(*shapes, g)
+	}
+	return err
+}
+
+// readGroup reads the shapes of a page or a group, at depth among groups,
+// into shapes, and the alternative text of a group into alt: the shapes of
+// a draw:g in a group of their own, from its top left corner.
+func (r *reader) readGroup(x *xmlx.Reader, shapes *[]*model.Shape, alt *string, depth int) error {
 	return x.Children(func(se xml.StartElement) error {
-		if se.Name == name(odf.NSDraw, "g") {
-			return r.readShapes(x, shapes)
+		switch {
+		case se.Name == name(odf.NSDraw, "g"):
+			return r.readG(x, shapes, depth)
+		case alt != nil && se.Name == name(odf.NSSVG, "desc"):
+			t, err := x.Text()
+			*alt = strings.TrimSpace(t)
+			return err
 		}
 		kind, ok := odf.ShapeKinds[se.Name]
 		if !ok {

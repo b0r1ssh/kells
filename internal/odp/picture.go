@@ -9,7 +9,7 @@ import (
 func picturesOf(p *model.Presentation) *odf.Pictures {
 	ps := &odf.Pictures{Base: "image"}
 	for _, s := range p.Slides {
-		for _, sh := range s.Shapes {
+		for sh := range model.AllShapes(s.Shapes) {
 			if sh.Picture != nil {
 				ps.Name(sh.Picture)
 			}

@@ -13,6 +13,7 @@ import (
 // look; their pictures are named in shared.
 type drawings struct {
 	ids      map[*model.Shape]int
+	stack    map[*model.Shape]int // the place of each floating drawing, back to front
 	styles   map[frameLook]string
 	order    []frameLook
 	pics     *odf.Pictures
@@ -36,25 +37,65 @@ func lookOfFrame(sh *model.Shape) frameLook {
 }
 
 // drawingsOf names the drawings of blocks, with prefix before the names
-// of their styles.
+// of their styles: the shapes of a group take its wrap and its anchor.
 func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
-	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings, graphics: odf.NewGraphics(prefix, true)}
-	model.Drawings(blocks, func(s *model.Shape) {
+	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings, graphics: odf.NewGraphics(prefix, true),
+		stack: sh.stack}
+	var add func(s *model.Shape, top *model.Shape, depth int)
+	add = func(s, top *model.Shape, depth int) {
 		sh.frames++
 		dr.ids[s] = sh.frames
-		if s.Kind != model.PictureShape {
-			dr.graphics.Add(s)
+		at := placedLike(s, top)
+		switch s.Kind {
+		case model.GroupShape:
+			dr.graphics.Add(at)
+			if depth < model.MaxGroupDepth {
+				for _, m := range s.Shapes {
+					add(m, top, depth+1)
+				}
+			}
+			return
+		case model.PictureShape:
+			if s.Rotation != 0 {
+				// LibreOffice turns a frame of a graphic style alone, as a
+				// shape: one based on Graphics it does not move.
+				dr.graphics.Add(at)
+				if s.Picture != nil {
+					dr.pics.Name(s.Picture)
+				}
+				return
+			}
+		default:
+			dr.graphics.Add(at)
 			return
 		}
-		if l := lookOfFrame(s); dr.styles[l] == "" {
+		if l := lookOfFrame(at); dr.styles[l] == "" {
 			dr.order = append(dr.order, l)
 			dr.styles[l] = prefix + "fr" + strconv.Itoa(len(dr.order))
 		}
 		if s.Picture != nil {
 			dr.pics.Name(s.Picture)
 		}
+	}
+	model.BlockParagraphs(blocks, func(p *model.Paragraph) {
+		for _, r := range p.Runs {
+			if r.Shape != nil {
+				add(r.Shape, r.Shape, 0)
+			}
+		}
 	})
 	return dr
+}
+
+// placedLike returns s placed as the drawing top of the text, whose group
+// it is a shape of: with its wrap and its anchor.
+func placedLike(s, top *model.Shape) *model.Shape {
+	if s == top {
+		return s
+	}
+	at := *s
+	at.Wrap, at.Anchor = top.Wrap, top.Anchor
+	return &at
 }
 
 // write writes the styles of the frames of pictures, then the graphic
@@ -108,56 +149,93 @@ func (dr *drawings) write(x *xmlx.Writer) {
 
 // writeDrawing writes the drawing sh in a paragraph: a frame holding its
 // picture, as a character or anchored to the paragraph, with its
-// description; another shape as odf.WriteShape writes it, as a character
-// or anchored to its paragraph or its page, its paragraphs with text.
+// description; a group as a draw:g of its shapes; another shape as
+// odf.WriteShape writes it, as a character or anchored to its paragraph or
+// its page, its paragraphs with text.
 func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
-	if sh.Kind == model.TableShape {
-		return
+	anchor := "paragraph"
+	switch {
+	case sh.Wrap == model.WrapInline:
+		anchor = "as-char"
+	case sh.Anchor == model.AnchorPage:
+		anchor = "page"
 	}
-	if sh.Kind != model.PictureShape {
-		anchor := "paragraph"
-		switch {
-		case sh.Wrap == model.WrapInline:
-			anchor = "as-char"
-		case sh.Anchor == model.AnchorPage:
-			anchor = "page"
+	place := func() {
+		x.Attr("text:anchor-type", anchor)
+		x.AttrInt("draw:z-index", int64(dr.stack[sh]))
+	}
+	var origin model.Rect
+	if anchor != "as-char" {
+		origin = sh.Frame
+	}
+	dr.writeShape(x, sh, sh, origin.X-sh.Frame.X, origin.Y-sh.Frame.Y, place, anchor != "as-char", text, 0)
+}
+
+// writeShape writes s, a drawing of the text or a shape of its group top,
+// moved by dx and dy, place writing the attributes that place a drawing of
+// the text, at telling whether it stands at its position.
+func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64, place func(), at bool, text func(p *model.Paragraph), depth int) {
+	moved := *placedLike(s, top)
+	moved.Frame.X += dx
+	moved.Frame.Y += dy
+	switch s.Kind {
+	case model.TableShape:
+	case model.GroupShape:
+		if depth > model.MaxGroupDepth {
+			return
 		}
-		odf.WriteShape(x, sh, dr.graphics.Name(sh), func() {
-			x.Attr("text:anchor-type", anchor)
-			x.AttrInt("draw:z-index", int64(dr.ids[sh]-1))
-		}, anchor != "as-char", text)
-		return
+		x.Start("draw:g")
+		x.Attr("draw:style-name", dr.graphics.Name(&moved))
+		if place != nil {
+			place()
+		}
+		odf.WriteDesc(x, s)
+		for _, m := range s.Shapes {
+			dr.writeShape(x, m, top, moved.Frame.X, moved.Frame.Y, nil, true, text, depth+1)
+		}
+		x.End()
+	case model.PictureShape:
+		dr.writePicture(x, s, &moved, place, at)
+	default:
+		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, at, text)
 	}
-	href := odf.Href(sh.PictureLink)
-	if sh.Picture != nil {
-		href = dr.pics.Name(sh.Picture)
+}
+
+// writePicture writes the picture s, placed as at, in a frame, with its
+// description.
+func (dr *drawings) writePicture(x *xmlx.Writer, s, at *model.Shape, place func(), positioned bool) {
+	href := odf.Href(s.PictureLink)
+	if s.Picture != nil {
+		href = dr.pics.Name(s.Picture)
 	}
 	if href == "" {
 		return
 	}
-	f := sh.Frame
+	f := at.Frame
+	style := dr.styles[lookOfFrame(at)]
+	if s.Rotation != 0 {
+		style = dr.graphics.Name(at)
+	}
 	x.Start("draw:frame")
-	x.Attr("draw:style-name", dr.styles[lookOfFrame(sh)])
-	x.Attr("draw:name", "Picture "+strconv.Itoa(dr.ids[sh]))
-	if sh.Wrap == model.WrapInline {
-		x.Attr("text:anchor-type", "as-char")
-	} else {
-		x.Attr("text:anchor-type", "paragraph")
-		x.Attr("svg:x", odf.Length(f.X))
-		x.Attr("svg:y", odf.Length(f.Y))
+	x.Attr("draw:style-name", style)
+	x.Attr("draw:name", "Picture "+strconv.Itoa(dr.ids[s]))
+	if place != nil {
+		place()
+	}
+	if positioned {
+		odf.WritePosition(x, f, s.Rotation)
 	}
 	x.Attr("svg:width", odf.Length(f.Width))
 	x.Attr("svg:height", odf.Length(f.Height))
-	x.AttrInt("draw:z-index", int64(dr.ids[sh]-1))
 	x.Start("draw:image")
 	x.Attr("xlink:href", href)
 	x.Attr("xlink:type", "simple")
 	x.Attr("xlink:show", "embed")
 	x.Attr("xlink:actuate", "onLoad")
 	x.End()
-	if sh.Alt != "" {
+	if s.Alt != "" {
 		x.Start("svg:desc")
-		x.Text(sh.Alt)
+		x.Text(s.Alt)
 		x.End()
 	}
 	x.End()

@@ -3,6 +3,7 @@ package odt
 import (
 	"encoding/xml"
 	"strconv"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -199,6 +200,11 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 		sh.Paragraphs = nil
 		if look.HasBorder {
 			sh.HasLine, sh.Line, sh.LineWidth = true, look.Border.Color, look.BorderWidth
+		} else if sh.Rotation != 0 {
+			// A turned picture, which LibreOffice draws as a shape, has the
+			// outline of its graphic style.
+			look.Apply(sh)
+			sh.HasFill = false
 		}
 	case kind == model.TextBoxShape && !textBox:
 		return nil, nil
@@ -208,6 +214,15 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 			sh.Paragraphs = nil
 		}
 	}
+	placeDrawing(sh, se, look)
+	return sh, nil
+}
+
+// placeDrawing places sh, a drawing of a paragraph, se, of the graphic
+// style look: in the line of the text, or floating from its paragraph or
+// its page, wrapped as its style says, among the other drawings as its
+// draw:z-index says.
+func placeDrawing(sh *model.Shape, se xml.StartElement, look odf.GraphicStyle) {
 	switch attr(se, odf.NSText, "anchor-type") {
 	case "as-char":
 		sh.Wrap, sh.Frame.X, sh.Frame.Y = model.WrapInline, 0, 0
@@ -216,7 +231,48 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 	default:
 		sh.Wrap = look.Wrap()
 	}
-	return sh, nil
+	if sh.Wrap != model.WrapInline {
+		sh.Z, _ = strconv.Atoi(attr(se, odf.NSDraw, "z-index"))
+	}
+}
+
+// readGroup reads a draw:g of a paragraph, se, at depth among groups: a
+// group of its shapes, from its top left corner, placed as placeDrawing
+// places it; nil for a group of no shape.
+func (r *reader) readGroup(x *xmlx.Reader, se xml.StartElement, depth int) (*model.Shape, error) {
+	if depth >= model.MaxGroupDepth {
+		return nil, nil
+	}
+	var members []*model.Shape
+	alt := ""
+	err := x.Children(func(se xml.StartElement) error {
+		var sh *model.Shape
+		var err error
+		if kind, ok := odf.ShapeKinds[se.Name]; ok {
+			sh, err = r.readDrawing(x, se, kind)
+		} else if se.Name == name(odf.NSDraw, "g") {
+			sh, err = r.readGroup(x, se, depth+1)
+		} else if se.Name == name(odf.NSSVG, "desc") {
+			t, err := x.Text()
+			alt = strings.TrimSpace(t)
+			return err
+		}
+		if sh != nil {
+			sh.Wrap, sh.Anchor, sh.Z = model.WrapInline, model.AnchorParagraph, 0 // the group's
+			members = append(members, sh)
+		}
+		return err
+	})
+	if len(members) == 0 {
+		return nil, err
+	}
+	g := model.GroupOf(members)
+	g.Alt = alt
+	placeDrawing(g, se, r.graphics.Look(attr(se, odf.NSDraw, "style-name")))
+	if g.Wrap == model.WrapInline {
+		g.Frame.X, g.Frame.Y = 0, 0
+	}
+	return g, err
 }
 
 // readShapeText reads the paragraphs of the shape sh that se holds: those

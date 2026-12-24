@@ -30,7 +30,7 @@ type cellLook struct {
 func tableStylesOf(p *model.Presentation) *tableStyles {
 	ts := &tableStyles{columns: map[int64]string{}, rows: map[int64]string{}, cells: map[cellLook]string{}}
 	for _, s := range p.Slides {
-		for _, sh := range s.Shapes {
+		for sh := range model.AllShapes(s.Shapes) {
 			t := sh.Table
 			if t == nil {
 				continue

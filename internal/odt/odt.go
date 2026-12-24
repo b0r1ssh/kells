@@ -20,7 +20,7 @@ type Codec struct{}
 // Write writes d to w as an odt file, with the files d keeps of the odt
 // file it was read from.
 func (Codec) Write(w io.Writer, d *model.Document, _ codec.Options) error {
-	sh := newShared()
+	sh := newShared(d)
 	body := newText(d, d.Body, false, sh)
 	heads := newText(d, headerBlocks(d), true, sh)
 	markers := []*odf.Graphics{body.dr.graphics, heads.dr.graphics}

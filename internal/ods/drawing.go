@@ -39,6 +39,8 @@ func drawingsOf(sheets []*model.Sheet) *drawings {
 		for i, s := range sh.Drawings {
 			d.z[s] = i
 			d.count++
+		}
+		for s := range model.AllShapes(sh.Drawings) {
 			d.graphics.Add(s)
 			if s.Picture != nil {
 				d.pictures.Name(s.Picture)
@@ -54,7 +56,7 @@ func drawingsOf(sheets []*model.Sheet) *drawings {
 // addFonts adds to fonts those of the text of the drawings of sheets.
 func (d *drawings) addFonts(sheets []*model.Sheet, fonts *odf.Fonts) {
 	for _, sh := range sheets {
-		for _, s := range sh.Drawings {
+		for s := range model.AllShapes(sh.Drawings) {
 			for _, p := range s.Paragraphs {
 				for _, r := range model.ShapeParagraph(s, p).Runs {
 					fonts.Add(r.Format)
@@ -108,8 +110,36 @@ func (d *drawings) write(x *xmlx.Writer, sh *model.Sheet, s *model.Shape) {
 		}
 		x.AttrInt("draw:z-index", int64(z))
 	}
-	if s.Kind != model.PictureShape {
-		odf.WriteShape(x, &at, d.graphics.Name(s), place, true, func(p *model.Paragraph) {
+	d.writeShape(x, &at, place, 0)
+}
+
+// writeShape writes s at its frame, place writing the attributes that
+// place a drawing of the sheet: a group as a draw:g of its shapes, at
+// their frames from its top left corner, a picture in a frame, the others
+// as odf.WriteShape writes them.
+func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), depth int) {
+	if place == nil {
+		place = func() {}
+	}
+	switch s.Kind {
+	case model.GroupShape:
+		x.Start("draw:g")
+		x.Attr("draw:style-name", d.graphics.Name(s))
+		place()
+		odf.WriteDesc(x, s)
+		if depth < model.MaxGroupDepth {
+			for _, m := range s.Shapes {
+				moved := *m
+				moved.Frame.X += s.Frame.X
+				moved.Frame.Y += s.Frame.Y
+				d.writeShape(x, &moved, nil, depth+1)
+			}
+		}
+		x.End()
+		return
+	case model.PictureShape:
+	default:
+		odf.WriteShape(x, s, d.graphics.Name(s), place, true, func(p *model.Paragraph) {
 			x.Start("text:p")
 			if name := d.text.Paragraph(p); name != "" {
 				x.Attr("text:style-name", name)
@@ -126,9 +156,8 @@ func (d *drawings) write(x *xmlx.Writer, sh *model.Sheet, s *model.Shape) {
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", d.graphics.Name(s))
 	place()
-	f := at.Frame
-	x.Attr("svg:x", odf.Length(f.X))
-	x.Attr("svg:y", odf.Length(f.Y))
+	f := s.Frame
+	odf.WritePosition(x, f, s.Rotation)
 	x.Attr("svg:width", odf.Length(f.Width))
 	x.Attr("svg:height", odf.Length(f.Height))
 	x.Start("draw:image")

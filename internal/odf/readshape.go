@@ -190,6 +190,9 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		sh.FlipH, sh.FlipV = x1 > x2, y1 > y2
 	} else {
 		sh.Frame = model.Rect{X: length("x"), Y: length("y"), Width: max(length("width"), 0), Height: max(length("height"), 0)}
+		if t := attr(se, NSDraw, "transform"); t != "" {
+			Turned(sh, t)
+		}
 	}
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {

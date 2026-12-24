@@ -483,8 +483,14 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 			if se.Name == name(odf.NSDraw, "custom-shape") && r.inHeader {
 				return r.readWatermark(x, se)
 			}
-			if kind, ok := odf.ShapeKinds[se.Name]; ok {
-				sh, err := r.readDrawing(x, se, kind)
+			if kind, ok := odf.ShapeKinds[se.Name]; ok || se.Name == name(odf.NSDraw, "g") {
+				var sh *model.Shape
+				var err error
+				if ok {
+					sh, err = r.readDrawing(x, se, kind)
+				} else {
+					sh, err = r.readGroup(x, se, 0)
+				}
 				if sh != nil {
 					flush()
 					p.Runs = append(p.Runs, model.Run{Shape: sh})

@@ -1,6 +1,7 @@
 package odt
 
 import (
+	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
 )
 
@@ -11,10 +12,17 @@ import (
 type shared struct {
 	drawings, bullets odf.Pictures
 	frames, lists     int
+	// stack is the place of each floating drawing among those of the
+	// document, back to front, which its draw:z-index says.
+	stack map[*model.Shape]int
 }
 
-func newShared() *shared {
-	return &shared{drawings: odf.Pictures{Base: "picture"}, bullets: odf.Pictures{Base: "image"}}
+func newShared(d *model.Document) *shared {
+	sh := &shared{drawings: odf.Pictures{Base: "picture"}, bullets: odf.Pictures{Base: "image"}, stack: map[*model.Shape]int{}}
+	for i, s := range d.Floating() {
+		sh.stack[s] = i
+	}
+	return sh
 }
 
 // parts returns the files of the pictures.

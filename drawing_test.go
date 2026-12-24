@@ -116,9 +116,9 @@ func TestDocumentPicturesWritten(t *testing.T) {
 				`<style:style style:name="fr1" style:family="graphic" style:parent-style-name="Graphics"><style:graphic-properties style:vertical-pos="top" style:vertical-rel="baseline" fo:border="none"/></style:style>` +
 					`<style:style style:name="fr2" style:family="graphic" style:parent-style-name="Graphics"><style:graphic-properties style:wrap="parallel" style:number-wrapped-paragraphs="no-limit" fo:margin-left="0.3175cm" fo:margin-right="0.3175cm" ` +
 					`style:horizontal-pos="from-left" style:horizontal-rel="paragraph" style:vertical-pos="from-top" style:vertical-rel="paragraph" fo:border="1pt solid #000000"/></style:style>`,
-				`<text:p>a<text:s/><draw:frame draw:style-name="fr1" draw:name="Picture 1" text:anchor-type="as-char" svg:width="0.5292cm" svg:height="0.2646cm" draw:z-index="0">` +
+				`<text:p>a<text:s/><draw:frame draw:style-name="fr1" draw:name="Picture 1" text:anchor-type="as-char" draw:z-index="0" svg:width="0.5292cm" svg:height="0.2646cm">` +
 					`<draw:image xlink:href="Pictures/picture1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/><svg:desc>alt</svg:desc></draw:frame>` +
-					`<draw:frame draw:style-name="fr2" draw:name="Picture 2" text:anchor-type="paragraph" svg:x="1cm" svg:y="2cm" svg:width="3cm" svg:height="1cm" draw:z-index="1">`,
+					`<draw:frame draw:style-name="fr2" draw:name="Picture 2" text:anchor-type="paragraph" draw:z-index="0" svg:x="1cm" svg:y="2cm" svg:width="3cm" svg:height="1cm">`,
 				`<draw:image xlink:href="../linked.png"`,
 			},
 			"META-INF/manifest.xml": {`<manifest:file-entry manifest:full-path="Pictures/picture1.png" manifest:media-type="image/png"/>`},
