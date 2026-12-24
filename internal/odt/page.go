@@ -39,7 +39,7 @@ func headerBlocks(d *model.Document) []model.Block {
 // writeStyles writes styles.xml: the fonts of the styles and of the
 // headers and footers, the defaults of the document, its named styles,
 // then the page: its layout, its headers and footers with the watermark.
-func writeStyles(x *xmlx.Writer, d *model.Document, heads *text) {
+func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.Graphics) {
 	var fonts odf.Fonts
 	fonts.Add(d.DefaultRun)
 	for _, s := range d.Styles {
@@ -59,9 +59,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text) {
 	x.Attr("xmlns:text", odf.NSText)
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
-	if d.Watermark != "" || len(heads.dr.ids) > 0 {
-		x.Attr("xmlns:draw", odf.NSDraw)
-	}
+	x.Attr("xmlns:draw", odf.NSDraw)   // for the watermark, the drawings of the headers and the markers of lines
 	x.Attr("xmlns:xlink", odf.NSXLink) // for the links and pictures of the headers
 	if len(heads.tables.tables) > 0 {
 		x.Attr("xmlns:table", odf.NSTable)
@@ -72,6 +70,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text) {
 	x.Attr("office:version", odf.Version)
 	fonts.Write(x)
 	x.Start("office:styles")
+	odf.WriteMarkers(x, markers...)
 	// LibreOffice gives its own parents to the headings, the title and the
 	// subtitle, which then do not inherit from Normal as in Word: what
 	// Normal sets goes to the defaults too, which every style inherits.

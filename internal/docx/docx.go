@@ -99,6 +99,7 @@ func writeNamespaces(x *xmlx.Writer, l links) {
 		x.Attr("xmlns:wp", nsWP)
 		x.Attr("xmlns:a", opc.NSDrawing)
 		x.Attr("xmlns:pic", nsPic)
+		x.Attr("xmlns:wps", nsWPS)
 	}
 }
 
@@ -159,7 +160,7 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]
 				link = ""
 			}
 			if r.Shape != nil {
-				l.drawings.writeDrawing(x, r.Shape)
+				l.drawings.writeDrawing(x, r.Shape, func(q *model.Paragraph) { writeParagraph(x, q, l, ids, numPr{}, nil) })
 				continue
 			}
 			x.Start("w:fldSimple")

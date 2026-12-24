@@ -43,7 +43,7 @@ type reader struct {
 	tableAligns map[string]string // the table:align of each table style
 	columns     map[string]int64  // the width of each column style, 0 for a relative one
 	cells       map[string]*cellStyle
-	frames      map[string]*frameStyle
+	graphics    *odf.GraphicStyles // of the drawings: named, automatic and default
 	pageLayouts map[string]*pageLayout
 	inHeader    bool // the text read is that of a header or a footer
 	watermarked bool // the paragraph read holds the watermark
@@ -56,14 +56,6 @@ type cellStyle struct {
 	borders [4]model.Border
 }
 
-// frameStyle is what the style of a frame sets: its wrap and its border.
-type frameStyle struct {
-	wrap, runThrough string
-	border           model.Border
-	borderWidth      int64
-	hasBorder        bool
-}
-
 // Read reads the document of the package of src, an odt file: its
 // properties, its styles, its lists, and the paragraphs of its body.
 func (Codec) Read(src *codec.Source) (*model.Document, error) {
@@ -72,7 +64,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		zr: zr, d: &model.Document{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},
 		outline: map[int]string{}, tableAligns: map[string]string{}, columns: map[string]int64{},
-		cells: map[string]*cellStyle{}, frames: map[string]*frameStyle{}, pageLayouts: map[string]*pageLayout{},
+		cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(), pageLayouts: map[string]*pageLayout{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -131,16 +123,24 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSStyle, "default-style"):
-			if attr(se, odf.NSStyle, "family") != "paragraph" {
-				return nil
+			switch attr(se, odf.NSStyle, "family") {
+			case "paragraph":
+				return r.readProperties(x, &r.d.DefaultParagraph, &r.d.DefaultRun)
+			case "graphic":
+				r.graphics.Default = &odf.GraphicStyle{}
+				return readGraphicStyle(x, r.graphics.Default)
 			}
-			return r.readProperties(x, &r.d.DefaultParagraph, &r.d.DefaultRun)
+			return nil
 		case name(odf.NSStyle, "style"):
 			kind := model.ParagraphStyle
 			switch attr(se, odf.NSStyle, "family") {
 			case "paragraph":
 			case "text":
 				kind = model.CharacterStyle
+			case "graphic":
+				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
+				r.graphics.Add(attr(se, odf.NSStyle, "name"), g)
+				return readGraphicStyle(x, g)
 			default:
 				return nil
 			}
@@ -229,8 +229,12 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 				a := &autoStyle{family: family, parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.auto[n] = a
 				return r.readProperties(x, &a.para, &a.text)
-			case "table", "table-column", "table-cell", "graphic":
-				return r.readObjectStyle(x, family, n)
+			case "graphic":
+				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
+				r.graphics.Add(n, g)
+				return readGraphicStyle(x, g)
+			case "table", "table-column", "table-cell":
+				return r.readObjectStyle(x, n)
 			}
 			return nil
 		case name(odf.NSText, "list-style"):
@@ -242,10 +246,9 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 	})
 }
 
-// readObjectStyle reads the automatic style called n of family: of a
-// table, its alignment; of a column, its width; of a cell, its fill and
-// borders; of a frame, its wrap and border.
-func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
+// readObjectStyle reads the automatic style called n: of a table, its
+// alignment; of a column, its width; of a cell, its fill and borders.
+func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSStyle, "table-properties"):
@@ -266,22 +269,6 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, family, n string) error {
 				}
 			}
 			r.cells[n] = c
-		case name(odf.NSStyle, "graphic-properties"):
-			if family != "graphic" {
-				return nil
-			}
-			f := &frameStyle{wrap: attr(se, odf.NSStyle, "wrap"), runThrough: attr(se, odf.NSStyle, "run-through")}
-			border := attr(se, odf.NSFO, "border")
-			if b, ok := odf.ParseBorder(border); ok && b.Style != model.NoBorder {
-				f.border, f.hasBorder = b, true
-				for field := range strings.FieldsSeq(border) {
-					if w, ok := odf.ParseLength(field); ok {
-						f.borderWidth = w
-						break
-					}
-				}
-			}
-			r.frames[n] = f
 		}
 		return nil
 	})
@@ -496,8 +483,8 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 			if se.Name == name(odf.NSDraw, "custom-shape") && r.inHeader {
 				return r.readWatermark(x, se)
 			}
-			if se.Name == name(odf.NSDraw, "frame") {
-				sh, err := r.readFrame(x, se)
+			if kind, ok := odf.ShapeKinds[se.Name]; ok {
+				sh, err := r.readDrawing(x, se, kind)
 				if sh != nil {
 					flush()
 					p.Runs = append(p.Runs, model.Run{Shape: sh})

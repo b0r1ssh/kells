@@ -23,9 +23,10 @@ func (Codec) Write(w io.Writer, d *model.Document, _ codec.Options) error {
 	sh := newShared()
 	body := newText(d, d.Body, false, sh)
 	heads := newText(d, headerBlocks(d), true, sh)
+	markers := []*odf.Graphics{body.dr.graphics, heads.dr.graphics}
 	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d, body) })},
-		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d, heads) })},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, d, heads, markers) })},
 		odf.MetaPart(&d.Meta),
 	}, sh.parts()...)
 	parts = append(parts, odf.Kept(d.Original, formatName, parts)...)
@@ -54,6 +55,11 @@ func newText(d *model.Document, blocks []model.Block, headers bool, sh *shared) 
 		styles, prefix = styles.ForHeaders(), "M"
 	}
 	model.BlockParagraphs(blocks, styles.Add)
+	model.Drawings(blocks, func(sh *model.Shape) {
+		for _, p := range sh.Paragraphs {
+			styles.Add(model.ShapeParagraph(sh, p)) // as odf.WriteShape writes it
+		}
+	})
 	return &text{
 		d: d, styles: styles,
 		tables: tableStylesOf(blocks, prefix),
@@ -174,7 +180,7 @@ func (t *text) writeParagraph(x *xmlx.Writer, p *model.Paragraph, lead func()) {
 			continue
 		}
 		t.styles.WriteRuns(x, p.Runs[start:i])
-		t.dr.writeDrawing(x, r.Shape)
+		t.dr.writeDrawing(x, r.Shape, func(q *model.Paragraph) { t.writeParagraph(x, q, nil) })
 		start = i + 1
 	}
 	t.styles.WriteRuns(x, p.Runs[start:])

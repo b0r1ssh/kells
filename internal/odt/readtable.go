@@ -179,62 +179,106 @@ func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
 	return row, err
 }
 
-// readFrame reads a draw:frame of a paragraph, se: a picture as a
-// character or anchored to the paragraph, at its place, with its wrap,
-// border and description, its picture held or linked; nil for another
-// frame, as a text box, or a picture of a format kells does not take.
-func (r *reader) readFrame(x *xmlx.Reader, se xml.StartElement) (*model.Shape, error) {
-	length := func(local string) int64 {
-		v, _ := odf.ParseLength(attr(se, odf.NSSVG, local))
-		return v
-	}
-	s := &model.Shape{Kind: model.PictureShape, Frame: model.Rect{Width: max(length("width"), 0), Height: max(length("height"), 0)}}
-	if attr(se, odf.NSText, "anchor-type") != "as-char" {
-		s.Frame.X, s.Frame.Y = length("x"), length("y")
-		s.Wrap = model.WrapTopBottom
-		if f := r.frames[attr(se, odf.NSDraw, "style-name")]; f != nil {
-			switch f.wrap {
-			case "run-through":
-				s.Wrap = model.WrapInFront
-				if f.runThrough == "background" {
-					s.Wrap = model.WrapBehind
-				}
-			case "parallel", "left", "right", "dynamic", "biggest":
-				s.Wrap = model.WrapSquare
-			}
-		}
-	}
-	if f := r.frames[attr(se, odf.NSDraw, "style-name")]; f != nil && f.hasBorder {
-		s.HasLine, s.Line, s.LineWidth = true, f.border.Color, f.borderWidth
-	}
-	picture := false
-	err := x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case name(odf.NSDraw, "image"):
-			if picture {
-				return nil
-			}
-			href := strings.TrimPrefix(attr(se, odf.NSXLink, "href"), "./")
-			if href != "" && r.zr.File(href) != nil {
-				data, err := r.zr.ReadFile(href)
-				if err != nil {
-					return err
-				}
-				if pic, err := model.DecodePicture(data); err == nil {
-					s.Picture, picture = pic, true
-				}
-			} else if href != "" && !strings.HasPrefix(href, "Pictures/") {
-				s.PictureLink, picture = odf.Unhref(href), true
-			}
-		case name(odf.NSSVG, "desc"):
-			text, err := x.Text()
-			s.Alt = text
-			return err
+// readGraphicStyle reads the graphic properties of a graphic style into g.
+func readGraphicStyle(x *xmlx.Reader, g *odf.GraphicStyle) error {
+	return x.Children(func(se xml.StartElement) error {
+		if se.Name == name(odf.NSStyle, "graphic-properties") {
+			g.ReadProperties(se)
 		}
 		return nil
 	})
-	if err != nil || !picture {
+}
+
+// readDrawing reads a drawing of a paragraph, se, of kind: a picture in a
+// frame, held or linked, with its border; a text box, a rectangle, an
+// ellipse or a line, with the outline, the fill and the arrowheads of its
+// graphic style and its paragraphs; in the line of the text, or floating
+// from its paragraph or its page, wrapped as its style says. It returns
+// nil for a frame of something else, such as an object.
+func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind) (*model.Shape, error) {
+	look := r.graphics.Look(attr(se, odf.NSDraw, "style-name"))
+	watermarked := r.watermarked
+	sh, textBox, err := odf.ReadShape(x, se, kind,
+		func(sh *model.Shape, se xml.StartElement) error { return r.readShapeText(x, sh, se) },
+		r.readImage)
+	r.watermarked = watermarked // the paragraphs of the shape are not those of the watermark
+	if err != nil {
 		return nil, err
 	}
-	return s, nil
+	switch {
+	case sh.Kind == model.PictureShape:
+		sh.Paragraphs = nil
+		if look.HasBorder {
+			sh.HasLine, sh.Line, sh.LineWidth = true, look.Border.Color, look.BorderWidth
+		}
+	case kind == model.TextBoxShape && !textBox:
+		return nil, nil
+	default:
+		look.Apply(sh)
+		if sh.Kind == model.LineShape {
+			sh.Paragraphs = nil
+		}
+	}
+	switch attr(se, odf.NSText, "anchor-type") {
+	case "as-char":
+		sh.Wrap, sh.Frame.X, sh.Frame.Y = model.WrapInline, 0, 0
+	case "page":
+		sh.Wrap, sh.Anchor = look.Wrap(), model.AnchorPage
+	default:
+		sh.Wrap = look.Wrap()
+	}
+	return sh, nil
+}
+
+// readShapeText reads the paragraphs of the shape sh that se holds: those
+// of a text box or a list, those of the cells of its tables included, or
+// one paragraph.
+func (r *reader) readShapeText(x *xmlx.Reader, sh *model.Shape, se xml.StartElement) error {
+	var blocks []model.Block
+	var err error
+	switch se.Name {
+	case name(odf.NSText, "p"), name(odf.NSText, "h"):
+		var p *model.Paragraph
+		p, err = r.readParagraph(x, se)
+		blocks = append(blocks, p)
+	case name(odf.NSText, "list"):
+		err = r.readList(x, se, &blocks, nil, 0)
+	default:
+		err = r.readBlocks(x, &blocks, nil, 0, 0)
+	}
+	for _, b := range blocks {
+		switch b := b.(type) {
+		case *model.Paragraph:
+			sh.Paragraphs = append(sh.Paragraphs, b)
+		case *model.Table:
+			for _, row := range b.Cells {
+				for _, c := range row {
+					sh.Paragraphs = append(sh.Paragraphs, c.Paragraphs...)
+				}
+			}
+		}
+	}
+	return err
+}
+
+// readImage reads the draw:image se of a frame, sh, which makes it a
+// picture: held in the package, or linked to.
+func (r *reader) readImage(sh *model.Shape, se xml.StartElement) error {
+	if se.Name != name(odf.NSDraw, "image") || sh.Kind != model.TextBoxShape {
+		return nil
+	}
+	href := strings.TrimPrefix(attr(se, odf.NSXLink, "href"), "./")
+	switch {
+	case href != "" && r.zr.File(href) != nil:
+		data, err := r.zr.ReadFile(href)
+		if err != nil {
+			return err
+		}
+		if pic, err := model.DecodePicture(data); err == nil {
+			sh.Kind, sh.Picture = model.PictureShape, pic
+		}
+	case href != "" && !strings.HasPrefix(href, "Pictures/"):
+		sh.Kind, sh.PictureLink = model.PictureShape, odf.Unhref(href)
+	}
+	return nil
 }
