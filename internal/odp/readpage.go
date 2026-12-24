@@ -32,18 +32,7 @@ func (r *reader) readPage(x *xmlx.Reader, se xml.StartElement, s *model.Slide) e
 		if se.Name == name(odf.NSPresentation, "notes") {
 			return r.readNotes(x, s)
 		}
-		if se.Name == name(odf.NSDraw, "g") {
-			return r.readG(x, &s.Shapes, 0)
-		}
-		kind, ok := odf.ShapeKinds[se.Name]
-		if !ok {
-			return nil
-		}
-		sh, err := r.readShape(x, se, kind)
-		if sh != nil {
-			s.Shapes = append(s.Shapes, sh)
-		}
-		return err
+		return r.readElement(x, se, &s.Shapes, 0)
 	})
 	objects := r.pageLayouts[attr(se, odf.NSPresentation, "presentation-page-layout-name")]
 	title, subtitle, content := false, false, false

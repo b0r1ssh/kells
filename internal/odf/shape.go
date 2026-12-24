@@ -237,12 +237,16 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 // attributes that place it: text:anchor-type and draw:z-index in a text
 // document, table:end-cell-address and the like in a spreadsheet. at
 // tells whether it stands at the position of its frame, which a shape in
-// the line of the text does not. paragraph writes each of its paragraphs,
-// as ShapeParagraph shows them.
-func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place func(), at bool, paragraph func(p *model.Paragraph)) {
+// the line of the text does not. events, when not nil, writes its
+// office:event-listeners where ODF puts them. paragraph writes each of
+// its paragraphs, as ShapeParagraph shows them.
+func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, paragraph func(p *model.Paragraph)) {
 	f := sh.Frame
 	if place == nil {
 		place = func() {}
+	}
+	if events == nil {
+		events = func() {}
 	}
 	if sh.Kind == model.LineShape {
 		x1, y1, x2, y2 := LinePoints(sh)
@@ -254,6 +258,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place func(), at 
 		x.Attr("svg:x2", Length(x2))
 		x.Attr("svg:y2", Length(y2))
 		WriteDesc(x, sh)
+		events()
 		x.End()
 		return
 	}
@@ -272,14 +277,16 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place func(), at 
 	if sh.Kind == model.TextBoxShape {
 		x.Start("draw:text-box")
 	} else {
-		WriteDesc(x, sh) // a custom shape has its description before its text
+		WriteDesc(x, sh) // a custom shape has its description and events before its text
+		events()
 	}
 	for _, p := range sh.Paragraphs {
 		paragraph(model.ShapeParagraph(sh, p))
 	}
 	if sh.Kind == model.TextBoxShape {
 		x.End()
-		WriteDesc(x, sh) // a frame after its content
+		events() // a frame after its content, before its description
+		WriteDesc(x, sh)
 	} else {
 		geometry := geometries[sh.Kind]
 		if sh.FlipV {
@@ -299,4 +306,17 @@ var geometries = map[model.ShapeKind]string{
 	model.RectangleShape: `<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 Z N"/>`,
 	model.EllipseShape: `<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="ellipse" draw:text-areas="3163 3163 18437 18437" ` +
 		`draw:enhanced-path="U 10800 10800 10800 10800 0 360 Z N"/>`,
+}
+
+// StartLink starts the draw:a of the link a click on sh opens, which holds
+// the shape in a text document or a spreadsheet, and reports whether it
+// did: the caller ends it after the shape.
+func StartLink(x *xmlx.Writer, sh *model.Shape) bool {
+	if sh.Action.Kind != model.LinkAction {
+		return false
+	}
+	x.Start("draw:a")
+	x.Attr("xlink:type", "simple")
+	x.Attr("xlink:href", Href(sh.Action.Target))
+	return true
 }

@@ -29,6 +29,8 @@ const (
 	NSStyle        = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
 	NSDraw         = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
 	NSPresentation = "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"
+	NSScript       = "urn:oasis:names:tc:opendocument:xmlns:script:1.0"
+	NSDOM          = "http://www.w3.org/2001/xml-events" // names the click of an event listener, dom:click
 	NSDC           = "http://purl.org/dc/elements/1.1/"
 	NSXLink        = "http://www.w3.org/1999/xlink"
 	NSLoext        = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" // the extensions of LibreOffice

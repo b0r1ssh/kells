@@ -236,6 +236,35 @@ func placeDrawing(sh *model.Shape, se xml.StartElement, look odf.GraphicStyle) {
 	}
 }
 
+// readFloating reads a drawing of a paragraph or a group, se, at depth
+// among groups: a shape, a group, or a shape in a draw:a, which a click on
+// opens its link; nil for another element.
+func (r *reader) readFloating(x *xmlx.Reader, se xml.StartElement, depth int) (*model.Shape, error) {
+	if kind, ok := odf.ShapeKinds[se.Name]; ok {
+		return r.readDrawing(x, se, kind)
+	}
+	switch se.Name {
+	case name(odf.NSDraw, "g"):
+		return r.readGroup(x, se, depth)
+	case name(odf.NSDraw, "a"):
+		href := odf.Unhref(strings.TrimSpace(attr(se, odf.NSXLink, "href")))
+		var linked *model.Shape
+		err := x.Children(func(se xml.StartElement) error {
+			if linked != nil {
+				return nil
+			}
+			var err error
+			linked, err = r.readFloating(x, se, depth)
+			return err
+		})
+		if linked != nil && linked.Action.Kind == model.NoAction && href != "" {
+			linked.Action = model.Action{Kind: model.LinkAction, Target: href}
+		}
+		return linked, err
+	}
+	return nil, nil
+}
+
 // readGroup reads a draw:g of a paragraph, se, at depth among groups: a
 // group of its shapes, from its top left corner, placed as placeDrawing
 // places it; nil for a group of no shape.
@@ -246,17 +275,12 @@ func (r *reader) readGroup(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	var members []*model.Shape
 	alt := ""
 	err := x.Children(func(se xml.StartElement) error {
-		var sh *model.Shape
-		var err error
-		if kind, ok := odf.ShapeKinds[se.Name]; ok {
-			sh, err = r.readDrawing(x, se, kind)
-		} else if se.Name == name(odf.NSDraw, "g") {
-			sh, err = r.readGroup(x, se, depth+1)
-		} else if se.Name == name(odf.NSSVG, "desc") {
+		if se.Name == name(odf.NSSVG, "desc") {
 			t, err := x.Text()
 			alt = strings.TrimSpace(t)
 			return err
 		}
+		sh, err := r.readFloating(x, se, depth+1)
 		if sh != nil {
 			sh.Wrap, sh.Anchor, sh.Z = model.WrapInline, model.AnchorParagraph, 0 // the group's
 			members = append(members, sh)

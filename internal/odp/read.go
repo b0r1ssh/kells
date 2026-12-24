@@ -23,6 +23,11 @@ type autoStyle struct {
 
 // reader reads the parts of an odp file into a presentation.
 type reader struct {
+	// jumps are the shapes a click on which goes to a page, by its name,
+	// which pageNames gives once all are read.
+	jumps     map[*model.Shape]string
+	pageNames map[string]*model.Slide
+
 	zr       *zipx.Reader
 	p        *model.Presentation
 	fonts    map[string]string // the family of each font face, by its name
@@ -77,7 +82,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 		columns: map[string]int64{}, cells: map[string]*cellLook{},
 		pages: map[string]*pageStyle{}, fillImages: map[string]string{}, gradients: map[string]model.Color{},
 		pageLayouts: map[string][]string{}, masterFrames: map[string]map[string]model.Rect{}, styleFonts: map[string]string{},
-		masterStyles: map[string]string{},
+		masterStyles: map[string]string{}, jumps: map[*model.Shape]string{}, pageNames: map[string]*model.Slide{},
 	}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
@@ -93,6 +98,11 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	}
 	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
+	}
+	for sh, page := range r.jumps {
+		if s := r.pageNames[page]; s != nil {
+			sh.Action = model.Action{Kind: model.SlideAction, Slide: s}
+		}
 	}
 	master := r.master
 	if master == "" {
@@ -288,6 +298,9 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 					}
 					s := &model.Slide{}
 					r.p.Slides = append(r.p.Slides, s)
+					if page := attr(se, odf.NSDraw, "name"); page != "" {
+						r.pageNames[page] = s
+					}
 					return r.readPage(x, se, s)
 				})
 			})
@@ -297,46 +310,65 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 }
 
 // readG reads a draw:g, at depth among groups, into a group of its shapes,
-// from its top left corner, which it adds to shapes; nothing for a group
-// of no shape.
+// from its top left corner, with its alternative text and what a click on
+// it does, which it adds to shapes; nothing for a group of no shape.
 func (r *reader) readG(x *xmlx.Reader, shapes *[]*model.Shape, depth int) error {
 	if depth >= model.MaxGroupDepth {
 		return nil
 	}
 	var members []*model.Shape
-	var desc string
-	err := r.readGroup(x, &members, &desc, depth+1)
+	var self model.Shape // what the group has of its own
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case name(odf.NSSVG, "desc"):
+			t, err := x.Text()
+			self.Alt = strings.TrimSpace(t)
+			return err
+		case name(odf.NSOffice, "event-listeners"):
+			return r.readEvents(x, &self)
+		}
+		return r.readElement(x, se, &members, depth+1)
+	})
 	if len(members) > 0 {
 		g := model.GroupOf(members)
-		g.Alt = desc
+		g.Alt, g.Action = self.Alt, self.Action
+		if page, ok := r.jumps[&self]; ok {
+			r.jumps[g] = page
+		}
 		*shapes = append(*shapes, g)
 	}
+	delete(r.jumps, &self)
 	return err
 }
 
-// readGroup reads the shapes of a page or a group, at depth among groups,
-// into shapes, and the alternative text of a group into alt: the shapes of
-// a draw:g in a group of their own, from its top left corner.
-func (r *reader) readGroup(x *xmlx.Reader, shapes *[]*model.Shape, alt *string, depth int) error {
-	return x.Children(func(se xml.StartElement) error {
-		switch {
-		case se.Name == name(odf.NSDraw, "g"):
-			return r.readG(x, shapes, depth)
-		case alt != nil && se.Name == name(odf.NSSVG, "desc"):
-			t, err := x.Text()
-			*alt = strings.TrimSpace(t)
-			return err
+// readElement reads se, an element of a page or a group, at depth among
+// groups, into shapes: a shape, a group, or shapes in a draw:a, which a
+// click on opens its link.
+func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, shapes *[]*model.Shape, depth int) error {
+	switch se.Name {
+	case name(odf.NSDraw, "g"):
+		return r.readG(x, shapes, depth)
+	case name(odf.NSDraw, "a"):
+		var linked []*model.Shape
+		href := odf.Unhref(strings.TrimSpace(attr(se, odf.NSXLink, "href")))
+		err := x.Children(func(se xml.StartElement) error { return r.readElement(x, se, &linked, depth) })
+		for _, sh := range linked {
+			if sh.Action.Kind == model.NoAction && href != "" {
+				sh.Action = model.Action{Kind: model.LinkAction, Target: href}
+			}
 		}
-		kind, ok := odf.ShapeKinds[se.Name]
-		if !ok {
-			return nil
-		}
-		sh, err := r.readShape(x, se, kind)
-		if sh != nil {
-			*shapes = append(*shapes, sh)
-		}
+		*shapes = append(*shapes, linked...)
 		return err
-	})
+	}
+	kind, ok := odf.ShapeKinds[se.Name]
+	if !ok {
+		return nil
+	}
+	sh, err := r.readShape(x, se, kind)
+	if sh != nil {
+		*shapes = append(*shapes, sh)
+	}
+	return err
 }
 
 // readShape reads the shape se of kind: its frame, or its points for a
@@ -351,7 +383,12 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	class := attr(se, odf.NSPresentation, "class")
 	sh, textBox, err := odf.ReadShape(x, se, kind,
 		func(sh *model.Shape, se xml.StartElement) error { return r.readShapeText(x, sh, se) },
-		func(sh *model.Shape, se xml.StartElement) error { return r.readShapeObject(x, sh, se) })
+		func(sh *model.Shape, se xml.StartElement) error {
+			if se.Name == name(odf.NSOffice, "event-listeners") {
+				return r.readEvents(x, sh)
+			}
+			return r.readShapeObject(x, sh, se)
+		})
 	if err != nil {
 		return nil, err
 	}

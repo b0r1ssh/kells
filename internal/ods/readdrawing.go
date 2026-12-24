@@ -26,6 +26,23 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement) (*model.Shape,
 // group of its shapes, from its top left corner, with its description,
 // the others as readDrawing reads them.
 func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*model.Shape, error) {
+	if se.Name == name(odf.NSDraw, "a") {
+		// The shape a click on which opens its link.
+		href := odf.Unhref(strings.TrimSpace(attr(se, odf.NSXLink, "href")))
+		var linked *model.Shape
+		err := x.Children(func(se xml.StartElement) error {
+			if linked != nil {
+				return nil
+			}
+			var err error
+			linked, err = r.readShape(x, se, depth)
+			return err
+		})
+		if linked != nil && linked.Action.Kind == model.NoAction && href != "" {
+			linked.Action = model.Action{Kind: model.LinkAction, Target: href}
+		}
+		return linked, err
+	}
 	if se.Name == name(odf.NSDraw, "g") {
 		if depth >= model.MaxGroupDepth {
 			return nil, nil
