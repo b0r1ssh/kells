@@ -249,21 +249,25 @@ func Picture(fbse Record, delay []byte) *model.Picture {
 	return Blip(blip)
 }
 
-// Blip returns the picture of the OfficeArtBlip record b, a PNG, JPEG,
+// Blip returns the picture of the OfficeArtBlip record b: a PNG, JPEG,
 // TIFF or DIB picture after its ids, two when its instance is odd, and a
-// byte; nil for another ([MS-ODRAW] 2.2.23). A DIB, a bitmap without the
-// header of its file, is a BMP picture.
+// byte, or an EMF, WMF or PICT metafile as metafile reads it; nil for
+// another ([MS-ODRAW] 2.2.23). A DIB, a bitmap without the header of its
+// file, is a BMP picture.
 func Blip(b Record) *model.Picture {
+	var data []byte
 	switch b.Type {
 	case recBlipPNG, recBlipJPEG, recBlipJPEGCMYK, recBlipTIFF, recBlipDIB:
+		skip := 16*(1+int(b.Instance&1)) + 1
+		if len(b.Data) <= skip {
+			return nil
+		}
+		data = b.Data[skip:]
+	case recBlipEMF, recBlipWMF, recBlipPICT:
+		data = metafile(b)
 	default:
 		return nil
 	}
-	skip := 16*(1+int(b.Instance&1)) + 1
-	if len(b.Data) <= skip {
-		return nil
-	}
-	data := b.Data[skip:]
 	if b.Type == recBlipDIB {
 		if data = bmpOfDIB(data); data == nil {
 			return nil

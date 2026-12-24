@@ -294,6 +294,8 @@ func FuzzBlip(f *testing.F) {
 	f.Add(uint16(recBlipTIFF), append(slices.Clone(uid), tiffData.Bytes()...))
 	f.Add(uint16(recBlipDIB), append(slices.Clone(uid), bmpData.Bytes()[14:]...))
 	f.Add(uint16(recBlipPNG), append(slices.Clone(uid), testPNG(f, 3, 2)...))
+	f.Add(uint16(recBlipEMF), metafileBlip(f, testEMF(), 10, 10, 914400, 457200, true))
+	f.Add(uint16(recBlipWMF), metafileBlip(f, testWMF, 1440, 720, 914400, 457200, false))
 	f.Fuzz(func(t *testing.T, typ uint16, data []byte) {
 		_ = Blip(Record{Type: typ, Data: data})
 	})

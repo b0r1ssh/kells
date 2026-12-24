@@ -64,10 +64,11 @@ func (s *Sheet) addDrawing(sh *model.Shape) *Shape {
 	return &Shape{model: sh, sheet: s.model, in: &s.model.Drawings}
 }
 
-// AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP or WebP, in front of
-// the other drawings of the sheet, its top left corner at that of the cell
-// ref, of its own size, 96 pixels an inch, as Excel adds one: it moves
-// with its cell, keeping its size when the cells change theirs.
+// AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or
+// PICT, in front of the other drawings of the sheet, its top left corner at
+// that of the cell ref, of its own size, 96 pixels an inch, as Excel adds
+// one: it moves with its cell, keeping its size when the cells change
+// theirs.
 func (s *Sheet) AddPicture(ref string, picture []byte) (*Shape, error) {
 	from, err := cellPoint(ref)
 	if err != nil {

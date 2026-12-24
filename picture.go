@@ -9,8 +9,9 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// decodePicture returns a copy of picture, PNG, JPEG, GIF, TIFF, BMP or
-// WebP, with its type and its size in pixels.
+// decodePicture returns a copy of picture, PNG, JPEG, GIF, TIFF, BMP,
+// WebP, EMF, WMF or PICT, with its type and its size in pixels, those of
+// a metafile 96 an inch.
 func decodePicture(picture []byte) (*model.Picture, error) {
 	pic, err := model.DecodePicture(picture)
 	if err != nil {
@@ -39,10 +40,11 @@ func pictureFrame(frame Rect, pic *model.Picture) Rect {
 	return frame
 }
 
-// AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP or WebP, in frame,
-// in front of the other shapes, without fill nor outline. A frame without
-// width nor height takes the size of the picture, 96 pixels an inch; one
-// with a width or a height alone takes the other in proportion.
+// AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or
+// PICT, in frame, in front of the other shapes, without fill nor outline.
+// A frame without width nor height takes the size of the picture, 96
+// pixels an inch; one with a width or a height alone takes the other in
+// proportion.
 func (s *Slide) AddPicture(frame Rect, picture []byte) (*Shape, error) {
 	pic, err := decodePicture(picture)
 	if err != nil {
@@ -77,9 +79,9 @@ func checkTarget(target string) error {
 	return nil
 }
 
-// SetPicture puts picture, PNG, JPEG, GIF, TIFF, BMP or WebP, in a
-// picture, in place of the one it shows, in the same frame. It fails for
-// shapes other than pictures.
+// SetPicture puts picture, PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or
+// PICT, in a picture, in place of the one it shows, in the same frame. It
+// fails for shapes other than pictures.
 func (sh *Shape) SetPicture(picture []byte) error {
 	if sh.model.Kind != model.PictureShape {
 		return fmt.Errorf("kells: a picture in a %v", sh.Kind())

@@ -2,10 +2,12 @@ package kells
 
 import (
 	"bytes"
+	"cmp"
 	"image"
 	imgcolor "image/color"
 	"image/gif"
 	"image/jpeg"
+	"maps"
 	"strings"
 	"testing"
 
@@ -209,8 +211,9 @@ func TestPicturesWritten(t *testing.T) {
 }
 
 // TestPictureFormats checks the pictures of TIFF, BMP and WebP, which the
-// standard library does not read: added to slides and to documents of
-// each format, written with their media type, and read back.
+// standard library does not read, and of the metafiles EMF, WMF and PICT:
+// added to files of each format, written with their media type, and read
+// back.
 func TestPictureFormats(t *testing.T) {
 	t.Parallel()
 
@@ -220,22 +223,37 @@ func TestPictureFormats(t *testing.T) {
 	check(t, bmp.Encode(&bmpData, img))
 	// A picture of 3 by 2 pixels cwebp encoded, lossless.
 	webpData := []byte("RIFF&\x00\x00\x00WEBPVP8L\x19\x00\x00\x00/\x02@\x00\x00\x1f0P\xf3/ (\xf2\x7f\xb4\xf9\x0fn\"09\x11\xfd\x8f\x00\x00")
-	for ext, data := range map[string][]byte{"tiff": tiffData.Bytes(), "bmp": bmpData.Bytes(), "webp": webpData} {
-		for _, format := range []Format{Pptx, Odp, Docx, Odt} {
+	pictures := map[string][]byte{"tiff": tiffData.Bytes(), "bmp": bmpData.Bytes(), "webp": webpData}
+	maps.Copy(pictures, testMetafiles())
+	mediaTypes := map[string]string{"emf": "image/x-emf", "wmf": "image/x-wmf", "pict": "image/pict"}
+	for ext, data := range pictures {
+		size := Rect{Width: 3 * 9525, Height: 2 * 9525}
+		if mediaTypes[ext] != "" {
+			size = Rect{Width: 96 * 9525, Height: 48 * 9525}
+		}
+		mediaType := cmp.Or(mediaTypes[ext], "image/"+ext)
+		for _, format := range []Format{Pptx, Odp, Docx, Odt, Xlsx, Ods} {
 			var b bytes.Buffer
-			if format == Pptx || format == Odp {
+			switch format {
+			case Pptx, Odp:
 				pres, _ := NewPresentation(format)
 				sh, err := pres.AddSlide().AddPicture(Rect{}, data)
 				check(t, err)
-				if sh.Frame() != (Rect{Width: 3 * 9525, Height: 2 * 9525}) {
+				if sh.Frame() != size {
 					t.Errorf("%s in %v: frame %+v", ext, format, sh.Frame())
 				}
 				check(t, pres.Write(&b))
-			} else {
+			case Docx, Odt:
 				doc, _ := NewDocument(format)
 				_, err := doc.AddParagraph("").AddPicture(Rect{}, data)
 				check(t, err)
 				check(t, doc.Write(&b))
+			default:
+				book, _ := NewWorkbook(format)
+				sheet, _ := book.AddSheet("Pictures")
+				_, err := sheet.AddPicture("B2", data)
+				check(t, err)
+				check(t, book.Write(&b))
 			}
 			parts, names := readZip(t, b.Bytes())
 			var part string
@@ -245,22 +263,27 @@ func TestPictureFormats(t *testing.T) {
 				}
 			}
 			index := parts["[Content_Types].xml"]
-			if format == Odp || format == Odt {
+			if format == Odp || format == Odt || format == Ods {
 				index = parts["META-INF/manifest.xml"]
 			}
-			if part == "" || !bytes.Equal(parts[part], data) || !strings.Contains(string(index), `"image/`+ext+`"`) {
+			if part == "" || !bytes.Equal(parts[part], data) || !strings.Contains(string(index), `"`+mediaType+`"`) {
 				t.Errorf("%s in %v: part %q, media type in\n%s", ext, format, part, index)
 			}
 
 			var shapes []*Shape
-			if format == Pptx || format == Odp {
+			switch format {
+			case Pptx, Odp:
 				pres, err := ReadPresentation(bytes.NewReader(b.Bytes()), int64(b.Len()))
 				check(t, err)
 				shapes = pres.Slides()[0].Shapes()
-			} else {
+			case Docx, Odt:
 				doc, err := ReadDocument(bytes.NewReader(b.Bytes()), int64(b.Len()))
 				check(t, err)
 				shapes = doc.Paragraphs()[0].Shapes()
+			default:
+				book, err := ReadWorkbook(bytes.NewReader(b.Bytes()), int64(b.Len()))
+				check(t, err)
+				shapes = book.Sheets()[0].Shapes()
 			}
 			if len(shapes) != 1 {
 				t.Fatalf("%s in %v read back: %d shapes", ext, format, len(shapes))

@@ -3,6 +3,7 @@ package kells
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/png"
 	"strings"
@@ -119,4 +120,32 @@ func sheetNames(wb *Workbook) []string {
 		}
 	}
 	return names
+}
+
+// testMetafiles are pictures of nothing in the metafile formats kells
+// takes, 96 by 48 pixels: an EMF, a WMF with a placeable header, and a
+// PICT file.
+func testMetafiles() map[string][]byte {
+	emf := make([]byte, 108)
+	for i, v := range []uint32{1, 88, 0, 0, 95, 47, 0, 0, 2540, 1270} {
+		binary.LittleEndian.PutUint32(emf[4*i:], v)
+	}
+	copy(emf[40:], " EMF")
+	for i, v := range []uint32{0x10000, 108, 2} {
+		binary.LittleEndian.PutUint32(emf[44+4*i:], v)
+	}
+	for i, v := range []uint32{14, 20, 0, 16, 20} {
+		binary.LittleEndian.PutUint32(emf[88+4*i:], v)
+	}
+	wmf := []byte{0xD7, 0xCD, 0xC6, 0x9A, 0, 0, 0, 0, 0, 0, 0xA0, 0x05, 0xD0, 0x02, 0xA0, 0x05, 0, 0, 0, 0, 0, 0,
+		1, 0, 9, 0, 0, 3, 12, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0}
+	var sum uint16
+	for i := 0; i < 20; i += 2 {
+		sum ^= binary.LittleEndian.Uint16(wmf[i:])
+	}
+	binary.LittleEndian.PutUint16(wmf[20:], sum)
+	pict := append(make([]byte, 512), 0, 0, 0, 0, 0, 0, 0, 36, 0, 72, 0x00, 0x11, 0x02, 0xFF, 0x0C, 0x00)
+	pict = append(pict, make([]byte, 24)...)
+	pict = append(pict, 0x00, 0xFF)
+	return map[string][]byte{"emf": emf, "wmf": wmf, "pict": pict}
 }

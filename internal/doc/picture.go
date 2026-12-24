@@ -32,10 +32,12 @@ type anchor struct {
 }
 
 // The mapping modes of a PICF that keep an OfficeArt shape, the second
-// after the name of the picture ([MS-DOC] 2.9.158).
+// after the name of the picture, and the last of those of a WMF picture,
+// which older Word keeps instead ([MS-DOC] 2.9.158).
 const (
-	mmShape     = 0x64
-	mmShapeFile = 0x66
+	mmShape       = 0x64
+	mmShapeFile   = 0x66
+	mmAnisotropic = 8
 )
 
 // maxArtDepth bounds the nesting of groups of shapes read.
@@ -127,9 +129,9 @@ func (rd *reader) storePicture(i int) *model.Picture {
 // inlinePicture returns the picture in the line of the text of a 0x01
 // character of state x: the PICF at its place of the Data stream, its size
 // scaled and cropped, then the OfficeArt shape after it, whose picture
-// follows it or is that of the drawing group it names. It returns nil for
-// a picture kells does not take, a metafile of older Word, or the data of
-// a form field or of an OLE object.
+// follows it or is that of the drawing group it names, or else the WMF
+// picture of older Word. It returns nil for a picture kells does not
+// take, or the data of a form field or of an OLE object.
 func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 	if x.picLoc < 0 || x.ole2 || x.data || x.picLoc >= len(rd.data) {
 		return nil
@@ -137,7 +139,7 @@ func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 	pic := binx.Bytes(rd.data, x.picLoc, int(min(binx.U32(rd.data, x.picLoc), 1<<31-1)))
 	cbHeader := int(binx.U16(pic, 4))
 	mm := binx.U16(pic, 6)
-	if cbHeader < 68 || len(pic) < cbHeader || mm != mmShape && mm != mmShapeFile {
+	if cbHeader < 68 || len(pic) < cbHeader || (mm < 1 || mm > mmAnisotropic) && mm != mmShape && mm != mmShapeFile {
 		return nil
 	}
 	scale := func(goal, m, crop1, crop2 int) int64 {
@@ -149,6 +151,10 @@ func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 	sh := &model.Shape{Kind: model.PictureShape}
 	sh.Frame.Width = scale(int(binx.I16(pic, 28)), int(binx.U16(pic, 32)), int(binx.I16(pic, 36)), int(binx.I16(pic, 40)))
 	sh.Frame.Height = scale(int(binx.I16(pic, 30)), int(binx.U16(pic, 34)), int(binx.I16(pic, 38)), int(binx.I16(pic, 42)))
+	if mm <= mmAnisotropic { // a WMF picture without header, of the size Word gives it
+		sh.Picture, _ = model.DecodePicture(msbin.PlaceableTwips(pic[cbHeader:], int64(binx.I16(pic, 28)), int64(binx.I16(pic, 30))))
+		return msbin.FinishPicture(sh, nil, link)
+	}
 	off := cbHeader
 	if mm == mmShapeFile { // the name of the picture first
 		off += 1 + int(binx.U8(pic, off))

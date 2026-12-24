@@ -31,6 +31,9 @@ func TestPictureType(t *testing.T) {
 		{TIFF, "tiff", "image/tiff"},
 		{BMP, "bmp", "image/bmp"},
 		{WebP, "webp", "image/webp"},
+		{EMF, "emf", "image/x-emf"},
+		{WMF, "wmf", "image/x-wmf"},
+		{PICT, "pict", "image/pict"},
 		{PictureType(99), "png", "image/png"}, // a type kells does not know
 	} {
 		if got := tt.t.Extension(); got != tt.extension {
