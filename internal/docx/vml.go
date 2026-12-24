@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"cmp"
 	"encoding/xml"
 	"math"
 	"strconv"
@@ -167,7 +168,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 		return nil, nil
 	}
 	style := vmlStyle(attrNS(se, "style"))
-	sh := &model.Shape{Kind: model.PresetShape}
+	sh := &model.Shape{Kind: model.DrawnShape}
 	spt := msbin.SptRectangle // its shape type, as the binary formats give them
 	switch se.Name.Local {
 	case "oval":
@@ -176,7 +177,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 		spt = msbin.SptRoundRectangle
 	case "line":
 		sh.Kind = model.LineShape
-	case "rect", "polyline", "arc", "curve":
+	case "rect", "polyline", "arc", "curve": // which vmlGeometry draws
 	case "shape", "image":
 		switch spt = vmlType(se); spt {
 		case msbin.SptTextBox:
@@ -193,8 +194,8 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 	switch sh.Kind {
 	case model.LineShape:
 		vmlLine(sh, se, style, group)
-	case model.PresetShape:
-		sh.Geometry, _ = geom.MSOGeometry(spt, vmlAdjust(se), float64(sh.Frame.Width), float64(sh.Frame.Height))
+	case model.DrawnShape:
+		vmlGeometry(sh, se, spt, style, group)
 	}
 	sh.Rotation = model.Turn(int32(math.Round(vmlNumber(style["rotation"])*60000)), 0)
 	flip := style["flip"]
@@ -312,6 +313,227 @@ func vmlType(se xml.StartElement) int {
 		return n
 	}
 	return 0
+}
+
+// vmlGeometry gives sh, the VML shape se of type spt and style, in group,
+// its outline: the path of the points of a polyline or a curve, which
+// frame it, an arc of an ellipse, the path of a freeform shape, or the
+// preset of its type.
+func vmlGeometry(sh *model.Shape, se xml.StartElement, spt int, style map[string]string, group *vmlSpace) {
+	w, h := float64(sh.Frame.Width), float64(sh.Frame.Height)
+	switch se.Name.Local {
+	case "polyline", "curve":
+		pts := vmlPoints(se, group)
+		if len(pts) < 2 || se.Name.Local == "curve" && len(pts) != 4 {
+			return
+		}
+		x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+		for _, p := range pts {
+			x0, y0, x1, y1 = min(x0, p.X), min(y0, p.Y), max(x1, p.X), max(y1, p.Y)
+		}
+		at := model.PathPoint{}
+		if group == nil && style["position"] == "absolute" {
+			at = model.PathPoint{X: float64(sh.Frame.X), Y: float64(sh.Frame.Y)} // points from the place of the shape
+		}
+		r := func(v float64) int64 { return int64(math.Round(v)) }
+		sh.Frame = model.Rect{X: r(at.X + x0), Y: r(at.Y + y0), Width: r(x1 - x0), Height: r(y1 - y0)}
+		for i := range pts {
+			pts[i].X, pts[i].Y = pts[i].X-x0, pts[i].Y-y0
+		}
+		var sp model.SubPath
+		if se.Name.Local == "curve" {
+			sp.Commands = []model.PathCommand{{Op: model.MoveTo, Pts: [3]model.PathPoint{pts[0]}}, {Op: model.CubicTo, Pts: [3]model.PathPoint{pts[1], pts[2], pts[3]}}}
+		} else {
+			sp = geom.Polygon(pts, len(pts) > 2 && pts[0] == pts[len(pts)-1])
+		}
+		if sp.Commands[len(sp.Commands)-1].Op != model.ClosePath {
+			sp.Fill = model.NoPathFill // an open line fills nothing
+		}
+		sh.Geometry = model.Geometry{Path: &model.Path{Width: max(x1-x0, 1), Height: max(y1-y0, 1), SubPaths: []model.SubPath{sp}}}
+	case "arc":
+		// The angles of VML run clockwise from the top, those of the
+		// preset from the right, in 60,000ths of a degree.
+		angle := func(local string, def float64) int64 {
+			v := def
+			if s := strings.TrimSpace(attrNS(se, local)); s != "" {
+				v = vmlNumber(strings.TrimSuffix(s, "fd"))
+				if strings.HasSuffix(s, "fd") {
+					v /= 65536
+				}
+			}
+			return int64(math.Round(math.Mod(math.Mod(v-90, 360)+360, 360) * 60000))
+		}
+		sh.Geometry = model.Geometry{Preset: "arc"}
+		if a1, a2 := angle("startangle", 0), angle("endangle", 90); a1 != 16200000 || a2 != 0 {
+			sh.Geometry.Adjust = map[string]int64{"adj1": a1, "adj2": a2}
+		}
+	default:
+		var ok bool
+		if spt != vmlFreeform {
+			sh.Geometry, ok = geom.MSOGeometry(spt, vmlAdjust(se), w, h)
+		}
+		if p, drawn := vmlPath(se, w, h); !ok && drawn {
+			sh.Geometry = model.Geometry{Path: p}
+		}
+	}
+}
+
+// vmlFreeform is the type of the freeform shapes of VML, which their path
+// draws.
+const vmlFreeform = 100
+
+// vmlPoints returns the points of the v:polyline or v:curve se: in the
+// coordinates of group placed on its frame, or else in EMU.
+func vmlPoints(se xml.StartElement, group *vmlSpace) []model.PathPoint {
+	var vals []string
+	if se.Name.Local == "polyline" {
+		vals = strings.FieldsFunc(attrNS(se, "points"), func(r rune) bool {
+			return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+		})
+	} else {
+		for _, a := range []struct{ local, def string }{{"from", "0,0"}, {"control1", "10,10"}, {"control2", "20,0"}, {"to", "30,10"}} {
+			v := cmp.Or(attrNS(se, a.local), a.def)
+			x, y, _ := strings.Cut(v, ",")
+			vals = append(vals, x, y)
+		}
+	}
+	var pts []model.PathPoint
+	for i := 0; i+1 < len(vals) && len(pts) < geom.MaxCommands; i += 2 {
+		var p model.PathPoint
+		if group != nil {
+			f := group.place(vmlNumber(vals[i]), vmlNumber(vals[i+1]), 0, 0)
+			p = model.PathPoint{X: float64(f.X), Y: float64(f.Y)}
+		} else {
+			x, okx := vmlLength(vals[i])
+			y, oky := vmlLength(vals[i+1])
+			if !okx || !oky {
+				return nil
+			}
+			p = model.PathPoint{X: float64(x), Y: float64(y)}
+		}
+		pts = append(pts, p)
+	}
+	return pts
+}
+
+// vmlCommands are the commands of VML paths, with the commands of ODF
+// enhanced paths they are and the number of values each takes; relative
+// ones are made absolute.
+var vmlCommands = map[string]struct {
+	odf  string
+	args int
+}{
+	"m": {"M", 2}, "l": {"L", 2}, "c": {"C", 6}, "x": {"Z", 0}, "e": {"N", 0}, "t": {"M", 2}, "r": {"L", 2},
+	"v": {"C", 6}, "nf": {"F", 0}, "ns": {"S", 0}, "ae": {"T", 6}, "al": {"U", 6}, "at": {"A", 8}, "ar": {"B", 8},
+	"wa": {"W", 8}, "wr": {"V", 8}, "qx": {"X", 2}, "qy": {"Y", 2}, "qb": {"Q", 4},
+}
+
+// vmlPath returns the path of the VML shape se, of its path in the space
+// of its coordorigin and coordsize, on a frame of w × h; false for a shape
+// of no path, or a path that takes the formulas of the shape.
+func vmlPath(se xml.StartElement, w, h float64) (*model.Path, bool) {
+	path := attrNS(se, "path")
+	if path == "" || strings.Contains(path, "@") {
+		return nil, false
+	}
+	ox, oy, ok := vmlPair(attrNS(se, "coordorigin"), func(s string) (float64, bool) { return vmlNumber(s), true })
+	if !ok {
+		ox, oy = 0, 0
+	}
+	cw, ch, ok := vmlPair(attrNS(se, "coordsize"), func(s string) (float64, bool) { return vmlNumber(s), true })
+	if !ok || cw <= 0 || ch <= 0 {
+		cw, ch = 1000, 1000
+	}
+	var b strings.Builder
+	var cx, cy float64 // the current point
+	for i := 0; i < len(path) && b.Len() < 1<<20; {
+		c := path[i]
+		if c == ' ' || c == ',' || c == '\t' || c == '\n' || c == '\r' {
+			i++
+			continue
+		}
+		if c < 'a' || c > 'z' {
+			return nil, false
+		}
+		name := string(c)
+		if i+1 < len(path) {
+			if _, two := vmlCommands[path[i:i+2]]; two {
+				name = path[i : i+2]
+			}
+		}
+		i += len(name)
+		cmd, ok := vmlCommands[name]
+		if !ok {
+			return nil, false
+		}
+		// The values of the command run to the next command; commas
+		// separate them, and an empty one is 0.
+		j := i
+		for j < len(path) && (path[j] < 'a' || path[j] > 'z') {
+			j++
+		}
+		nums, ok := vmlValues(path[i:j])
+		if !ok {
+			return nil, false
+		}
+		i = j
+		if cmd.args == 0 {
+			b.WriteString(cmd.odf + " ")
+			continue
+		}
+		relative := name == "t" || name == "r" || name == "v"
+		for k := 0; k+cmd.args <= len(nums); k += cmd.args {
+			seg := nums[k : k+cmd.args]
+			b.WriteString(cmd.odf)
+			for m := 0; m < len(seg); m += 2 {
+				if relative { // the points of a relative segment are from the point it starts at
+					seg[m], seg[m+1] = seg[m]+cx, seg[m+1]+cy
+				}
+				b.WriteString(" " + strconv.FormatFloat(seg[m], 'f', -1, 64) + " " + strconv.FormatFloat(seg[m+1], 'f', -1, 64))
+			}
+			b.WriteByte(' ')
+			// Where the segment ends: its last point, or for an arc the
+			// point of its ellipse on the ray to its last point.
+			n := len(seg)
+			x, y := seg[n-2], seg[n-1]
+			if cmd.args == 8 {
+				l, t, r, bt := seg[0], seg[1], seg[2], seg[3]
+				ecx, ecy, rx, ry := (l+r)/2, (t+bt)/2, math.Abs(r-l)/2, math.Abs(bt-t)/2
+				if d := math.Hypot((x-ecx)/max(rx, 1e-9), (y-ecy)/max(ry, 1e-9)); d > 0 {
+					x, y = ecx+(x-ecx)/d, ecy+(y-ecy)/d
+				}
+			}
+			cx, cy = x, y
+		}
+	}
+	e := geom.Enhanced{ViewBox: [4]float64{ox, oy, cw, ch}, Path: b.String(), LogWidth: w, LogHeight: h}
+	p, err := e.Eval()
+	if err != nil || len(p.SubPaths) == 0 {
+		return nil, false
+	}
+	return &p, true
+}
+
+// vmlValues returns the values of a command of a VML path: numbers that
+// commas or spaces separate, an empty one between commas being 0.
+func vmlValues(s string) ([]float64, bool) {
+	var out []float64
+	parts := strings.Split(s, ",")
+	for n, part := range parts {
+		f := strings.Fields(part)
+		if len(f) == 0 && len(parts) > 1 && (n < len(parts)-1 || strings.TrimSpace(part) == "") {
+			out = append(out, 0)
+			continue
+		}
+		for _, v := range f {
+			x, err := strconv.ParseFloat(v, 64)
+			if err != nil || math.IsNaN(x) || math.IsInf(x, 0) {
+				return nil, false
+			}
+			out = append(out, x)
+		}
+	}
+	return out, true
 }
 
 // vmlAdjust returns the adjust values of the VML shape se, as the binary

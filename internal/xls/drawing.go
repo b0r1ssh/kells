@@ -294,9 +294,9 @@ func (sr *sheetReader) place(sp msbin.Record) (model.CellAnchor, model.Rect, boo
 	return cells, frame, true
 }
 
-// look returns the shape of the SpContainer sp, unplaced: a picture, of
-// the pictures of store, a line, a text box or a shape of a preset
-// geometry, which msbin.SetGeometry gives it once placed, its colors by index from
+// look returns the shape of the SpContainer sp, unplaced: a picture, of the
+// pictures of store, a line, a text box or a shape of a preset geometry,
+// which msbin.SetGeometry gives it once placed, its colors by index from
 // scheme. It returns nil for a shape of no type, or a picture kells does
 // not take.
 func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []model.Color) *model.Shape {
@@ -326,7 +326,7 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 	case typ == msbin.SptTextBox:
 		s.Kind = model.TextBoxShape
 	default:
-		s.Kind = model.PresetShape // of the geometry of its type, once placed
+		s.Kind = model.DrawnShape // of the geometry of its type, once placed
 	}
 	msbin.Paint(s, props, scheme, true, true)
 	s.HeadEnd, s.TailEnd = model.NoArrowhead, model.NoArrowhead

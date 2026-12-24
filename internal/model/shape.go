@@ -7,7 +7,7 @@ import "iter"
 // picture or a table, or a group of shapes.
 type Shape struct {
 	Kind ShapeKind
-	// Geometry is the outline of a PresetShape.
+	// Geometry is the outline of a DrawnShape.
 	Geometry Geometry
 	Frame    Rect
 	// FlipH and FlipV mirror the shape: a line goes from the top left of
@@ -66,16 +66,16 @@ type ShapeKind int
 // The kinds of shapes.
 const (
 	TextBoxShape ShapeKind = iota
-	PresetShape            // a shape of the outline its Geometry gives, which holds text
+	DrawnShape             // a shape of the outline its Geometry draws, a preset or a path, which holds text
 	LineShape
 	PictureShape
 	TableShape
 	GroupShape
 )
 
-// Geometry is the outline of a PresetShape: a preset geometry of
-// DrawingML, which ODF and the binary formats draw too. The zero Geometry
-// is a rectangle.
+// Geometry is the outline of a DrawnShape: a preset geometry of
+// DrawingML, which ODF and the binary formats draw too, or the path of a
+// freeform shape. The zero Geometry is a rectangle.
 type Geometry struct {
 	// Preset names the preset as DrawingML does: "ellipse", "rightArrow"...;
 	// "" for a rectangle.
@@ -85,6 +85,8 @@ type Geometry struct {
 	// DrawingML: most in 100,000ths of the shorter side of the frame,
 	// angles in 60,000ths of a degree.
 	Adjust map[string]int64
+	// Path is the outline of a freeform shape, in place of a preset.
+	Path *Path
 }
 
 // MaxGroupDepth bounds the groups in groups readers read, and so what
@@ -213,11 +215,11 @@ type Rect struct {
 }
 
 // ShapeParagraph returns p as a paragraph of sh shows it: in a shape of a
-// preset geometry, centered unless it sets its own alignment, and white
-// where it sets no color, as PowerPoint and Word make shapes. Writers
+// preset geometry or a path, centered unless it sets its own alignment, and
+// white where it sets no color, as PowerPoint and Word make shapes. Writers
 // whose format gives shapes no such default write it so.
 func ShapeParagraph(sh *Shape, p *Paragraph) *Paragraph {
-	if sh.Kind != PresetShape {
+	if sh.Kind != DrawnShape {
 		return p
 	}
 	q := *p

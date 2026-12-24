@@ -33,13 +33,17 @@ func TestVMLShapes(t *testing.T) {
 		pict(`<v:shape type="#_x0000_t13" adj="10800,5400" style="width:64pt;height:40pt"/>`)+
 		pict(`<v:shapetype id="_x0000_t5" o:spt="5"/><v:shape o:spt="5" adj="0" style="width:40pt;height:40pt"/>`)+
 		pict(`<v:roundrect arcsize="25%" style="width:40pt;height:20pt"/>`)+
-		pict(`<v:roundrect arcsize="16384f" style="width:40pt;height:20pt"/>`))
+		pict(`<v:roundrect arcsize="16384f" style="width:40pt;height:20pt"/>`)+
+		pict(`<v:polyline points="0,0 20pt,10pt 40pt,0" filled="f"/>`)+
+		pict(`<v:curve from="0,0" control1="10pt,20pt" control2="30pt,20pt" to="40pt,0"/>`)+
+		pict(`<v:arc startangle="90" endangle="180" style="width:40pt;height:40pt"/>`)+
+		pict(`<v:shape type="#_x0000_t100" coordsize="100,100" path="m0,0l100,0r-50,100xe" style="width:40pt;height:40pt"/>`))
 	src := rebuild(t, parts, names)
 
 	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
 	shapes := read.Paragraphs()[0].Shapes()
-	if len(shapes) != 9 {
+	if len(shapes) != 13 {
 		t.Fatalf("%d shapes", len(shapes))
 	}
 	rect := shapes[0]
@@ -79,5 +83,20 @@ func TestVMLShapes(t *testing.T) {
 		if sh := shapes[5+i]; sh.Kind() != want.kind || !slices.Equal(sh.Adjustments(), want.adj) {
 			t.Errorf("shape %d: %v adjusted %v, want %v %v", 5+i, sh.Kind(), sh.Adjustments(), want.kind, want.adj)
 		}
+	}
+	// A polyline and a curve framed by their points, an arc from the right
+	// to the bottom, and a triangle drawn by its path.
+	poly, curve, arc, free := shapes[9], shapes[10], shapes[11], shapes[12]
+	if p := poly.Path(); poly.Kind() != Freeform || len(p) != 3 || !nearFrame(poly.Frame(), Rect{Width: Pt(40), Height: Pt(10)}) || p[1].To != (Point{X: Pt(20), Y: Pt(10)}) {
+		t.Errorf("polyline %v %+v of path %v", poly.Kind(), poly.Frame(), p)
+	}
+	if p := curve.Path(); curve.Kind() != Freeform || len(p) != 2 || p[1].Op != CurveTo || !nearFrame(curve.Frame(), Rect{Width: Pt(40), Height: Pt(20)}) {
+		t.Errorf("curve %v %+v of path %v", curve.Kind(), curve.Frame(), p)
+	}
+	if arc.Kind() != Arc || !slices.Equal(arc.Adjustments(), []int{0, 5400000}) {
+		t.Errorf("arc %v %v", arc.Kind(), arc.Adjustments())
+	}
+	if p := free.Path(); free.Kind() != Freeform || len(p) != 4 || !nearLength(p[2].To.X, Pt(20)) || !nearLength(p[2].To.Y, Pt(40)) {
+		t.Errorf("freeform %v of path %v", free.Kind(), p)
 	}
 }

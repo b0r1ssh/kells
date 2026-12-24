@@ -17,8 +17,9 @@ type Look struct {
 	Framed            bool   // whether the shape properties give a frame
 	geometry          string // the preset of a:prstGeom, "custom" for a:custGeom
 	adjust            map[string]int64
-	fillSet, lineFill bool // whether they set the fill, and the fill of the outline
-	lineSet           bool // whether they have an outline element
+	custom            *geom.Def // that of a:custGeom
+	fillSet, lineFill bool      // whether they set the fill, and the fill of the outline
+	lineSet           bool      // whether they have an outline element
 	styleFill         int64
 	styleLine         int64
 	styleFillColor    model.Color
@@ -75,6 +76,9 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 			})
 		case an("custGeom"):
 			look.geometry = "custom"
+			var err error
+			look.custom, err = readCustomGeometry(x)
+			return err
 		case an("ln"):
 			look.lineSet = true
 			sh.LineWidth = number(se, "w")
@@ -248,11 +252,13 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 // "Oval" ("RightArrow" for "rightArrow").
 func ShapeName(names []string, sh *model.Shape) string {
 	switch {
-	case sh.Kind != model.PresetShape:
+	case sh.Kind != model.DrawnShape:
 		if int(sh.Kind) < len(names) {
 			return names[sh.Kind]
 		}
 		return ""
+	case sh.Geometry.Path != nil:
+		return "Freeform"
 	case sh.Geometry.Preset == "":
 		return "Rectangle"
 	case sh.Geometry.Preset == "ellipse":
@@ -261,14 +267,19 @@ func ShapeName(names []string, sh *model.Shape) string {
 	return strings.ToUpper(sh.Geometry.Preset[:1]) + sh.Geometry.Preset[1:]
 }
 
-// writeGeometry writes the preset geometry of sh, with the adjust values
-// of a shape of a preset geometry that sets some, in the order of its
+// writeGeometry writes the custom geometry of a freeform shape sh, or its
+// preset geometry, with the adjust values of a shape of a preset geometry
+// that sets some, in the order of its
 // definition: all of them, the defaults it leaves included, as PowerPoint
 // writes them, which takes a star5 or a hexagon missing its hf or its vf
 // for a damaged file.
 func writeGeometry(x *xmlx.Writer, sh *model.Shape) {
+	if sh.Kind == model.DrawnShape && sh.Geometry.Path != nil {
+		writeCustomGeometry(x, sh.Geometry.Path)
+		return
+	}
 	x.Start("a:prstGeom")
-	if sh.Kind != model.PresetShape {
+	if sh.Kind != model.DrawnShape {
 		x.Attr("prst", geometries[sh.Kind])
 		x.Raw(`<a:avLst/>`)
 		x.End()
@@ -305,9 +316,9 @@ func SolidFill(x *xmlx.Writer, name string, c model.Color) {
 
 // SetKind gives sh, a shape of look l, its kind: a line when it is a
 // connector or its geometry that of a line, which "lineInv" flips, a text
-// box when textBox and its geometry is a rectangle, a shape of its preset
-// geometry otherwise, one kells does not know making a rectangle, which
-// keeps its text.
+// box when textBox and its geometry is a rectangle, a shape of its custom
+// geometry drawn on its frame, or of its preset geometry otherwise, one
+// kells does not know making a rectangle, which keeps its text.
 func (l *Look) SetKind(sh *model.Shape, connector, textBox bool) {
 	switch {
 	case connector || geom.IsLine(l.geometry):
@@ -318,8 +329,14 @@ func (l *Look) SetKind(sh *model.Shape, connector, textBox bool) {
 	case textBox && (l.geometry == "" || l.geometry == "rect"):
 		sh.Kind = model.TextBoxShape
 	default:
-		sh.Kind = model.PresetShape
-		if geom.Preset(l.geometry) != nil && l.geometry != "rect" {
+		sh.Kind = model.DrawnShape
+		switch {
+		case l.custom != nil:
+			p := l.custom.Eval(float64(max(sh.Frame.Width, 1)), float64(max(sh.Frame.Height, 1)), nil)
+			if len(p.SubPaths) > 0 {
+				sh.Geometry = model.Geometry{Path: &p}
+			}
+		case geom.Preset(l.geometry) != nil && l.geometry != "rect":
 			sh.Geometry = model.Geometry{Preset: l.geometry, Adjust: l.adjust}
 		}
 	}

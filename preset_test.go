@@ -13,12 +13,12 @@ func allPresetKinds() []ShapeKind {
 	kinds := make([]ShapeKind, 0, 2+len(presets))
 	kinds = append(kinds, Rectangle, Ellipse)
 	for i := range presets {
-		kinds = append(kinds, Group+1+ShapeKind(i))
+		kinds = append(kinds, AccentBorderCallout1+ShapeKind(i))
 	}
 	return kinds
 }
 
-// presetAdjustments are adjust values TestPresetShapes sets, other than
+// presetAdjustments are adjust values TestDrawnShapes sets, other than
 // the defaults.
 var presetAdjustments = map[ShapeKind][]int{
 	RoundRectangle: {30000},
@@ -28,9 +28,9 @@ var presetAdjustments = map[ShapeKind][]int{
 	Can:            {40000},
 }
 
-// TestPresetShapes writes and reads a shape of each preset geometry, some
+// TestDrawnShapes writes and reads a shape of each preset geometry, some
 // adjusted, in the three families.
-func TestPresetShapes(t *testing.T) {
+func TestDrawnShapes(t *testing.T) {
 	t.Parallel()
 
 	kinds := allPresetKinds()

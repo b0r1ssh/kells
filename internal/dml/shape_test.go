@@ -37,7 +37,7 @@ func TestStyleFontColor(t *testing.T) {
 		t.Fatal(err)
 	}
 	red := model.Some[model.Color](0xFF0000)
-	sh := &model.Shape{Kind: model.PresetShape, Paragraphs: []*model.Paragraph{
+	sh := &model.Shape{Kind: model.DrawnShape, Paragraphs: []*model.Paragraph{
 		{Runs: []model.Run{{Text: "plain"}, {Text: "red", Format: model.RunFormat{Color: red}}, {Text: "styled", Style: "Strong"}}},
 		{Style: "Heading1", Runs: []model.Run{{Text: "heading"}}},
 	}}

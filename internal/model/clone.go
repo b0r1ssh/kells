@@ -19,10 +19,12 @@ func (s *Slide) Clone() *Slide {
 }
 
 // Clone returns a copy of sh that shares nothing with it but its picture:
-// its adjust values, its paragraphs, its table and the shapes of a group.
+// its adjust values, its path, its paragraphs, its table and the shapes of
+// a group.
 func (sh *Shape) Clone() *Shape {
 	c := *sh
 	c.Geometry.Adjust = maps.Clone(sh.Geometry.Adjust)
+	c.Geometry.Path = sh.Geometry.Path.Clone()
 	c.Paragraphs = cloneParagraphs(sh.Paragraphs)
 	if sh.Table != nil {
 		c.Table = sh.Table.Clone()

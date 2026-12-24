@@ -29,6 +29,8 @@ type msoType struct {
 	// w × h, to those of the preset, in the order of its avLst. Without
 	// conv, the preset keeps its defaults.
 	conv func(m []float64, w, h float64) []float64
+	// path draws the shape when no preset has its outline.
+	path func(m []float64) model.Path
 }
 
 // fr converts a length in the 21600 space to hundred-thousandths.
@@ -79,6 +81,22 @@ func rightArrow(m []float64, w, h float64) []float64 {
 	return []float64{fr(21600 - 2*m[1]), fr(21600-m[0]) * xs}
 }
 
+// polygon returns the closed polygon of the points pts, x then y, in the
+// space of 21600 × 21600 of the binary formats.
+func polygon(pts ...float64) model.Path {
+	var b builder
+	for i := 0; i+1 < len(pts); i += 2 {
+		p := model.PathPoint{X: pts[i], Y: pts[i+1]}
+		if i == 0 {
+			b.moveTo(p)
+		} else {
+			b.lineTo(p)
+		}
+	}
+	b.close()
+	return model.Path{Width: 21600, Height: 21600, SubPaths: []model.SubPath{b.sp}}
+}
+
 var msoTypes = map[int]msoType{
 	1: {lo: "rectangle", preset: "rect"},
 	2: {lo: "round-rectangle", preset: "roundRect", def: []float64{3600}, conv: fracs},
@@ -89,6 +107,12 @@ var msoTypes = map[int]msoType{
 	7: {lo: "parallelogram", preset: "parallelogram", def: []float64{5400}, conv: func(m []float64, w, h float64) []float64 {
 		xs, _ := aspect(w, h)
 		return []float64{fr(m[0]) * xs}
+	}},
+	// The binary trapezoid is wide at the top, the preset at the bottom.
+	8: {lo: "trapezoid", def: []float64{5400}, path: func(m []float64) model.Path {
+		p := polygon(0, 0, 21600, 0, 21600-m[0], 21600, m[0], 21600)
+		p.TextArea = [4]float64{m[0] / 2, m[0] / 2, 21600 - m[0]/2, 21600 - m[0]/2}
+		return p
 	}},
 	9: {lo: "hexagon", preset: "hexagon", def: []float64{5400}, conv: func(m []float64, w, h float64) []float64 {
 		xs, _ := aspect(w, h)
@@ -366,7 +390,8 @@ func IsLine(name string) bool {
 // MSOGeometry returns the geometry of a shape of type spt of the binary
 // formats, on a frame of w × h, with the adjust values its properties set
 // (adj[0] is adjustValue, adj[1] adjust2Value...) as they are stored;
-// false for a type of no preset, a freeform shape, WordArt, or a line.
+// the path of a type that no preset draws; false for a freeform shape,
+// WordArt, or a line.
 func MSOGeometry(spt int, adj map[int]int32, w, h float64) (model.Geometry, bool) {
 	t, ok := msoTypes[spt]
 	if !ok || IsLine(t.preset) {
@@ -414,7 +439,7 @@ func ODFGeometry(typ string, m []float64, w, h float64) (model.Geometry, bool) {
 		spt, found = n, true
 	}
 	t, known := msoTypes[spt]
-	if !found || !known || t.conv == nil && len(t.def) > 0 || IsLine(t.preset) {
+	if !found || !known || t.conv == nil && t.path == nil && len(t.def) > 0 || IsLine(t.preset) {
 		return model.Geometry{}, false
 	}
 	full := make([]float64, len(t.def))
@@ -428,8 +453,13 @@ func ODFGeometry(typ string, m []float64, w, h float64) (model.Geometry, bool) {
 	return t.geometry(full, w, h), true
 }
 
-// geometry converts the adjust values m of t, defaults filled in.
+// geometry converts the adjust values m of t, defaults filled in, or draws
+// its path.
 func (t msoType) geometry(m []float64, w, h float64) model.Geometry {
+	if t.path != nil {
+		p := t.path(m)
+		return model.Geometry{Path: &p}
+	}
 	g := model.Geometry{Preset: t.preset}
 	if t.conv == nil || len(m) == 0 {
 		return settle(g)
@@ -487,8 +517,12 @@ func settle(g model.Geometry) model.Geometry {
 
 // ODFType returns the draw:type and the draw:modifiers of an ODF custom
 // shape of the preset geometry g, by which LibreOffice knows the preset:
-// its adjust values in the order of its definition, defaults filled in.
+// its adjust values in the order of its definition, defaults filled in;
+// "non-primitive", LibreOffice's own, for a path.
 func ODFType(g model.Geometry) (typ string, modifiers []int64) {
+	if g.Path != nil {
+		return "non-primitive", nil
+	}
 	names, defs := Adjusts(g.Preset)
 	for i, n := range names {
 		v, ok := g.Adjust[n]

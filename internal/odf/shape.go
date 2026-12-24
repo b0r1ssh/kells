@@ -31,8 +31,8 @@ type look struct {
 
 func lookOf(sh *model.Shape, inText bool) look {
 	l := look{kind: sh.Kind, hasFill: sh.HasFill, hasLine: sh.HasLine, inText: inText}
-	if sh.Kind == model.TextBoxShape || sh.Kind == model.PresetShape {
-		l.kind = model.PresetShape // what tells them apart: text boxes and lines
+	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
+		l.kind = model.DrawnShape // what tells them apart: text boxes and lines
 		if sh.Kind == model.TextBoxShape {
 			l.kind = model.TextBoxShape
 		}
@@ -134,7 +134,7 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 				x.Attr(end.attr+"-width", Length(max(3*l.width, 6*model.Point)))
 			}
 		}
-		if l.kind == model.TextBoxShape || l.kind == model.PresetShape {
+		if l.kind == model.TextBoxShape || l.kind == model.DrawnShape {
 			writeTextFrame(x, l.kind, l.text)
 		}
 		if m := Mirror(l.flipH, l.flipV); m != "" {
@@ -412,10 +412,10 @@ var geometries = map[string][4]string{
 }
 
 // writeGeometry writes the draw:enhanced-geometry of sh, a shape of a
-// preset geometry, mirrored as it is: as LibreOffice writes a rectangle
-// and an ellipse, or else its outline drawn on its frame, in units of
-// unit EMU, and the draw:type and draw:modifiers by which LibreOffice
-// knows its preset.
+// preset geometry or a path, mirrored as it is: as LibreOffice writes a
+// rectangle and an ellipse, or else its outline drawn on its frame, in
+// units of unit EMU, and the draw:type and draw:modifiers by which
+// LibreOffice knows its preset, or "non-primitive" for a path.
 func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64) {
 	x.Start("draw:enhanced-geometry")
 	if sh.FlipH {
@@ -425,8 +425,8 @@ func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64) {
 		x.Attr("draw:mirror-vertical", "true")
 	}
 	g, ok := geometries[sh.Geometry.Preset]
-	if !ok {
-		g = enhanced(sh, unit)
+	if !ok || sh.Geometry.Path != nil {
+		g, ok = enhanced(sh, unit), false
 	}
 	x.Attr("svg:viewBox", g[0])
 	x.Attr("draw:type", g[1])
@@ -445,7 +445,8 @@ func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64) {
 }
 
 // enhanced returns the view box, type, text area and path of the enhanced
-// geometry of sh, its preset drawn on its frame in units of unit EMU.
+// geometry of sh, its preset or its path drawn on its frame in units of
+// unit EMU.
 func enhanced(sh *model.Shape, unit float64) [4]string {
 	w, h := float64(max(sh.Frame.Width, 1)), float64(max(sh.Frame.Height, 1))
 	p := geom.Outline(sh.Geometry, w, h)
@@ -459,22 +460,22 @@ func enhanced(sh *model.Shape, unit float64) [4]string {
 		}
 		b.WriteString(s)
 	}
-	pt := func(q geom.Point) { word(num(q.X*sx) + " " + num(q.Y*sy)) }
+	pt := func(q model.PathPoint) { word(num(q.X*sx) + " " + num(q.Y*sy)) }
 	for _, sp := range p.SubPaths {
 		for _, c := range sp.Commands {
 			switch c.Op {
-			case geom.MoveTo:
+			case model.MoveTo:
 				word("M")
 				pt(c.Pts[0])
-			case geom.LineTo:
+			case model.LineTo:
 				word("L")
 				pt(c.Pts[0])
-			case geom.CubicTo:
+			case model.CubicTo:
 				word("C")
 				for _, q := range c.Pts {
 					pt(q)
 				}
-			case geom.Close:
+			case model.ClosePath:
 				word("Z")
 			}
 		}
@@ -496,8 +497,8 @@ func enhanced(sh *model.Shape, unit float64) [4]string {
 
 // pathFills are the letters of the fills of the subpaths of enhanced
 // paths but the normal one.
-var pathFills = map[geom.Fill]string{
-	geom.NoFill: "F", geom.Darken: "H", geom.DarkenLess: "I", geom.Lighten: "J", geom.LightenLess: "K",
+var pathFills = map[model.PathFill]string{
+	model.NoPathFill: "F", model.Darken: "H", model.DarkenLess: "I", model.Lighten: "J", model.LightenLess: "K",
 }
 
 // StartLink starts the draw:a of the link a click on sh opens, which holds
