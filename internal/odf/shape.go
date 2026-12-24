@@ -232,19 +232,16 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 // draw:text-box, a rectangle and an ellipse as draw:custom-shape holding
 // their paragraphs, which wraps their text, as LibreOffice writes them, a
 // line as a draw:line between its points; each with its alternative text
-// where ODF puts it. In a text document, anchor is its text:anchor-type,
-// as-char, paragraph or page, and z its draw:z-index; on a slide anchor is
-// "" and z negative. paragraph writes each of its paragraphs, as
-// ShapeParagraph shows them.
-func WriteShape(x *xmlx.Writer, sh *model.Shape, style, anchor string, z int, paragraph func(p *model.Paragraph)) {
+// where ODF puts it. place, when not nil, writes after its style the
+// attributes that place it: text:anchor-type and draw:z-index in a text
+// document, table:end-cell-address and the like in a spreadsheet. at
+// tells whether it stands at the position of its frame, which a shape in
+// the line of the text does not. paragraph writes each of its paragraphs,
+// as ShapeParagraph shows them.
+func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place func(), at bool, paragraph func(p *model.Paragraph)) {
 	f := sh.Frame
-	place := func() {
-		if anchor != "" {
-			x.Attr("text:anchor-type", anchor)
-		}
-		if z >= 0 {
-			x.AttrInt("draw:z-index", int64(z))
-		}
+	if place == nil {
+		place = func() {}
 	}
 	if sh.Kind == model.LineShape {
 		x1, y1, x2, y2 := f.X, f.Y, f.X+f.Width, f.Y+f.Height
@@ -272,7 +269,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style, anchor string, z int, pa
 	x.Start(element)
 	x.Attr("draw:style-name", style)
 	place()
-	if anchor != "as-char" {
+	if at {
 		x.Attr("svg:x", Length(f.X))
 		x.Attr("svg:y", Length(f.Y))
 	}

@@ -136,6 +136,7 @@ func (s *Slide) Shapes() []*Shape {
 type Shape struct {
 	model *model.Shape
 	doc   *model.Document // the document of a drawing, nil on a slide
+	sheet *model.Sheet    // the sheet of a drawing, nil on a slide
 }
 
 func modelRect(r Rect) model.Rect {
@@ -160,16 +161,23 @@ func (sh *Shape) Kind() ShapeKind {
 }
 
 // Frame returns the position and the size of the shape; for a line, the
-// rectangle its points span.
+// rectangle its points span. That of a drawing of a sheet is from the top
+// left corner of the sheet, where its cells place it.
 func (sh *Shape) Frame() Rect {
 	f := sh.model.Frame
+	if sh.sheet != nil {
+		f = sheetFrame(sh.sheet, sh.model)
+	}
 	return Rect{X: Length(f.X), Y: Length(f.Y), Width: Length(f.Width), Height: Length(f.Height)}
 }
 
 // SetFrame moves and sizes the shape to frame; a line then goes across
-// frame, in the direction it had. A negative width or height counts as
-// zero.
-func (sh *Shape) SetFrame(frame Rect) { sh.model.Frame = modelRect(frame) }
+// frame, in the direction it had, and a drawing of a sheet lies over the
+// cells under it. A negative width or height counts as zero.
+func (sh *Shape) SetFrame(frame Rect) {
+	sh.model.Frame = modelRect(frame)
+	sh.placeCells()
+}
 
 // Endpoints returns the points a line goes from and to: the corners of its
 // frame it joins.
@@ -195,6 +203,7 @@ func (sh *Shape) setEndpoints(start, end Point) {
 		Width: int64(max(start.X, end.X) - min(start.X, end.X)), Height: int64(max(start.Y, end.Y) - min(start.Y, end.Y)),
 	}
 	sh.model.FlipH, sh.model.FlipV = end.X < start.X, end.Y < start.Y
+	sh.placeCells()
 }
 
 // SetFillColor fills the shape with color c.

@@ -236,7 +236,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (tableCell, error
 				if se.Name != an("p") {
 					return nil
 				}
-				p, err := r.readParagraph(x)
+				p, err := r.text().ReadParagraph(x)
 				c.cell.Paragraphs = append(c.cell.Paragraphs, p)
 				return err
 			})
@@ -263,7 +263,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (tableCell, error
 		}
 		return nil
 	})
-	if len(c.cell.Paragraphs) == 1 && isEmpty(c.cell.Paragraphs[0]) {
+	if len(c.cell.Paragraphs) == 1 && dml.IsEmpty(c.cell.Paragraphs[0]) {
 		c.cell.Paragraphs = nil // the paragraph a text body needs
 	}
 	return c, err

@@ -1,10 +1,9 @@
-package pptx
+package dml
 
 import (
 	"math"
 	"strings"
 
-	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
@@ -27,24 +26,24 @@ var aligns = [...]string{model.AlignLeft: "l", model.AlignCenter: "ctr", model.A
 // maxMargin is the largest paragraph margin DrawingML allows: 56 inches.
 const maxMargin = 56 * model.Inch
 
-// writeParagraph writes a paragraph of DrawingML: its properties, then a:r
+// WriteParagraph writes a paragraph of DrawingML: its properties, then a:r
 // for its pieces of text, which keep their tabs, and a:br for its line
 // breaks. links gives the relationship of each hyperlink target.
-func writeParagraph(x *xmlx.Writer, p *model.Paragraph, links map[string]string) {
+func WriteParagraph(x *xmlx.Writer, p *model.Paragraph, links map[string]string) {
 	x.Start("a:p")
-	writeParagraphFormat(x, p.Format, p.ListLevel)
+	WriteParagraphFormat(x, p.Format, p.ListLevel)
 	for _, r := range p.Runs {
 		for i, line := range strings.Split(r.Text, "\n") {
 			if i > 0 {
 				x.Start("a:br")
-				writeRunFormat(x, r.Format, "")
+				WriteRunFormat(x, "a:rPr", r.Format, "")
 				x.End()
 			}
 			if line == "" {
 				continue
 			}
 			x.Start("a:r")
-			writeRunFormat(x, r.Format, links[r.Link])
+			WriteRunFormat(x, "a:rPr", r.Format, links[r.Link])
 			x.Leaf("a:t", line)
 			x.End()
 		}
@@ -52,10 +51,10 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, links map[string]string)
 	x.End()
 }
 
-// writeParagraphFormat writes a:pPr. DrawingML has no line spacing of a
+// WriteParagraphFormat writes a:pPr. DrawingML has no line spacing of a
 // minimum height: such a spacing is written as an exact one. Its margins
 // are not negative.
-func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
+func WriteParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
 	if f == (model.ParagraphFormat{}) && level == 0 {
 		return
 	}
@@ -82,7 +81,7 @@ func writeParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
 		x.Start("a:lnSpc")
 		if ls.Value.Rule == model.LineMultiple {
 			x.Start("a:spcPct") // in thousandths of a percent
-			x.AttrInt("val", int64(math.Round(ls.Value.Multiple*dml.HundredPercent)))
+			x.AttrInt("val", int64(math.Round(ls.Value.Multiple*HundredPercent)))
 		} else {
 			x.Start("a:spcPts")
 			x.AttrInt("val", min(hundredths(ls.Value.Height), maxSpacing))
@@ -118,15 +117,16 @@ var underlines = [...]string{
 	model.UnderlineWavy: "wavy",
 }
 
-// writeRunFormat writes a:rPr: its attributes, then its elements in the
-// order of the schema, the hyperlink of relationship link last when link
-// is not "". A run both in capitals and in small capitals shows in
-// capitals: DrawingML has one attribute for both.
-func writeRunFormat(x *xmlx.Writer, f model.RunFormat, link string) {
+// WriteRunFormat writes f as the element name, a:rPr or a:defRPr: its
+// attributes, then its elements in the order of the schema, the hyperlink
+// of relationship link last when link is not "". A run both in capitals
+// and in small capitals shows in capitals: DrawingML has one attribute for
+// both.
+func WriteRunFormat(x *xmlx.Writer, name string, f model.RunFormat, link string) {
 	if f == (model.RunFormat{}) && link == "" {
 		return
 	}
-	x.Start("a:rPr")
+	x.Start(name)
 	if f.Language != "" {
 		x.Attr("lang", f.Language)
 	}
@@ -171,10 +171,10 @@ func writeRunFormat(x *xmlx.Writer, f model.RunFormat, link string) {
 		x.Attr("baseline", baseline)
 	}
 	if f.Color.Set {
-		dml.SolidFill(x, "a:solidFill", f.Color.Value)
+		SolidFill(x, "a:solidFill", f.Color.Value)
 	}
 	if f.Highlight.Set {
-		dml.SolidFill(x, "a:highlight", f.Highlight.Value)
+		SolidFill(x, "a:highlight", f.Highlight.Value)
 	}
 	for _, font := range []struct{ name, typeface string }{{"a:latin", f.Font}, {"a:ea", f.EastAsianFont}, {"a:cs", f.ComplexFont}} {
 		if font.typeface != "" {

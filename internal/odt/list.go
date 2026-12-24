@@ -19,7 +19,7 @@ const bulletHeight = 100440
 type lists struct {
 	order []*model.List
 	names map[*model.List]string
-	pics  *pictureSet
+	pics  *odf.Pictures
 }
 
 // listsOf names the lists of the paragraphs of blocks, and with all those
@@ -34,7 +34,7 @@ func listsOf(d *model.Document, blocks []model.Block, all bool, prefix string, s
 		ls.names[l] = prefix + "L" + strconv.Itoa(len(ls.order))
 		for _, lv := range l.Levels {
 			if lv.Picture != nil {
-				ls.pics.name(lv.Picture)
+				ls.pics.Name(lv.Picture)
 			}
 		}
 	}
@@ -73,7 +73,7 @@ func (ls *lists) writeLevel(x *xmlx.Writer, level int, lv model.ListLevel) {
 	case lv.Picture != nil:
 		x.Start("text:list-level-style-image")
 		x.Attr("text:level", strconv.Itoa(level))
-		x.Attr("xlink:href", ls.pics.find(lv.Picture))
+		x.Attr("xlink:href", ls.pics.Find(lv.Picture))
 		x.Attr("xlink:type", "simple")
 		x.Attr("xlink:show", "embed")
 		x.Attr("xlink:actuate", "onLoad")

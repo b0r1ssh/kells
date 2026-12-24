@@ -51,7 +51,21 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	for i := range sheets {
 		written = append(written, opc.Part{Name: sheetName(i)}, opc.Part{Name: opc.RelsName(sheetName(i))})
 	}
+	media := &mediaSet{}
+	drawings := make([]*sheetDrawing, len(sheets))
+	for i, sh := range sheets {
+		drawings[i] = drawingOf(wb, sh, i, media, &written)
+	}
 	b := &bookWriter{wb: wb, kept: keptOf(wb, sheets, written)}
+	var names map[string]string
+	if b.kept != nil {
+		names = b.kept.names
+	}
+	for _, d := range drawings {
+		if d != nil {
+			d.settle(wb.Original.Of(formatName), b.kept)
+		}
+	}
 	known := formula.Known{Names: map[string]bool{}, Self: true, Scoped: true}
 	for _, n := range wb.Names {
 		if b.states(&n) {
@@ -104,14 +118,29 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	styles := newStyleTable(wb, b.kept)
 	for i, sh := range sheets {
 		rels := b.sheetRels(i)
+		drawing := "" // the relationship of a drawing the sheet does not keep
+		if d := drawings[i]; d != nil {
+			if d.keptAs == "" {
+				drawing = idPrefix(func(yield func(string) bool) {
+					for _, r := range rels {
+						if !yield(r.ID) {
+							return
+						}
+					}
+				}) + "1"
+				rels = append(rels, opc.Rel{ID: drawing, Type: relDrawing, Target: opc.RelTarget(sheetName(i), d.part)})
+			}
+			parts = append(parts, d.parts(names)...)
+		}
 		active := i == wb.ActiveSheet(sheets)
 		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) {
-			writeSheet(x, sh, sst, styles, rels, active, wb.Date1904)
+			writeSheet(x, sh, sst, styles, rels, active, wb.Date1904, drawing)
 		})})
 		if len(rels) > 0 {
 			parts = append(parts, opc.RelsPart(sheetName(i), rels))
 		}
 	}
+	parts = append(parts, media.parts()...)
 	// The sheets gather the formats of their cells, which styles.xml,
 	// written after them, lists.
 	parts = append(parts, opc.Part{Name: stylesName, ContentType: typeStyles, Write: opc.XML(styles.write)})
@@ -305,9 +334,13 @@ func (b *bookWriter) writeNames(x *xmlx.Writer) {
 // cells, row by row, their texts as indexes into sst and their dates as
 // serial numbers, then its merged cells and its hyperlinks, with what it
 // keeps between them. rels are its relationships.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *styleTable, rels []opc.Rel, active, date1904 bool) {
+func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *styleTable, rels []opc.Rel, active, date1904 bool, drawing string) {
 	raw := func(names ...string) {
 		for _, n := range names {
+			if n == "drawing" && drawing != "" {
+				x.Raw(`<drawing r:id="` + drawing + `"/>`)
+				continue
+			}
 			x.Raw(fragment(sh, n))
 		}
 	}

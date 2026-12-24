@@ -33,10 +33,11 @@ const (
 
 // reader reads the parts of an ods file into a workbook.
 type reader struct {
-	zr     *zipx.Reader
-	wb     *model.Workbook
-	looks  looks // the styles of tables, columns and rows
-	styles *styles
+	zr       *zipx.Reader
+	wb       *model.Workbook
+	looks    looks // the styles of tables, columns and rows
+	styles   *styles
+	graphics *odf.GraphicStyles // of the drawings
 	// columns is how many more columns the sheets may hold, over the
 	// workbook.
 	columns int
@@ -48,6 +49,12 @@ type reader struct {
 type table struct {
 	columns []span
 	budget  int
+	// placed are the drawings whose cells are known once all the sizes of
+	// the sheet are: those placed on it, and the end of those that keep
+	// their size.
+	placed []*model.Shape
+	// z is the draw:z-index of each drawing that gives one.
+	z map[*model.Shape]int
 	// entries is how many more columns the sheets of the workbook may hold.
 	entries *int
 }
@@ -64,7 +71,7 @@ func attr(se xml.StartElement, space, local string) string {
 // the sheet shown first.
 func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	zr := src.Zip
-	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(), columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {
@@ -140,10 +147,22 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 								return r.readRow(x, se, sh, t, &row)
 							case name(odf.NSTable, "named-expressions"):
 								return r.readNames(x, sh)
+							case name(odf.NSTable, "shapes"):
+								return x.Children(func(se xml.StartElement) error {
+									s, err := r.readDrawing(x, se)
+									if s != nil {
+										t.order(s, se)
+										s.Cells.Move = model.Fixed
+										sh.Drawings = append(sh.Drawings, s)
+										t.placed = append(t.placed, s)
+									}
+									return err
+								})
 							}
 							return nil
 						})
 						t.settle(r, sh)
+						settleDrawings(sh, t.placed, t.z)
 						return err
 					}
 					return nil
@@ -176,7 +195,28 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 	if *row >= maxRows {
 		return nil
 	}
-	cells, merges, arrays, values, format, err := r.readCells(x, t, attr(se, odf.NSTable, "default-cell-style-name"))
+	// draw reads the drawing se of the cell at col, which it is placed in.
+	draw := func(se xml.StartElement, col int) error {
+		s, err := r.readDrawing(x, se)
+		if s == nil || col >= maxColumns {
+			return err
+		}
+		t.order(s, se)
+		c := &s.Cells
+		c.From = model.CellPoint{Col: col, Row: *row, X: max(s.Frame.X, 0), Y: max(s.Frame.Y, 0)}
+		if end, ok := parseCellName(attr(se, odf.NSTable, "end-cell-address")); ok {
+			c.To = end
+			c.To.X, _ = odf.ParseLength(attr(se, odf.NSTable, "end-x"))
+			c.To.Y, _ = odf.ParseLength(attr(se, odf.NSTable, "end-y"))
+			c.To.X, c.To.Y = max(c.To.X, 0), max(c.To.Y, 0)
+		} else {
+			c.Move = model.MoveOnly
+			t.placed = append(t.placed, s)
+		}
+		sh.Drawings = append(sh.Drawings, s)
+		return err
+	}
+	cells, merges, arrays, values, format, err := r.readCells(x, t, attr(se, odf.NSTable, "default-cell-style-name"), draw)
 	if err != nil {
 		return err
 	}
@@ -253,7 +293,7 @@ func repeated(se xml.StartElement, local string) int {
 // repeated up to the end of the row is the format of the row. merges and
 // arrays are the merged ranges and array formulas that start in the row,
 // their top 0, and values tells whether a cell holds a value or a formula.
-func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string) (cells []model.Cell, merges, arrays []model.CellRange, values bool, format uint32, err error) {
+func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string, draw func(se xml.StartElement, col int) error) (cells []model.Cell, merges, arrays []model.CellRange, values bool, format uint32, err error) {
 	// The runs of cells without value, whose formats depend on that of the
 	// row, which the last one may give.
 	type run struct {
@@ -271,7 +311,7 @@ func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string) (cells []m
 		if col >= maxColumns {
 			return nil
 		}
-		c, err := r.readCell(x, se)
+		c, err := r.readCell(x, se, func(se xml.StartElement) error { return draw(se, col) })
 		if err != nil {
 			return err
 		}
@@ -340,13 +380,13 @@ func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string) (cells []m
 // readCell reads a table-cell, se: its value, of its type, and its text,
 // a line per paragraph, with the target of its first hyperlink; that of a
 // formula is the value it had when saved.
-func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (model.Cell, error) {
+func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, other func(se xml.StartElement) error) (model.Cell, error) {
 	var c model.Cell
 	typ := attr(se, odf.NSOffice, "value-type")
 	if typ == "" || attr(se, nsCalcExt, "value-type") == "error" {
 		typ = attr(se, nsCalcExt, "value-type") // an error shows as its text, as in xlsx
 	}
-	text, link, err := readText(x)
+	text, link, err := readText(x, other)
 	if err != nil {
 		return c, err
 	}
@@ -386,12 +426,29 @@ const nsCalcExt = "urn:org:documentfoundation:names:experimental:calc:xmlns:calc
 
 // readText reads the paragraphs of a cell: their text, a line each, and
 // the target of their first hyperlink.
-func readText(x *xmlx.Reader) (text, link string, err error) {
+func readText(x *xmlx.Reader, other func(se xml.StartElement) error) (text, link string, err error) {
 	var lines []string
 	err = x.Children(func(se xml.StartElement) error {
 		if se.Name != name(odf.NSText, "p") && se.Name != name(odf.NSText, "h") {
+			if other != nil {
+				return other(se)
+			}
 			return nil
 		}
+		line, l, err := readLine(x)
+		if link == "" {
+			link = l
+		}
+		lines = append(lines, line)
+		return err
+	})
+	return strings.Join(lines, "\n"), link, err
+}
+
+// readLine reads the text of a paragraph, and the target of its first
+// hyperlink.
+func readLine(x *xmlx.Reader) (line, link string, err error) {
+	{
 		t := odf.NewText()
 		var read func() error
 		read = func() error {
@@ -424,10 +481,8 @@ func readText(x *xmlx.Reader) (text, link string, err error) {
 			}, t.Data)
 		}
 		err := read()
-		lines = append(lines, t.Take())
-		return err
-	})
-	return strings.Join(lines, "\n"), link, err
+		return t.Take(), link, err
+	}
 }
 
 // parseDuration returns the duration of an ISO 8601 value such as

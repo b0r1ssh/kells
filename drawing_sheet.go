@@ -1,0 +1,188 @@
+package kells
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/b0r1ssh/kells/internal/model"
+)
+
+// cellPoint returns the top left corner of the cell ref.
+func cellPoint(ref string) (model.CellPoint, error) {
+	row, col, err := parseCellRef(ref)
+	return model.CellPoint{Col: col, Row: row}, err
+}
+
+// cellCorners returns the corners of the cells of rng, one cell, such as
+// "B2", or a rectangle given by two of them, such as "B2:D5": the top left
+// corner of its first cell and the bottom right corner of its last, which
+// is the top left corner of the cell after it.
+func cellCorners(rng string) (from, to model.CellPoint, err error) {
+	first, last, isRange := strings.Cut(rng, ":")
+	if from, err = cellPoint(first); err != nil {
+		return from, to, err
+	}
+	to = from
+	if isRange {
+		if to, err = cellPoint(last); err != nil {
+			return from, to, err
+		}
+	}
+	from, to = model.CellPoint{Col: min(from.Col, to.Col), Row: min(from.Row, to.Row)},
+		model.CellPoint{Col: max(from.Col, to.Col) + 1, Row: max(from.Row, to.Row) + 1}
+	return from, to, nil
+}
+
+// sheetFrame returns the frame of the drawing s of the sheet sh, from the
+// top left corner of the sheet, as its cells place it: between them, or
+// from its first cell at its own size when it keeps its size.
+func sheetFrame(sh *model.Sheet, s *model.Shape) model.Rect {
+	c := s.Cells
+	x0, y0 := sh.Place(c.From, model.ExcelColumnWidth, model.ExcelRowHeight)
+	x1, y1 := sh.Place(c.To, model.ExcelColumnWidth, model.ExcelRowHeight)
+	if c.Move == model.MoveOnly {
+		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
+	}
+	return model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
+}
+
+// placeCells places a drawing of a sheet, of a frame just set, over the
+// cells under its frame.
+func (sh *Shape) placeCells() {
+	if sh.sheet == nil {
+		return
+	}
+	f, c := sh.model.Frame, &sh.model.Cells
+	c.From = sh.sheet.PointAt(f.X, f.Y, model.ExcelColumnWidth, model.ExcelRowHeight)
+	c.To = sh.sheet.PointAt(f.X+f.Width, f.Y+f.Height, model.ExcelColumnWidth, model.ExcelRowHeight)
+}
+
+// addDrawing adds sh at the front of the drawings of the sheet.
+func (s *Sheet) addDrawing(sh *model.Shape) *Shape {
+	s.model.Drawings = append(s.model.Drawings, sh)
+	return &Shape{model: sh, sheet: s.model}
+}
+
+// AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP or WebP, in front of
+// the other drawings of the sheet, its top left corner at that of the cell
+// ref, of its own size, 96 pixels an inch, as Excel adds one: it moves
+// with its cell, keeping its size when the cells change theirs.
+func (s *Sheet) AddPicture(ref string, picture []byte) (*Shape, error) {
+	from, err := cellPoint(ref)
+	if err != nil {
+		return nil, err
+	}
+	pic, err := decodePicture(picture)
+	if err != nil {
+		return nil, err
+	}
+	sh := &model.Shape{Kind: model.PictureShape, Picture: pic, Frame: modelRect(pictureFrame(Rect{}, pic))}
+	x, y := s.model.Place(from, model.ExcelColumnWidth, model.ExcelRowHeight)
+	to := s.model.PointAt(x+sh.Frame.Width, y+sh.Frame.Height, model.ExcelColumnWidth, model.ExcelRowHeight)
+	sh.Cells = model.CellAnchor{From: from, To: to, Move: model.MoveOnly}
+	return s.addDrawing(sh), nil
+}
+
+// AddShape adds a shape of kind over the cells of rng, one cell, such as
+// "B2", or a rectangle given by two of them, such as "B2:D5", in front of
+// the other drawings of the sheet, as Excel adds one: a rectangle or an
+// ellipse, filled in blue with a darker outline, their text white and
+// centered; a text box, white with a black outline; or a line across the
+// cells, from their top left to their bottom right. It moves with its
+// cells and keeps their size as they change theirs. A kind kells does not
+// know adds a rectangle, as do Picture and TableFrame.
+func (s *Sheet) AddShape(kind ShapeKind, rng string) (*Shape, error) {
+	from, to, err := cellCorners(rng)
+	if err != nil {
+		return nil, err
+	}
+	sh := newShape(kind, Rect{})
+	if sh.Kind == model.TextBoxShape {
+		sh.Fill, sh.HasFill = 0xFFFFFF, true
+		sh.Line, sh.LineWidth, sh.HasLine = 0, int64(Pt(0.5)), true
+	}
+	sh.Cells = model.CellAnchor{From: from, To: to}
+	return s.addDrawing(sh), nil
+}
+
+// AddTextBox adds a text box over the cells of rng, holding text, one
+// paragraph per line, as AddShape adds it.
+func (s *Sheet) AddTextBox(rng, text string) (*Shape, error) {
+	sh, err := s.AddShape(TextBox, rng)
+	if err == nil {
+		sh.model.Paragraphs = textLines(text)
+	}
+	return sh, err
+}
+
+// AddLine adds a straight line from the top left corner of the cell from
+// to that of the cell to, in front of the other drawings of the sheet, as
+// AddShape adds it.
+func (s *Sheet) AddLine(from, to string) (*Shape, error) {
+	start, err := cellPoint(from)
+	if err != nil {
+		return nil, err
+	}
+	end, err := cellPoint(to)
+	if err != nil {
+		return nil, err
+	}
+	sh := newShape(Line, Rect{})
+	sh.Cells = model.CellAnchor{
+		From: model.CellPoint{Col: min(start.Col, end.Col), Row: min(start.Row, end.Row)},
+		To:   model.CellPoint{Col: max(start.Col, end.Col), Row: max(start.Row, end.Row)},
+	}
+	sh.FlipH, sh.FlipV = end.Col < start.Col, end.Row < start.Row
+	return s.addDrawing(sh), nil
+}
+
+// Shapes returns the drawings of the sheet, its pictures and its shapes,
+// from back to front.
+func (s *Sheet) Shapes() []*Shape {
+	shapes := make([]*Shape, len(s.model.Drawings))
+	for i, sh := range s.model.Drawings {
+		shapes[i] = &Shape{model: sh, sheet: s.model}
+	}
+	return shapes
+}
+
+// RemoveShape removes the drawing sh from the sheet. It fails for a shape
+// of another sheet, of a slide or of a document.
+func (s *Sheet) RemoveShape(sh *Shape) error {
+	i := slices.Index(s.model.Drawings, sh.model)
+	if i < 0 {
+		return fmt.Errorf("kells: the %v is no drawing of sheet %q", sh.Kind(), s.model.Name)
+	}
+	s.model.Drawings = slices.Delete(s.model.Drawings, i, i+1)
+	return nil
+}
+
+// Cells returns the cells of the corners of a drawing of a sheet: from,
+// the cell of its top left corner, and to, that of its bottom right, which
+// is the cell after those it covers when the corner is at its edge, as
+// "D2" and "G7" for a shape over D2:F6. It returns "" for the shapes of
+// slides and documents.
+func (sh *Shape) Cells() (from, to string) {
+	if sh.sheet == nil {
+		return "", ""
+	}
+	c := sh.model.Cells
+	return cellRef(c.From.Row, c.From.Col), cellRef(c.To.Row, c.To.Col)
+}
+
+// SetCells places a drawing of a sheet over the cells of rng, one cell,
+// such as "B2", or a rectangle given by two of them, such as "B2:D5": it
+// moves with them and keeps their size as they change theirs, a picture
+// too. It fails for the shapes of slides and documents.
+func (sh *Shape) SetCells(rng string) error {
+	if sh.sheet == nil {
+		return fmt.Errorf("kells: cells for the %v of a slide or a document", sh.Kind())
+	}
+	from, to, err := cellCorners(rng)
+	if err != nil {
+		return err
+	}
+	sh.model.Cells = model.CellAnchor{From: from, To: to}
+	return nil
+}

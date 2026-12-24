@@ -1,0 +1,378 @@
+package xlsx
+
+import (
+	"bytes"
+	"encoding/xml"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/b0r1ssh/kells/internal/dml"
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+)
+
+const typeDrawing = "application/vnd.openxmlformats-officedocument.drawing+xml"
+
+// drawingNamespaces are those the writer declares on the root of a drawing
+// part, by prefix.
+var drawingNamespaces = map[string]string{"xdr": nsXDR, "a": opc.NSDrawing, "r": opc.NSRelationship}
+
+// The names Excel gives the shapes it adds, before their number.
+var shapeNames = [...]string{
+	model.TextBoxShape: "TextBox", model.RectangleShape: "Rectangle", model.EllipseShape: "Oval",
+	model.LineShape: "Straight Connector", model.PictureShape: "Picture",
+}
+
+// sheetDrawing is the drawing the writer writes for a sheet: its pictures
+// and its shapes, after the anchors it keeps of the drawing of the file it
+// was read from, which it then writes in place of that drawing.
+type sheetDrawing struct {
+	sh      *model.Sheet
+	font    model.RunFormat     // that of the text of its shapes, of the workbook
+	index   int                 // of the sheet, from 0
+	part    string              // its name
+	keptAs  string              // the name of the drawing of the file, "" for none
+	kept    *model.OriginalPart // that drawing, nil for none
+	modeled map[int]bool        // the anchors of kept read into the drawings of sh
+	media   map[*model.Picture]string
+}
+
+// drawingOf returns the drawing the writer writes for sheet i, sh, nil for
+// one it keeps as it is or for none: one of the drawings of sh, or of a
+// drawing whose anchors were read into them. Its pictures take names of
+// media, which it adds to written, as its own name when it is new.
+func drawingOf(wb *model.Workbook, sh *model.Sheet, i int, media *mediaSet, written *[]opc.Part) *sheetDrawing {
+	d := &sheetDrawing{sh: sh, font: wb.CellText(model.RunFormat{}), index: i, modeled: map[int]bool{}, media: map[*model.Picture]string{}}
+	for f := range strings.FieldsSeq(fragment(sh, modeledKey)) {
+		if n, err := strconv.Atoi(f); err == nil {
+			d.modeled[n] = true
+		}
+	}
+	if len(sh.Drawings) == 0 && len(d.modeled) == 0 {
+		return nil
+	}
+	for _, l := range sheetRels(sh) {
+		if l.Kind == relDrawing && l.ToPart() {
+			d.keptAs = l.Target
+		}
+	}
+	if d.keptAs == "" {
+		d.part = "xl/drawings/drawing" + strconv.Itoa(i+1) + ".xml"
+		*written = append(*written, opc.Part{Name: d.part}, opc.Part{Name: opc.RelsName(d.part)})
+	}
+	for _, s := range sh.Drawings {
+		if s.Picture != nil {
+			name, isNew := media.name(s.Picture)
+			d.media[s.Picture] = name
+			if isNew {
+				*written = append(*written, opc.Part{Name: name})
+			}
+		}
+	}
+	return d
+}
+
+// mediaSet names the pictures of the drawings of a workbook, each once:
+// xl/media/picture1.png...
+type mediaSet struct {
+	pictures []*model.Picture
+	names    []string
+}
+
+// name returns the name of the media part of pic, and whether it is new.
+func (m *mediaSet) name(pic *model.Picture) (string, bool) {
+	for i, p := range m.pictures {
+		if p == pic || bytes.Equal(p.Data, pic.Data) {
+			return m.names[i], false
+		}
+	}
+	name := "xl/media/picture" + strconv.Itoa(len(m.pictures)+1) + "." + pic.Type.Extension()
+	m.pictures, m.names = append(m.pictures, pic), append(m.names, name)
+	return name, true
+}
+
+// parts returns the media parts of the pictures.
+func (m *mediaSet) parts() []opc.Part {
+	parts := make([]opc.Part, len(m.pictures))
+	for i, p := range m.pictures {
+		data := p.Data
+		parts[i] = opc.Part{Name: m.names[i], ContentType: p.Type.MediaType(), Write: func(w io.Writer) error {
+			_, err := w.Write(data)
+			return err
+		}}
+	}
+	return parts
+}
+
+// settle gives a drawing that takes the place of the drawing of the file
+// the name that drawing has in the package, and the drawing itself, which
+// it takes out of the parts kept.
+func (d *sheetDrawing) settle(o *model.Original, k *kept) {
+	if d.keptAs == "" {
+		return
+	}
+	if k == nil || k.names[d.keptAs] == "" {
+		// Its drawing left out of the parts kept: a drawing of its own.
+		d.keptAs, d.part = "", "xl/drawings/kept-drawing"+strconv.Itoa(d.index+1)+".xml"
+		return
+	}
+	d.part = k.names[d.keptAs]
+	for i := range o.Parts {
+		if o.Parts[i].Name == d.keptAs {
+			d.kept = &o.Parts[i]
+		}
+	}
+	parts := k.parts[:0]
+	for _, p := range k.parts {
+		if p.Name != d.part && p.Name != opc.RelsName(d.part) {
+			parts = append(parts, p)
+		}
+	}
+	k.parts = parts
+}
+
+// relAttrRE finds the references of the anchors kept to relationships.
+var relAttrRE = regexp.MustCompile(`\s[\w.-]+:(?:id|embed|link|pict|dm|lo|qs|cs)\s*=\s*["']([^"']*)["']`)
+
+// parts returns the drawing part and its relationships: those of the
+// anchors it keeps, which keep their IDs, then those of its pictures and
+// of the hyperlinks of the text of its shapes. names gives the names the
+// parts kept take in the package.
+func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
+	var anchors bytes.Buffer
+	decls := ""
+	var rels []opc.Rel
+	if d.kept != nil {
+		var ok bool
+		if decls, ok = d.keptAnchors(&anchors); ok {
+			used := map[string]bool{}
+			for _, m := range relAttrRE.FindAllSubmatch(anchors.Bytes(), -1) {
+				used[string(m[1])] = true
+			}
+			for _, l := range d.kept.Links {
+				if !used[l.ID] {
+					continue
+				}
+				rel := opc.Rel{ID: l.ID, Type: l.Kind, Target: l.Target, External: l.External}
+				if l.ToPart() {
+					rel.Target = opc.RelTarget(d.part, names[l.Target])
+				}
+				rels = append(rels, rel)
+			}
+		} else {
+			anchors.Reset()
+		}
+	}
+	prefix := idPrefix(func(yield func(string) bool) {
+		for _, r := range rels {
+			if !yield(r.ID) {
+				return
+			}
+		}
+	})
+	pictures, links := map[string]string{}, map[string]string{}
+	for _, s := range d.sh.Drawings {
+		if s.Picture != nil && pictures[d.media[s.Picture]] == "" {
+			id := prefix + strconv.Itoa(len(rels)+1)
+			pictures[d.media[s.Picture]] = id
+			rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: opc.RelTarget(d.part, d.media[s.Picture])})
+		}
+		if s.Picture == nil && s.PictureLink != "" && links[s.PictureLink] == "" {
+			id := prefix + strconv.Itoa(len(rels)+1)
+			links[s.PictureLink] = id
+			rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: s.PictureLink, External: true})
+		}
+		for _, p := range s.Paragraphs {
+			for _, r := range p.Runs {
+				if r.Link != "" && links[r.Link] == "" {
+					id := prefix + strconv.Itoa(len(rels)+1)
+					links[r.Link] = id
+					rels = append(rels, opc.Rel{ID: id, Type: opc.RelHyperlink, Target: r.Link, External: true})
+				}
+			}
+		}
+	}
+	part := opc.Part{Name: d.part, ContentType: typeDrawing, Write: opc.XML(func(x *xmlx.Writer) {
+		x.Start("xdr:wsDr")
+		x.Attr("xmlns:xdr", nsXDR)
+		x.Attr("xmlns:a", opc.NSDrawing)
+		x.Attr("xmlns:r", opc.NSRelationship)
+		x.RawAttrs(decls)
+		x.Raw(anchors.String())
+		id := maxShapeID(anchors.Bytes())
+		for _, s := range d.sh.Drawings {
+			id++
+			rel := pictures[d.media[s.Picture]]
+			if s.Picture == nil {
+				rel = links[s.PictureLink]
+			}
+			writeAnchor(x, d.sh, s, id, rel, links, d.font)
+		}
+		x.End()
+	})}
+	if len(rels) == 0 {
+		return []opc.Part{part}
+	}
+	return []opc.Part{part, opc.RelsPart(d.part, rels)}
+}
+
+// keptAnchors writes to w the anchors of the drawing of the file that
+// were not read into the drawings of the sheet, and returns the
+// declarations of the namespaces they use; false when the root of that
+// drawing gives a prefix of the writer another namespace.
+func (d *sheetDrawing) keptAnchors(w *bytes.Buffer) (string, bool) {
+	x := xmlx.NewRawReader(bytes.NewReader(d.kept.Data))
+	root, err := x.Root()
+	if err != nil {
+		return "", false
+	}
+	decls, ok := xmlx.Declarations(root, drawingNamespaces)
+	if !ok {
+		return "", false
+	}
+	i := -1
+	err = x.Children(func(xml.StartElement) error {
+		i++
+		if d.modeled[i] {
+			return x.Skip()
+		}
+		b, ok, err := x.Raw()
+		if ok {
+			w.Write(b)
+		}
+		return err
+	})
+	return decls, err == nil
+}
+
+// shapeIDRE finds the IDs of the shapes of the anchors kept.
+var shapeIDRE = regexp.MustCompile(`<[\w.-]+:cNvPr\s[^>]*?\bid\s*=\s*["'](\d+)["']`)
+
+// maxShapeID returns the largest ID of the shapes of anchors, 1 for none.
+func maxShapeID(anchors []byte) int {
+	n := 1
+	for _, m := range shapeIDRE.FindAllSubmatch(anchors, -1) {
+		if v, err := strconv.Atoi(string(m[1])); err == nil && v < 1<<30 {
+			n = max(n, v)
+		}
+	}
+	return n
+}
+
+// writeAnchor writes the drawing s of the sheet sh, of shape ID id, in an
+// xdr:twoCellAnchor: between its cells, or from its first cell at its own
+// size, as Excel places them, its frame from them. rel is the relationship
+// of its picture, links those of the hyperlinks of its text, and font the
+// font its text takes where it sets none, that of the cells.
+func writeAnchor(x *xmlx.Writer, sh *model.Sheet, s *model.Shape, id int, rel string, links map[string]string, font model.RunFormat) {
+	c := s.Cells
+	x0, y0 := sh.Place(c.From, model.ExcelColumnWidth, model.ExcelRowHeight)
+	x1, y1 := sh.Place(c.To, model.ExcelColumnWidth, model.ExcelRowHeight)
+	to := c.To
+	if c.Move == model.MoveOnly {
+		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
+		to = sh.PointAt(x1, y1, model.ExcelColumnWidth, model.ExcelRowHeight)
+	}
+	at := *s
+	at.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
+	x.Start("xdr:twoCellAnchor")
+	switch c.Move {
+	case model.MoveOnly:
+		x.Attr("editAs", "oneCell")
+	case model.Fixed:
+		x.Attr("editAs", "absolute")
+	}
+	writeCellPoint(x, "xdr:from", c.From)
+	writeCellPoint(x, "xdr:to", to)
+	name := shapeNames[s.Kind] + " " + strconv.Itoa(id-1)
+	nonVisual := func(element string) {
+		x.Start(element)
+		x.AttrInt("id", int64(id))
+		x.Attr("name", name)
+		if s.Alt != "" {
+			x.Attr("descr", s.Alt)
+		}
+		x.End()
+	}
+	switch s.Kind {
+	case model.PictureShape:
+		x.Start("xdr:pic")
+		x.Start("xdr:nvPicPr")
+		nonVisual("xdr:cNvPr")
+		x.Raw(`<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>`)
+		x.End()
+		x.Start("xdr:blipFill")
+		x.Start("a:blip")
+		if s.Picture != nil {
+			x.Attr("r:embed", rel)
+		} else {
+			x.Attr("r:link", rel)
+		}
+		x.End()
+		x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
+		x.End()
+		dml.WriteShapeProperties(x, "xdr:spPr", &at)
+		x.End()
+	case model.LineShape:
+		x.Start("xdr:cxnSp")
+		x.Attr("macro", "")
+		x.Start("xdr:nvCxnSpPr")
+		nonVisual("xdr:cNvPr")
+		x.Raw(`<xdr:cNvCxnSpPr/>`)
+		x.End()
+		dml.WriteShapeProperties(x, "xdr:spPr", &at)
+		x.End()
+	default:
+		x.Start("xdr:sp")
+		x.Attr("macro", "")
+		x.Attr("textlink", "")
+		x.Start("xdr:nvSpPr")
+		nonVisual("xdr:cNvPr")
+		if s.Kind == model.TextBoxShape {
+			x.Raw(`<xdr:cNvSpPr txBox="1"/>`)
+		} else {
+			x.Raw(`<xdr:cNvSpPr/>`)
+		}
+		x.End()
+		dml.WriteShapeProperties(x, "xdr:spPr", &at)
+		x.Start("xdr:txBody")
+		// The text is not clipped to the shape, which kells does not give
+		// the margins of: a text that does not fit stays seen.
+		x.Start("a:bodyPr")
+		x.Attr("wrap", "square")
+		x.Attr("rtlCol", "0")
+		if s.Kind == model.TextBoxShape {
+			x.Attr("anchor", "t")
+		} else {
+			x.Attr("anchor", "ctr")
+		}
+		x.End()
+		x.Start("a:lstStyle")
+		x.Start("a:lvl1pPr")
+		dml.WriteRunFormat(x, "a:defRPr", model.RunFormat{Font: font.Font, Size: font.Size}, "")
+		x.End()
+		x.End()
+		for _, p := range s.Paragraphs {
+			dml.WriteParagraph(x, model.ShapeParagraph(s, p), links)
+		}
+		if len(s.Paragraphs) == 0 {
+			x.Raw(`<a:p/>`) // a text body holds a paragraph at least
+		}
+		x.End()
+		x.End()
+	}
+	x.Raw(`<xdr:clientData/>`)
+	x.End()
+}
+
+// writeCellPoint writes p, a corner of a drawing, as the element name:
+// xdr:from or xdr:to.
+func writeCellPoint(x *xmlx.Writer, name string, p model.CellPoint) {
+	x.Start(name)
+	x.Raw(`<xdr:col>` + strconv.Itoa(p.Col) + `</xdr:col><xdr:colOff>` + strconv.FormatInt(p.X, 10) + `</xdr:colOff>`)
+	x.Raw(`<xdr:row>` + strconv.Itoa(p.Row) + `</xdr:row><xdr:rowOff>` + strconv.FormatInt(p.Y, 10) + `</xdr:rowOff>`)
+	x.End()
+}

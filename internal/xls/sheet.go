@@ -71,6 +71,11 @@ type sheetReader struct {
 	nextColumn    int
 	frozen        bool
 	pane          [2]int
+	// The drawings: the OfficeArt of the sheet, then the types of the
+	// objects of its shapes and the texts of their text boxes, in order.
+	art   []byte
+	objs  []uint16
+	texts [][]*model.Paragraph
 }
 
 // readSheet reads the substream of the sheet sh at pos, of the BOUNDSHEET
@@ -167,7 +172,7 @@ func boolErr(v int, isErr bool) model.Cell {
 
 // record reads a record of the substream of a sheet.
 func (sr *sheetReader) record(r *record) {
-	if sr.layout(r) {
+	if sr.layout(r) || sr.drawing(r) {
 		return
 	}
 	d := r.data
@@ -380,4 +385,5 @@ func (sr *sheetReader) finish() {
 		}
 	}
 	sr.settleLayout()
+	sr.settleDrawings()
 }

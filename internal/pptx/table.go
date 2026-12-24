@@ -91,7 +91,7 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, links map[string]string
 			}
 			x.Raw(`<a:txBody><a:bodyPr/><a:lstStyle/>`)
 			for _, p := range cell.Paragraphs {
-				writeParagraph(x, p, links)
+				dml.WriteParagraph(x, p, links)
 			}
 			if len(cell.Paragraphs) == 0 {
 				x.Raw(`<a:p/>`) // a text body holds a paragraph at least

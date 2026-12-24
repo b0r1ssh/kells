@@ -1,6 +1,7 @@
 package ods
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -107,12 +108,22 @@ func (ls *layoutStyles) write(x *xmlx.Writer) {
 // with the number of times they repeat, merged cells spanning the others,
 // which ODF then covers. ODF requires a column and a row in every table,
 // even an empty one. names writes the names of the sheet, at its end.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool, names func()) {
+func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool, d *drawings, names func()) {
 	x.Start("table:table")
 	x.Attr("table:name", sh.Name)
 	if name := layout.tables[tableLook{sh.Hidden, sh.TabColor}]; name != "" {
 		x.Attr("table:style-name", name)
 	}
+	inCells, fixed := anchorsOf(sh)
+	if len(fixed) > 0 {
+		x.Start("table:shapes")
+		for _, s := range fixed {
+			d.write(x, sh, s)
+		}
+		x.End()
+	}
+	anchorRows := slices.Sorted(maps.Keys(inCells))
+	draw := func(s *model.Shape) { d.write(x, sh, s) }
 	writeColumns(x, sh, styles, layout)
 	rows, merges := sh.Rows, sh.Merges // those left to write
 	var across []model.CellRange       // the merged ranges that cross the next row, by column
@@ -125,14 +136,18 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			columns = c.Index + 1
 		}
 	}
-	for len(rows) > 0 || len(merges) > 0 || len(across) > 0 {
-		// The next row that holds something, or where a merged range starts.
+	for len(rows) > 0 || len(merges) > 0 || len(across) > 0 || len(anchorRows) > 0 {
+		// The next row that holds something, a drawing among them, or where
+		// a merged range starts.
 		at := math.MaxInt
 		if len(rows) > 0 {
 			at = rows[0].Index
 		}
 		if len(merges) > 0 {
 			at = min(at, merges[0].Top)
+		}
+		if len(anchorRows) > 0 {
+			at = min(at, anchorRows[0])
 		}
 		if at > next {
 			// The rows between, alike: empty, or covered by ranges up to the
@@ -141,7 +156,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			for _, m := range across {
 				end = min(end, m.Bottom+1)
 			}
-			writeRow(x, next, end-next, columns, sh, nil, across, styles, layout, date1904)
+			writeRow(x, next, end-next, columns, sh, nil, across, styles, layout, date1904, nil, nil)
 			next = end
 		} else {
 			for len(merges) > 0 && merges[0].Top <= next {
@@ -153,16 +168,20 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			if len(rows) > 0 && rows[0].Index <= next {
 				row, rows = &rows[0], rows[1:]
 			}
-			writeRow(x, next, 1, columns, sh, row, across, styles, layout, date1904)
+			var anchors map[int][]*model.Shape
+			if len(anchorRows) > 0 && anchorRows[0] <= next {
+				anchors, anchorRows = inCells[anchorRows[0]], anchorRows[1:]
+			}
+			writeRow(x, next, 1, columns, sh, row, across, styles, layout, date1904, anchors, draw)
 			next++
 		}
 		across = slices.DeleteFunc(across, func(m model.CellRange) bool { return m.Bottom < next })
 	}
 	switch {
 	case columns > 0 && next < maxRows:
-		writeRow(x, next, maxRows-next, columns, sh, nil, nil, styles, layout, date1904)
+		writeRow(x, next, maxRows-next, columns, sh, nil, nil, styles, layout, date1904, nil, nil)
 	case next == 0:
-		writeRow(x, 0, 1, 0, sh, nil, nil, styles, layout, date1904)
+		writeRow(x, 0, 1, 0, sh, nil, nil, styles, layout, date1904, nil, nil)
 	}
 	names()
 	x.End()
@@ -215,7 +234,8 @@ func writeColumns(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *l
 // writeRow writes row i of sh, r, nil when it holds nothing, as n rows
 // alike of columns cells at least: its cells, those of the merged ranges
 // across it, by column, spanning or covered.
-func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles, date1904 bool) {
+func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles, date1904 bool,
+	anchors map[int][]*model.Shape, draw func(s *model.Shape)) {
 	x.Start("table:table-row")
 	var cells []model.Cell
 	if r != nil {
@@ -233,7 +253,8 @@ func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, 
 		rowStyle = styles.add(&model.Cell{Format: r.Format})
 	}
 	next, k := 0, 0 // the next column to write, and the next cell
-	gap := func(element string, to int) {
+	anchorCols := slices.Sorted(maps.Keys(anchors))
+	empty := func(element string, to int) {
 		if to > next {
 			x.Start(element)
 			if rowStyle > 0 {
@@ -244,13 +265,41 @@ func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, 
 			next = to
 		}
 	}
+	// gap writes the empty cells before column to, each that holds
+	// drawings on its own.
+	gap := func(element string, to int) {
+		for _, a := range anchorCols {
+			if a < next || a >= to {
+				continue
+			}
+			empty(element, a)
+			x.Start(element)
+			if rowStyle > 0 {
+				x.Attr("table:style-name", styles.names[rowStyle-1])
+			}
+			for _, s := range anchors[a] {
+				draw(s)
+			}
+			x.End()
+			next = a + 1
+		}
+		empty(element, to)
+	}
 	// write writes c, of the style of place style, spanning m when it starts
 	// a merged range.
 	write := func(element string, c *model.Cell, style int, m *model.CellRange) {
 		if style == 0 && sh.Inherited(r, c.Col) != 0 {
 			style = reset
 		}
-		writeCell(x, element, c, style, styles, date1904, m, arrayAt(sh, i, c))
+		var inside func()
+		if shapes := anchors[c.Col]; len(shapes) > 0 {
+			inside = func() {
+				for _, s := range shapes {
+					draw(s)
+				}
+			}
+		}
+		writeCell(x, element, c, style, styles, date1904, m, arrayAt(sh, i, c), inside)
 		next = c.Col + 1
 	}
 	// cellsUpTo writes the cells before column to, covered or not.
@@ -279,6 +328,9 @@ func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, 
 	}
 	if rowStyle > 0 {
 		columns = maxColumns // LibreOffice formats rows so
+	}
+	if n := len(anchorCols); n > 0 {
+		columns = max(columns, anchorCols[n-1]+1)
 	}
 	gap("table:table-cell", columns)
 	if next == 0 {

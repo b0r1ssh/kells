@@ -80,7 +80,7 @@ func writeNotes(x *xmlx.Writer, s *model.Slide, links map[string]string) {
 		`<p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>` +
 		`<p:txBody><a:bodyPr/><a:lstStyle>` + notesSize + `</a:lstStyle>`)
 	for _, p := range s.Notes {
-		writeParagraph(x, p, links)
+		dml.WriteParagraph(x, p, links)
 	}
 	x.Raw(`</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`)
 }

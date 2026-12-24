@@ -39,10 +39,10 @@ type pageStyles struct {
 	names map[pageLook]string
 	order []pageLook
 	fills []*model.Picture
-	pics  *pictures
+	pics  *odf.Pictures
 }
 
-func pageStylesOf(p *model.Presentation, pics *pictures) *pageStyles {
+func pageStylesOf(p *model.Presentation, pics *odf.Pictures) *pageStyles {
 	ps := &pageStyles{looks: map[*model.Slide]pageLook{}, names: map[pageLook]string{}, pics: pics}
 	for _, s := range p.Slides {
 		l := pageLook{hidden: s.Hidden, color: s.BackgroundColor}
@@ -64,9 +64,9 @@ func pageStylesOf(p *model.Presentation, pics *pictures) *pageStyles {
 // fill returns the name of the fill image of pic, adding it the first
 // time.
 func (ps *pageStyles) fill(pic *model.Picture) string {
-	name := ps.pics.name(pic)
+	name := ps.pics.Name(pic)
 	for i, f := range ps.fills {
-		if ps.pics.name(f) == name {
+		if ps.pics.Name(f) == name {
 			return "Background" + strconv.Itoa(i+1)
 		}
 	}
@@ -79,7 +79,7 @@ func (ps *pageStyles) writeFills(x *xmlx.Writer) {
 	for i, pic := range ps.fills {
 		x.Start("draw:fill-image")
 		x.Attr("draw:name", "Background"+strconv.Itoa(i+1))
-		x.Attr("xlink:href", ps.pics.name(pic))
+		x.Attr("xlink:href", ps.pics.Name(pic))
 		x.Attr("xlink:type", "simple")
 		x.Attr("xlink:show", "embed")
 		x.Attr("xlink:actuate", "onLoad")

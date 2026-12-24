@@ -35,11 +35,12 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	for i, sh := range original {
 		sheets[i] = formula.Stated(sh, known)
 	}
-	parts := []odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, original, sheets) })},
-		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, wb) })},
+	d := drawingsOf(sheets)
+	parts := append([]odf.Part{
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, original, sheets, d) })},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, wb, d) })},
 		odf.MetaPart(&wb.Meta),
-	}
+	}, d.pictures.Parts()...)
 	if active := wb.ActiveSheet(sheets); needsSettings(sheets, active) {
 		parts = append(parts, odf.Part{Name: "settings.xml", Write: odf.XML(func(x *xmlx.Writer) { writeSettings(x, sheets, active) })})
 	}
@@ -51,8 +52,9 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 // workbook counts dates from when it is not the usual one, then the
 // sheets, as the file states them, and the names, those of each sheet of
 // original with it.
-func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.Sheet) {
+func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.Sheet, d *drawings) {
 	styles := newCellStyles(wb)
+	d.addFonts(sheets, &styles.fonts)
 	layout := newLayoutStyles(sheets)
 	for _, sh := range sheets {
 		for _, r := range sh.Rows {
@@ -80,6 +82,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:loext", odf.NSLoext)
+	x.Attr("xmlns:draw", odf.NSDraw)
 	if model.HasFormulas(sheets) || len(wb.Names) > 0 {
 		// The namespace of the formulas, whose prefix, of:=, LibreOffice
 		// reads as one.
@@ -90,10 +93,12 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	}
 	x.Attr("office:version", odf.Version)
 	styles.fonts.Write(x)
-	if len(styles.order) > 0 || !layout.empty() {
+	if len(styles.order) > 0 || !layout.empty() || d.count > 0 {
 		x.Start("office:automatic-styles")
 		layout.write(x)
 		styles.write(x)
+		d.graphics.Write(x)
+		d.text.WriteStyles(x)
 		x.End()
 	}
 	x.Start("office:body")
@@ -102,7 +107,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 		x.Raw(`<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`)
 	}
 	for i, sh := range sheets {
-		writeSheet(x, sh, styles, layout, wb.Date1904, func() { writeNames(x, wb.Names, original[i], sh.Name) })
+		writeSheet(x, sh, styles, layout, wb.Date1904, d, func() { writeNames(x, wb.Names, original[i], sh.Name) })
 	}
 	writeNames(x, wb.Names, nil, sheets[0].Name)
 	x.End()
@@ -124,8 +129,14 @@ func mergedCell(sh *model.Sheet, m model.CellRange) *model.Cell {
 // the merged range m, its type, its value, and its text as its number
 // format shows it, a paragraph per line, in a hyperlink when the cell has
 // one.
-func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles *cellStyles, date1904 bool, m, array *model.CellRange) {
+func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles *cellStyles, date1904 bool, m, array *model.CellRange, inside func()) {
 	x.Start(element)
+	defer func() {
+		if inside != nil {
+			inside() // the drawings of the cell, after its text
+		}
+		x.End()
+	}()
 	if m != nil {
 		x.AttrInt("table:number-columns-spanned", int64(m.Right-m.Left+1))
 		x.AttrInt("table:number-rows-spanned", int64(m.Bottom-m.Top+1))
@@ -141,7 +152,6 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 	text := c.Text
 	switch c.Type {
 	case model.NoValue:
-		x.End()
 		return
 	case model.FormulaCell:
 		// No value nor text: office suites compute the formula on open,
@@ -151,7 +161,6 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 			x.AttrInt("table:number-matrix-columns-spanned", int64(array.Right-array.Left+1))
 			x.AttrInt("table:number-matrix-rows-spanned", int64(array.Bottom-array.Top+1))
 		}
-		x.End()
 		return
 	case model.TextCell:
 		x.Attr("office:value-type", "string")
@@ -196,7 +205,6 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		}
 		x.End()
 	}
-	x.End()
 }
 
 const (
@@ -216,7 +224,7 @@ func repeat(x *xmlx.Writer, attr string, n int) {
 // LibreOffice shows with Carlito, of the same size. It is written as the
 // style Default too, as LibreOffice takes but the font and the size of the
 // default style of a family.
-func writeStyles(x *xmlx.Writer, wb *model.Workbook) {
+func writeStyles(x *xmlx.Writer, wb *model.Workbook, d *drawings) {
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
 	x.Attr("xmlns:style", odf.NSStyle)
@@ -229,6 +237,14 @@ func writeStyles(x *xmlx.Writer, wb *model.Workbook) {
 	fonts.Add(f)
 	fonts.Write(x)
 	x.Start("office:styles")
+	odf.WriteMarkers(x, d.graphics)
+	if d.count > 0 {
+		// The text of shapes in the font of the cells, as in xlsx.
+		x.Start("style:default-style")
+		x.Attr("style:family", "graphic")
+		odf.WriteTextProperties(x, model.RunFormat{Font: f.Font, Size: f.Size})
+		x.End()
+	}
 	x.Start("style:default-style")
 	x.Attr("style:family", "table-cell")
 	odf.WriteTextProperties(x, f)
