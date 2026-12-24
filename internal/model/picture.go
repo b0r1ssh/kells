@@ -27,7 +27,10 @@ const (
 	WebP
 	EMF  // the metafile of Windows
 	WMF  // the older metafile of Windows
-	PICT // the metafile of the Mac, after the 512 bytes its file starts with
+	// PICT is the metafile of the Mac, after the 512 bytes its file starts
+	// with, which LibreOffice shows and Office no longer does: it leaves
+	// the frame of the picture empty.
+	PICT
 )
 
 // Extension returns the file extension of the pictures of type t.
