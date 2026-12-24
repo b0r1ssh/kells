@@ -288,7 +288,8 @@ type shapeWriter struct {
 
 // writeAnchor writes the drawing s of the sheet sh in an
 // xdr:twoCellAnchor: between its cells, or from its first cell at its own
-// size, as Excel places them, its frame from them.
+// size, as Excel places them, its frame from them; between those of the box
+// it covers when turned about a quarter turn, as Excel anchors it.
 func writeAnchor(w *shapeWriter, sh *model.Sheet, s *model.Shape) {
 	x := w.x
 	c := s.Cells
@@ -311,7 +312,15 @@ func writeAnchor(w *shapeWriter, sh *model.Sheet, s *model.Shape) {
 	case model.Fixed:
 		x.Attr("editAs", "absolute")
 	}
-	writeCellPoint(x, "xdr:from", c.From)
+	from := c.From
+	if model.TurnsBox(s.Rotation) {
+		// Excel anchors a drawing turned about a quarter turn by the box
+		// it covers.
+		b := model.SwapBox(at.Frame)
+		from = sh.PointAt(b.X, b.Y, model.ExcelColumnWidth, model.ExcelRowHeight)
+		to = sh.PointAt(b.X+b.Width, b.Y+b.Height, model.ExcelColumnWidth, model.ExcelRowHeight)
+	}
+	writeCellPoint(x, "xdr:from", from)
 	writeCellPoint(x, "xdr:to", to)
 	w.writeShape(&at, 0)
 	x.Raw(`<xdr:clientData/>`)

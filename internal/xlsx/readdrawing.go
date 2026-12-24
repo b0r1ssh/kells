@@ -110,13 +110,21 @@ func (r *reader) readDrawing(part string, sh *model.Sheet) ([]int, error) {
 				x1, y1 := sh.Place(cells.To, model.ExcelColumnWidth, model.ExcelRowHeight)
 				s.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
 			case xdr("oneCellAnchor"):
-				s.Frame.Width, s.Frame.Height = ext[0], ext[1]
 				x0, y0 := sh.Place(cells.From, model.ExcelColumnWidth, model.ExcelRowHeight)
+				s.Frame = model.Rect{X: x0, Y: y0, Width: ext[0], Height: ext[1]}
 				cells.To = sh.PointAt(x0+ext[0], y0+ext[1], model.ExcelColumnWidth, model.ExcelRowHeight)
 			case xdr("absoluteAnchor"):
 				s.Frame = model.Rect{X: pos[0], Y: pos[1], Width: ext[0], Height: ext[1]}
 				cells.From = sh.PointAt(pos[0], pos[1], model.ExcelColumnWidth, model.ExcelRowHeight)
 				cells.To = sh.PointAt(pos[0]+ext[0], pos[1]+ext[1], model.ExcelColumnWidth, model.ExcelRowHeight)
+			}
+			if model.TurnsBox(s.Rotation) {
+				// Anchored by the box it covers, turned about a quarter
+				// turn, as Excel anchors it: its frame is that box turned.
+				f := model.SwapBox(s.Frame)
+				s.Frame = f
+				cells.From = sh.PointAt(f.X, f.Y, model.ExcelColumnWidth, model.ExcelRowHeight)
+				cells.To = sh.PointAt(f.X+f.Width, f.Y+f.Height, model.ExcelColumnWidth, model.ExcelRowHeight)
 			}
 			s.Cells = cells
 			sh.Drawings = append(sh.Drawings, s)

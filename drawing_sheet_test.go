@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
 )
 
 func TestSheetDrawings(t *testing.T) {
@@ -226,5 +229,35 @@ func TestSheetDrawingsKept(t *testing.T) {
 		if !bytes.Equal(again[n], got[n]) {
 			t.Errorf("%s changes once saved again:\n%s\nwas\n%s", n, again[n], got[n])
 		}
+	}
+}
+
+// TestTurnedAnchors writes a shape of a sheet turned a quarter turn, which
+// Excel anchors by the box it covers, and reads it back.
+func TestTurnedAnchors(t *testing.T) {
+	t.Parallel()
+
+	book, _ := NewWorkbook(Xlsx)
+	sheet, _ := book.AddSheet("Turned")
+	sh, err := sheet.AddShape(Rectangle, "A1")
+	check(t, err)
+	frame := Rect{X: Cm(4), Y: Cm(4), Width: Cm(6), Height: Cm(2)}
+	sh.SetFrame(frame)
+	sh.SetRotation(90)
+	var b bytes.Buffer
+	check(t, book.Write(&b))
+	parts, _ := readZip(t, b.Bytes())
+	drawing := string(parts["xl/drawings/drawing1.xml"])
+	// The box it covers: 2 cm wide from 6 cm, 6 cm high from 2 cm.
+	from, to := sheet.model.PointAt(int64(Cm(6)), int64(Cm(2)), model.ExcelColumnWidth, model.ExcelRowHeight), sheet.model.PointAt(int64(Cm(8)), int64(Cm(8)), model.ExcelColumnWidth, model.ExcelRowHeight)
+	want := "<xdr:from><xdr:col>" + strconv.Itoa(from.Col) + "</xdr:col><xdr:colOff>" + strconv.FormatInt(from.X, 10) + "</xdr:colOff><xdr:row>" + strconv.Itoa(from.Row)
+	if !strings.Contains(drawing, want) || to.Col <= from.Col {
+		t.Errorf("anchor of a turned shape, want %s in\n%s", want, drawing)
+	}
+	read, err := ReadWorkbook(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	check(t, err)
+	got := read.Sheets()[0].Shapes()[0]
+	if !nearFrame(got.Frame(), frame) || got.Rotation() != 90 {
+		t.Errorf("turned shape read at %+v, turned %v°", got.Frame(), got.Rotation())
 	}
 }

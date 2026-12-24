@@ -46,6 +46,21 @@ func Turn(r, more int32) int32 {
 	return int32(t)
 }
 
+// TurnsBox reports whether a drawing of the rotation, a quarter turn give
+// or take an eighth either way, covers the box of its frame turned: its
+// width and its height swapped, which a spreadsheet anchors it by.
+func TurnsBox(rotation int32) bool {
+	r := Turn(rotation, 0) % (FullTurn / 2)
+	return r >= FullTurn/8 && r < 3*FullTurn/8
+}
+
+// SwapBox returns the frame f turned a quarter turn about its center: its
+// width and its height swapped.
+func SwapBox(f Rect) Rect {
+	cx, cy := f.X+f.Width/2, f.Y+f.Height/2
+	return Rect{X: cx - f.Height/2, Y: cy - f.Width/2, Width: f.Height, Height: f.Width}
+}
+
 // TurnShapes mirrors the shapes of the group g across, when flipH, and
 // down, when flipV, then turns them by rotation, about the center of the
 // group: each moves and takes the flips and the rotation, a group passing
