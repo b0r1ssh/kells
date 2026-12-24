@@ -1,6 +1,9 @@
 package model
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // Clone returns a copy of s that shares nothing with it but its pictures
 // and what its file keeps, which nothing changes: its shapes, their text
@@ -16,9 +19,10 @@ func (s *Slide) Clone() *Slide {
 }
 
 // Clone returns a copy of sh that shares nothing with it but its picture:
-// its paragraphs, its table and the shapes of a group.
+// its adjust values, its paragraphs, its table and the shapes of a group.
 func (sh *Shape) Clone() *Shape {
 	c := *sh
+	c.Geometry.Adjust = maps.Clone(sh.Geometry.Adjust)
 	c.Paragraphs = cloneParagraphs(sh.Paragraphs)
 	if sh.Table != nil {
 		c.Table = sh.Table.Clone()

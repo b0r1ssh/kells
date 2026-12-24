@@ -1,0 +1,13 @@
+presetShapeDefinitions.xml.gz is the presetShapeDefinitions.xml file of
+ECMA-376 Part 1, "Office Open XML File Formats", which defines the preset
+geometries of DrawingML. It is compressed but otherwise unchanged; the copy
+comes from the Apache POI sources
+(poi/src/main/resources/org/apache/poi/sl/draw/geom/).
+
+Copyright © Ecma International.
+
+Ecma International publishes its standards free of charge, under a
+copyright license that allows them to be copied and distributed with this
+notice, and that permits derivative works implementing the standard in
+conforming products. See the copyright notice at the front of ECMA-376 for
+its exact terms: https://ecma-international.org/publications-and-standards/standards/ecma-376/

@@ -6,8 +6,10 @@ import "iter"
 // rectangle, an ellipse or a line, which may hold text, a line aside, a
 // picture or a table, or a group of shapes.
 type Shape struct {
-	Kind  ShapeKind
-	Frame Rect
+	Kind ShapeKind
+	// Geometry is the outline of a shape of a preset geometry.
+	Geometry Geometry
+	Frame    Rect
 	// FlipH and FlipV mirror the shape: a line goes from the top left of
 	// its frame to its bottom right, or from another corner when flipped.
 	FlipH, FlipV bool
@@ -71,6 +73,20 @@ const (
 	TableShape
 	GroupShape
 )
+
+// Geometry is the outline of a shape: a preset geometry of
+// DrawingML, which ODF and the binary formats draw too. The zero Geometry
+// is a rectangle.
+type Geometry struct {
+	// Preset names the preset as DrawingML does: "ellipse", "rightArrow"...;
+	// "" for a rectangle.
+	Preset string
+	// Adjust holds the adjust values of the preset that differ from its
+	// defaults, by their names ("adj", "adj1"...), in the units of
+	// DrawingML: most in 100,000ths of the shorter side of the frame,
+	// angles in 60,000ths of a degree.
+	Adjust map[string]int64
+}
 
 // MaxGroupDepth bounds the groups in groups readers read, and so what
 // walks the shapes of groups.
