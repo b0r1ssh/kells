@@ -125,6 +125,9 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 			p, err := r.readCellProps(x)
 			r.styles.def = p.over(libreOffice)
 			return err
+		case se.Name == name(odf.NSStyle, "default-style") && attr(se, odf.NSStyle, "family") == "graphic":
+			r.graphics.Default = &odf.GraphicStyle{}
+			return odf.ReadGraphicStyle(x, r.graphics.Default)
 		case se.Name != name(odf.NSStyle, "style"):
 			return nil
 		}
@@ -132,6 +135,10 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 		switch attr(se, odf.NSStyle, "family") {
 		case "table", "table-column", "table-row":
 			return r.looks.read(x, n)
+		case "graphic":
+			g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
+			r.graphics.Add(n, g)
+			return odf.ReadGraphicStyle(x, g)
 		case "table-cell":
 			p, err := r.readCellProps(x)
 			p.data = attr(se, odf.NSStyle, "data-style-name")
