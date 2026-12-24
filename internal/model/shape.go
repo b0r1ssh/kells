@@ -37,6 +37,9 @@ type Shape struct {
 	PictureLink string
 	// Alt is the alternative text of the shape, which screen readers say.
 	Alt string
+	// Action is what a click on the shape does: open a link, or in a
+	// slide show go to a slide.
+	Action Action
 	// Table is the table of a TableShape, spread over its frame.
 	Table *Table
 	// Wrap places a drawing of a document: in the line of its text, or

@@ -73,7 +73,7 @@ var (
 func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
 	sh := newShape(kind, frame)
 	s.model.Shapes = append(s.model.Shapes, sh)
-	return &Shape{model: sh, in: &s.model.Shapes}
+	return &Shape{model: sh, in: &s.model.Shapes, pres: s.pres}
 }
 
 // newShape returns a shape of kind in frame, as AddShape adds it.
@@ -127,7 +127,7 @@ func (s *Slide) AddTextBox(frame Rect, text string) *Shape {
 func (s *Slide) Shapes() []*Shape {
 	shapes := make([]*Shape, len(s.model.Shapes))
 	for i, sh := range s.model.Shapes {
-		shapes[i] = &Shape{model: sh, in: &s.model.Shapes}
+		shapes[i] = &Shape{model: sh, in: &s.model.Shapes, pres: s.pres}
 	}
 	return shapes
 }
@@ -146,6 +146,8 @@ type Shape struct {
 	in *[]*model.Shape
 	// group is the group the shape is a shape of, nil for none.
 	group *model.Shape
+	// pres is the presentation of a shape of a slide, nil for the others.
+	pres *model.Presentation
 }
 
 func modelRect(r Rect) model.Rect {

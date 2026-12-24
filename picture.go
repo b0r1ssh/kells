@@ -50,7 +50,7 @@ func (s *Slide) AddPicture(frame Rect, picture []byte) (*Shape, error) {
 	}
 	sh := &model.Shape{Kind: model.PictureShape, Frame: modelRect(pictureFrame(frame, pic)), Picture: pic}
 	s.model.Shapes = append(s.model.Shapes, sh)
-	return &Shape{model: sh, in: &s.model.Shapes}, nil
+	return &Shape{model: sh, in: &s.model.Shapes, pres: s.pres}, nil
 }
 
 // AddLinkedPicture adds a picture kept out of the file, at target: a URL,
@@ -67,7 +67,7 @@ func (s *Slide) AddLinkedPicture(frame Rect, target string) (*Shape, error) {
 	}
 	sh := &model.Shape{Kind: model.PictureShape, Frame: modelRect(frame), PictureLink: target}
 	s.model.Shapes = append(s.model.Shapes, sh)
-	return &Shape{model: sh, in: &s.model.Shapes}, nil
+	return &Shape{model: sh, in: &s.model.Shapes, pres: s.pres}, nil
 }
 
 func checkTarget(target string) error {
