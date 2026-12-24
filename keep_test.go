@@ -118,11 +118,58 @@ func TestKeepDocxParts(t *testing.T) {
 	}
 }
 
+// nsW is the namespace of WordprocessingML; docxCompat is the
+// compatibility of a new docx, as Word 365 writes it, and compat14 that of
+// a document of Word 2010.
+const (
+	nsW        = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+	docxCompat = `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>` +
+		`<w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>` +
+		`<w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>` +
+		`<w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>` +
+		`<w:compatSetting w:name="differentiateMultirowTableHeaders" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>` +
+		`<w:compatSetting w:name="useWord2013TrackBottomHyphenation" w:uri="http://schemas.microsoft.com/office/word" w:val="0"/></w:compat>`
+	compat14 = `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="14"/></w:compat>`
+)
+
+// TestDocxCompatibility checks that a new docx has the settings of the
+// compatibility of Word 2013 and later, without which Word opens it in
+// compatibility mode, and that a docx read keeps its own.
+func TestDocxCompatibility(t *testing.T) {
+	t.Parallel()
+
+	doc, _ := NewDocument(Docx)
+	doc.AddParagraph("text")
+	var b bytes.Buffer
+	check(t, doc.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	wantIn(t, parts, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+docxCompat+`</w:settings>`)
+	wantIn(t, parts, "word/_rels/document.xml.rels",
+		`Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"`)
+	wantIn(t, parts, "[Content_Types].xml",
+		`PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"`)
+	checkPackage(t, b.Bytes())
+
+	// Read and written again, it keeps them as they are.
+	read, err := ReadDocument(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	check(t, err)
+	if got := written(t, read); !bytes.Equal(got["word/settings.xml"], parts["word/settings.xml"]) {
+		t.Errorf("settings written again:\n%s", got["word/settings.xml"])
+	}
+
+	// A document of Word 2010 stays one.
+	edit(t, parts, "word/settings.xml", docxCompat, compat14)
+	src := rebuild(t, parts, names)
+	old, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	got := written(t, old)
+	wantIn(t, got, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+compat14+`</w:settings>`)
+}
+
 func TestKeepDocxSettings(t *testing.T) {
 	t.Parallel()
 
 	const (
-		nsW   = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 		nsW14 = "http://schemas.microsoft.com/office/word/2010/wordml"
 		nsM   = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 		decls = ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="` + nsM +
@@ -134,12 +181,14 @@ func TestKeepDocxSettings(t *testing.T) {
 	var b bytes.Buffer
 	check(t, doc.Write(&b))
 	parts, names := readZip(t, b.Bytes())
-	// Settings of the schema, of other namespaces, one that points to a
-	// relationship, those kells leaves out, and the latent styles.
+	// Settings of the schema, its own compatibility, of Word 2010, of other
+	// namespaces, one that points to a relationship, those kells leaves
+	// out, and the latent styles.
 	edit(t, parts, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`"`, `<w:settings xmlns:w="`+nsW+`"`+decls)
+	edit(t, parts, "word/settings.xml", docxCompat, "")
 	edit(t, parts, "word/settings.xml", "</w:settings>", `<w:zoom w:percent="120"/><w:proofState w:spelling="clean"/>`+
 		`<w:attachedTemplate r:id="rIdT"/><w:defaultTabStop w:val="708"/><w:footnotePr><w:footnote w:id="-1"/></w:footnotePr>`+
-		`<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>`+
+		compat14+
 		`<w:rsids><w:rsidRoot w:val="00A1"/></w:rsids><m:mathPr><m:mathFont m:val="Cambria Math"/></m:mathPr>`+
 		`<w:unknown/><w14:docId w14:val="1A2B3C4D"/></w:settings>`)
 	edit(t, parts, "word/styles.xml", `<w:styles xmlns:w="`+nsW+`"`, `<w:styles xmlns:w="`+nsW+`"`+decls)
@@ -156,14 +205,14 @@ func TestKeepDocxSettings(t *testing.T) {
 	settings, styles := string(got["word/settings.xml"]), string(got["word/styles.xml"])
 	at := -1
 	for _, want := range []string{decls, `<w:writeProtection `, `<w:zoom w:percent="120"/>`, `<w:defaultTabStop w:val="708"/>`,
-		`<w:compat><w:compatSetting `, `<w:rsids>`, `<m:mathPr><m:mathFont m:val="Cambria Math"/></m:mathPr>`, `<w14:docId w14:val="1A2B3C4D"/>`} {
+		compat14, `<w:rsids>`, `<m:mathPr><m:mathFont m:val="Cambria Math"/></m:mathPr>`, `<w14:docId w14:val="1A2B3C4D"/>`} {
 		i := strings.Index(settings, want)
 		if i <= at {
 			t.Errorf("no %s after what comes before it in the settings:\n%s", want, settings)
 		}
 		at = max(at, i)
 	}
-	for _, gone := range []string{"proofState", "attachedTemplate", "footnotePr", "unknown"} {
+	for _, gone := range []string{"proofState", "attachedTemplate", "footnotePr", "unknown", `w:val="15"`} {
 		if strings.Contains(settings, gone) {
 			t.Errorf("%s kept in the settings:\n%s", gone, settings)
 		}
@@ -253,11 +302,11 @@ func TestKeepOdtFiles(t *testing.T) {
 		}
 	}
 
+	// Converted, the document keeps none: it gets those of a new one.
 	var docx bytes.Buffer
 	check(t, writeModel(&docx, read.model, Docx, documentFormats, ""))
-	if _, names := readZip(t, docx.Bytes()); strings.Contains(strings.Join(names, " "), "settings") {
-		t.Errorf("docx parts %q", names)
-	}
+	parts, _ = readZip(t, docx.Bytes())
+	wantIn(t, parts, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+docxCompat+`</w:settings>`)
 }
 
 func TestKeepPptxMasters(t *testing.T) {
