@@ -16,12 +16,18 @@ func (s *Slide) Clone() *Slide {
 }
 
 // Clone returns a copy of sh that shares nothing with it but its picture:
-// its paragraphs and its table.
+// its paragraphs, its table and the shapes of a group.
 func (sh *Shape) Clone() *Shape {
 	c := *sh
 	c.Paragraphs = cloneParagraphs(sh.Paragraphs)
 	if sh.Table != nil {
 		c.Table = sh.Table.Clone()
+	}
+	if sh.Shapes != nil {
+		c.Shapes = make([]*Shape, len(sh.Shapes))
+		for i, s := range sh.Shapes {
+			c.Shapes[i] = s.Clone()
+		}
 	}
 	return &c
 }

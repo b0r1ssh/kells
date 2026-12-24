@@ -82,6 +82,37 @@ type HeaderFooter struct {
 	Body []Block
 }
 
+// Floating returns the floating drawings of the text of d, those of its
+// headers and footers included, from back to front: by their Z, then in
+// the order of the text.
+func (d *Document) Floating() []*Shape {
+	var drawings []*Shape
+	for _, blocks := range d.Texts() {
+		BlockParagraphs(blocks, func(p *Paragraph) {
+			for _, r := range p.Runs {
+				if r.Shape != nil && r.Shape.Wrap != WrapInline {
+					drawings = append(drawings, r.Shape)
+				}
+			}
+		})
+	}
+	return Stacked(drawings)
+}
+
+// Texts returns the blocks of the body of d, then those of its headers and
+// its footers.
+func (d *Document) Texts() [][]Block {
+	texts := [][]Block{d.Body}
+	for _, hfs := range [][HeaderKinds]*HeaderFooter{d.Headers, d.Footers} {
+		for _, hf := range hfs {
+			if hf != nil {
+				texts = append(texts, hf.Body)
+			}
+		}
+	}
+	return texts
+}
+
 // PageSetup is the page setup of a document. Unset fields take the
 // defaults of [DefaultPage].
 type PageSetup struct {

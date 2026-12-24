@@ -1,14 +1,26 @@
 package model
 
+import "iter"
+
 // Shape is a shape of a slide or a drawing of a document: a text box, a
 // rectangle, an ellipse or a line, which may hold text, a line aside, a
-// picture or a table.
+// picture or a table, or a group of shapes.
 type Shape struct {
 	Kind  ShapeKind
 	Frame Rect
 	// FlipH and FlipV mirror the shape: a line goes from the top left of
 	// its frame to its bottom right, or from another corner when flipped.
 	FlipH, FlipV bool
+	// Rotation turns the shape clockwise about the center of its frame,
+	// in 60,000ths of a degree, from 0 to less than a full turn.
+	Rotation int32
+	// Shapes are those of a GroupShape, from back to front, their frames
+	// from the top left corner of the frame of the group.
+	Shapes []*Shape
+	// Z orders the floating drawings of a document, which their order in
+	// the text does not: the higher in front, the same in the order of the
+	// text.
+	Z int
 	// The fill, and the outline of LineWidth, when HasFill and HasLine.
 	Fill      Color
 	HasFill   bool
@@ -53,7 +65,35 @@ const (
 	LineShape
 	PictureShape
 	TableShape
+	GroupShape
 )
+
+// MaxGroupDepth bounds the groups in groups readers read, and so what
+// walks the shapes of groups.
+const MaxGroupDepth = 16
+
+// FullTurn is a turn, in the units of Shape.Rotation.
+const FullTurn = 360 * 60000
+
+// AllShapes returns the shapes and the shapes of their groups, a group
+// before its shapes, those of groups deeper than MaxGroupDepth left out.
+func AllShapes(shapes []*Shape) iter.Seq[*Shape] {
+	return func(yield func(*Shape) bool) {
+		walkShapes(shapes, 0, yield)
+	}
+}
+
+func walkShapes(shapes []*Shape, depth int, yield func(*Shape) bool) bool {
+	for _, sh := range shapes {
+		if !yield(sh) {
+			return false
+		}
+		if len(sh.Shapes) > 0 && depth < MaxGroupDepth && !walkShapes(sh.Shapes, depth+1, yield) {
+			return false
+		}
+	}
+	return true
+}
 
 // Arrowhead is the end a line has at one of its points.
 type Arrowhead int

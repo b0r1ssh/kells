@@ -50,7 +50,7 @@ func sheetFrame(sh *model.Sheet, s *model.Shape) model.Rect {
 // placeCells places a drawing of a sheet, of a frame just set, over the
 // cells under its frame.
 func (sh *Shape) placeCells() {
-	if sh.sheet == nil {
+	if sh.sheet == nil || sh.group != nil {
 		return
 	}
 	f, c := sh.model.Frame, &sh.model.Cells
@@ -61,7 +61,7 @@ func (sh *Shape) placeCells() {
 // addDrawing adds sh at the front of the drawings of the sheet.
 func (s *Sheet) addDrawing(sh *model.Shape) *Shape {
 	s.model.Drawings = append(s.model.Drawings, sh)
-	return &Shape{model: sh, sheet: s.model}
+	return &Shape{model: sh, sheet: s.model, in: &s.model.Drawings}
 }
 
 // AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP or WebP, in front of
@@ -142,7 +142,7 @@ func (s *Sheet) AddLine(from, to string) (*Shape, error) {
 func (s *Sheet) Shapes() []*Shape {
 	shapes := make([]*Shape, len(s.model.Drawings))
 	for i, sh := range s.model.Drawings {
-		shapes[i] = &Shape{model: sh, sheet: s.model}
+		shapes[i] = &Shape{model: sh, sheet: s.model, in: &s.model.Drawings}
 	}
 	return shapes
 }
@@ -162,9 +162,9 @@ func (s *Sheet) RemoveShape(sh *Shape) error {
 // the cell of its top left corner, and to, that of its bottom right, which
 // is the cell after those it covers when the corner is at its edge, as
 // "D2" and "G7" for a shape over D2:F6. It returns "" for the shapes of
-// slides and documents.
+// slides and documents, and for those of groups.
 func (sh *Shape) Cells() (from, to string) {
-	if sh.sheet == nil {
+	if sh.sheet == nil || sh.group != nil {
 		return "", ""
 	}
 	c := sh.model.Cells
@@ -174,10 +174,11 @@ func (sh *Shape) Cells() (from, to string) {
 // SetCells places a drawing of a sheet over the cells of rng, one cell,
 // such as "B2", or a rectangle given by two of them, such as "B2:D5": it
 // moves with them and keeps their size as they change theirs, a picture
-// too. It fails for the shapes of slides and documents.
+// too. It fails for the shapes of slides and documents, and for those of
+// groups, which their group places.
 func (sh *Shape) SetCells(rng string) error {
-	if sh.sheet == nil {
-		return fmt.Errorf("kells: cells for the %v of a slide or a document", sh.Kind())
+	if sh.sheet == nil || sh.group != nil {
+		return fmt.Errorf("kells: cells for the %v of a slide, a document or a group", sh.Kind())
 	}
 	from, to, err := cellCorners(rng)
 	if err != nil {

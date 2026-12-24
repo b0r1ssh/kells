@@ -87,7 +87,7 @@ func (s *Slide) Layout() Layout { return Layout(s.model.Layout) }
 func (s *Slide) Placeholder(ph Placeholder) (*Shape, bool) {
 	for _, sh := range s.model.Shapes {
 		if sh.Placeholder != model.NoPlaceholder && sh.Placeholder == model.Placeholder(ph) {
-			return &Shape{model: sh}, true
+			return &Shape{model: sh, in: &s.model.Shapes}, true
 		}
 	}
 	return nil, false
