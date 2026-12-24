@@ -16,6 +16,7 @@ const (
 	nsPic = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 	nsWPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
 	nsWPG = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"
+	nsWPC = "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"
 )
 
 // drawings gives the drawings of a document their IDs, unique in the
