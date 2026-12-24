@@ -21,7 +21,11 @@ type look struct {
 	hasLine      bool
 	line         model.Color
 	width        int64
+	dash         model.LineDash
+	join         model.LineJoin
+	cap          model.LineCap
 	head, tail   model.Arrowhead
+	sizes        [2]model.ArrowSize // of the arrowheads, at the start and the end
 	inText       bool
 	wrap         model.Wrap
 	across, down model.Placement
@@ -48,11 +52,12 @@ func lookOf(sh *model.Shape, inText bool) look {
 		l.fill = sh.Fill
 	}
 	if sh.HasLine {
-		l.line, l.width = sh.Line, sh.LineWidth
+		l.line, l.width, l.dash, l.join, l.cap = sh.Line, sh.LineWidth, sh.Dash, sh.Join, sh.Cap
 	}
 	if sh.Kind == model.LineShape {
 		l.hasFill = false
 		l.head, l.tail = sh.HeadEnd, sh.TailEnd
+		l.sizes = [2]model.ArrowSize{sh.HeadSize, sh.TailSize}
 	}
 	if inText {
 		l.wrap, l.across, l.down = sh.Wrap, sh.Across, sh.Down
@@ -68,13 +73,14 @@ type Graphics struct {
 	inText  bool
 	names   map[look]string
 	order   []look
-	markers map[model.Arrowhead]bool
+	markers map[marker]bool
+	dashes  map[model.LineDash]bool
 }
 
 // NewGraphics returns the graphic styles of the shapes of a presentation,
 // or of the drawings of a text document when inText, named after prefix.
 func NewGraphics(prefix string, inText bool) *Graphics {
-	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[model.Arrowhead]bool{}}
+	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{}}
 }
 
 // Add gives sh a graphic style.
@@ -84,10 +90,13 @@ func (g *Graphics) Add(sh *model.Shape) {
 		g.names[l] = g.prefix + "gr" + strconv.Itoa(len(g.order)+1)
 		g.order = append(g.order, l)
 	}
-	for _, a := range []model.Arrowhead{l.head, l.tail} {
+	for i, a := range []model.Arrowhead{l.head, l.tail} {
 		if a != model.NoArrowhead {
-			g.markers[a] = true
+			g.markers[marker{a, l.sizes[i]}] = true
 		}
+	}
+	if l.dash != model.SolidLine {
+		g.dashes[l.dash] = true
 	}
 }
 
@@ -109,9 +118,20 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		x.Attr("style:family", "graphic")
 		x.Start("style:graphic-properties")
 		if l.hasLine {
-			x.Attr("draw:stroke", "solid")
+			if l.dash != model.SolidLine {
+				x.Attr("draw:stroke", "dash")
+				x.Attr("draw:stroke-dash", dashStyles[l.dash].name)
+			} else {
+				x.Attr("draw:stroke", "solid")
+			}
 			x.Attr("svg:stroke-color", Color(l.line))
 			x.Attr("svg:stroke-width", Length(l.width))
+			if l.join != model.DefaultJoin {
+				x.Attr("draw:stroke-linejoin", joinNames[l.join])
+			}
+			if l.cap != model.DefaultCap {
+				x.Attr("svg:stroke-linecap", capNames[l.cap])
+			}
 		} else {
 			x.Attr("draw:stroke", "none")
 		}
@@ -123,15 +143,13 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 				x.Attr("draw:fill", "none")
 			}
 		}
-		for _, end := range []struct {
+		for i, end := range []struct {
 			attr string
 			head model.Arrowhead
 		}{{"draw:marker-start", l.head}, {"draw:marker-end", l.tail}} {
 			if end.head != model.NoArrowhead {
-				x.Attr(end.attr, markers[end.head].name)
-				// As wide as PowerPoint draws a medium arrowhead: three
-				// times the line, but not too thin to see.
-				x.Attr(end.attr+"-width", Length(max(3*l.width, 6*model.Point)))
+				x.Attr(end.attr, marker{end.head, l.sizes[i]}.name())
+				x.Attr(end.attr+"-width", Length(markerWidth(l.sizes[i].Width, l.width)))
 			}
 		}
 		if l.kind == model.TextBoxShape || l.kind == model.DrawnShape {
@@ -285,38 +303,28 @@ func (g *Graphics) Extended() bool {
 	return false
 }
 
-// markers are the arrowheads, under the names LibreOffice gives them, each
-// pointing up to the end of its line.
-var markers = map[model.Arrowhead]struct{ name, display, viewBox, d string }{
-	model.TriangleArrowhead: {"Arrow", "", "0 0 20 30", "M10 0l-10 30h20z"},
-	model.StealthArrowhead:  {"Arrow_20_concave", "Arrow concave", "0 0 20 30", "M10 0l10 30-10-8-10 8z"},
-	model.DiamondArrowhead:  {"Square_20_45", "Square 45", "0 0 20 20", "M10 0l10 10-10 10-10-10z"},
-	model.OvalArrowhead: {"Circle", "", "0 0 20 20",
-		"M10 0C15.52 0 20 4.48 20 10 20 15.52 15.52 20 10 20 4.48 20 0 15.52 0 10 0 4.48 4.48 0 10 0z"},
-	model.OpenArrowhead: {"Line_20_Arrow", "Line Arrow", "0 0 20 30", "M10 0l10 28-3 2-7-21-7 21-3-2z"},
-}
-
-// WriteMarkers writes the markers the arrowheads of the shapes of gs
-// need, each once, in office:styles.
-func WriteMarkers(x *xmlx.Writer, gs ...*Graphics) {
-	var heads []model.Arrowhead
+// WriteStrokes writes the markers the arrowheads of the shapes of gs need,
+// and the dashes of their outlines, each once, in office:styles.
+func WriteStrokes(x *xmlx.Writer, gs ...*Graphics) {
+	var heads []marker
 	for _, g := range gs {
-		for a := range g.markers {
-			heads = append(heads, a)
+		for m := range g.markers {
+			heads = append(heads, m)
 		}
 	}
-	slices.Sort(heads)
-	heads = slices.Compact(heads)
-	for _, a := range heads {
-		m := markers[a]
-		x.Start("draw:marker")
-		x.Attr("draw:name", m.name)
-		if m.display != "" {
-			x.Attr("draw:display-name", m.display)
+	slices.SortFunc(heads, func(a, b marker) int { return a.index() - b.index() })
+	for _, m := range slices.Compact(heads) {
+		writeMarker(x, m)
+	}
+	var dashes []model.LineDash
+	for _, g := range gs {
+		for d := range g.dashes {
+			dashes = append(dashes, d)
 		}
-		x.Attr("svg:viewBox", m.viewBox)
-		x.Attr("svg:d", m.d)
-		x.End()
+	}
+	slices.Sort(dashes)
+	for _, d := range slices.Compact(dashes) {
+		writeDash(x, d)
 	}
 }
 

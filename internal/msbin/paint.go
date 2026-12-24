@@ -15,9 +15,23 @@ const (
 	PropFillBools          = 0x01BF // the booleans of the fill, Filled among them
 	PropLineColor          = 0x01C0
 	PropLineWidth          = 0x01CB // in EMU
+	PropLineDashing        = 0x01CE // the dashes, MSOLINEDASHING, in the order of the model
 	PropLineStartArrowhead = 0x01D0
 	PropLineEndArrowhead   = 0x01D1
+	PropLineStartArrowSize = 0x01D2 // its width, then its length at 0x01D3
+	PropLineEndArrowSize   = 0x01D4 // its width, then its length at 0x01D5
+	PropLineJoinStyle      = 0x01D6
+	PropLineEndCapStyle    = 0x01D7
 	PropLineBools          = 0x01FF // the booleans of the line, Lined among them
+)
+
+// The joins of PropLineJoinStyle, the ends of PropLineEndCapStyle and the
+// extents of the arrowheads, narrow or short, medium, wide or long, in the
+// model.
+var (
+	joins   = [...]model.LineJoin{model.BevelJoin, model.MiterJoin, model.RoundJoin}
+	caps    = [...]model.LineCap{model.RoundCap, model.SquareCap, model.FlatCap}
+	extents = [...]model.ArrowExtent{model.SmallArrow, model.MediumArrow, model.LargeArrow}
 )
 
 // The booleans of PropFillBools and PropLineBools.
@@ -78,6 +92,24 @@ func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, filled,
 		return model.NoArrowhead
 	}
 	sh.HeadEnd, sh.TailEnd = arrowhead(PropLineStartArrowhead), arrowhead(PropLineEndArrowhead)
+	if v := val(PropLineDashing, 0); v <= uint32(model.LongDashDotDot) {
+		sh.Dash = model.LineDash(v)
+	}
+	if p, ok := props[PropLineJoinStyle]; ok && p.Value < uint32(len(joins)) {
+		sh.Join = joins[p.Value]
+	}
+	if p, ok := props[PropLineEndCapStyle]; ok && p.Value < uint32(len(caps)) {
+		sh.Cap = caps[p.Value]
+	}
+	extent := func(id uint16) model.ArrowExtent {
+		if v := val(id, 1); v < uint32(len(extents)) {
+			return extents[v]
+		}
+		return model.MediumArrow
+	}
+	sh.HeadSize = model.ArrowSize{Width: extent(PropLineStartArrowSize), Length: extent(PropLineStartArrowSize + 1)}
+	sh.TailSize = model.ArrowSize{Width: extent(PropLineEndArrowSize), Length: extent(PropLineEndArrowSize + 1)}
+	model.SettleOutline(sh)
 }
 
 // maxColorDepth bounds the colors that refer to other colors of a shape.

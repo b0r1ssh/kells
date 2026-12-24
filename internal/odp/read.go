@@ -188,6 +188,8 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 			}
 		case name(odf.NSDraw, "fill-image"):
 			r.fillImages[attr(se, odf.NSDraw, "name")] = attr(se, odf.NSXLink, "href")
+		case name(odf.NSDraw, "stroke-dash"):
+			r.graphics.AddDash(se)
 		case name(odf.NSDraw, "gradient"):
 			if c, ok := odf.ParseColor(attr(se, odf.NSDraw, "start-color")); ok {
 				r.gradients[attr(se, odf.NSDraw, "name")] = c

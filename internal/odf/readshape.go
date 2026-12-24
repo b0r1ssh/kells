@@ -19,7 +19,12 @@ type GraphicStyle struct {
 	strokeColor, fillColor model.Opt[model.Color]
 	strokeWidth            model.Opt[int64]
 	markerStart, markerEnd model.Opt[string]
-	wrap, runThrough       model.Opt[string]
+	// The dashes of the outline, by name, the joins and the ends of its
+	// lines, and the widths of the arrowheads.
+	strokeDash, join, cap            model.Opt[string]
+	markerStartWidth, markerEndWidth model.Opt[int64]
+	dash                             *strokeDash // that strokeDash names, which Look finds
+	wrap, runThrough                 model.Opt[string]
 	// How the text sits in the shape: its padding, top, bottom, left and
 	// right, where from top to bottom, whether it wraps, whether the shape
 	// grows to fit it or it shrinks, and its direction.
@@ -49,6 +54,20 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	opt(&g.fill, NSDraw, "fill")
 	opt(&g.markerStart, NSDraw, "marker-start")
 	opt(&g.markerEnd, NSDraw, "marker-end")
+	opt(&g.strokeDash, NSDraw, "stroke-dash")
+	opt(&g.join, NSDraw, "stroke-linejoin")
+	if v, ok := xmlx.Attr(se, NSSVG, "stroke-linejoin"); ok {
+		g.join = model.Some(strings.TrimSpace(v))
+	}
+	opt(&g.cap, NSSVG, "stroke-linecap")
+	for _, m := range []struct {
+		o     *model.Opt[int64]
+		local string
+	}{{&g.markerStartWidth, "marker-start-width"}, {&g.markerEndWidth, "marker-end-width"}} {
+		if v, ok := ParseLength(attr(se, NSDraw, m.local)); ok {
+			*m.o = model.Some(max(v, 0))
+		}
+	}
 	opt(&g.wrap, NSStyle, "wrap")
 	opt(&g.runThrough, NSStyle, "run-through")
 	opt(&g.vAlign, NSDraw, "textarea-vertical-align")
@@ -103,6 +122,7 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 type GraphicStyles struct {
 	styles  map[string]*GraphicStyle
 	Default *GraphicStyle
+	dashes  map[string]strokeDash // the draw:stroke-dash, by name
 }
 
 // NewGraphicStyles returns graphic styles without any.
@@ -110,6 +130,14 @@ func NewGraphicStyles() *GraphicStyles { return &GraphicStyles{styles: map[strin
 
 // Add adds g, the style called name.
 func (gs *GraphicStyles) Add(name string, g *GraphicStyle) { gs.styles[name] = g }
+
+// AddDash adds the draw:stroke-dash se, which styles name.
+func (gs *GraphicStyles) AddDash(se xml.StartElement) {
+	if gs.dashes == nil {
+		gs.dashes = map[string]strokeDash{}
+	}
+	gs.dashes[attr(se, NSDraw, "name")] = readDash(se)
+}
 
 // Look returns what the graphic style called name sets, with what the
 // styles it inherits from and the default style set.
@@ -126,6 +154,7 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 			{&out.shrink, &g.shrink}, {&out.fitToSize, &g.fitToSize}, {&out.writingMode, &g.writingMode},
 			{&out.hPos, &g.hPos}, {&out.hRel, &g.hRel}, {&out.vPos, &g.vPos}, {&out.vRel, &g.vRel},
 			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode}, {&out.mirror, &g.mirror},
+			{&out.strokeDash, &g.strokeDash}, {&out.join, &g.join}, {&out.cap, &g.cap},
 		} {
 			if !o.to.Set {
 				*o.to = *o.from
@@ -145,6 +174,12 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		if !out.strokeWidth.Set {
 			out.strokeWidth = g.strokeWidth
 		}
+		if !out.markerStartWidth.Set {
+			out.markerStartWidth = g.markerStartWidth
+		}
+		if !out.markerEndWidth.Set {
+			out.markerEndWidth = g.markerEndWidth
+		}
 		if !out.HasBorder && g.HasBorder {
 			out.Border, out.BorderWidth, out.HasBorder = g.Border, g.BorderWidth, true
 		}
@@ -160,10 +195,14 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		name = g.Parent
 	}
 	merge(gs.Default)
+	if d, ok := gs.dashes[out.strokeDash.Value]; ok {
+		out.dash = &d
+	}
 	return out
 }
 
-// Apply gives sh the outline of g, and its arrowheads to a line, its fill
+// Apply gives sh the outline of g, its dashes, joins and ends, and its
+// arrowheads and their widths to a line, its fill
 // to the other shapes, its mirroring to a picture: one mirrored across and
 // turned half a turn is one mirrored down.
 func (g GraphicStyle) Apply(sh *model.Shape) {
@@ -179,12 +218,31 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 	}
 	if g.stroke.Set && g.stroke.Value != "none" {
 		sh.HasLine, sh.Line, sh.LineWidth = true, g.strokeColor.Value, g.strokeWidth.Value
+		if g.stroke.Value == "dash" {
+			sh.Dash = model.Dash
+			if g.dash != nil {
+				sh.Dash = dashOf(*g.dash, sh.LineWidth)
+			}
+		}
+		sh.Join, sh.Cap = invertName[model.LineJoin](joinNames[:], g.join.Value), invertName[model.LineCap](capNames[:], g.cap.Value)
 	}
 	if sh.Kind == model.LineShape {
 		sh.HeadEnd, sh.TailEnd = Arrowhead(g.markerStart.Value), Arrowhead(g.markerEnd.Value)
+		for _, end := range []struct {
+			marker string
+			width  model.Opt[int64]
+			size   *model.ArrowSize
+		}{{g.markerStart.Value, g.markerStartWidth, &sh.HeadSize}, {g.markerEnd.Value, g.markerEndWidth, &sh.TailSize}} {
+			if s, ok := markerSize(end.marker); ok {
+				*end.size = s // as LibreOffice reads it, whatever its width
+			} else if end.width.Set {
+				end.size.Width = arrowExtent(end.width.Value, sh.LineWidth)
+			}
+		}
 	} else if g.fill.Set && g.fill.Value != "none" {
 		sh.HasFill, sh.Fill = true, g.fillColor.Value
 	}
+	model.SettleOutline(sh)
 }
 
 // Mirrored reports whether a picture of style g shows mirrored across and
@@ -266,14 +324,16 @@ func (g GraphicStyle) Placements(anchor string) (across, down model.Placement) {
 }
 
 // Arrowhead returns the arrowhead of a marker, by the names LibreOffice
-// gives them.
+// gives them, its own and those of Office.
 func Arrowhead(marker string) model.Arrowhead {
 	m := strings.ToLower(DisplayName(marker))
 	switch {
 	case m == "":
 		return model.NoArrowhead
-	case strings.Contains(m, "concave"):
+	case strings.Contains(m, "concave"), strings.HasPrefix(m, "msarrowstealth"):
 		return model.StealthArrowhead
+	case strings.HasPrefix(m, "msarrowopen"):
+		return model.OpenArrowhead
 	case strings.Contains(m, "circle"), strings.Contains(m, "oval"):
 		return model.OvalArrowhead
 	case strings.Contains(m, "square"), strings.Contains(m, "diamond"):

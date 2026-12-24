@@ -57,7 +57,7 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, 
 	}
 	x.Attr("office:version", odf.Version)
 	x.Start("office:styles")
-	odf.WriteMarkers(x, graphics)
+	odf.WriteStrokes(x, graphics)
 	pages.writeFills(x)
 	if notes {
 		writeNotesStyle(x)

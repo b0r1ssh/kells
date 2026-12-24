@@ -407,7 +407,6 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 			sh.Picture = sc.rd.picture(int(pib.Value))
 		}
 		msbin.Paint(sh, s.props, sc.scheme, false, false)
-		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 		return msbin.FinishPicture(sh, s.props, "")
 	}
 	paras := sc.textOf(s)
@@ -456,7 +455,6 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		sh.Geometry = msbin.Geometry(int(s.typ), s.props, sh.Frame)
 	}
 	msbin.Paint(sh, s.props, sc.scheme, filled, lined)
-	sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	sh.Paragraphs = paras
 	if sh.Placeholder == model.NoPlaceholder { // a placeholder takes that of its master
 		sh.Text = msbin.TextFrame(s.props)

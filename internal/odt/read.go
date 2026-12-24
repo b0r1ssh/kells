@@ -131,6 +131,9 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 				return odf.ReadGraphicStyle(x, r.graphics.Default)
 			}
 			return nil
+		case name(odf.NSDraw, "stroke-dash"):
+			r.graphics.AddDash(se)
+			return nil
 		case name(odf.NSStyle, "style"):
 			kind := model.ParagraphStyle
 			switch attr(se, odf.NSStyle, "family") {

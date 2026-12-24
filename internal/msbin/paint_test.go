@@ -73,22 +73,32 @@ func TestPaint(t *testing.T) {
 		name          string
 		props         map[uint16]Prop
 		filled, lined bool
-		want          model.Shape
+		want          model.Shape // of a line where it has arrowheads
 	}{
 		{"defaults of a drawn shape", nil, true, true,
 			model.Shape{HasFill: true, Fill: 0xFFFFFF, HasLine: true, Line: 0, LineWidth: 9525}},
 		{"defaults of a text box", nil, false, false, model.Shape{}},
 		{"set", simple(PropFillBools, Filled|Filled<<16, PropFillColor, 0x000000FF, PropLineBools, Lined|Lined<<16,
 			PropLineColor, 0x08000006, PropLineWidth, 25400, PropLineStartArrowhead, 2, PropLineEndArrowhead, 7), false, false,
-			model.Shape{HasFill: true, Fill: 0xFF0000, HasLine: true, Line: 0x0000FF, LineWidth: 25400,
+			model.Shape{Kind: model.LineShape, HasFill: true, Fill: 0xFF0000, HasLine: true, Line: 0x0000FF, LineWidth: 25400,
 				HeadEnd: model.StealthArrowhead, TailEnd: model.OpenArrowhead}},
+		{"arrowheads of a shape but a line", simple(PropLineStartArrowhead, 2), false, true,
+			model.Shape{Kind: model.DrawnShape, HasLine: true, LineWidth: 9525}},
 		{"unset", simple(PropFillBools, Filled<<16, PropLineBools, Lined<<16), true, true, model.Shape{}},
 		{"background", simple(PropFillType, fillBackground), true, false, model.Shape{}},
 		{"outline of no width, unknown arrowhead", simple(PropLineWidth, 0, PropLineEndArrowhead, 99), false, true,
 			model.Shape{HasLine: true, LineWidth: model.Pixel}},
 		{"outline too wide", simple(PropLineWidth, 1<<31), false, true, model.Shape{HasLine: true, LineWidth: maxLineWidth}},
+		{"dashes, joins, ends and arrowheads", simple(PropLineDashing, 8, PropLineJoinStyle, 0, PropLineEndCapStyle, 1,
+			PropLineStartArrowhead, 1, PropLineEndArrowhead, 1, PropLineStartArrowSize, 2, PropLineStartArrowSize+1, 0, PropLineEndArrowSize, 0), false, true,
+			model.Shape{Kind: model.LineShape, HasLine: true, LineWidth: 9525, Dash: model.DashDot, Join: model.BevelJoin, Cap: model.SquareCap,
+				HeadEnd: model.TriangleArrowhead, TailEnd: model.TriangleArrowhead,
+				HeadSize: model.ArrowSize{Width: model.LargeArrow, Length: model.SmallArrow}, TailSize: model.ArrowSize{Width: model.SmallArrow}}},
+		{"sizes of no arrowheads, outline of no line", simple(PropLineDashing, 8, PropLineStartArrowSize, 2), false, false, model.Shape{}},
+		{"dashes and joins kells does not know", simple(PropLineDashing, 99, PropLineJoinStyle, 9, PropLineEndCapStyle, 9, PropLineEndArrowSize, 9),
+			false, true, model.Shape{HasLine: true, LineWidth: 9525}},
 	} {
-		var sh model.Shape
+		sh := model.Shape{Kind: tt.want.Kind}
 		Paint(&sh, tt.props, scheme, tt.filled, tt.lined)
 		if !reflect.DeepEqual(sh, tt.want) {
 			t.Errorf("%s: %+v, want %+v", tt.name, sh, tt.want)

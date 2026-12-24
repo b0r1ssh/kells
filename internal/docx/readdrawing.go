@@ -245,8 +245,6 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
-	} else {
-		sh.HeadEnd, sh.TailEnd = model.NoArrowhead, model.NoArrowhead
 	}
 	return err
 }

@@ -25,7 +25,7 @@ func TestVMLShapes(t *testing.T) {
 			`mso-position-horizontal:center;mso-position-horizontal-relative:page;v-text-anchor:bottom" fillcolor="#FF0000" strokecolor="blue" strokeweight="2pt" alt="red">`+
 			`<v:textbox inset="0,0,0,0"><w:txbxContent><w:p><w:r><w:t>vml text</w:t></w:r></w:p></w:txbxContent></v:textbox><w10:wrap type="square"/></v:rect>`)+
 		pict(`<v:oval style="width:20pt;height:10pt" filled="f"/>`)+
-		pict(`<v:line from="10pt,20pt" to="82pt,56pt" style="position:absolute;z-index:3"><v:stroke endarrow="block"/></v:line>`)+
+		pict(`<v:line from="10pt,20pt" to="82pt,56pt" style="position:absolute;z-index:3"><v:stroke endarrow="block" endarrowwidth="wide" endarrowlength="short" dashstyle="longdashdot" joinstyle="bevel" endcap="round"/></v:line>`)+
 		pict(`<v:shape type="#_x0000_t202" style="position:absolute;margin-left:0;margin-top:72pt;width:100pt;height:20pt;z-index:-1" stroked="f">`+
 			`<v:textbox><w:txbxContent><w:p><w:r><w:t>behind</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape>`)+
 		pict(`<v:group style="position:absolute;margin-left:0;margin-top:100pt;width:100pt;height:50pt;z-index:4" coordsize="1000,500" coordorigin="0,0">`+
@@ -64,6 +64,11 @@ func TestVMLShapes(t *testing.T) {
 	start, end := arrow.Endpoints()
 	if _, head := arrow.Arrowheads(); arrow.Kind() != Line || head != ArrowTriangle || !nearLength(start.X, Pt(10)) || !nearLength(end.Y, Pt(56)) {
 		t.Errorf("arrow %v %v from %v to %v", arrow.Kind(), head, start, end)
+	}
+	join, _ := arrow.LineJoin()
+	lineCap, _ := arrow.LineCap()
+	if _, size := arrow.ArrowheadSizes(); arrow.LineDash() != LongDashDotLine || join != BevelJoin || lineCap != RoundCap || size != (ArrowheadSize{Width: LargeArrow, Length: SmallArrow}) {
+		t.Errorf("arrow of %v, %v, %v, %+v", arrow.LineDash(), join, lineCap, size)
 	}
 	if box := shapes[3]; box.Kind() != TextBox || box.Wrap() != WrapBehind || box.Text() != "behind" {
 		t.Errorf("text box %v %v %q", box.Kind(), box.Wrap(), box.Text())
