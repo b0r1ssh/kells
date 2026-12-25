@@ -30,6 +30,8 @@ type Shape struct {
 	LineWidth        int64
 	HasLine          bool
 	LineTransparency float64
+	// Effects are drawn with the shape: its shadow.
+	Effects
 	// Dash, Join and Cap are how the outline is drawn: its dashes, the
 	// corners where it turns and the ends of its lines; their zero values
 	// leave the joins and the ends to office suites.

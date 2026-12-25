@@ -21,10 +21,14 @@ type Look struct {
 	custom            *geom.Def // that of a:custGeom
 	fillSet, lineFill bool      // whether they set the fill, and the fill of the outline
 	lineSet           bool      // whether they have an outline element
+	effectsSet        bool      // whether they have an a:effectLst
+	effects           effectsSpec
 	styleFill         int64
 	styleLine         int64
+	styleEffects      int64
 	styleFillColor    model.Color
 	styleLineColor    model.Color
+	styleEffectsColor model.Color
 	styleFontColor    model.Opt[model.Color]
 	bareGradient      *model.Gradient // an a:gradFill of no stops, which takes those of the style
 	// Pictures gives the pictures of the part of the shape, those of its
@@ -79,6 +83,9 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 					return nil
 				})
 			})
+		case an("effectLst"):
+			look.effectsSet = true
+			look.effects = t.readEffects(x)
 		case an("custGeom"):
 			look.geometry = "custom"
 			var err error
@@ -174,6 +181,8 @@ func ReadStyle(x *xmlx.Reader, look *Look, t *Theme) error {
 			idx, c = &look.styleFill, &look.styleFillColor
 		case an("lnRef"):
 			idx, c = &look.styleLine, &look.styleLineColor
+		case an("effectRef"):
+			idx, c = &look.styleEffects, &look.styleEffectsColor
 		case an("fontRef"):
 			// The color of the text, its font one of the theme.
 			return x.Children(func(se xml.StartElement) error {
@@ -195,10 +204,16 @@ func ReadStyle(x *xmlx.Reader, look *Look, t *Theme) error {
 	})
 }
 
-// Apply gives sh the fill, the outline and the color of the text of the
-// style of t that l names, where its own properties, and the styles of
-// the paragraphs and the runs of a document, set none.
+// Apply gives sh its effects, and the fill, the outline, the effects and
+// the color of the text of the style of t that l names, where its own
+// properties, and the styles of the paragraphs and the runs of a
+// document, set none.
 func (l *Look) Apply(sh *model.Shape, t *Theme) {
+	if l.effectsSet {
+		sh.Effects = l.effects.resolve(0, sh.Rotation)
+	} else if l.styleEffects > 0 {
+		sh.Effects = t.StyleEffects(l.styleEffects, l.styleEffectsColor, sh.Rotation)
+	}
 	if l.styleFontColor.Set {
 		for _, p := range sh.Paragraphs {
 			if p.Style != "" {
@@ -283,9 +298,10 @@ var arrowheads = [...]string{
 
 // WriteShapeProperties writes the shape properties of sh, element, p:spPr
 // or another: the frame, flipped as the shape is, the geometry, the fill,
-// its picture that of the relationship fillRel, and the outline, its
-// dashes, joins and ends, with the arrowheads of a line and their sizes. A text box without outline writes none, and a
-// picture neither fill nor outline it lacks, as PowerPoint does.
+// its picture that of the relationship fillRel, the outline, its dashes,
+// joins and ends, with the arrowheads of a line and their sizes, and the
+// effects. A text box without outline writes none, and a picture neither
+// fill nor outline it lacks, as PowerPoint does.
 func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape, fillRel string) {
 	x.Start(element)
 	x.Start("a:xfrm")
@@ -314,6 +330,7 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape, fillR
 	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
 		WriteOutline(x, sh)
 	}
+	WriteEffects(x, &sh.Effects)
 	x.End()
 }
 

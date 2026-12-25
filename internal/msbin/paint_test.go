@@ -134,3 +134,27 @@ func TestTurns(t *testing.T) {
 		}
 	}
 }
+
+func TestShadow(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		props map[uint16]Prop
+		want  model.Shadow
+	}{
+		{"none", simple(PropShadowColor, 0xFF), model.Shadow{}},
+		{"default", simple(PropShadowBools, Shadowed|Shadowed<<16), model.Shadow{Kind: model.OuterShadow, Color: 0x808080,
+			ScaleX: 1, ScaleY: 1, Distance: 35921, Angle: 45 * 60000}},
+		{"set", simple(PropShadowBools, Shadowed, PropShadowColor, 0x0000C0, PropShadowOpacity, 0x8000,
+			PropShadowOffsetX, uint32(0xFFFF9CC8), PropShadowOffsetX+1, 0), // 25400 EMU to the left
+			model.Shadow{Kind: model.OuterShadow, Color: 0xC00000, Transparency: 0.5, ScaleX: 1, ScaleY: 1,
+				Distance: 25400, Angle: 180 * 60000}},
+	} {
+		var sh model.Shape
+		Paint(&sh, tt.props, nil, nil, true, true)
+		if sh.Shadow != tt.want {
+			t.Errorf("%s: %+v, want %+v", tt.name, sh.Shadow, tt.want)
+		}
+	}
+}

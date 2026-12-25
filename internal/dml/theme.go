@@ -18,8 +18,10 @@ type Theme struct {
 	major      [3]string // the Latin, East Asian and complex fonts of the headings
 	minor      [3]string // those of the body
 	lineWidths []int64
-	// The fills of the format scheme, and those of backgrounds.
+	// The fills of the format scheme, those of backgrounds, and its
+	// effects.
 	fills, backgroundFills []fillStyle
+	effects                []effectsSpec
 	// Pictures gives the pictures of the part of the theme, those of its
 	// fills.
 	Pictures Pictures
@@ -114,6 +116,21 @@ func (t *Theme) Read(x *xmlx.Reader) error {
 								t.lineWidths = append(t.lineWidths, w)
 							}
 							return nil
+						})
+					case an("effectStyleLst"):
+						return x.Children(func(se xml.StartElement) error {
+							if se.Name != an("effectStyle") || len(t.effects) >= maxFillStyles {
+								return nil
+							}
+							var e effectsSpec
+							err := x.Children(func(se xml.StartElement) error {
+								if se.Name == an("effectLst") {
+									e = t.readEffects(x)
+								}
+								return nil
+							})
+							t.effects = append(t.effects, e)
+							return err
 						})
 					case an("fillStyleLst"), an("bgFillStyleLst"):
 						fills := &t.fills

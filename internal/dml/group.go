@@ -39,20 +39,27 @@ func WriteGroupProperties(x *xmlx.Writer, element string, g *model.Shape) {
 	x.End()
 }
 
-// GroupSpace is what the a:xfrm of a group gives: its frame, its rotation
-// and its flips, and the space of its shapes, which its frame maps.
+// GroupSpace is what the group properties of a group give: its frame,
+// its rotation and its flips, the space of its shapes, which its frame
+// maps, and its effects.
 type GroupSpace struct {
 	Frame        model.Rect
 	Rotation     int32
 	FlipH, FlipV bool
 	child        model.Rect
+	effects      model.Effects
 }
 
 // ReadGroupProperties reads the group properties of a group, p:grpSpPr or
-// another: the frame and the space of its shapes.
-func ReadGroupProperties(x *xmlx.Reader) (GroupSpace, error) {
+// another: the frame, the space of its shapes and the effects, their
+// colors from t.
+func ReadGroupProperties(x *xmlx.Reader, t *Theme) (GroupSpace, error) {
 	var gs GroupSpace
 	err := x.Children(func(se xml.StartElement) error {
+		if se.Name == an("effectLst") {
+			gs.effects = t.readEffects(x).resolve(0, gs.Rotation)
+			return nil
+		}
 		if se.Name != an("xfrm") {
 			return nil
 		}
@@ -76,9 +83,13 @@ func ReadGroupProperties(x *xmlx.Reader) (GroupSpace, error) {
 
 // Settle gives the group g, its shapes read, the frame of gs, their
 // frames from its top left corner, mapped from their space, then its
-// rotation and its flips, which its shapes take.
+// rotation and its flips, which its shapes take, and its shadow, which
+// those that cast none of their own take: a group casts none of its own.
 func (gs GroupSpace) Settle(g *model.Shape) {
 	g.Kind, g.Frame = model.GroupShape, gs.Frame
+	if gs.effects.Shadow.Kind != model.NoShadow {
+		shadowShapes(g, gs.effects.Shadow, 0)
+	}
 	sx, sy := 1.0, 1.0
 	if gs.child.Width > 0 {
 		sx = float64(gs.Frame.Width) / float64(gs.child.Width)
@@ -97,6 +108,22 @@ func (gs GroupSpace) Settle(g *model.Shape) {
 		f.Width, f.Height = scale(f.Width, sx), scale(f.Height, sy)
 	}
 	model.TurnShapes(g, gs.Rotation, gs.FlipH, gs.FlipV)
+}
+
+// shadowShapes gives the shapes of the group g, and of its groups, that
+// cast no shadow the shadow s, but tables, which cast none.
+func shadowShapes(g *model.Shape, s model.Shadow, depth int) {
+	if depth > model.MaxGroupDepth {
+		return
+	}
+	for _, sh := range g.Shapes {
+		switch {
+		case sh.Kind == model.GroupShape:
+			shadowShapes(sh, s, depth+1)
+		case sh.Kind != model.TableShape && sh.Shadow.Kind == model.NoShadow:
+			sh.Shadow = s
+		}
+	}
 }
 
 // scaleShapes scales the frames of the shapes of the group g by sx across

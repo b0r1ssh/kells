@@ -245,6 +245,32 @@ func vmlPictureFill(se xml.StartElement, fill model.Color, pics dml.Pictures) (*
 	return &model.PatternFill{Pattern: p, Foreground: fill, Background: back}, nil
 }
 
+// vmlShadow returns the shadow of the v:shadow se: none when it is off,
+// or one cast at its offset, 2 points across and down by default, gray
+// unless of a color, without the perspective of some kinds. It is on
+// unless it says otherwise, as LibreOffice reads it.
+func vmlShadow(se xml.StartElement) model.Shadow {
+	if !vmlOn(attrNS(se, "on"), true) {
+		return model.Shadow{}
+	}
+	s := model.Shadow{Kind: model.OuterShadow, Color: 0x808080, ScaleX: 1, ScaleY: 1,
+		Transparency: model.Transparency(1 - vmlFraction(attrNS(se, "opacity"), 1))}
+	if c, ok := vmlColor(attrNS(se, "color")); ok {
+		s.Color = c
+	}
+	offset := [2]int64{2 * model.Point, 2 * model.Point}
+	if v := strings.TrimSpace(attrNS(se, "offset")); v != "" {
+		for i, part := range strings.SplitN(v, ",", 2) {
+			if l, ok := vmlLength(part); ok {
+				offset[i] = l
+			}
+		}
+	}
+	s.Distance, s.Angle = model.ShadowAt(offset[0], offset[1])
+	model.SettleShadow(&s)
+	return s
+}
+
 // vmlOn reports whether the boolean s of VML is true, def when unset.
 func vmlOn(s string, def bool) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
@@ -415,6 +441,8 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 			sh.HeadSize = model.ArrowSize{Width: vmlExtents[attrNS(se, "startarrowwidth")], Length: vmlExtents[attrNS(se, "startarrowlength")]}
 			sh.TailSize = model.ArrowSize{Width: vmlExtents[attrNS(se, "endarrowwidth")], Length: vmlExtents[attrNS(se, "endarrowlength")]}
 			sh.Dash, sh.Join, sh.Cap = vmlDashes[attrNS(se, "dashstyle")], vmlJoins[attrNS(se, "joinstyle")], vmlCaps[attrNS(se, "endcap")]
+		case se.Name == v("shadow"):
+			sh.Shadow = vmlShadow(se)
 		case se.Name == v("imagedata"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && r.setPicture(sh, id) {
 				picture = true

@@ -109,6 +109,8 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 			if act, _ := dml.ReadClick(se, r.rel); act.Kind == model.LinkAction && s.Action.Kind == model.NoAction {
 				s.Action = act // a drawing of its own has it on its docPr
 			}
+		case a("effectLst"):
+			s.Effects = r.theme.Effects(x, s.Rotation)
 		case a("alphaModFix"):
 			s.PictureTransparency = dml.AlphaModFix(se)
 		case a("srcRect"):
@@ -180,7 +182,7 @@ func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
 		switch se.Name {
 		case wpg("grpSpPr"):
 			var err error
-			gs, err = dml.ReadGroupProperties(x)
+			gs, err = dml.ReadGroupProperties(x, r.theme)
 			return err
 		case wps("wsp"):
 			sh := &model.Shape{}

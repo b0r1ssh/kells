@@ -90,3 +90,30 @@ func TestVMLFraction(t *testing.T) {
 		}
 	}
 }
+
+func TestVMLShadow(t *testing.T) {
+	t.Parallel()
+
+	shadow := func(kv ...string) xml.StartElement {
+		se := xml.StartElement{Name: xml.Name{Local: "shadow"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			se.Attr = append(se.Attr, xml.Attr{Name: xml.Name{Local: kv[i]}, Value: kv[i+1]})
+		}
+		return se
+	}
+	for _, tt := range []struct {
+		name string
+		se   xml.StartElement
+		want model.Shadow
+	}{
+		{"off", shadow("on", "f"), model.Shadow{}},
+		{"default", shadow(), model.Shadow{Kind: model.OuterShadow, Color: 0x808080, ScaleX: 1, ScaleY: 1,
+			Distance: 35921, Angle: 45 * 60000}},
+		{"set", shadow("on", "t", "color", "#C00000", "opacity", ".5", "offset", "0,3pt"), model.Shadow{Kind: model.OuterShadow,
+			Color: 0xC00000, Transparency: 0.5, ScaleX: 1, ScaleY: 1, Distance: 3 * model.Point, Angle: 90 * 60000}},
+	} {
+		if got := vmlShadow(tt.se); got != tt.want {
+			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
+		}
+	}
+}

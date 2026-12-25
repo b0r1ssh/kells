@@ -281,7 +281,7 @@ func (r *reader) readGroup(x *xmlx.Reader, depth int, shapes *[]*model.Shape) er
 			})
 		case pn("grpSpPr"):
 			var err error
-			gs, err = dml.ReadGroupProperties(x)
+			gs, err = dml.ReadGroupProperties(x, r.theme)
 			return err
 		}
 		return r.readElement(x, se, depth+1, &g.Shapes) // a shape of the group
