@@ -21,7 +21,7 @@ const (
 // kells does not take, or missing, is left out.
 func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 	sh := &model.Shape{Kind: model.PictureShape}
-	var look dml.Look
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}}
 	var embed, link string
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {

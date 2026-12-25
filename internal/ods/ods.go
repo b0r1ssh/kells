@@ -234,6 +234,9 @@ func writeStyles(x *xmlx.Writer, wb *model.Workbook, d *drawings) {
 	if odf.Gradiented(d.graphics) {
 		x.Attr("xmlns:loext", odf.NSLoext)
 	}
+	if odf.FillImaged(d.graphics) {
+		x.Attr("xmlns:xlink", odf.NSXLink)
+	}
 	x.Attr("office:version", odf.Version)
 	f := wb.CellText(model.RunFormat{})
 	f.EastAsianFont, f.ComplexFont = f.Font, f.Font

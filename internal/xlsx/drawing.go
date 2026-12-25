@@ -64,11 +64,13 @@ func drawingOf(wb *model.Workbook, sh *model.Sheet, i int, media *mediaSet, writ
 		*written = append(*written, opc.Part{Name: d.part}, opc.Part{Name: opc.RelsName(d.part)})
 	}
 	for s := range model.AllShapes(sh.Drawings) {
-		if s.Picture != nil {
-			name, isNew := media.name(s.Picture)
-			d.media[s.Picture] = name
-			if isNew {
-				*written = append(*written, opc.Part{Name: name})
+		for _, pic := range []*model.Picture{s.Picture, model.FilledPicture(s)} {
+			if pic != nil {
+				name, isNew := media.name(pic)
+				d.media[pic] = name
+				if isNew {
+					*written = append(*written, opc.Part{Name: name})
+				}
 			}
 		}
 	}
@@ -183,10 +185,12 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			}
 			clicks[s] = clickRels[a.Target]
 		}
-		if s.Picture != nil && pictures[d.media[s.Picture]] == "" {
-			id := prefix + strconv.Itoa(len(rels)+1)
-			pictures[d.media[s.Picture]] = id
-			rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: opc.RelTarget(d.part, d.media[s.Picture])})
+		for _, pic := range []*model.Picture{s.Picture, model.FilledPicture(s)} {
+			if pic != nil && pictures[d.media[pic]] == "" {
+				id := prefix + strconv.Itoa(len(rels)+1)
+				pictures[d.media[pic]] = id
+				rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: opc.RelTarget(d.part, d.media[pic])})
+			}
 		}
 		if s.Picture == nil && s.PictureLink != "" && links[s.PictureLink] == "" {
 			id := prefix + strconv.Itoa(len(rels)+1)
@@ -215,6 +219,11 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 				return pictures[d.media[s.Picture]]
 			}
 			return links[s.PictureLink]
+		}, fill: func(s *model.Shape) string {
+			if pic := model.FilledPicture(s); pic != nil {
+				return pictures[d.media[pic]]
+			}
+			return ""
 		}}
 		w.ids = map[*model.Shape]int{}
 		shapeIDs(d.sh.Drawings, w.id, w.ids, 0)
@@ -280,6 +289,7 @@ type shapeWriter struct {
 	x      *xmlx.Writer
 	id     int
 	rel    func(s *model.Shape) string
+	fill   func(s *model.Shape) string // the relationship of the picture of its fill
 	links  map[string]string
 	clicks map[*model.Shape]string // the relationship of the link a click opens
 	font   model.RunFormat
@@ -393,7 +403,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		x.End()
 		x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
 		x.End()
-		dml.WriteShapeProperties(x, "xdr:spPr", s)
+		dml.WriteShapeProperties(x, "xdr:spPr", s, w.fill(s))
 		x.End()
 	case model.LineShape:
 		x.Start("xdr:cxnSp")
@@ -404,7 +414,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		dml.WriteEnds(x, s, w.ids)
 		x.End()
 		x.End()
-		dml.WriteShapeProperties(x, "xdr:spPr", s)
+		dml.WriteShapeProperties(x, "xdr:spPr", s, w.fill(s))
 		x.End()
 	default:
 		x.Start("xdr:sp")
@@ -418,7 +428,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 			x.Raw(`<xdr:cNvSpPr/>`)
 		}
 		x.End()
-		dml.WriteShapeProperties(x, "xdr:spPr", s)
+		dml.WriteShapeProperties(x, "xdr:spPr", s, w.fill(s))
 		x.Start("xdr:txBody")
 		// The text is not clipped to the shape, which kells does not give
 		// the margins of: a text that does not fit stays seen.

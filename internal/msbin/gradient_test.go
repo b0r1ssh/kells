@@ -43,7 +43,7 @@ func TestShade(t *testing.T) {
 			model.Gradient{Kind: model.PathGradient, FocusX: 0.5, FocusY: 0.5, Stops: []model.GradientStop{stop(0, 0x0000FF), stop(1, 0xFF0000)}}},
 	} {
 		var sh model.Shape
-		Paint(&sh, tt.props, scheme, true, false)
+		Paint(&sh, tt.props, scheme, nil, true, false)
 		if sh.Gradient == nil || !reflect.DeepEqual(*sh.Gradient, tt.want) || sh.Fill != tt.want.Stops[0].Color {
 			t.Errorf("%s: %+v, fill %06X, want %+v", tt.name, sh.Gradient, sh.Fill, tt.want)
 		}
@@ -53,7 +53,7 @@ func TestShade(t *testing.T) {
 	props := simple(PropFillType, 7, PropFillColor, red, PropFillBackColor, blue)
 	props[PropFillShadeColors] = colors([2]uint32{red, 0}, [2]uint32{0x00FF00, 0x4000}, [2]uint32{blue, 0x10000})
 	var sh model.Shape
-	Paint(&sh, props, scheme, true, false)
+	Paint(&sh, props, scheme, nil, true, false)
 	want := []model.GradientStop{stop(0, 0x0000FF), stop(0.75, 0x00FF00), stop(1, 0xFF0000)}
 	if sh.Gradient == nil || !reflect.DeepEqual(sh.Gradient.Stops, want) {
 		t.Errorf("shade colors %+v, want %+v", sh.Gradient, want)
@@ -61,7 +61,7 @@ func TestShade(t *testing.T) {
 	// A solid fill, and a shade of a shape not filled, have no gradient.
 	for _, props := range []map[uint16]Prop{simple(PropFillColor, red), simple(PropFillType, 7, PropFillBools, Filled<<16)} {
 		var sh model.Shape
-		Paint(&sh, props, scheme, true, false)
+		Paint(&sh, props, scheme, nil, true, false)
 		if sh.Gradient != nil {
 			t.Errorf("%v: a gradient", props)
 		}

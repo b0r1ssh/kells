@@ -56,7 +56,7 @@ func (sc *scope) table(self *sp, kids []record, frame model.Rect, m space) *mode
 			continue
 		}
 		var look model.Shape
-		msbin.Paint(&look, s.props, sc.scheme, true, false)
+		msbin.Paint(&look, s.props, sc.scheme, nil, true, false)
 		c := tableCell{a: s.child, paras: sc.textOf(s)}
 		if look.HasFill {
 			c.fill = model.Some(look.Fill)
@@ -203,7 +203,7 @@ func borders(t *model.Table, rules []rule, xs, ys []int32) {
 // drawn.
 func (sc *scope) border(s *sp) (model.Border, bool) {
 	var look model.Shape
-	msbin.Paint(&look, s.props, sc.scheme, false, true)
+	msbin.Paint(&look, s.props, sc.scheme, nil, false, true)
 	if !look.HasLine {
 		return model.Border{}, false
 	}

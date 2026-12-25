@@ -2,7 +2,6 @@ package odp
 
 import (
 	"encoding/xml"
-	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -69,30 +68,12 @@ func (r *reader) background(s *model.Slide, ps *pageStyle) {
 			s.BackgroundColor = ps.color
 		}
 	case "bitmap":
-		s.BackgroundPicture = r.picture(r.fillImages[ps.image])
+		s.BackgroundPicture = r.graphics.Picture(r.graphics.FillImage(ps.image))
 	case "gradient":
 		if g := r.graphics.Gradient(ps.gradient); g != nil {
 			s.BackgroundColor = model.Some(g.Stops[0].Color)
 		}
 	}
-}
-
-// picture returns the picture of the package at href, nil when it is
-// missing or in a format kells does not take.
-func (r *reader) picture(href string) *model.Picture {
-	f := r.zr.File(strings.TrimPrefix(href, "./"))
-	if href == "" || f == nil {
-		return nil
-	}
-	data, err := r.zr.ReadFile(f.Name)
-	if err != nil {
-		return nil
-	}
-	pic, err := model.DecodePicture(data)
-	if err != nil {
-		return nil
-	}
-	return pic
 }
 
 // readNotes reads presentation:notes, the notes page of slide s: the

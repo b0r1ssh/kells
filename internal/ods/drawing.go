@@ -36,8 +36,9 @@ type drawings struct {
 
 // drawingsOf gathers what the drawings of sheets need.
 func drawingsOf(sheets []*model.Sheet) *drawings {
-	d := &drawings{graphics: odf.NewGraphics("", false), text: odf.NewStyles(""), pictures: &odf.Pictures{Base: "image"},
+	d := &drawings{text: odf.NewStyles(""), pictures: &odf.Pictures{Base: "image"},
 		z: map[*model.Shape]int{}, ids: map[*model.Shape]string{}}
+	d.graphics = odf.NewGraphics("", false, d.pictures)
 	for i, sh := range sheets {
 		maps.Copy(d.ids, odf.ConnectionIDs(sh.Drawings, "t"+strconv.Itoa(i+1)+"c"))
 		for i, s := range sh.Drawings {

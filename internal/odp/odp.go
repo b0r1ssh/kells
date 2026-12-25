@@ -25,8 +25,8 @@ type Codec struct{}
 // Write writes p to w as an odp file, with the files p keeps of the odp
 // file it was read from.
 func (Codec) Write(w io.Writer, p *model.Presentation, _ codec.Options) error {
-	graphics := newGraphicStyles(p)
 	pics := picturesOf(p)
+	graphics := newGraphicStyles(p, pics)
 	pages := pageStylesOf(p, pics)
 	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics, pages) })},
@@ -52,7 +52,7 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, 
 	x.Attr("xmlns:svg", nsSVG)
 	x.Attr("xmlns:text", odf.NSText)
 	x.Attr("xmlns:presentation", odf.NSPresentation)
-	if len(pages.fills) > 0 {
+	if len(pages.fills) > 0 || odf.FillImaged(graphics) {
 		x.Attr("xmlns:xlink", odf.NSXLink)
 	}
 	if odf.Gradiented(graphics) {

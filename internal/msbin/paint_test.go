@@ -99,7 +99,7 @@ func TestPaint(t *testing.T) {
 			false, true, model.Shape{HasLine: true, LineWidth: 9525}},
 	} {
 		sh := model.Shape{Kind: tt.want.Kind}
-		Paint(&sh, tt.props, scheme, tt.filled, tt.lined)
+		Paint(&sh, tt.props, scheme, nil, tt.filled, tt.lined)
 		if !reflect.DeepEqual(sh, tt.want) {
 			t.Errorf("%s: %+v, want %+v", tt.name, sh, tt.want)
 		}

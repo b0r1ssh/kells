@@ -318,7 +318,7 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 		if i := int(pib.Value); pib.Complex == nil && i >= 1 && i <= len(store) {
 			s.Picture = msbin.Picture(store[i-1], nil)
 		}
-		msbin.Paint(s, props, scheme, false, false)
+		msbin.Paint(s, props, scheme, nil, false, false)
 		s.HasFill = false
 		return msbin.FinishPicture(s, props, "")
 	}
@@ -326,7 +326,7 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 	case typ == msbin.SptLine || flags&msbin.FSPConnector != 0 || typ == msbin.SptStraightConnector:
 		s.Kind = model.LineShape
 		s.Geometry = msbin.LineGeometry(int(typ), props, s.Frame)
-		msbin.Paint(s, props, scheme, false, true)
+		msbin.Paint(s, props, scheme, nil, false, true)
 		s.HasFill, s.Fill = false, 0
 		return s
 	case typ == msbin.SptTextBox:
@@ -334,7 +334,12 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 	default:
 		s.Kind = model.DrawnShape // of the geometry of its type, once placed
 	}
-	msbin.Paint(s, props, scheme, true, true)
+	msbin.Paint(s, props, scheme, func(i int) *model.Picture {
+		if i < 1 || i > len(store) {
+			return nil
+		}
+		return msbin.Picture(store[i-1], nil)
+	}, true, true)
 	s.Text = msbin.TextFrame(props)
 	return s
 }

@@ -134,6 +134,9 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 		case se.Name == name(odf.NSDraw, "gradient"):
 			r.graphics.AddGradient(x, se)
 			return nil
+		case se.Name == name(odf.NSDraw, "fill-image"):
+			r.graphics.AddFillImage(se)
+			return nil
 		case se.Name != name(odf.NSStyle, "style"):
 			return nil
 		}

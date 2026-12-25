@@ -26,6 +26,9 @@ type Look struct {
 	styleLineColor    model.Color
 	styleFontColor    model.Opt[model.Color]
 	bareGradient      *model.Gradient // an a:gradFill of no stops, which takes those of the style
+	// Pictures gives the pictures of the part of the shape, those of its
+	// picture fill.
+	Pictures Pictures
 }
 
 // arrowheadKinds gives the arrowhead of each type of a:headEnd and
@@ -108,13 +111,21 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 				}
 				return nil
 			})
+		case an("pattFill"):
+			p := t.readPattern(x, se)
+			look.fillSet, sh.HasFill, sh.Fill = true, true, p.Foreground
+			sh.Gradient, sh.Pattern, sh.FillPicture = nil, p, nil
+		case an("blipFill"):
+			f := readPictureFill(x, look.Pictures)
+			look.fillSet, sh.HasFill = true, f != nil
+			sh.Gradient, sh.Pattern, sh.FillPicture = nil, nil, f
 		case an("gradFill"):
 			g := t.ReadGradient(x)
 			if len(g.Stops) == 0 {
 				look.bareGradient = g // the style fills it with its stops
 				return nil
 			}
-			look.fillSet, sh.HasFill, sh.Gradient = true, true, nil
+			look.fillSet, sh.HasFill, sh.Gradient, sh.Pattern, sh.FillPicture = true, true, nil, nil, nil
 			if sh.HasFill {
 				sh.Fill = g.Stops[0].Color
 			}
@@ -123,7 +134,8 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 			}
 		default:
 			if known, fills, c := t.Fill(x, se); known {
-				look.fillSet, sh.HasFill, sh.Fill, sh.Gradient = true, fills, c, nil
+				look.fillSet, sh.HasFill, sh.Fill = true, fills, c
+				sh.Gradient, sh.Pattern, sh.FillPicture = nil, nil, nil
 			}
 		}
 		return nil
@@ -249,11 +261,11 @@ var arrowheads = [...]string{
 }
 
 // WriteShapeProperties writes the shape properties of sh, element, p:spPr
-// or another: the frame, flipped as the shape is, the geometry, the fill
-// and the outline, its dashes, joins and ends, with the arrowheads of a
-// line and their sizes. A text box without outline writes none, and a
+// or another: the frame, flipped as the shape is, the geometry, the fill,
+// its picture that of the relationship fillRel, and the outline, its
+// dashes, joins and ends, with the arrowheads of a line and their sizes. A text box without outline writes none, and a
 // picture neither fill nor outline it lacks, as PowerPoint does.
-func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
+func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape, fillRel string) {
 	x.Start(element)
 	x.Start("a:xfrm")
 	if sh.Rotation != 0 {
@@ -276,7 +288,7 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	x.End()
 	writeGeometry(x, sh)
 	if sh.Kind != model.LineShape && (sh.HasFill || sh.Kind != model.PictureShape) {
-		WriteFill(x, sh)
+		WriteFill(x, sh, fillRel)
 	}
 	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
 		WriteOutline(x, sh)
@@ -284,11 +296,16 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	x.End()
 }
 
-// WriteFill writes the fill of sh: its gradient, its color, or none.
-func WriteFill(x *xmlx.Writer, sh *model.Shape) {
+// WriteFill writes the fill of sh: its gradient, its pattern, its picture,
+// that of the relationship fillRel, its color, or none.
+func WriteFill(x *xmlx.Writer, sh *model.Shape, fillRel string) {
 	switch {
 	case sh.HasFill && sh.Gradient != nil:
 		WriteGradient(x, sh.Gradient)
+	case sh.HasFill && sh.Pattern != nil:
+		writePattern(x, sh.Pattern)
+	case sh.HasFill && sh.FillPicture != nil && fillRel != "":
+		writePictureFill(x, sh.FillPicture, fillRel)
 	case sh.HasFill:
 		SolidFill(x, "a:solidFill", sh.Fill)
 	default:

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/geom"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
@@ -169,6 +170,40 @@ func vmlGradient(se xml.StartElement, fill model.Color) *model.Gradient {
 	return g
 }
 
+// vmlPictureFill returns the fill of the picture of the v:fill se, from
+// pics, of the color fill: a pattern, by its title or its pixels, of the
+// color fill over color2, or a picture, stretched or tiled; neither for
+// another fill.
+func vmlPictureFill(se xml.StartElement, fill model.Color, pics dml.Pictures) (*model.PatternFill, *model.PictureFill) {
+	typ := strings.ToLower(attrNS(se, "type"))
+	if typ != "pattern" && typ != "frame" && typ != "tile" {
+		return nil, nil
+	}
+	id, _ := xmlx.Attr(se, opc.NSRelationship, "id")
+	pic := pics.Picture(id)
+	if typ != "pattern" {
+		if pic == nil {
+			return nil, nil
+		}
+		return nil, &model.PictureFill{Picture: pic, Tiled: typ == "tile"}
+	}
+	title, _ := xmlx.Attr(se, nsO, "title")
+	p, ok := model.PatternNamed(strings.TrimSpace(title))
+	if bits, tile := msbin.PatternBits(pic); tile && (!ok || p.Bits() != bits) {
+		if q, known := model.PatternOf(bits); known {
+			p, ok = q, true
+		}
+	}
+	if !ok {
+		return nil, nil
+	}
+	back, set := vmlColor(attrNS(se, "color2"))
+	if !set {
+		back = 0xFFFFFF
+	}
+	return &model.PatternFill{Pattern: p, Foreground: fill, Background: back}, nil
+}
+
 // vmlOn reports whether the boolean s of VML is true, def when unset.
 func vmlOn(s string, def bool) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
@@ -317,6 +352,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 			if sh.Gradient = vmlGradient(se, sh.Fill); sh.Gradient != nil {
 				sh.Fill = sh.Gradient.Stops[0].Color
 			}
+			sh.Pattern, sh.FillPicture = vmlPictureFill(se, sh.Fill, dml.Pictures{Zip: r.zr, Rels: r.rels})
 		case se.Name == v("stroke"):
 			sh.HasLine = vmlOn(attrNS(se, "on"), sh.HasLine)
 			if c, ok := vmlColor(attrNS(se, "color")); ok {

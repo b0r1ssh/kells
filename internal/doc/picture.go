@@ -307,7 +307,7 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 	case typ == msbin.SptLine || flags&msbin.FSPConnector != 0 || typ == msbin.SptStraightConnector:
 		sh.Kind = model.LineShape
 		sh.Geometry = msbin.LineGeometry(int(typ), props, sh.Frame)
-		msbin.Paint(sh, props, nil, false, true)
+		msbin.Paint(sh, props, nil, nil, false, true)
 		sh.HasFill, sh.Fill = false, 0
 		return sh
 	case typ == msbin.SptTextBox:
@@ -316,7 +316,7 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 		sh.Kind = model.DrawnShape
 		msbin.SetGeometry(sh, sp)
 	}
-	msbin.Paint(sh, props, nil, true, true)
+	msbin.Paint(sh, props, nil, rd.storePicture, true, true)
 	sh.Paragraphs = rd.boxText(sp, props, drawing)
 	sh.Text = msbin.TextFrame(props)
 	model.SettleText(sh)

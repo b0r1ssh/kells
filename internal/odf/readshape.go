@@ -19,6 +19,8 @@ type GraphicStyle struct {
 	strokeColor, fillColor model.Opt[model.Color]
 	fillGradient           model.Opt[string] // the name of the draw:gradient of the fill
 	gradient               *model.Gradient   // that fillGradient names, which Look finds
+	fillImage, repeat      model.Opt[string] // the name of the draw:fill-image of the fill, and how it repeats
+	fillPicture            *model.Picture    // its picture, which Look finds
 	strokeWidth            model.Opt[int64]
 	markerStart, markerEnd model.Opt[string]
 	// The dashes of the outline, by name, the joins and the ends of its
@@ -55,6 +57,8 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	opt(&g.stroke, NSDraw, "stroke")
 	opt(&g.fill, NSDraw, "fill")
 	opt(&g.fillGradient, NSDraw, "fill-gradient-name")
+	opt(&g.fillImage, NSDraw, "fill-image-name")
+	opt(&g.repeat, NSStyle, "repeat")
 	opt(&g.markerStart, NSDraw, "marker-start")
 	opt(&g.markerEnd, NSDraw, "marker-end")
 	opt(&g.strokeDash, NSDraw, "stroke-dash")
@@ -123,14 +127,20 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 // GraphicStyles are the graphic styles of a file, named and automatic, by
 // their names, with its default graphic style.
 type GraphicStyles struct {
-	styles    map[string]*GraphicStyle
-	Default   *GraphicStyle
-	dashes    map[string]strokeDash      // the draw:stroke-dash, by name
-	gradients map[string]*model.Gradient // the draw:gradient, by name
+	styles     map[string]*GraphicStyle
+	Default    *GraphicStyle
+	dashes     map[string]strokeDash      // the draw:stroke-dash, by name
+	gradients  map[string]*model.Gradient // the draw:gradient, by name
+	fillImages map[string]string          // the paths of the pictures of the draw:fill-image, by name
+	// Zip is the package, whose pictures Picture reads once each.
+	Zip      *zipx.Reader
+	pictures map[string]*model.Picture
 }
 
-// NewGraphicStyles returns graphic styles without any.
-func NewGraphicStyles() *GraphicStyles { return &GraphicStyles{styles: map[string]*GraphicStyle{}} }
+// NewGraphicStyles returns graphic styles without any, of the package zr.
+func NewGraphicStyles(zr *zipx.Reader) *GraphicStyles {
+	return &GraphicStyles{styles: map[string]*GraphicStyle{}, Zip: zr}
+}
 
 // Add adds g, the style called name.
 func (gs *GraphicStyles) Add(name string, g *GraphicStyle) { gs.styles[name] = g }
@@ -176,6 +186,7 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 			{&out.hPos, &g.hPos}, {&out.hRel, &g.hRel}, {&out.vPos, &g.vPos}, {&out.vRel, &g.vRel},
 			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode}, {&out.mirror, &g.mirror},
 			{&out.strokeDash, &g.strokeDash}, {&out.join, &g.join}, {&out.cap, &g.cap}, {&out.fillGradient, &g.fillGradient},
+			{&out.fillImage, &g.fillImage}, {&out.repeat, &g.repeat},
 		} {
 			if !o.to.Set {
 				*o.to = *o.from
@@ -220,6 +231,9 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		out.dash = &d
 	}
 	out.gradient = gs.Gradient(out.fillGradient.Value)
+	if out.fill.Value == "bitmap" {
+		out.fillPicture = gs.Picture(gs.fillImages[out.fillImage.Value])
+	}
 	return out
 }
 
@@ -263,9 +277,17 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		}
 	} else if g.fill.Set && g.fill.Value != "none" {
 		sh.HasFill, sh.Fill = true, g.fillColor.Value
-		if g.fill.Value == "gradient" && g.gradient != nil {
+		switch {
+		case g.fill.Value == "gradient" && g.gradient != nil:
 			sh.Gradient = g.gradient.Clone()
 			sh.Fill = sh.Gradient.Stops[0].Color
+		case g.fill.Value == "bitmap" && g.fillPicture != nil:
+			tiled := g.repeat.Value != "stretch" && g.repeat.Value != "no-repeat" // repeated unless set
+			if p, ok := model.PatternTile(g.fillPicture, g.fillColor); ok && tiled {
+				sh.Pattern, sh.Fill = p, p.Foreground
+			} else {
+				sh.FillPicture = &model.PictureFill{Picture: g.fillPicture, Tiled: tiled}
+			}
 		}
 	}
 	model.SettleOutline(sh)

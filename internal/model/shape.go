@@ -24,14 +24,17 @@ type Shape struct {
 	// text.
 	Z int
 	// The fill, and the outline of LineWidth, when HasFill and HasLine.
-	// A gradient fills the shape in place of Fill, which holds its first
-	// color.
-	Fill      Color
-	HasFill   bool
-	Gradient  *Gradient
-	Line      Color
-	LineWidth int64
-	HasLine   bool
+	// A gradient, a pattern or a picture fills the shape in place of Fill,
+	// which holds the first color of a gradient, the foreground of a
+	// pattern; one of them at most.
+	Fill        Color
+	HasFill     bool
+	Gradient    *Gradient
+	Pattern     *PatternFill
+	FillPicture *PictureFill
+	Line        Color
+	LineWidth   int64
+	HasLine     bool
 	// Dash, Join and Cap are how the outline is drawn: its dashes, the
 	// corners where it turns and the ends of its lines; their zero values
 	// leave the joins and the ends to office suites.

@@ -134,7 +134,7 @@ func (sc *scope) background(dr record, s *model.Slide) bool {
 			}
 		}
 		var look model.Shape
-		msbin.Paint(&look, bg.props, sc.scheme, true, false)
+		msbin.Paint(&look, bg.props, sc.scheme, sc.rd.picture, true, false)
 		if look.HasFill {
 			s.BackgroundColor = model.Some(look.Fill)
 		}
@@ -406,7 +406,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		if pib.Complex == nil {
 			sh.Picture = sc.rd.picture(int(pib.Value))
 		}
-		msbin.Paint(sh, s.props, sc.scheme, false, false)
+		msbin.Paint(sh, s.props, sc.scheme, nil, false, false)
 		return msbin.FinishPicture(sh, s.props, "")
 	}
 	paras := sc.textOf(s)
@@ -416,7 +416,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	case s.typ == sptLine || s.flags&fspConnector != 0 || s.typ >= sptStraightConnector && s.typ <= sptCurvedConnector5:
 		sh.Kind = model.LineShape
 		sh.Geometry = msbin.LineGeometry(int(s.typ), s.props, sh.Frame)
-		msbin.Paint(sh, s.props, sc.scheme, false, true)
+		msbin.Paint(sh, s.props, sc.scheme, nil, false, true)
 		sh.HasFill, sh.Fill = false, 0
 		return sh
 	case s.ph != -1:
@@ -454,7 +454,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		sh.Kind, filled, lined = model.DrawnShape, !unfilledTypes[s.typ], true
 		sh.Geometry = msbin.Geometry(int(s.typ), s.props, sh.Frame)
 	}
-	msbin.Paint(sh, s.props, sc.scheme, filled, lined)
+	msbin.Paint(sh, s.props, sc.scheme, sc.rd.picture, filled, lined)
 	sh.Paragraphs = paras
 	if sh.Placeholder == model.NoPlaceholder { // a placeholder takes that of its master
 		sh.Text = msbin.TextFrame(s.props)
