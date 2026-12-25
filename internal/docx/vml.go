@@ -97,6 +97,26 @@ func vmlColor(s string) (model.Color, bool) {
 	return 0, false
 }
 
+// vmlFraction returns the VML fraction s: a number, of 65536ths with f,
+// or a percentage; def for none.
+func vmlFraction(s string, def float64) float64 {
+	s = strings.TrimSpace(s)
+	k := 1.0
+	switch {
+	case s == "":
+		return def
+	case strings.HasSuffix(s, "f"):
+		s, k = strings.TrimSuffix(s, "f"), 1.0/65536
+	case strings.HasSuffix(s, "%"):
+		s, k = strings.TrimSuffix(s, "%"), 1.0/100
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return def
+	}
+	return f * k
+}
+
 // vmlGradient returns the gradient of the v:fill se of the color fill, nil
 // for another fill, as LibreOffice reads it: a gradient from fill to
 // color2, or along colors, turned by the angle, which a focus of a half
@@ -349,8 +369,16 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 			if c, ok := vmlColor(attrNS(se, "color")); ok {
 				sh.Fill = c
 			}
+			sh.FillTransparency = model.Transparency(1 - vmlFraction(attrNS(se, "opacity"), 1))
 			if sh.Gradient = vmlGradient(se, sh.Fill); sh.Gradient != nil {
 				sh.Fill = sh.Gradient.Stops[0].Color
+				// The stops run from the opacity of color to that of color2.
+				end, _ := xmlx.Attr(se, nsO, "opacity2")
+				t1, t2 := sh.FillTransparency, model.Transparency(1-vmlFraction(end, 1-sh.FillTransparency))
+				for i, st := range sh.Gradient.Stops {
+					sh.Gradient.Stops[i].Transparency = t1 + (t2-t1)*st.Position
+				}
+				sh.FillTransparency = 0
 			}
 			sh.Pattern, sh.FillPicture = vmlPictureFill(se, sh.Fill, dml.Pictures{Zip: r.zr, Rels: r.rels})
 		case se.Name == v("stroke"):
@@ -358,6 +386,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 			if c, ok := vmlColor(attrNS(se, "color")); ok {
 				sh.Line = c
 			}
+			sh.LineTransparency = model.Transparency(1 - vmlFraction(attrNS(se, "opacity"), 1))
 			if w, ok := vmlLength(attrNS(se, "weight")); ok {
 				sh.LineWidth = max(w, 0)
 			}
@@ -369,6 +398,9 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && r.setPicture(sh, id) {
 				picture = true
 			}
+			sh.Crop = model.Crop{Left: vmlFraction(attrNS(se, "cropleft"), 0), Top: vmlFraction(attrNS(se, "croptop"), 0),
+				Right: vmlFraction(attrNS(se, "cropright"), 0), Bottom: vmlFraction(attrNS(se, "cropbottom"), 0)}
+			model.SettleCrop(&sh.Crop)
 		case se.Name == v("textbox"):
 			if ins := attrNS(se, "inset"); ins != "" {
 				sh.Text.Insets = model.Some(vmlInsets(ins))

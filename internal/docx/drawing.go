@@ -241,16 +241,7 @@ func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, 
 	}
 	x.End()
 	x.Raw(`<pic:cNvPicPr/></pic:nvPicPr>`)
-	x.Start("pic:blipFill")
-	x.Start("a:blip")
-	if sh.Picture != nil {
-		x.Attr("r:embed", rel)
-	} else {
-		x.Attr("r:link", rel)
-	}
-	x.End()
-	x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
-	x.End()
+	dml.WritePictureFill(x, "pic:blipFill", sh, rel)
 	x.Start("pic:spPr")
 	x.Start("a:xfrm")
 	if sh.Rotation != 0 {

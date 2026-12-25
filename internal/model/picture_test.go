@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"math"
 	"testing"
 
 	"golang.org/x/image/bmp"
@@ -104,5 +105,35 @@ func TestDecodePictureErrors(t *testing.T) {
 		if p != nil || !errors.Is(err, ErrNotPicture) {
 			t.Errorf("%s: %v, %v, want %v", tt.name, p, err, ErrNotPicture)
 		}
+	}
+}
+
+func TestNaturalSize(t *testing.T) {
+	t.Parallel()
+
+	// A PNG of 192 pixels an inch, as its pHYs chunk says, is half its
+	// size at 96; one of no resolution is 96 pixels an inch.
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 96, 48))); err != nil {
+		t.Fatal(err)
+	}
+	plain := b.Bytes()
+	phys := []byte{0, 0, 0, 9, 'p', 'H', 'Y', 's', 0, 0, 0x1D, 0x87, 0, 0, 0x1D, 0x87, 1, 0, 0, 0, 0} // 7559 pixels a meter, 192 an inch
+	withDPI := append(append(append([]byte{}, plain[:33]...), phys...), plain[33:]...)
+	for _, tt := range []struct {
+		data []byte
+		w, h int64
+	}{{plain, Inch, Inch / 2}, {withDPI, Inch / 2, Inch / 4}} {
+		pic, err := DecodePicture(tt.data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w, h := pic.NaturalSize(); math.Abs(float64(w-tt.w)) > 2000 || math.Abs(float64(h-tt.h)) > 2000 {
+			t.Errorf("natural size %d × %d, want %d × %d", w, h, tt.w, tt.h)
+		}
+	}
+	jfif := &Picture{Type: JPEG, PixelWidth: 72, PixelHeight: 144, Data: []byte{0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 1, 0, 72, 0, 72}}
+	if w, h := jfif.NaturalSize(); w != Inch || h != 2*Inch {
+		t.Errorf("JPEG of 72 pixels an inch: %d × %d", w, h)
 	}
 }

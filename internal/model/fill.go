@@ -42,10 +42,11 @@ type Gradient struct {
 }
 
 // A GradientStop is a color of a gradient, at its position from 0, the
-// start, to 1, the end.
+// start, to 1, the end, and its transparency, from 0, opaque, to 1.
 type GradientStop struct {
-	Position float64
-	Color    Color
+	Position     float64
+	Color        Color
+	Transparency float64
 }
 
 // Clone returns a copy of g, nil for none.
@@ -73,7 +74,7 @@ func SettleGradient(g *Gradient) bool {
 		return min(max(v, 0), 1)
 	}
 	for i := range g.Stops {
-		g.Stops[i].Position = unit(g.Stops[i].Position)
+		g.Stops[i].Position, g.Stops[i].Transparency = unit(g.Stops[i].Position), unit(g.Stops[i].Transparency)
 	}
 	slices.SortStableFunc(g.Stops, func(a, b GradientStop) int { return cmp.Compare(a.Position, b.Position) })
 	if math.IsNaN(g.FocusX) || math.IsNaN(g.FocusY) {

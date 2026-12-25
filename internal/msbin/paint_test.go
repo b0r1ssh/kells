@@ -95,6 +95,8 @@ func TestPaint(t *testing.T) {
 				HeadEnd: model.TriangleArrowhead, TailEnd: model.TriangleArrowhead,
 				HeadSize: model.ArrowSize{Width: model.LargeArrow, Length: model.SmallArrow}, TailSize: model.ArrowSize{Width: model.SmallArrow}}},
 		{"sizes of no arrowheads, outline of no line", simple(PropLineDashing, 8, PropLineStartArrowSize, 2), false, false, model.Shape{}},
+		{"transparent", simple(PropFillOpacity, 0x4000, PropLineOpacity, 0x8000), true, true,
+			model.Shape{HasFill: true, Fill: 0xFFFFFF, FillTransparency: 0.75, HasLine: true, LineWidth: 9525, LineTransparency: 0.5}},
 		{"dashes and joins kells does not know", simple(PropLineDashing, 99, PropLineJoinStyle, 9, PropLineEndCapStyle, 9, PropLineEndArrowSize, 9),
 			false, true, model.Shape{HasLine: true, LineWidth: 9525}},
 	} {

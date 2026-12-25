@@ -393,16 +393,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		nonVisual()
 		x.Raw(`<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>`)
 		x.End()
-		x.Start("xdr:blipFill")
-		x.Start("a:blip")
-		if s.Picture != nil {
-			x.Attr("r:embed", w.rel(s))
-		} else {
-			x.Attr("r:link", w.rel(s))
-		}
-		x.End()
-		x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
-		x.End()
+		dml.WritePictureFill(x, "xdr:blipFill", s, w.rel(s))
 		dml.WriteShapeProperties(x, "xdr:spPr", s, w.fill(s))
 		x.End()
 	case model.LineShape:

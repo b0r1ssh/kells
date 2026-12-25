@@ -188,6 +188,8 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 			r.graphics.AddDash(se)
 		case name(odf.NSDraw, "gradient"):
 			r.graphics.AddGradient(x, se)
+		case name(odf.NSDraw, "opacity"):
+			r.graphics.AddOpacity(x, se)
 		case name(odf.NSStyle, "presentation-page-layout"):
 			n := attr(se, odf.NSStyle, "name")
 			return x.Children(func(se xml.StartElement) error {

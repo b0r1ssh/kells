@@ -137,6 +137,9 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 		case name(odf.NSDraw, "gradient"):
 			r.graphics.AddGradient(x, se)
 			return nil
+		case name(odf.NSDraw, "opacity"):
+			r.graphics.AddOpacity(x, se)
+			return nil
 		case name(odf.NSDraw, "fill-image"):
 			r.graphics.AddFillImage(se)
 			return nil

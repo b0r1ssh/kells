@@ -29,10 +29,11 @@ type frameLook struct {
 	line         model.Color
 	width        int64
 	flipH, flipV bool
+	picture      odf.PictureLook
 }
 
 func lookOfFrame(sh *model.Shape) frameLook {
-	l := frameLook{wrap: sh.Wrap, hasLine: sh.HasLine, flipH: sh.FlipH, flipV: sh.FlipV}
+	l := frameLook{wrap: sh.Wrap, hasLine: sh.HasLine, flipH: sh.FlipH, flipV: sh.FlipV, picture: odf.PictureLookOf(sh)}
 	if sh.Wrap != model.WrapInline {
 		l.across, l.down = sh.Across, sh.Down
 	}
@@ -124,6 +125,7 @@ func (dr *drawings) write(x *xmlx.Writer) {
 		if m := odf.Mirror(l.flipH, l.flipV); m != "" {
 			x.Attr("style:mirror", m)
 		}
+		l.picture.Write(x)
 		x.End()
 		x.End()
 	}

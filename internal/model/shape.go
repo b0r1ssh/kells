@@ -35,6 +35,10 @@ type Shape struct {
 	Line        Color
 	LineWidth   int64
 	HasLine     bool
+	// FillTransparency and LineTransparency go from 0, opaque, to 1,
+	// invisible: that of the fill but a gradient, whose stops have their
+	// own, and that of the outline.
+	FillTransparency, LineTransparency float64
 	// Dash, Join and Cap are how the outline is drawn: its dashes, the
 	// corners where it turns and the ends of its lines; their zero values
 	// leave the joins and the ends to office suites.
@@ -56,6 +60,10 @@ type Shape struct {
 	// relative to the file.
 	Picture     *Picture
 	PictureLink string
+	// PictureTransparency is that of the picture, from 0 to 1; Crop the
+	// edges of the picture its frame cuts off.
+	PictureTransparency float64
+	Crop                Crop
 	// Alt is the alternative text of the shape, which screen readers say.
 	Alt string
 	// Action is what a click on the shape does: open a link, or in a
@@ -157,7 +165,7 @@ func SettleOutline(sh *Shape) {
 		sh.HeadEnd, sh.TailEnd = NoArrowhead, NoArrowhead
 	}
 	if !sh.HasLine {
-		sh.Dash, sh.Join, sh.Cap = SolidLine, DefaultJoin, DefaultCap
+		sh.Dash, sh.Join, sh.Cap, sh.LineTransparency = SolidLine, DefaultJoin, DefaultCap, 0
 	}
 	if sh.HeadEnd == NoArrowhead {
 		sh.HeadSize = ArrowSize{}

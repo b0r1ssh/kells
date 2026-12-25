@@ -222,7 +222,7 @@ func (t *Theme) readColor(x *xmlx.Reader, se xml.StartElement) (colorSpec, bool)
 	}
 	_ = x.Children(func(se xml.StartElement) error {
 		switch se.Name.Local {
-		case "lumMod", "lumOff", "satMod", "tint", "shade":
+		case "lumMod", "lumOff", "satMod", "tint", "shade", "alpha", "alphaMod", "alphaOff":
 			if len(c.changes) < 16 {
 				c.changes = append(c.changes, colorChange{se.Name.Local, float64(number(se, "val")) / HundredPercent})
 			}
@@ -255,6 +255,7 @@ func (c colorSpec) resolve(style model.Color) model.Color {
 				}
 				rgb[i] = gamma(l)
 			}
+		case "alpha", "alphaMod", "alphaOff":
 		default:
 			h, s, l := toHSL(rgb)
 			switch ch.name {
@@ -270,6 +271,35 @@ func (c colorSpec) resolve(style model.Color) model.Color {
 	}
 	to := func(v float64) model.Color { return model.Color(math.Round(unit(v) * 255)) }
 	return to(rgb[0])<<16 | to(rgb[1])<<8 | to(rgb[2])
+}
+
+// transparency returns the transparency of c, from 0 to 1, as its alpha,
+// alphaMod and alphaOff make it.
+func (c colorSpec) transparency() float64 {
+	a := 1.0
+	for _, ch := range c.changes {
+		switch ch.name {
+		case "alpha":
+			a = ch.f
+		case "alphaMod":
+			a *= ch.f
+		case "alphaOff":
+			a += ch.f
+		}
+	}
+	return model.Transparency(1 - a)
+}
+
+// readSolid reads the color of the a:solidFill, or another element of a
+// color, x is in.
+func (t *Theme) readSolid(x *xmlx.Reader) (c colorSpec, ok bool) {
+	_ = x.Children(func(se xml.StartElement) error {
+		if v, found := t.readColor(x, se); found && !ok {
+			c, ok = v, true
+		}
+		return nil
+	})
+	return c, ok
 }
 
 // linear returns the sRGB value v, from 0 to 1, in linear light; gamma
@@ -370,31 +400,31 @@ func (t *Theme) readFillStyle(x *xmlx.Reader, se xml.StartElement) fillStyle {
 
 // StyleFill returns the fill of the format scheme of index idx, those of
 // backgrounds from 1001, its colors the color of the style c: whether it
-// fills, with what color, and its gradient. An index past those of the
+// fills, with what color and transparency, and its gradient. An index past those of the
 // theme fills with c.
-func (t *Theme) StyleFill(idx int64, c model.Color) (fills bool, color model.Color, g *model.Gradient) {
+func (t *Theme) StyleFill(idx int64, c model.Color) (fills bool, color model.Color, transparency float64, g *model.Gradient) {
 	list, i := t.fills, idx-1
 	if idx > 1000 {
 		list, i = t.backgroundFills, idx-1001
 	}
 	if i < 0 || i >= int64(len(list)) {
-		return true, c, nil
+		return true, c, 0, nil
 	}
 	f := list[i]
 	switch {
 	case f.none:
-		return false, 0, nil
+		return false, 0, 0, nil
 	case f.gradient != nil:
 		g := f.gradient.resolve(model.Some(c))
 		if len(g.Stops) >= 2 {
-			return true, g.Stops[0].Color, g
+			return true, g.Stops[0].Color, 0, g
 		}
 		if len(g.Stops) == 1 {
-			return true, g.Stops[0].Color, nil
+			return true, g.Stops[0].Color, g.Stops[0].Transparency, nil
 		}
-		return true, c, nil
+		return true, c, 0, nil
 	}
-	return true, f.color.resolve(c), nil
+	return true, f.color.resolve(c), f.color.transparency(), nil
 }
 
 // Fill reads the fill element se: whether it is one, whether it fills,

@@ -1,6 +1,7 @@
 package odf
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -75,5 +76,42 @@ func TestGradientStyles(t *testing.T) {
 		if bordered(odfStops(g)) == strings.Contains(doc, "loext:gradient-stop") {
 			t.Errorf("%s: border and stops", doc)
 		}
+	}
+}
+
+func TestOpacities(t *testing.T) {
+	t.Parallel()
+
+	// LibreOffice's gradient of opacity of Office, and that of its stops,
+	// give the transparencies of gradient stops where they fall.
+	for _, tt := range []struct {
+		name, xml string
+		at, want  float64
+	}{
+		{"start and end", `draw:style="linear" draw:start="50%" draw:end="100%"`, 0.5, 0.25},
+		{"stops", `draw:style="linear" draw:start="0%" draw:end="0%"><loext:opacity-stop svg:offset="0" svg:stop-opacity="1"/>` +
+			`<loext:opacity-stop svg:offset="1" svg:stop-opacity="0.2"/></draw:opacity`, 1, 0.8},
+	} {
+		doc := `<draw:opacity xmlns:draw="` + NSDraw + `" xmlns:svg="` + NSSVG + `" xmlns:loext="` + NSLoext + `" ` + tt.xml
+		if !strings.HasSuffix(doc, "</draw:opacity") {
+			doc += "/"
+		}
+		x := xmlx.NewReader(strings.NewReader(doc + ">"))
+		se, err := x.Root()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := transparencyAt(readOpacity(x, se), tt.at); math.Abs(got-tt.want) > 1e-9 {
+			t.Errorf("%s: %g at %g, want %g", tt.name, got, tt.at, tt.want)
+		}
+	}
+	// A picture takes its transparency and the crop of its clip, measured on
+	// its natural size: 96 by 48 pixels of no resolution, an inch by half.
+	sh := &model.Shape{Kind: model.PictureShape, Picture: &model.Picture{Type: model.GIF, PixelWidth: 96, PixelHeight: 48}}
+	g := GraphicStyle{imageOpacity: model.Some("75%"), clip: model.Some("rect(0.127cm, 0.635cm, -0.635cm, 0in)")}
+	g.ApplyPicture(sh)
+	if math.Abs(sh.PictureTransparency-0.25) > 1e-9 || math.Abs(sh.Crop.Top-0.1) > 1e-6 || math.Abs(sh.Crop.Right-0.25) > 1e-6 ||
+		math.Abs(sh.Crop.Bottom+0.5) > 1e-6 || sh.Crop.Left != 0 {
+		t.Errorf("picture %g, crop %+v", sh.PictureTransparency, sh.Crop)
 	}
 }

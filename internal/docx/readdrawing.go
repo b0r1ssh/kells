@@ -109,6 +109,10 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 			if act, _ := dml.ReadClick(se, r.rel); act.Kind == model.LinkAction && s.Action.Kind == model.NoAction {
 				s.Action = act // a drawing of its own has it on its docPr
 			}
+		case a("alphaModFix"):
+			s.PictureTransparency = dml.AlphaModFix(se)
+		case a("srcRect"):
+			s.Crop = dml.ReadCrop(se)
 		case a("blip"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "embed"); ok && !found {
 				found = r.setPicture(s, id)

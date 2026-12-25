@@ -71,3 +71,13 @@ func TestPictureFills(t *testing.T) {
 		}
 	}
 }
+
+func TestPictureCrop(t *testing.T) {
+	t.Parallel()
+
+	sh := &model.Shape{Kind: model.PictureShape, Picture: &model.Picture{Type: model.PNG, PixelWidth: 4, PixelHeight: 4}}
+	props := simple(PropCropFromTop, 0x4000, PropCropFromLeft, 0xFFFF0000, PropCropFromRight, 0x8000)
+	if got := FinishPicture(sh, props, ""); got == nil || got.Crop != (model.Crop{Top: 0.25, Left: -1, Right: 0.5}) {
+		t.Errorf("crop %+v", sh.Crop)
+	}
+}
