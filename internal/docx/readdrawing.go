@@ -110,7 +110,11 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 				s.Action = act // a drawing of its own has it on its docPr
 			}
 		case a("effectLst"):
+			threeD := s.ThreeD
 			s.Effects = r.theme.Effects(x, s.Rotation)
+			s.ThreeD = threeD
+		case a("scene3d"), a("sp3d"):
+			r.theme.Read3D(x, se, &s.ThreeD)
 		case a("alphaModFix"):
 			s.PictureTransparency = dml.AlphaModFix(se)
 		case a("srcRect"):

@@ -102,3 +102,58 @@ func TestGlowAndReflection(t *testing.T) {
 		t.Errorf("%+v, want %+v", sh.Effects, want)
 	}
 }
+
+// TestStyleThreeD gives a shape the 3D look of the effect style of its
+// theme, its contour of the color of the style, even when the shape has
+// effects of its own, but not when it has a 3D look of its own.
+func TestStyleThreeD(t *testing.T) {
+	t.Parallel()
+
+	const ns = `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"`
+	const theme = `<a:theme ` + ns + `><a:themeElements>` +
+		`<a:clrScheme name="C"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:accent1><a:srgbClr val="4472C4"/></a:accent1></a:clrScheme>` +
+		`<a:fmtScheme name="F"><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/>` +
+		`<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="twoPt" dir="t"><a:rot lat="0" lon="0" rev="7800000"/></a:lightRig></a:scene3d>` +
+		`<a:sp3d contourW="6350"><a:bevelT w="50800" h="16510"/><a:contourClr><a:schemeClr val="phClr"><a:shade val="50000"/></a:schemeClr></a:contourClr></a:sp3d>` +
+		`</a:effectStyle></a:effectStyleLst></a:fmtScheme></a:themeElements></a:theme>`
+	th := NewTheme()
+	x := xmlx.NewReader(strings.NewReader(theme))
+	if _, err := x.Root(); err != nil {
+		t.Fatal(err)
+	}
+	if err := th.Read(x); err != nil {
+		t.Fatal(err)
+	}
+	th.MapColors(DefaultColorMap)
+	styled := model.ThreeD{LightRig: "twoPt", LightRotation: model.Some(model.Rotation3D{Revolution: 7800000}), Contour: 6350,
+		ContourColor: model.Some[model.Color](0x2F528F), BevelTop: model.Bevel{Kind: "circle", Width: 50800, Height: 16510}}
+	style := `<p:style><a:effectRef idx="2"><a:schemeClr val="accent1"/></a:effectRef></p:style>`
+	for _, tt := range []struct {
+		name, spPr string
+		want       model.ThreeD
+	}{
+		{"of the style", `<p:spPr/>`, styled},
+		{"effects of its own", `<p:spPr><a:effectLst><a:softEdge rad="12700"/></a:effectLst></p:spPr>`, styled},
+		{"of its own", `<p:spPr><a:sp3d prstMaterial="metal"/></p:spPr>`, model.ThreeD{Material: "metal"}},
+	} {
+		x := xmlx.NewReader(strings.NewReader(`<p:sp ` + ns + `>` + tt.spPr + style + `</p:sp>`))
+		if _, err := x.Root(); err != nil {
+			t.Fatal(err)
+		}
+		sh := &model.Shape{Kind: model.DrawnShape}
+		var look Look
+		err := x.Children(func(se xml.StartElement) error {
+			if se.Name.Local == "style" {
+				return ReadStyle(x, &look, th)
+			}
+			return ReadShapeProperties(x, sh, &look, th)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		look.Apply(sh, th)
+		if sh.ThreeD != tt.want {
+			t.Errorf("%s: %+v, want %+v", tt.name, sh.ThreeD, tt.want)
+		}
+	}
+}

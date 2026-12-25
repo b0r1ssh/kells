@@ -11,10 +11,10 @@ import (
 // LibreOffice draws it.
 const shadowColor model.Color = 0x808080
 
-// odfEffects returns the effects of sh that ODF draws: an outer shadow,
+// EffectsOf returns the effects of sh that ODF draws: an outer shadow,
 // without its perspective, which ODF has not, and the glow and the soft
 // edges of LibreOffice; an inner shadow and a reflection are lost.
-func odfEffects(sh *model.Shape) model.Effects {
+func EffectsOf(sh *model.Shape) model.Effects {
 	e := model.Effects{Glow: sh.Glow, SoftEdges: sh.SoftEdges}
 	if s := sh.Shadow; s.Kind == model.OuterShadow {
 		s.ScaleX, s.ScaleY, s.SkewX, s.SkewY, s.Align = 1, 1, 0, 0, model.BottomPoint
@@ -23,16 +23,16 @@ func odfEffects(sh *model.Shape) model.Effects {
 	return e
 }
 
-// extended reports whether e needs the extensions of LibreOffice: the blur
+// Extended reports whether e needs the extensions of LibreOffice: the blur
 // of a shadow, a glow or soft edges.
-func extended(e model.Effects) bool {
+func Extended(e model.Effects) bool {
 	return e.Shadow.Blur > 0 || e.Glow.Radius > 0 || e.SoftEdges > 0
 }
 
-// writeEffects writes the effects e that ODF draws: the offset across and
+// WriteEffects writes the effects e that ODF draws: the offset across and
 // down of the shadow, its color and its opacity, and the blur of the
 // shadow, the glow and the soft edges of LibreOffice.
-func writeEffects(x *xmlx.Writer, e model.Effects) {
+func WriteEffects(x *xmlx.Writer, e model.Effects) {
 	if s := e.Shadow; s.Kind == model.OuterShadow {
 		dx, dy := s.Offset()
 		x.Attr("draw:shadow", "visible")

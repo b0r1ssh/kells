@@ -56,8 +56,14 @@ type GroupSpace struct {
 func ReadGroupProperties(x *xmlx.Reader, t *Theme) (GroupSpace, error) {
 	var gs GroupSpace
 	err := x.Children(func(se xml.StartElement) error {
-		if se.Name == an("effectLst") {
+		switch se.Name {
+		case an("effectLst"):
+			threeD := gs.effects.ThreeD
 			gs.effects = t.readEffects(x).resolve(0, gs.Rotation)
+			gs.effects.ThreeD = threeD
+			return nil
+		case an("scene3d"), an("sp3d"):
+			t.Read3D(x, se, &gs.effects.ThreeD)
 			return nil
 		}
 		if se.Name != an("xfrm") {
@@ -133,6 +139,9 @@ func effectShapes(g *model.Shape, e model.Effects, depth int) {
 			}
 			if own.Reflection.Size == 0 {
 				own.Reflection = e.Reflection
+			}
+			if own.ThreeD == (model.ThreeD{}) {
+				own.ThreeD = e.ThreeD
 			}
 		}
 	}
