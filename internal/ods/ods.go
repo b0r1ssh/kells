@@ -83,6 +83,9 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:loext", odf.NSLoext)
 	x.Attr("xmlns:draw", odf.NSDraw)
+	if d.graphics.Extruded() {
+		x.Attr("xmlns:dr3d", odf.NSDR3D)
+	}
 	if model.HasFormulas(sheets) || len(wb.Names) > 0 {
 		// The namespace of the formulas, whose prefix, of:=, LibreOffice
 		// reads as one.

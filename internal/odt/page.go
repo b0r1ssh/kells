@@ -61,6 +61,9 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:draw", odf.NSDraw)   // for the watermark, the drawings of the headers and the markers of lines
 	x.Attr("xmlns:xlink", odf.NSXLink) // for the links and pictures of the headers
+	if heads.dr.graphics.Extruded() {
+		x.Attr("xmlns:dr3d", odf.NSDR3D)
+	}
 	if len(heads.tables.tables) > 0 {
 		x.Attr("xmlns:table", odf.NSTable)
 	}

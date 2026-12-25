@@ -158,3 +158,25 @@ func TestShadow(t *testing.T) {
 		}
 	}
 }
+
+// TestThreeD reads the extrusion of a shape as a 3D look: the legacy
+// oblique camera of the defaults of [MS-ODRAW] but parallel, turned, in
+// metal, its sides of their own color.
+func TestThreeD(t *testing.T) {
+	t.Parallel()
+
+	sh := model.Shape{Kind: model.DrawnShape}
+	Paint(&sh, simple(prop3DBools, solid|metallic|ownColor, prop3DStyleBools, parallel, prop3DColor, 0x00A03070,
+		prop3DBackward, 254000, prop3DSkewAngle, uint32(0xFF790000)), nil, nil, true, true) // -135 degrees
+	want := model.ThreeD{Camera: "legacyObliqueTopRight", Material: "legacyMetal", Depth: 254000, DepthColor: model.Some[model.Color](0x7030A0)}
+	got := sh.ThreeD
+	got.LightRig, got.LightDirection = "", ""
+	if got != want {
+		t.Errorf("%+v, want %+v", sh.ThreeD, want)
+	}
+	flat := model.Shape{Kind: model.DrawnShape}
+	Paint(&flat, simple(prop3DBackward, 254000), nil, nil, true, true)
+	if flat.ThreeD != (model.ThreeD{}) {
+		t.Errorf("a 3D look of no extrusion: %+v", flat.ThreeD)
+	}
+}
