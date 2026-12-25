@@ -424,7 +424,8 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	case s.typ == sptTextBox:
 		sh.Kind = model.TextBoxShape
 	case gtext != "" && len(paras) == 0:
-		// WordArt: its text, whose letters take its fill and outline.
+		// WordArt: its text, whose letters take its fill, warped to the
+		// preset of its type.
 		sh.Kind = model.TextBoxShape
 		for line := range strings.SplitSeq(strings.ReplaceAll(gtext, "\r\n", "\n"), "\n") {
 			p := &model.Paragraph{}
@@ -441,6 +442,9 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	sh.Paragraphs = paras
 	if sh.Placeholder == model.NoPlaceholder { // a placeholder takes that of its master
 		sh.Text = msbin.TextFrame(s.props)
+		if gtext != "" && len(paras) > 0 && model.WarpOfShapeType(int(s.typ)) != "" {
+			msbin.WordArt(sh, int(s.typ), s.props)
+		}
 		model.SettleText(sh)
 	}
 	return sh

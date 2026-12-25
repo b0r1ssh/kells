@@ -35,6 +35,9 @@ type Look struct {
 	// Pictures gives the pictures of the part of the shape, those of its
 	// picture fill.
 	Pictures Pictures
+	// Text3D is the 3D look of its text, that of its body properties,
+	// which WordArt takes but where its own properties set one.
+	Text3D model.ThreeD
 }
 
 // arrowheadKinds gives the arrowhead of each type of a:headEnd and
@@ -223,6 +226,9 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 	if l.threeDSet {
 		sh.ThreeD = own.ThreeD
 	}
+	if !l.threeDSet && WordArt(sh) && l.Text3D != (model.ThreeD{}) {
+		sh.ThreeD = l.Text3D
+	}
 	if l.styleFontColor.Set {
 		for _, p := range sh.Paragraphs {
 			if p.Style != "" {
@@ -339,7 +345,11 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape, fillR
 	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
 		WriteOutline(x, sh)
 	}
-	WriteEffects(x, &sh.Effects)
+	effects := sh.Effects
+	if WordArt(sh) {
+		effects.ThreeD = model.ThreeD{} // that of its text, in its body properties
+	}
+	WriteEffects(x, &effects)
 	x.End()
 }
 

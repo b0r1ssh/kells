@@ -28,14 +28,14 @@ func numberOK(se xml.StartElement, local string) (int64, bool) {
 // paragraphs into ps, shrunk as the a:normAutofit of its body properties
 // shrinks them to fit their shape, the sizes their runs set scaled down by
 // its font scale, their line spacing narrowed by its reduction; and its
-// body properties into f.
-func (t TextReader) ReadTextBody(x *xmlx.Reader, ps *[]*model.Paragraph, f *model.TextFrame) error {
+// body properties into f, the 3D look of its text into t3 unless nil.
+func (t TextReader) ReadTextBody(x *xmlx.Reader, ps *[]*model.Paragraph, f *model.TextFrame, t3 *model.ThreeD) error {
 	scale, reduction := int64(HundredPercent), int64(0)
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("bodyPr"):
 			var err error
-			scale, reduction, err = ReadBodyProperties(x, se, f)
+			scale, reduction, err = t.Theme.ReadBodyProperties(x, se, f, t3)
 			return err
 		case an("p"):
 			para, err := t.ReadParagraph(x)

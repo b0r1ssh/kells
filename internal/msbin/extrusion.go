@@ -44,7 +44,7 @@ const (
 	percentUnit = fixedPoint / 100
 )
 
-// readThreeD gives sh, a drawn shape of props, the 3D look its extrusion
+// readThreeD gives sh, a drawn shape or WordArt of props, the 3D look its extrusion
 // draws, as LibreOffice reads it, its colors of the scheme picked from
 // scheme, of the defaults of [MS-ODRAW] for what props leaves out.
 func readThreeD(sh *model.Shape, props map[uint16]Prop, scheme []model.Color) {
@@ -56,7 +56,8 @@ func readThreeD(sh *model.Shape, props map[uint16]Prop, scheme []model.Color) {
 	}
 	signed := func(id uint16, def int32) float64 { return float64(int32(val(id, uint32(def)))) }
 	bools := val(prop3DBools, 0)
-	if sh.Kind != model.DrawnShape || bools&solid == 0 {
+	wordArt := sh.Kind == model.TextBoxShape && props[PropGText].Text() != ""
+	if sh.Kind != model.DrawnShape && !wordArt || bools&solid == 0 {
 		return
 	}
 	style := val(prop3DStyleBools, 0)
