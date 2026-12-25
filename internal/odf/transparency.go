@@ -64,10 +64,10 @@ func (gs *GraphicStyles) AddOpacity(x *xmlx.Reader, se xml.StartElement) {
 	gs.opacities[attr(se, NSDraw, "name")] = readOpacity(x, se)
 }
 
-// ApplyPicture gives the picture sh the shadow, the transparency and the
+// ApplyPicture gives the picture sh the effects, the transparency and the
 // crop of g, its lengths measured on the natural size of its picture.
 func (g GraphicStyle) ApplyPicture(sh *model.Shape) {
-	sh.Shadow = g.shadow.model()
+	sh.Effects = g.effects.model()
 	if g.imageOpacity.Set {
 		sh.PictureTransparency = model.Transparency(1 - percent(g.imageOpacity.Value, 1))
 	}

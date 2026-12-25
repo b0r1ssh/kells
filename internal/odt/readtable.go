@@ -203,7 +203,7 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 		if look.HasBorder {
 			sh.HasLine, sh.Line, sh.LineWidth = true, look.Border.Color, look.BorderWidth
 		} else if drawnPicture(sh) {
-			// A turned picture, or one casting a shadow, which LibreOffice
+			// A turned picture, or one of an effect, which LibreOffice
 			// draws as a shape, has the outline of its graphic style.
 			look.Apply(sh)
 			sh.HasFill = false

@@ -62,11 +62,11 @@ type Shadow struct {
 // fails for a kind of shadow or a point of a frame kells does not know, a
 // transparency out of the range 0 to 1, a negative blur or distance, a
 // scale out of the range -100 to 100 or a slant out of the range -89 to
-// 89 degrees, for a table, which casts none, and for a group, whose
-// shapes cast their own.
+// 89 degrees, and for a table or a group, which draw no effect of their
+// own.
 func (sh *Shape) SetShadow(s Shadow) error {
-	if sh.model.Kind == model.TableShape || sh.model.Kind == model.GroupShape {
-		return fmt.Errorf("kells: a shadow for a %v, which casts none of its own", sh.Kind())
+	if err := sh.effected("a shadow"); err != nil {
+		return err
 	}
 	if s.Kind < OuterShadow || s.Kind > InnerShadow {
 		return fmt.Errorf("kells: unknown shadow kind %d", s.Kind)

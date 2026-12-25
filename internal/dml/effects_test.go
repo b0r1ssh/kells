@@ -76,3 +76,29 @@ func TestEffects(t *testing.T) {
 		}
 	}
 }
+
+// TestGlowAndReflection reads a glow, a reflection as PowerPoint writes
+// those of its menu, and soft edges.
+func TestGlowAndReflection(t *testing.T) {
+	t.Parallel()
+
+	const spPr = `<p:spPr xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+		`<a:effectLst><a:glow rad="139700"><a:srgbClr val="FFC000"><a:alpha val="40000"/></a:srgbClr></a:glow>` +
+		`<a:reflection blurRad="6350" stA="52000" endA="300" endPos="35000" dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>` +
+		`<a:softEdge rad="31750"/></a:effectLst></p:spPr>`
+	x := xmlx.NewReader(strings.NewReader(spPr))
+	if _, err := x.Root(); err != nil {
+		t.Fatal(err)
+	}
+	sh := &model.Shape{Kind: model.DrawnShape}
+	var look Look
+	if err := ReadShapeProperties(x, sh, &look, NewTheme()); err != nil {
+		t.Fatal(err)
+	}
+	look.Apply(sh, NewTheme())
+	want := model.Effects{Glow: model.Glow{Radius: 139700, Color: 0xFFC000, Transparency: 0.6}, SoftEdges: 31750,
+		Reflection: model.Reflection{Size: 0.35, Transparency: 0.48, Blur: 6350}}
+	if sh.Effects != want {
+		t.Errorf("%+v, want %+v", sh.Effects, want)
+	}
+}
