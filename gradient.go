@@ -34,16 +34,18 @@ type Gradient struct {
 }
 
 // A GradientStop is a color of a gradient, at its position from 0, the
-// start, to 1, the end.
+// start, to 1, the end, and its transparency, from 0, opaque, to 1.
 type GradientStop struct {
-	Position float64
-	Color    Color
+	Position     float64
+	Color        Color
+	Transparency float64
 }
 
 // SetGradient fills the shape with the gradient g, its stops sorted by
-// position, in place of another fill. It fails for a gradient of fewer than 2 stops or more than
-// 256, of a position or a focus out of the range 0 to 1, and for a line, a
-// group or a table, which have no fill.
+// position, in place of another fill. It fails for a gradient of fewer
+// than 2 stops or more than 256, of a position, a transparency or a focus
+// out of the range 0 to 1, and for a line, a group or a table, which have
+// no fill.
 func (sh *Shape) SetGradient(g Gradient) error {
 	if err := sh.filled("a gradient"); err != nil {
 		return err
@@ -64,10 +66,10 @@ func (sh *Shape) SetGradient(g Gradient) error {
 	m := &model.Gradient{Kind: model.GradientKind(g.Kind), FocusX: g.FocusX, FocusY: g.FocusY,
 		Angle: int32(math.Round(math.Mod(g.Angle, 360) * 60000))}
 	for _, s := range g.Stops {
-		if !unit(s.Position) {
-			return fmt.Errorf("kells: gradient stop at %g, out of the range 0 to 1", s.Position)
+		if !unit(s.Position) || !unit(s.Transparency) {
+			return fmt.Errorf("kells: gradient stop at %g of transparency %g, out of the range 0 to 1", s.Position, s.Transparency)
 		}
-		m.Stops = append(m.Stops, model.GradientStop{Position: s.Position, Color: model.Color(s.Color.rgb())})
+		m.Stops = append(m.Stops, model.GradientStop{Position: s.Position, Color: model.Color(s.Color.rgb()), Transparency: s.Transparency})
 	}
 	model.SettleGradient(m)
 	sh.model.Gradient, sh.model.HasFill, sh.model.Fill = m, true, m.Stops[0].Color
@@ -86,7 +88,7 @@ func (sh *Shape) Gradient() (Gradient, bool) {
 		Stops: make([]GradientStop, len(m.Stops))}
 	for i, s := range m.Stops {
 		c, _ := color(model.Some(s.Color))
-		g.Stops[i] = GradientStop{Position: s.Position, Color: c}
+		g.Stops[i] = GradientStop{Position: s.Position, Color: c, Transparency: s.Transparency}
 	}
 	return g, true
 }

@@ -112,7 +112,7 @@ func TestFillErrors(t *testing.T) {
 	if _, _, _, ok := rect.Pattern(); ok {
 		t.Error("a pattern after a picture fill")
 	}
-	check(t, rect.SetGradient(Gradient{Stops: []GradientStop{{0, black}, {1, white}}}))
+	check(t, rect.SetGradient(Gradient{Stops: []GradientStop{{0, black, 0}, {1, white, 0}}}))
 	if _, _, ok := rect.FillPicture(); ok {
 		t.Error("a picture fill after a gradient")
 	}

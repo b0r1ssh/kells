@@ -81,7 +81,7 @@ func (s gradientSpec) resolve(style model.Opt[model.Color]) *model.Gradient {
 	g.Stops = nil
 	for _, st := range s.stops {
 		if !st.c.style || style.Set {
-			g.Stops = append(g.Stops, model.GradientStop{Position: st.at, Color: st.c.resolve(style.Value)})
+			g.Stops = append(g.Stops, model.GradientStop{Position: st.at, Color: st.c.resolve(style.Value), Transparency: st.c.transparency()})
 		}
 	}
 	model.SettleGradient(&g)
@@ -99,9 +99,7 @@ func WriteGradient(x *xmlx.Writer, g *model.Gradient) {
 	for _, s := range g.Stops {
 		x.Start("a:gs")
 		x.AttrInt("pos", pct(s.Position))
-		x.Start("a:srgbClr")
-		x.Attr("val", s.Color.Hex())
-		x.End()
+		writeColor(x, s.Color, s.Transparency)
 		x.End()
 	}
 	x.End()

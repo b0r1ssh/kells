@@ -11,10 +11,10 @@ import (
 // of three colors turned, radial and rectangular from their focus, and
 // along the outline of the shape.
 var gradientShapes = []Gradient{
-	{Kind: LinearGradient, Angle: 45, Stops: []GradientStop{{0, RGB(0xC0, 0, 0)}, {0.3, RGB(0xFF, 0xC0, 0)}, {1, RGB(0, 0x70, 0xC0)}}},
-	{Kind: RadialGradient, FocusX: 0.25, FocusY: 0.75, Stops: []GradientStop{{0, RGB(0xFF, 0xFF, 0xFF)}, {0.6, RGB(0x44, 0x72, 0xC4)}}},
-	{Kind: RectangularGradient, FocusX: 1, FocusY: 0, Stops: []GradientStop{{0.2, RGB(0, 0xB0, 0x50)}, {1, RGB(0, 0, 0)}}},
-	{Kind: PathGradient, FocusX: 0.5, FocusY: 0.5, Stops: []GradientStop{{0, RGB(0x70, 0x30, 0xA0)}, {1, RGB(0xFF, 0xFF, 0)}}},
+	{Kind: LinearGradient, Angle: 45, Stops: []GradientStop{{0, RGB(0xC0, 0, 0), 0}, {0.3, RGB(0xFF, 0xC0, 0), 0}, {1, RGB(0, 0x70, 0xC0), 0}}},
+	{Kind: RadialGradient, FocusX: 0.25, FocusY: 0.75, Stops: []GradientStop{{0, RGB(0xFF, 0xFF, 0xFF), 0}, {0.6, RGB(0x44, 0x72, 0xC4), 0}}},
+	{Kind: RectangularGradient, FocusX: 1, FocusY: 0, Stops: []GradientStop{{0.2, RGB(0, 0xB0, 0x50), 0}, {1, RGB(0, 0, 0), 0}}},
+	{Kind: PathGradient, FocusX: 0.5, FocusY: 0.5, Stops: []GradientStop{{0, RGB(0x70, 0x30, 0xA0), 0}, {1, RGB(0xFF, 0xFF, 0), 0}}},
 }
 
 // checkGradients checks the shapes read back from a file of format: ODF
@@ -94,12 +94,12 @@ func TestGradientErrors(t *testing.T) {
 	pres, _ := NewPresentation(Pptx)
 	s := pres.AddSlide()
 	rect := s.AddShape(Rectangle, Rect{Width: Cm(2), Height: Cm(1)})
-	two := []GradientStop{{0, RGB(0, 0, 0)}, {1, RGB(0xFF, 0xFF, 0xFF)}}
+	two := []GradientStop{{0, RGB(0, 0, 0), 0}, {1, RGB(0xFF, 0xFF, 0xFF), 0}}
 	for _, g := range []Gradient{
 		{Kind: GradientKind(9), Stops: two},
 		{Stops: two[:1]},
 		{Stops: make([]GradientStop, 257)},
-		{Stops: []GradientStop{{-0.1, RGB(0, 0, 0)}, {1, RGB(0, 0, 0)}}},
+		{Stops: []GradientStop{{-0.1, RGB(0, 0, 0), 0}, {1, RGB(0, 0, 0), 0}}},
 		{Kind: RadialGradient, FocusX: 1.5, Stops: two},
 		{Angle: math.NaN(), Stops: two},
 	} {

@@ -3,6 +3,7 @@ package dml
 import (
 	"cmp"
 	"encoding/xml"
+	"math"
 	"strconv"
 	"strings"
 
@@ -89,6 +90,11 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 			sh.LineWidth = max(sh.LineWidth, 0)
 			sh.Cap = caps[attr(se, "cap")]
 			return x.Children(func(se xml.StartElement) error {
+				if se.Name == an("solidFill") {
+					c, ok := t.readSolid(x)
+					look.lineFill, sh.HasLine, sh.Line, sh.LineTransparency = true, ok, c.resolve(0), c.transparency()
+					return nil
+				}
 				if known, fills, c := t.Fill(x, se); known {
 					look.lineFill, sh.HasLine, sh.Line = true, fills, c
 					return nil
@@ -111,13 +117,17 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 				}
 				return nil
 			})
+		case an("solidFill"):
+			c, ok := t.readSolid(x)
+			look.fillSet, sh.HasFill, sh.Fill, sh.FillTransparency = true, ok, c.resolve(0), c.transparency()
+			sh.Gradient, sh.Pattern, sh.FillPicture = nil, nil, nil
 		case an("pattFill"):
-			p := t.readPattern(x, se)
-			look.fillSet, sh.HasFill, sh.Fill = true, true, p.Foreground
+			p, transparency := t.readPattern(x, se)
+			look.fillSet, sh.HasFill, sh.Fill, sh.FillTransparency = true, true, p.Foreground, transparency
 			sh.Gradient, sh.Pattern, sh.FillPicture = nil, p, nil
 		case an("blipFill"):
-			f := readPictureFill(x, look.Pictures)
-			look.fillSet, sh.HasFill = true, f != nil
+			f, transparency := readPictureFill(x, look.Pictures)
+			look.fillSet, sh.HasFill, sh.FillTransparency = true, f != nil, transparency
 			sh.Gradient, sh.Pattern, sh.FillPicture = nil, nil, f
 		case an("gradFill"):
 			g := t.ReadGradient(x)
@@ -191,7 +201,7 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 		}
 	}
 	if !l.fillSet && l.styleFill > 0 {
-		sh.HasFill, sh.Fill, sh.Gradient = t.StyleFill(l.styleFill, l.styleFillColor)
+		sh.HasFill, sh.Fill, sh.FillTransparency, sh.Gradient = t.StyleFill(l.styleFill, l.styleFillColor)
 		if g := l.bareGradient; g != nil && sh.Gradient != nil {
 			sh.Gradient.Kind, sh.Gradient.Angle, sh.Gradient.FocusX, sh.Gradient.FocusY = g.Kind, g.Angle, g.FocusX, g.FocusY
 		}
@@ -303,11 +313,11 @@ func WriteFill(x *xmlx.Writer, sh *model.Shape, fillRel string) {
 	case sh.HasFill && sh.Gradient != nil:
 		WriteGradient(x, sh.Gradient)
 	case sh.HasFill && sh.Pattern != nil:
-		writePattern(x, sh.Pattern)
+		writePattern(x, sh.Pattern, sh.FillTransparency)
 	case sh.HasFill && sh.FillPicture != nil && fillRel != "":
-		writePictureFill(x, sh.FillPicture, fillRel)
+		writePictureFill(x, sh.FillPicture, fillRel, sh.FillTransparency)
 	case sh.HasFill:
-		SolidFill(x, "a:solidFill", sh.Fill)
+		solidFill(x, "a:solidFill", sh.Fill, sh.FillTransparency)
 	default:
 		x.Raw(`<a:noFill/>`)
 	}
@@ -322,7 +332,7 @@ func WriteOutline(x *xmlx.Writer, sh *model.Shape) {
 		if sh.Cap != model.DefaultCap {
 			x.Attr("cap", capNames[sh.Cap])
 		}
-		SolidFill(x, "a:solidFill", sh.Line)
+		solidFill(x, "a:solidFill", sh.Line, sh.LineTransparency)
 		if sh.Dash != model.SolidLine {
 			x.Start("a:prstDash")
 			x.Attr("val", dashNames[sh.Dash])
@@ -425,11 +435,25 @@ func writeGeometry(x *xmlx.Writer, sh *model.Shape) {
 
 // SolidFill writes the fill of color c, in the element name: a:solidFill,
 // a:highlight or another.
-func SolidFill(x *xmlx.Writer, name string, c model.Color) {
+func SolidFill(x *xmlx.Writer, name string, c model.Color) { solidFill(x, name, c, 0) }
+
+// solidFill writes name, an a:solidFill or another element of a color, of
+// the color c and the transparency t.
+func solidFill(x *xmlx.Writer, name string, c model.Color, t float64) {
 	x.Start(name)
+	writeColor(x, c, t)
+	x.End()
+}
+
+// writeColor writes the a:srgbClr of c, of the transparency t.
+func writeColor(x *xmlx.Writer, c model.Color, t float64) {
 	x.Start("a:srgbClr")
 	x.Attr("val", c.Hex())
-	x.End()
+	if t > 0 {
+		x.Start("a:alpha")
+		x.AttrInt("val", int64(math.Round((1-t)*HundredPercent)))
+		x.End()
+	}
 	x.End()
 }
 

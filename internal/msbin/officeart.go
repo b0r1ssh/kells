@@ -329,8 +329,25 @@ func FinishPicture(sh *model.Shape, props map[uint16]Prop, link string) *model.S
 	if sh.Picture == nil && sh.PictureLink == "" {
 		return nil
 	}
+	fix := func(id uint16) float64 {
+		if p, ok := props[id]; ok && p.Complex == nil {
+			return float64(int32(p.Value)) / 65536
+		}
+		return 0
+	}
+	sh.Crop = model.Crop{Top: fix(PropCropFromTop), Bottom: fix(PropCropFromBottom), Left: fix(PropCropFromLeft), Right: fix(PropCropFromRight)}
+	model.SettleCrop(&sh.Crop)
 	return sh
 }
+
+// The edges of a picture its frame cuts off, 16.16 fixed point
+// proportions of its size.
+const (
+	PropCropFromTop    = 0x0100
+	PropCropFromBottom = 0x0101
+	PropCropFromLeft   = 0x0102
+	PropCropFromRight  = 0x0103
+)
 
 // Bool returns the boolean bit of the property p, of booleans, and
 // whether p sets it.

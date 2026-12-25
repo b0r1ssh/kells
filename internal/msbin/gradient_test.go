@@ -48,6 +48,13 @@ func TestShade(t *testing.T) {
 			t.Errorf("%s: %+v, fill %06X, want %+v", tt.name, sh.Gradient, sh.Fill, tt.want)
 		}
 	}
+	// The stops take the transparencies of the fill and back colors.
+	var transparent model.Shape
+	Paint(&transparent, simple(PropFillType, 7, PropFillColor, red, PropFillBackColor, blue, PropFillOpacity, 0x8000, PropFillBackOpacity, 0),
+		scheme, nil, true, false)
+	if g := transparent.Gradient; g == nil || g.Stops[0].Transparency != 1 || g.Stops[1].Transparency != 0.5 || transparent.FillTransparency != 0 {
+		t.Errorf("transparent shade %+v", transparent.Gradient)
+	}
 	// Shade colors run from the fill color to the back color, here from the
 	// end of a linear gradient.
 	props := simple(PropFillType, 7, PropFillColor, red, PropFillBackColor, blue)

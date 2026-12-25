@@ -142,16 +142,7 @@ func writePicture(x *xmlx.Writer, sh *model.Shape, id int, rel string, sl *slide
 	writeNonVisual(x, id, "Picture "+strconv.Itoa(id-1), sh, sl)
 	x.Raw(`<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/>`)
 	x.End()
-	x.Start("p:blipFill")
-	x.Start("a:blip")
-	if sh.Picture != nil {
-		x.Attr("r:embed", rel)
-	} else {
-		x.Attr("r:link", rel)
-	}
-	x.End()
-	x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
-	x.End()
+	dml.WritePictureFill(x, "p:blipFill", sh, rel)
 	dml.WriteShapeProperties(x, "p:spPr", sh, sl.fills[sh])
 	x.End()
 }

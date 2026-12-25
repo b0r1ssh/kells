@@ -289,24 +289,27 @@ func (r *reader) readPicture(x *xmlx.Reader, rels map[string]opc.Rel) (*model.Sh
 			})
 		case xdr("blipFill"):
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name != (xml.Name{Space: opc.NSDrawing, Local: "blip"}) {
+				switch se.Name {
+				case xml.Name{Space: opc.NSDrawing, Local: "srcRect"}:
+					sh.Crop = dml.ReadCrop(se)
+					return nil
+				case xml.Name{Space: opc.NSDrawing, Local: "blip"}:
+				default:
 					return nil
 				}
-				if id, ok := xmlx.Attr(se, opc.NSRelationship, "embed"); ok {
-					if rel, ok := rels[strings.TrimSpace(id)]; ok && !rel.External && r.zr.File(rel.Target) != nil {
-						data, err := r.zr.ReadFile(rel.Target)
-						if err != nil {
-							return err
-						}
-						if pic, err := model.DecodePicture(data); err == nil {
-							sh.Picture = pic
-						}
+				embed, link, transparency := dml.ReadBlip(x, se)
+				sh.PictureTransparency = transparency
+				if rel, ok := rels[embed]; ok && !rel.External && r.zr.File(rel.Target) != nil {
+					data, err := r.zr.ReadFile(rel.Target)
+					if err != nil {
+						return err
+					}
+					if pic, err := model.DecodePicture(data); err == nil {
+						sh.Picture = pic
 					}
 				}
-				if id, ok := xmlx.Attr(se, opc.NSRelationship, "link"); ok && sh.Picture == nil {
-					if rel, ok := rels[strings.TrimSpace(id)]; ok && rel.External {
-						sh.PictureLink = rel.Target
-					}
+				if rel, ok := rels[link]; ok && rel.External && sh.Picture == nil {
+					sh.PictureLink = rel.Target
 				}
 				return nil
 			})

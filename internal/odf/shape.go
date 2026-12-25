@@ -24,6 +24,7 @@ type look struct {
 	across, down model.Placement
 	text         model.TextFrame // of a text box, a rectangle or an ellipse
 	flipH, flipV bool            // of a picture
+	picture      PictureLook
 }
 
 // Paint is the fill and the outline of a shape, which its style sets; a
@@ -37,12 +38,17 @@ type Paint struct {
 	patterned bool
 	picture   *model.Picture // of its picture fill, tiled or not
 	tiled     bool
-	hasLine   bool
-	stroke    model.Color
-	width     int64
-	dash      model.LineDash
-	join      model.LineJoin
-	cap       model.LineCap
+	// The transparency of the fill, of the stops of its gradient by their
+	// key when they differ, and of the outline.
+	fillTransparency float64
+	opacity          string
+	lineTransparency float64
+	hasLine          bool
+	stroke           model.Color
+	width            int64
+	dash             model.LineDash
+	join             model.LineJoin
+	cap              model.LineCap
 }
 
 // PaintOf returns the paint of sh.
@@ -50,9 +56,16 @@ func PaintOf(sh *model.Shape) Paint {
 	p := Paint{line: sh.Kind == model.LineShape, hasLine: sh.HasLine}
 	if sh.HasFill && !p.line {
 		p.hasFill, p.fill = true, sh.Fill
+		p.fillTransparency = sh.FillTransparency
 		switch {
 		case sh.Gradient != nil:
 			p.gradient = gradientKey(sh.Gradient)
+			p.fillTransparency = 0
+			if t, same := uniform(sh.Gradient); same {
+				p.fillTransparency = t
+			} else {
+				p.opacity = opacityKey(sh.Gradient)
+			}
 		case sh.Pattern != nil:
 			p.pattern, p.patterned = *sh.Pattern, true
 		case sh.FillPicture != nil && sh.FillPicture.Picture != nil:
@@ -61,6 +74,7 @@ func PaintOf(sh *model.Shape) Paint {
 	}
 	if sh.HasLine {
 		p.stroke, p.width, p.dash, p.join, p.cap = sh.Line, sh.LineWidth, sh.Dash, sh.Join, sh.Cap
+		p.lineTransparency = sh.LineTransparency
 	}
 	return p
 }
@@ -75,6 +89,7 @@ func lookOf(sh *model.Shape, inText bool) look {
 		l.text = sh.Text
 	}
 	if sh.Kind == model.PictureShape {
+		l.picture = PictureLookOf(sh)
 		l.flipH, l.flipV = sh.FlipH, sh.FlipV
 		if !inText { // as PictureRotation turns it
 			l.flipH, l.flipV = sh.FlipH != sh.FlipV, false
@@ -100,9 +115,11 @@ type Graphics struct {
 	order   []look
 	markers map[marker]bool
 	dashes  map[model.LineDash]bool
-	// The gradients, by key, named in their order.
+	// The gradients, by key, named in their order, and their opacities.
 	gradientNames map[string]string
 	gradients     []namedGradient
+	opacityNames  map[string]string
+	opacities     []namedGradient
 	// pictures holds the pictures of fills, whose draw:fill-image are
 	// named by their path, in their order; tiles the pictures of patterns.
 	pictures   *Pictures
@@ -121,7 +138,7 @@ type namedGradient struct {
 // or of the drawings of a text document when inText, named after prefix.
 func NewGraphics(prefix string, inText bool, pictures *Pictures) *Graphics {
 	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{},
-		gradientNames: map[string]string{}, pictures: pictures, imageNames: map[string]string{}, tiles: map[model.PatternFill]*model.Picture{}}
+		gradientNames: map[string]string{}, opacityNames: map[string]string{}, pictures: pictures, imageNames: map[string]string{}, tiles: map[model.PatternFill]*model.Picture{}}
 }
 
 // Add gives sh a graphic style.
@@ -150,6 +167,11 @@ func (g *Graphics) AddPaint(sh *model.Shape) {
 		name := "Gradient_20_" + g.prefix + strconv.Itoa(len(g.gradients)+1)
 		g.gradientNames[p.gradient] = name
 		g.gradients = append(g.gradients, namedGradient{name, sh.Gradient})
+	}
+	if p.opacity != "" && g.opacityNames[p.opacity] == "" {
+		name := "Transparency_20_" + g.prefix + strconv.Itoa(len(g.opacities)+1)
+		g.opacityNames[p.opacity] = name
+		g.opacities = append(g.opacities, namedGradient{name, sh.Gradient})
 	}
 	if href := g.fillImage(p); href != "" && g.imageNames[href] == "" {
 		name := "Bitmap_20_" + g.prefix + strconv.Itoa(len(g.images)+1)
@@ -192,6 +214,9 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 		if p.cap != model.DefaultCap {
 			x.Attr("svg:stroke-linecap", capNames[p.cap])
 		}
+		if p.lineTransparency > 0 {
+			x.Attr("svg:stroke-opacity", opacityAttr(p.lineTransparency))
+		}
 	} else {
 		x.Attr("draw:stroke", "none")
 	}
@@ -221,6 +246,13 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 		x.Attr("draw:fill-color", Color(p.fill))
 	default:
 		x.Attr("draw:fill", "none")
+	}
+	switch {
+	case p.line || !p.hasFill:
+	case p.opacity != "":
+		x.Attr("draw:opacity-name", g.opacityNames[p.opacity])
+	case p.fillTransparency > 0:
+		x.Attr("draw:opacity", opacityAttr(p.fillTransparency))
 	}
 }
 
@@ -254,6 +286,7 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		if l.kind == model.TextBoxShape || l.kind == model.DrawnShape {
 			writeTextFrame(x, l.kind, l.text)
 		}
+		l.picture.Write(x)
 		if m := Mirror(l.flipH, l.flipV); m != "" {
 			x.Attr("style:mirror", m)
 		}
@@ -406,7 +439,7 @@ func (g *Graphics) Extended() bool {
 // LibreOffice 7.6, whose namespace, loext, office:styles then declares.
 func Gradiented(gs ...*Graphics) bool {
 	for _, g := range gs {
-		for _, n := range g.gradients {
+		for _, n := range append(g.gradients, g.opacities...) {
 			if !bordered(odfStops(n.gradient)) {
 				return true
 			}
@@ -442,6 +475,9 @@ func WriteDrawStyles(x *xmlx.Writer, gs ...*Graphics) {
 	for _, g := range gs {
 		for _, n := range g.gradients {
 			writeGradient(x, n.name, n.gradient)
+		}
+		for _, n := range g.opacities {
+			writeOpacity(x, n.name, n.gradient)
 		}
 		for _, n := range g.images {
 			writeFillImage(x, n)

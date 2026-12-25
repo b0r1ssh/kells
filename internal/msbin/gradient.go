@@ -26,14 +26,16 @@ const (
 	fillShadeShape  = 6
 )
 
-// shade returns the gradient of a shaded fill of type typ, whose fill
-// color is fill, as LibreOffice reads it: its colors run from the back
+// shade returns the gradient of a shaded fill of type typ, its fill color
+// fill, the fill and back colors of the transparencies t1 and t2, as
+// LibreOffice reads it: its colors run from the back
 // color to the fill color, which the focus swaps, or from the middle to the
 // edges; the angle turns it counterclockwise from top to bottom, on the
 // page, where the gradient of the model turns with its shape.
-func shade(typ uint32, val func(uint16, uint32) uint32, props map[uint16]Prop, scheme []model.Color, fill model.Color) *model.Gradient {
+func shade(typ uint32, val func(uint16, uint32) uint32, props map[uint16]Prop, scheme []model.Color, fill model.Color, t1, t2 float64) *model.Gradient {
 	fix := func(id uint16) float64 { return float64(int32(val(id, 0))) / 65536 }
 	c1, c2 := fill, Color(val(PropFillBackColor, 0xFFFFFF), props, scheme)
+	fillT, backT := t1, t2
 	angle := fix(PropFillAngle)
 	swap := angle >= 0
 	focus := int32(val(PropFillFocus, 0))
@@ -59,18 +61,21 @@ func shade(typ uint32, val func(uint16, uint32) uint32, props map[uint16]Prop, s
 		swap = !swap
 	}
 	if swap {
-		c1, c2 = c2, c1
+		c1, c2, t1, t2 = c2, c1, t2, t1
 	}
 	turn := model.Turn(model.FullTurn/4, -int32(math.Round(math.Mod(angle+fix(PropRotation), 360)*60000)))
 	switch {
 	case g.Kind != model.LinearGradient:
-		g.Stops = shadeColors(props, scheme, !swap, []model.GradientStop{{Position: 0, Color: c1}, {Position: 1, Color: c2}})
+		g.Stops = shadeColors(props, scheme, !swap, fillT, backT,
+			[]model.GradientStop{{Position: 0, Color: c1, Transparency: t1}, {Position: 1, Color: c2, Transparency: t2}})
 	case axial:
 		g.Angle = turn
-		g.Stops = []model.GradientStop{{Position: 0, Color: c1}, {Position: 0.5, Color: c2}, {Position: 1, Color: c1}}
+		g.Stops = []model.GradientStop{{Position: 0, Color: c1, Transparency: t1}, {Position: 0.5, Color: c2, Transparency: t2},
+			{Position: 1, Color: c1, Transparency: t1}}
 	default:
 		g.Angle = turn
-		g.Stops = shadeColors(props, scheme, swap, []model.GradientStop{{Position: 0, Color: c2}, {Position: 1, Color: c1}})
+		g.Stops = shadeColors(props, scheme, swap, fillT, backT,
+			[]model.GradientStop{{Position: 0, Color: c2, Transparency: t2}, {Position: 1, Color: c1, Transparency: t1}})
 	}
 	model.SettleGradient(g)
 	return g
@@ -78,20 +83,22 @@ func shade(typ uint32, val func(uint16, uint32) uint32, props map[uint16]Prop, s
 
 // shadeColors returns the stops of a shade of more colors than two: they
 // run from the fill color, at 0, to the back color, at 1, at the positions
-// of the gradient when fillFirst, from its end otherwise. Without such
-// colors, it returns stops.
-func shadeColors(props map[uint16]Prop, scheme []model.Color, fillFirst bool, stops []model.GradientStop) []model.GradientStop {
+// of the gradient when fillFirst, from its end otherwise, their
+// transparencies from fillT to backT. Without such colors, it returns
+// stops.
+func shadeColors(props map[uint16]Prop, scheme []model.Color, fillFirst bool, fillT, backT float64, stops []model.GradientStop) []model.GradientStop {
 	elems := msoArray(props[PropFillShadeColors].Complex)
 	if len(elems) < 2 || len(elems[0]) < 8 {
 		return stops
 	}
 	out := make([]model.GradientStop, 0, min(len(elems), model.MaxGradientStops))
 	for _, e := range elems[:min(len(elems), model.MaxGradientStops)] {
-		at := min(max(float64(int32(binx.U32(e, 4)))/65536, 0), 1)
+		p := min(max(float64(int32(binx.U32(e, 4)))/65536, 0), 1)
+		at := p
 		if !fillFirst {
-			at = 1 - at
+			at = 1 - p
 		}
-		out = append(out, model.GradientStop{Position: at, Color: Color(binx.U32(e, 0), props, scheme)})
+		out = append(out, model.GradientStop{Position: at, Color: Color(binx.U32(e, 0), props, scheme), Transparency: fillT + (backT-fillT)*p})
 	}
 	return out
 }

@@ -5,7 +5,6 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -37,9 +36,11 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 			})
 		case pn("blipFill"):
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name == an("blip") {
-					embed, _ = xmlx.Attr(se, opc.NSRelationship, "embed")
-					link, _ = xmlx.Attr(se, opc.NSRelationship, "link")
+				switch se.Name {
+				case an("blip"):
+					embed, link, sh.PictureTransparency = dml.ReadBlip(x, se)
+				case an("srcRect"):
+					sh.Crop = dml.ReadCrop(se)
 				}
 				return nil
 			})

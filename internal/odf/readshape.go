@@ -2,6 +2,7 @@ package odf
 
 import (
 	"encoding/xml"
+	"math"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/geom"
@@ -21,8 +22,12 @@ type GraphicStyle struct {
 	gradient               *model.Gradient   // that fillGradient names, which Look finds
 	fillImage, repeat      model.Opt[string] // the name of the draw:fill-image of the fill, and how it repeats
 	fillPicture            *model.Picture    // its picture, which Look finds
-	strokeWidth            model.Opt[int64]
-	markerStart, markerEnd model.Opt[string]
+	// The opacity of the fill, or the name of its draw:opacity, those of
+	// the outline and of a picture, and the edges a picture cuts off.
+	opacity, opacityName, strokeOpacity, imageOpacity, clip model.Opt[string]
+	opacityGradient                                         *model.Gradient // that opacityName names, which Look finds
+	strokeWidth                                             model.Opt[int64]
+	markerStart, markerEnd                                  model.Opt[string]
 	// The dashes of the outline, by name, the joins and the ends of its
 	// lines, and the widths of the arrowheads.
 	strokeDash, join, cap            model.Opt[string]
@@ -59,6 +64,11 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	opt(&g.fillGradient, NSDraw, "fill-gradient-name")
 	opt(&g.fillImage, NSDraw, "fill-image-name")
 	opt(&g.repeat, NSStyle, "repeat")
+	opt(&g.opacity, NSDraw, "opacity")
+	opt(&g.opacityName, NSDraw, "opacity-name")
+	opt(&g.strokeOpacity, NSSVG, "stroke-opacity")
+	opt(&g.imageOpacity, NSDraw, "image-opacity")
+	opt(&g.clip, NSFO, "clip")
 	opt(&g.markerStart, NSDraw, "marker-start")
 	opt(&g.markerEnd, NSDraw, "marker-end")
 	opt(&g.strokeDash, NSDraw, "stroke-dash")
@@ -131,6 +141,7 @@ type GraphicStyles struct {
 	Default    *GraphicStyle
 	dashes     map[string]strokeDash      // the draw:stroke-dash, by name
 	gradients  map[string]*model.Gradient // the draw:gradient, by name
+	opacities  map[string]*model.Gradient // the draw:opacity, by name
 	fillImages map[string]string          // the paths of the pictures of the draw:fill-image, by name
 	// Zip is the package, whose pictures Picture reads once each.
 	Zip      *zipx.Reader
@@ -187,6 +198,8 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode}, {&out.mirror, &g.mirror},
 			{&out.strokeDash, &g.strokeDash}, {&out.join, &g.join}, {&out.cap, &g.cap}, {&out.fillGradient, &g.fillGradient},
 			{&out.fillImage, &g.fillImage}, {&out.repeat, &g.repeat},
+			{&out.opacity, &g.opacity}, {&out.opacityName, &g.opacityName}, {&out.strokeOpacity, &g.strokeOpacity},
+			{&out.imageOpacity, &g.imageOpacity}, {&out.clip, &g.clip},
 		} {
 			if !o.to.Set {
 				*o.to = *o.from
@@ -231,6 +244,9 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		out.dash = &d
 	}
 	out.gradient = gs.Gradient(out.fillGradient.Value)
+	if o := gs.opacities[out.opacityName.Value]; o != nil && len(o.Stops) >= 2 {
+		out.opacityGradient = o
+	}
 	if out.fill.Value == "bitmap" {
 		out.fillPicture = gs.Picture(gs.fillImages[out.fillImage.Value])
 	}
@@ -248,6 +264,7 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 			// Mirrored down, as LibreOffice mirrors a picture of a slide.
 			sh.FlipH, sh.FlipV, sh.Rotation = false, true, 0
 		}
+		g.ApplyPicture(sh)
 	}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
 		sh.Text = g.textFrame()
@@ -261,6 +278,9 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 			}
 		}
 		sh.Join, sh.Cap = invertName[model.LineJoin](joinNames[:], g.join.Value), invertName[model.LineCap](capNames[:], g.cap.Value)
+		if g.strokeOpacity.Set {
+			sh.LineTransparency = model.Transparency(1 - percent(g.strokeOpacity.Value, 1))
+		}
 	}
 	if sh.Kind == model.LineShape {
 		sh.HeadEnd, sh.TailEnd = Arrowhead(g.markerStart.Value), Arrowhead(g.markerEnd.Value)
@@ -288,6 +308,33 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 			} else {
 				sh.FillPicture = &model.PictureFill{Picture: g.fillPicture, Tiled: tiled}
 			}
+		}
+		if g.opacity.Set {
+			sh.FillTransparency = model.Transparency(1 - percent(g.opacity.Value, 1))
+		}
+		if o := g.opacityGradient; o != nil && !g.opacity.Set {
+			sh.FillTransparency = o.Stops[0].Transparency
+		}
+		if gr := sh.Gradient; gr != nil {
+			// Its stops take the transparency of the fill, or that of the
+			// gradient of opacity, which runs as the gradient does: of its
+			// stops at the same places, or else where they are.
+			o := g.opacityGradient
+			same := o != nil && len(o.Stops) == len(gr.Stops)
+			for i := range gr.Stops {
+				same = same && math.Abs(o.Stops[i].Position-gr.Stops[i].Position) < 1e-6
+			}
+			for i := range gr.Stops {
+				switch {
+				case o == nil || g.opacity.Set:
+					gr.Stops[i].Transparency = sh.FillTransparency
+				case same:
+					gr.Stops[i].Transparency = o.Stops[i].Transparency
+				default:
+					gr.Stops[i].Transparency = transparencyAt(o, gr.Stops[i].Position)
+				}
+			}
+			sh.FillTransparency = 0
 		}
 	}
 	model.SettleOutline(sh)

@@ -72,3 +72,13 @@ func TestVMLPictureFill(t *testing.T) {
 		}
 	}
 }
+
+func TestVMLFraction(t *testing.T) {
+	t.Parallel()
+
+	for s, want := range map[string]float64{"": 7, ".5": 0.5, "32768f": 0.5, "25%": 0.25, "x": 7, "-0.1": -0.1} {
+		if got := vmlFraction(s, 7); got != want {
+			t.Errorf("%q: %g, want %g", s, got, want)
+		}
+	}
+}

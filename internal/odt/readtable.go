@@ -199,6 +199,7 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 	case sh.Kind == model.PictureShape:
 		sh.Paragraphs = nil
 		sh.FlipH, sh.FlipV = look.Mirrored()
+		look.ApplyPicture(sh)
 		if look.HasBorder {
 			sh.HasLine, sh.Line, sh.LineWidth = true, look.Border.Color, look.BorderWidth
 		} else if sh.Rotation != 0 {

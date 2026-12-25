@@ -13,7 +13,10 @@ const (
 	PropFillColor          = 0x0181
 	PropFillBlip           = 0x0186 // the picture of a fill, from 1 in the pictures of the drawing group
 	PropFillBools          = 0x01BF // the booleans of the fill, Filled among them
+	PropFillOpacity        = 0x0182 // a 16.16 fixed point proportion, opaque at 1
+	PropFillBackOpacity    = 0x0184
 	PropLineColor          = 0x01C0
+	PropLineOpacity        = 0x01C1
 	PropLineWidth          = 0x01CB // in EMU
 	PropLineDashing        = 0x01CE // the dashes, MSOLINEDASHING, in the order of the model
 	PropLineStartArrowhead = 0x01D0
@@ -78,12 +81,14 @@ func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, blip fu
 	if v, set := props[PropFillBools].Bool(Filled); set {
 		filled = v
 	}
+	opacity := func(id uint16) float64 { return model.Transparency(1 - float64(int32(val(id, 0x10000)))/65536) }
 	if typ := val(PropFillType, 0); filled && typ != fillBackground {
 		sh.HasFill, sh.Fill = true, Color(val(PropFillColor, defaultFill), props, scheme)
+		sh.FillTransparency = opacity(PropFillOpacity)
 		switch {
 		case typ >= fillShade && typ <= fillShadeTitle:
-			sh.Gradient = shade(typ, val, props, scheme, sh.Fill)
-			sh.Fill = sh.Gradient.Stops[0].Color
+			sh.Gradient = shade(typ, val, props, scheme, sh.Fill, sh.FillTransparency, opacity(PropFillBackOpacity))
+			sh.Fill, sh.FillTransparency = sh.Gradient.Stops[0].Color, 0
 		case typ >= fillPattern && typ <= fillPicture:
 			sh.Pattern, sh.FillPicture = fillOf(typ, val, props, scheme, sh.Fill, blip)
 		}
@@ -93,6 +98,7 @@ func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, blip fu
 	}
 	if lined {
 		sh.HasLine, sh.Line = true, Color(val(PropLineColor, defaultLine), props, scheme)
+		sh.LineTransparency = opacity(PropLineOpacity)
 		sh.LineWidth = int64(min(val(PropLineWidth, defaultLineWidth), maxLineWidth))
 		if sh.LineWidth == 0 {
 			sh.LineWidth = model.Pixel // the outline Office draws when it gives no width
