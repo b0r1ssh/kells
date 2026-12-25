@@ -65,7 +65,7 @@ func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
 		case model.PictureShape:
 			if drawnPicture(s) {
 				// LibreOffice turns a frame of a graphic style alone, as a
-				// shape, and casts its shadow: one based on Graphics it
+				// shape, and draws its effects: one based on Graphics it
 				// does not move.
 				dr.graphics.Add(at)
 				if s.Picture != nil {
@@ -96,8 +96,10 @@ func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
 }
 
 // drawnPicture reports whether LibreOffice draws the picture s as a shape,
-// of a graphic style: turned, or casting a shadow.
-func drawnPicture(s *model.Shape) bool { return s.Rotation != 0 || s.Shadow.Kind == model.OuterShadow }
+// of a graphic style: turned, or of an effect it draws.
+func drawnPicture(s *model.Shape) bool {
+	return s.Rotation != 0 || s.Shadow.Kind == model.OuterShadow || s.Glow.Radius > 0 || s.SoftEdges > 0
+}
 
 // placedLike returns s placed as the drawing top of the text, whose group
 // it is a shape of: with its wrap and its anchor.

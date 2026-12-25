@@ -45,7 +45,7 @@ type GraphicStyle struct {
 	hPos, hRel, vPos, vRel model.Opt[string]
 	contour, contourMode   model.Opt[string]
 	mirror                 model.Opt[string] // of a picture
-	shadow                 shadowStyle
+	effects                effectStyle
 	// The border of a frame, fo:border, which LibreOffice draws around
 	// a picture.
 	Border      model.Border
@@ -60,7 +60,7 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 			*o = model.Some(strings.TrimSpace(v))
 		}
 	}
-	g.shadow.read(se)
+	g.effects.read(se)
 	opt(&g.stroke, NSDraw, "stroke")
 	opt(&g.fill, NSDraw, "fill")
 	opt(&g.fillGradient, NSDraw, "fill-gradient-name")
@@ -227,7 +227,7 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		if !out.markerEndWidth.Set {
 			out.markerEndWidth = g.markerEndWidth
 		}
-		out.shadow.merge(g.shadow)
+		out.effects.merge(g.effects)
 		if !out.HasBorder && g.HasBorder {
 			out.Border, out.BorderWidth, out.HasBorder = g.Border, g.BorderWidth, true
 		}
@@ -265,10 +265,10 @@ func (gs *GraphicStyles) Resolve(g GraphicStyle) GraphicStyle {
 // Apply gives sh the outline of g, its dashes, joins and ends, and its
 // arrowheads and their widths to a line, its fill to the other shapes,
 // its mirroring to a picture, one mirrored across and turned half a turn
-// being one mirrored down, and its shadow but to a table or a group.
+// being one mirrored down, and its effects but to a table or a group.
 func (g GraphicStyle) Apply(sh *model.Shape) {
 	if sh.Kind != model.TableShape && sh.Kind != model.GroupShape {
-		sh.Shadow = g.shadow.model()
+		sh.Effects = g.effects.model()
 	}
 	if sh.Kind == model.PictureShape {
 		sh.FlipH, sh.FlipV = g.Mirrored()

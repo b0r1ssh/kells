@@ -3,9 +3,57 @@ package model
 import "math"
 
 // Effects are the effects drawn with a shape, as Office's Shape Effects
-// menu sets them: for now its shadow. The zero Effects has none.
+// menu sets them: a shadow, a glow around it, edges that fade out and a
+// reflection below it. The zero Effects has none.
 type Effects struct {
 	Shadow Shadow
+	Glow   Glow
+	// SoftEdges is the width of the band along the edges of the shape
+	// over which it fades out, in EMUs; 0 for none.
+	SoftEdges  int64
+	Reflection Reflection
+}
+
+// Glow is a blurred color around the edges of a shape.
+type Glow struct {
+	// Radius is how far it spreads out of the shape, in EMUs; 0 for none.
+	Radius int64
+	// Color and Transparency paint it, of a transparency from 0, opaque,
+	// to 1, invisible.
+	Color        Color
+	Transparency float64
+}
+
+// Reflection is a mirror image of a shape below it, which fades out
+// downwards, as those of Office's Reflection menu.
+type Reflection struct {
+	// Size is the part of the shape it shows, from its bottom edge: 1
+	// all of it; 0 is no reflection.
+	Size float64
+	// Transparency is that of the reflection next to the shape, from
+	// where it fades out to invisible at its end.
+	Transparency float64
+	// Distance is the gap between the shape and its reflection, and Blur
+	// the radius over which it blurs, in EMUs.
+	Distance, Blur int64
+}
+
+// SettleEffects makes e effects the formats agree on: each within its
+// ranges, none of the zero size.
+func SettleEffects(e *Effects) {
+	SettleShadow(&e.Shadow)
+	if e.Glow.Radius <= 0 {
+		e.Glow = Glow{}
+	}
+	e.Glow.Transparency = Transparency(e.Glow.Transparency)
+	e.SoftEdges = max(e.SoftEdges, 0)
+	r := &e.Reflection
+	if !(r.Size > 0) {
+		*r = Reflection{}
+	}
+	r.Size = min(r.Size, 1)
+	r.Transparency = Transparency(r.Transparency)
+	r.Distance, r.Blur = max(r.Distance, 0), max(r.Blur, 0)
 }
 
 // ShadowKind is the kind of a shadow.

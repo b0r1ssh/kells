@@ -25,7 +25,7 @@ type look struct {
 	text         model.TextFrame // of a text box, a rectangle or an ellipse
 	flipH, flipV bool            // of a picture
 	picture      PictureLook
-	shadow       model.Shadow
+	effects      model.Effects
 }
 
 // Paint is the fill and the outline of a shape, which its style sets; a
@@ -91,7 +91,7 @@ func FillPaint(f *model.Filling) Paint {
 }
 
 func lookOf(sh *model.Shape, inText bool) look {
-	l := look{kind: sh.Kind, paint: PaintOf(sh), inText: inText, shadow: outerShadow(sh)}
+	l := look{kind: sh.Kind, paint: PaintOf(sh), inText: inText, effects: odfEffects(sh)}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
 		l.kind = model.DrawnShape // what tells them apart: text boxes and lines
 		if sh.Kind == model.TextBoxShape {
@@ -301,7 +301,7 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		x.Attr("style:family", "graphic")
 		x.Start("style:graphic-properties")
 		g.WritePaint(x, l.paint)
-		writeShadow(x, l.shadow)
+		writeEffects(x, l.effects)
 		for i, end := range []struct {
 			attr string
 			head model.Arrowhead
@@ -453,10 +453,10 @@ func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
 
 // Extended reports whether the graphic styles use the extensions of
 // LibreOffice, whose namespace, loext, the part then declares: the
-// directions of vertical text and the blur of shadows.
+// directions of vertical text and the effects of LibreOffice.
 func (g *Graphics) Extended() bool {
 	for _, l := range g.order {
-		if l.text.Direction != model.Horizontal || l.shadow.Blur > 0 {
+		if l.text.Direction != model.Horizontal || extended(l.effects) {
 			return true
 		}
 	}

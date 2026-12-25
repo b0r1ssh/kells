@@ -83,12 +83,12 @@ func ReadGroupProperties(x *xmlx.Reader, t *Theme) (GroupSpace, error) {
 
 // Settle gives the group g, its shapes read, the frame of gs, their
 // frames from its top left corner, mapped from their space, then its
-// rotation and its flips, which its shapes take, and its shadow, which
-// those that cast none of their own take: a group casts none of its own.
+// rotation and its flips, which its shapes take, and its effects, which
+// those that draw none of their own take: a group draws none of its own.
 func (gs GroupSpace) Settle(g *model.Shape) {
 	g.Kind, g.Frame = model.GroupShape, gs.Frame
-	if gs.effects.Shadow.Kind != model.NoShadow {
-		shadowShapes(g, gs.effects.Shadow, 0)
+	if gs.effects != (model.Effects{}) {
+		effectShapes(g, gs.effects, 0)
 	}
 	sx, sy := 1.0, 1.0
 	if gs.child.Width > 0 {
@@ -110,18 +110,30 @@ func (gs GroupSpace) Settle(g *model.Shape) {
 	model.TurnShapes(g, gs.Rotation, gs.FlipH, gs.FlipV)
 }
 
-// shadowShapes gives the shapes of the group g, and of its groups, that
-// cast no shadow the shadow s, but tables, which cast none.
-func shadowShapes(g *model.Shape, s model.Shadow, depth int) {
+// effectShapes gives the shapes of the group g, and of its groups, each of
+// the effects e they draw none of, but tables, which draw none.
+func effectShapes(g *model.Shape, e model.Effects, depth int) {
 	if depth > model.MaxGroupDepth {
 		return
 	}
 	for _, sh := range g.Shapes {
 		switch {
 		case sh.Kind == model.GroupShape:
-			shadowShapes(sh, s, depth+1)
-		case sh.Kind != model.TableShape && sh.Shadow.Kind == model.NoShadow:
-			sh.Shadow = s
+			effectShapes(sh, e, depth+1)
+		case sh.Kind != model.TableShape:
+			own := &sh.Effects
+			if own.Shadow.Kind == model.NoShadow {
+				own.Shadow = e.Shadow
+			}
+			if own.Glow.Radius == 0 {
+				own.Glow = e.Glow
+			}
+			if own.SoftEdges == 0 {
+				own.SoftEdges = e.SoftEdges
+			}
+			if own.Reflection.Size == 0 {
+				own.Reflection = e.Reflection
+			}
 		}
 	}
 }
