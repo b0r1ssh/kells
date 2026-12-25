@@ -29,7 +29,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 		x.Start("p:nvPr")
 		x.End()
 		x.End()
-		dml.WriteShapeProperties(x, "p:spPr", sh)
+		dml.WriteShapeProperties(x, "p:spPr", sh, sl.fills[sh])
 		x.End()
 		return
 	}
@@ -44,7 +44,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 	x.Start("p:nvPr")
 	x.End()
 	x.End()
-	dml.WriteShapeProperties(x, "p:spPr", sh)
+	dml.WriteShapeProperties(x, "p:spPr", sh, sl.fills[sh])
 	x.Start("p:txBody")
 	dml.WriteBodyProperties(x, "a:bodyPr", sh)
 	if sh.Kind == model.TextBoxShape {

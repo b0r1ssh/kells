@@ -64,10 +64,11 @@ var arrowheads = []model.Arrowhead{model.NoArrowhead, model.TriangleArrowhead, m
 	model.DiamondArrowhead, model.OvalArrowhead, model.OpenArrowhead, model.OpenArrowhead, model.OpenArrowhead}
 
 // Paint gives sh the fill, the outline and the arrowheads of the shape of
-// props, its colors of the scheme picked from scheme: filled and lined
+// props, its colors of the scheme picked from scheme, the pictures of its
+// fills, by their index from 1, from blip, nil for none: filled and lined
 // tell whether the shape has a fill and an outline when props does not
 // say, as their defaults differ between kinds of shapes.
-func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, filled, lined bool) {
+func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, blip func(int) *model.Picture, filled, lined bool) {
 	val := func(id uint16, def uint32) uint32 {
 		if p, ok := props[id]; ok && p.Complex == nil {
 			return p.Value
@@ -79,9 +80,12 @@ func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, filled,
 	}
 	if typ := val(PropFillType, 0); filled && typ != fillBackground {
 		sh.HasFill, sh.Fill = true, Color(val(PropFillColor, defaultFill), props, scheme)
-		if typ >= fillShade && typ <= fillShadeTitle {
+		switch {
+		case typ >= fillShade && typ <= fillShadeTitle:
 			sh.Gradient = shade(typ, val, props, scheme, sh.Fill)
 			sh.Fill = sh.Gradient.Stops[0].Color
+		case typ >= fillPattern && typ <= fillPicture:
+			sh.Pattern, sh.FillPicture = fillOf(typ, val, props, scheme, sh.Fill, blip)
 		}
 	}
 	if v, set := props[PropLineBools].Bool(Lined); set {

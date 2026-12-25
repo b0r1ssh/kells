@@ -45,7 +45,7 @@ func lookOfFrame(sh *model.Shape) frameLook {
 // drawingsOf names the drawings of blocks, with prefix before the names
 // of their styles: the shapes of a group take its wrap and its anchor.
 func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
-	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings, graphics: odf.NewGraphics(prefix, true),
+	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings, graphics: odf.NewGraphics(prefix, true, &sh.drawings),
 		stack: sh.stack}
 	var add func(s *model.Shape, top *model.Shape, depth int)
 	add = func(s, top *model.Shape, depth int) {

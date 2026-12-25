@@ -149,7 +149,7 @@ func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, s
 	x.Start("p:spPr")
 	writeFrame(x, sh.Frame)
 	if sh.HasFill {
-		dml.WriteFill(x, sh)
+		dml.WriteFill(x, sh, sl.fills[sh])
 	}
 	if sh.HasLine {
 		dml.WriteOutline(x, sh)

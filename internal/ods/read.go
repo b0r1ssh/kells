@@ -72,7 +72,7 @@ func attr(se xml.StartElement, space, local string) string {
 // the sheet shown first.
 func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	zr := src.Zip
-	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(), columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr), columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {

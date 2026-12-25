@@ -211,7 +211,7 @@ func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
 // its alternative text and the paragraphs of its text, those of the cells
 // of its tables included.
 func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
-	var look dml.Look
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}}
 	textBox, connector := false, false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {

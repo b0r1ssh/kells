@@ -319,7 +319,7 @@ func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Sh
 // outline, arrowheads, alternative text and paragraphs.
 func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error) {
 	sh := &model.Shape{Kind: model.DrawnShape}
-	var look dml.Look
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}}
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {

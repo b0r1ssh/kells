@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
@@ -38,6 +39,36 @@ func TestVMLGradient(t *testing.T) {
 	} {
 		if got := vmlGradient(tt.se, 0xFF0000); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestVMLPictureFill(t *testing.T) {
+	t.Parallel()
+
+	fill := func(kv ...string) xml.StartElement {
+		se := xml.StartElement{Name: xml.Name{Local: "fill"}}
+		for i := 0; i+1 < len(kv); i += 2 {
+			name := xml.Name{Local: kv[i]}
+			if kv[i] == "title" {
+				name.Space = nsO
+			}
+			se.Attr = append(se.Attr, xml.Attr{Name: name, Value: kv[i+1]})
+		}
+		return se
+	}
+	// A pattern of its title, of the fill color over color2, white unless
+	// set; a picture fill of no picture is none.
+	p, pic := vmlPictureFill(fill("type", "pattern", "title", "Wide upward diagonal", "color2", "#00FF00"), 0xFF0000, dml.Pictures{})
+	if pic != nil || p == nil || *p != (model.PatternFill{Pattern: model.WideUpwardDiagonalPattern, Foreground: 0xFF0000, Background: 0x00FF00}) {
+		t.Errorf("pattern %+v %+v", p, pic)
+	}
+	if p, _ := vmlPictureFill(fill("type", "pattern", "title", "5%"), 0, dml.Pictures{}); p == nil || p.Background != 0xFFFFFF {
+		t.Errorf("pattern of no color2 %+v", p)
+	}
+	for _, se := range []xml.StartElement{fill("type", "frame"), fill("type", "tile"), fill("type", "pattern", "title", "nothing"), fill("color2", "red")} {
+		if p, pic := vmlPictureFill(se, 0, dml.Pictures{}); p != nil || pic != nil {
+			t.Errorf("%v: %+v %+v", se.Attr, p, pic)
 		}
 	}
 }

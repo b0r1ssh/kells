@@ -26,6 +26,7 @@ type drawings struct {
 	dir      string                  // the folder of the file, for links
 	ids      map[*model.Shape]int    // the docPr IDs, from 1
 	rels     map[*model.Shape]string // the relationship of the picture
+	fills    map[*model.Shape]string // that of the picture of its fill
 	clicks   map[*model.Shape]string // the relationship of the link a click opens
 	stack    map[*model.Shape]int    // the place of each floating drawing, back to front
 	pictures []*model.Picture
@@ -34,8 +35,8 @@ type drawings struct {
 
 // newDrawings returns the drawings of d, the file in the folder dir.
 func newDrawings(dir string, d *model.Document) *drawings {
-	dr := &drawings{dir: dir, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}, clicks: map[*model.Shape]string{},
-		stack: map[*model.Shape]int{}}
+	dr := &drawings{dir: dir, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}, fills: map[*model.Shape]string{},
+		clicks: map[*model.Shape]string{}, stack: map[*model.Shape]int{}}
 	for i, sh := range d.Floating() {
 		dr.stack[sh] = i
 	}
@@ -56,6 +57,14 @@ func (dr *drawings) add(blocks []model.Block) []opc.Rel {
 				rels = append(rels, dml.ClickRel(clicks[a.Target], a))
 			}
 			dr.clicks[sh] = clicks[a.Target]
+		}
+		if pic := model.FilledPicture(sh); pic != nil {
+			target := dr.media(pic)
+			if targets[target] == "" {
+				targets[target] = "rIdPicture" + strconv.Itoa(len(targets)+1)
+				rels = append(rels, opc.Rel{ID: targets[target], Type: opc.RelImage, Target: target})
+			}
+			dr.fills[sh] = targets[target]
 		}
 		target, external := opc.LinkTarget(sh.PictureLink, dr.dir), true
 		if sh.Picture != nil {
@@ -185,7 +194,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		x.Raw(`</wpg:wgp></a:graphicData></a:graphic>`)
 	default:
 		x.Raw(`<wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="` + nsWPS + `">`)
-		dr.writeShape(x, &at, 0, "", text)
+		dr.writeShape(x, &at, 0, "", dr.fills[sh], text)
 		x.Raw(`</a:graphicData></a:graphic>`)
 	}
 	x.End()
@@ -214,7 +223,7 @@ func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text fun
 			}
 		case model.TableShape:
 		default:
-			dr.writeShape(x, sh, id, name, text)
+			dr.writeShape(x, sh, id, name, dr.fills[sh], text)
 		}
 	}
 }
@@ -275,11 +284,12 @@ func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, 
 
 // writeShape writes the shape sh, a text box, a rectangle, an ellipse or
 // a line, as Word writes it: a wps:wsp, of ID id and named name in a group
-// (id 0 for a drawing of its own), at its frame, its paragraphs in
-// w:txbxContent, those of a rectangle and an ellipse white and centered as
-// Word makes them; the text of a text box from its top, that of the others
-// in their middle.
-func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name string, text func(p *model.Paragraph)) {
+// (id 0 for a drawing of its own), at its frame, the picture of its fill
+// that of the relationship fillRel, its paragraphs in w:txbxContent,
+// those of a rectangle and an ellipse white and centered as Word makes
+// them; the text of a text box from its top, that of the others in their
+// middle.
+func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name, fillRel string, text func(p *model.Paragraph)) {
 	x.Raw(`<wps:wsp>`)
 	if id != 0 {
 		x.Start("wps:cNvPr")
@@ -299,7 +309,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name str
 	default:
 		x.Raw(`<wps:cNvSpPr/>`)
 	}
-	dml.WriteShapeProperties(x, "wps:spPr", sh)
+	dml.WriteShapeProperties(x, "wps:spPr", sh, fillRel)
 	if sh.Kind != model.LineShape && (len(sh.Paragraphs) > 0 || sh.Kind == model.TextBoxShape) {
 		x.Start("wps:txbx")
 		x.Start("w:txbxContent")

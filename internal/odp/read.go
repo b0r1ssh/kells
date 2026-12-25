@@ -47,13 +47,11 @@ type reader struct {
 	// look of each style of table cells.
 	columns map[string]int64
 	cells   map[string]*cellLook
-	// pages gives the look of each style of slides; fillImages the
-	// picture of each fill image; pageLayouts the classes of the
-	// placeholders of each presentation page layout; masterFrames the
-	// frames of the placeholders of each master page by class; fonts of
-	// styles the font of each presentation style.
+	// pages gives the look of each style of slides; pageLayouts the
+	// classes of the placeholders of each presentation page layout;
+	// masterFrames the frames of the placeholders of each master page by
+	// class; fonts of styles the font of each presentation style.
 	pages        map[string]*pageStyle
-	fillImages   map[string]string
 	pageLayouts  map[string][]string
 	masterFrames map[string]map[string]model.Rect
 	styleFonts   map[string]string
@@ -78,9 +76,9 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	zr := src.Zip
 	r := &reader{
 		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
-		graphics: odf.NewGraphicStyles(), layouts: map[string][2]int64{}, masters: map[string]string{},
+		graphics: odf.NewGraphicStyles(zr), layouts: map[string][2]int64{}, masters: map[string]string{},
 		columns: map[string]int64{}, cells: map[string]*cellLook{},
-		pages: map[string]*pageStyle{}, fillImages: map[string]string{},
+		pages:       map[string]*pageStyle{},
 		pageLayouts: map[string][]string{}, masterFrames: map[string]map[string]model.Rect{}, styleFonts: map[string]string{},
 		masterStyles: map[string]string{}, jumps: map[*model.Shape]string{}, pageNames: map[string]*model.Slide{},
 	}
@@ -185,7 +183,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 				return r.readGraphicProperties(x, g, "")
 			}
 		case name(odf.NSDraw, "fill-image"):
-			r.fillImages[attr(se, odf.NSDraw, "name")] = attr(se, odf.NSXLink, "href")
+			r.graphics.AddFillImage(se)
 		case name(odf.NSDraw, "stroke-dash"):
 			r.graphics.AddDash(se)
 		case name(odf.NSDraw, "gradient"):

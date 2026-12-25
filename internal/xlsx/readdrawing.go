@@ -169,7 +169,7 @@ func readCellPoint(x *xmlx.Reader) (model.CellPoint, error) {
 // theme, its arrowheads, its alternative text and its paragraphs.
 func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) (*model.Shape, error) {
 	sh := &model.Shape{}
-	var look dml.Look
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.drawingRels}}
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -277,7 +277,7 @@ func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.Tex
 // text; nil for a picture of a format kells does not take.
 func (r *reader) readPicture(x *xmlx.Reader, rels map[string]opc.Rel) (*model.Shape, error) {
 	sh := &model.Shape{Kind: model.PictureShape}
-	var look dml.Look
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: rels}}
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case xdr("nvPicPr"):

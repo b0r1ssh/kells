@@ -51,6 +51,7 @@ func (m *media) parts() []opc.Part {
 type slideLinks struct {
 	text     map[string]string
 	pictures map[*model.Shape]string
+	fills    map[*model.Shape]string // the pictures of their fills
 	clicks   map[*model.Shape]string
 	ids      map[*model.Shape]int // the IDs of the shapes, which connectors join them by
 }
@@ -61,7 +62,8 @@ type slideLinks struct {
 // clicks on its shapes, to links, programs and the slides of slides; with
 // their IDs.
 func slideRelsOf(s *model.Slide, m *media, dir string, slides map[*model.Slide]int) (sl *slideLinks, rels []opc.Rel) {
-	sl = &slideLinks{text: map[string]string{}, pictures: map[*model.Shape]string{}, clicks: map[*model.Shape]string{}}
+	sl = &slideLinks{text: map[string]string{}, pictures: map[*model.Shape]string{}, fills: map[*model.Shape]string{},
+		clicks: map[*model.Shape]string{}}
 	links, pictures := sl.text, sl.pictures
 	next := func() string { return "rId" + strconv.Itoa(len(rels)+2) }
 	for sh := range model.AllShapes(s.Shapes) {
@@ -76,6 +78,14 @@ func slideRelsOf(s *model.Slide, m *media, dir string, slides map[*model.Slide]i
 	}
 	targets := map[string]string{}
 	for sh := range model.AllShapes(s.Shapes) {
+		if pic := model.FilledPicture(sh); pic != nil {
+			target := "../media/" + m.name(pic)[len("ppt/media/"):]
+			if targets[target] == "" {
+				targets[target] = next()
+				rels = append(rels, opc.Rel{ID: targets[target], Type: opc.RelImage, Target: target})
+			}
+			sl.fills[sh] = targets[target]
+		}
 		if sh.Kind != model.PictureShape {
 			continue
 		}
@@ -142,6 +152,6 @@ func writePicture(x *xmlx.Writer, sh *model.Shape, id int, rel string, sl *slide
 	x.End()
 	x.Raw(`<a:stretch><a:fillRect/></a:stretch>`)
 	x.End()
-	dml.WriteShapeProperties(x, "p:spPr", sh)
+	dml.WriteShapeProperties(x, "p:spPr", sh, sl.fills[sh])
 	x.End()
 }

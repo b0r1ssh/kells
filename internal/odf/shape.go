@@ -29,16 +29,20 @@ type look struct {
 // Paint is the fill and the outline of a shape, which its style sets; a
 // line has no fill.
 type Paint struct {
-	line     bool
-	hasFill  bool
-	fill     model.Color
-	gradient string // the key of the gradient that fills it
-	hasLine  bool
-	stroke   model.Color
-	width    int64
-	dash     model.LineDash
-	join     model.LineJoin
-	cap      model.LineCap
+	line      bool
+	hasFill   bool
+	fill      model.Color
+	gradient  string // the key of the gradient that fills it
+	pattern   model.PatternFill
+	patterned bool
+	picture   *model.Picture // of its picture fill, tiled or not
+	tiled     bool
+	hasLine   bool
+	stroke    model.Color
+	width     int64
+	dash      model.LineDash
+	join      model.LineJoin
+	cap       model.LineCap
 }
 
 // PaintOf returns the paint of sh.
@@ -46,8 +50,13 @@ func PaintOf(sh *model.Shape) Paint {
 	p := Paint{line: sh.Kind == model.LineShape, hasLine: sh.HasLine}
 	if sh.HasFill && !p.line {
 		p.hasFill, p.fill = true, sh.Fill
-		if sh.Gradient != nil {
+		switch {
+		case sh.Gradient != nil:
 			p.gradient = gradientKey(sh.Gradient)
+		case sh.Pattern != nil:
+			p.pattern, p.patterned = *sh.Pattern, true
+		case sh.FillPicture != nil && sh.FillPicture.Picture != nil:
+			p.picture, p.tiled = sh.FillPicture.Picture, sh.FillPicture.Tiled
 		}
 	}
 	if sh.HasLine {
@@ -94,6 +103,12 @@ type Graphics struct {
 	// The gradients, by key, named in their order.
 	gradientNames map[string]string
 	gradients     []namedGradient
+	// pictures holds the pictures of fills, whose draw:fill-image are
+	// named by their path, in their order; tiles the pictures of patterns.
+	pictures   *Pictures
+	imageNames map[string]string
+	images     []namedImage
+	tiles      map[model.PatternFill]*model.Picture
 }
 
 // namedGradient is a gradient of a draw:gradient, and its name.
@@ -104,9 +119,9 @@ type namedGradient struct {
 
 // NewGraphics returns the graphic styles of the shapes of a presentation,
 // or of the drawings of a text document when inText, named after prefix.
-func NewGraphics(prefix string, inText bool) *Graphics {
+func NewGraphics(prefix string, inText bool, pictures *Pictures) *Graphics {
 	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{},
-		gradientNames: map[string]string{}}
+		gradientNames: map[string]string{}, pictures: pictures, imageNames: map[string]string{}, tiles: map[model.PatternFill]*model.Picture{}}
 }
 
 // Add gives sh a graphic style.
@@ -136,6 +151,27 @@ func (g *Graphics) AddPaint(sh *model.Shape) {
 		g.gradientNames[p.gradient] = name
 		g.gradients = append(g.gradients, namedGradient{name, sh.Gradient})
 	}
+	if href := g.fillImage(p); href != "" && g.imageNames[href] == "" {
+		name := "Bitmap_20_" + g.prefix + strconv.Itoa(len(g.images)+1)
+		g.imageNames[href] = name
+		g.images = append(g.images, namedImage{name, href})
+	}
+}
+
+// fillImage returns the path of the picture that p fills with, its pattern
+// drawn as a tile, "" for none.
+func (g *Graphics) fillImage(p Paint) string {
+	pic := p.picture
+	if p.patterned {
+		if g.tiles[p.pattern] == nil {
+			g.tiles[p.pattern] = p.pattern.Tile()
+		}
+		pic = g.tiles[p.pattern]
+	}
+	if pic == nil || g.pictures == nil {
+		return ""
+	}
+	return g.pictures.Name(pic)
 }
 
 // WritePaint writes the outline and the fill p sets, or none, those of a
@@ -159,11 +195,27 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 	} else {
 		x.Attr("draw:stroke", "none")
 	}
+	href := g.fillImage(p)
 	switch {
 	case p.line:
 	case p.gradient != "":
 		x.Attr("draw:fill", "gradient")
 		x.Attr("draw:fill-gradient-name", g.gradientNames[p.gradient])
+	case href != "":
+		// A pattern is its tile repeated at its own size, as LibreOffice
+		// writes one of Office, its color its foreground.
+		x.Attr("draw:fill", "bitmap")
+		if p.patterned {
+			x.Attr("draw:fill-color", Color(p.fill))
+		}
+		x.Attr("draw:fill-image-name", g.imageNames[href])
+		x.Attr("draw:fill-image-width", "0cm")
+		x.Attr("draw:fill-image-height", "0cm")
+		if p.tiled || p.patterned {
+			x.Attr("style:repeat", "repeat")
+		} else {
+			x.Attr("style:repeat", "stretch")
+		}
 	case p.hasFill:
 		x.Attr("draw:fill", "solid")
 		x.Attr("draw:fill-color", Color(p.fill))
@@ -365,7 +417,7 @@ func Gradiented(gs ...*Graphics) bool {
 
 // WriteDrawStyles writes in office:styles the markers the arrowheads of
 // the shapes of gs need and the dashes of their outlines, each once, and
-// the gradients that fill them.
+// the gradients and the pictures that fill them.
 func WriteDrawStyles(x *xmlx.Writer, gs ...*Graphics) {
 	var heads []marker
 	for _, g := range gs {
@@ -391,7 +443,22 @@ func WriteDrawStyles(x *xmlx.Writer, gs ...*Graphics) {
 		for _, n := range g.gradients {
 			writeGradient(x, n.name, n.gradient)
 		}
+		for _, n := range g.images {
+			writeFillImage(x, n)
+		}
 	}
+}
+
+// FillImaged reports whether the graphic styles of gs fill shapes with
+// pictures, whose draw:fill-image office:styles holds, and its part then
+// declares the namespace of their links, xlink.
+func FillImaged(gs ...*Graphics) bool {
+	for _, g := range gs {
+		if len(g.images) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // WriteDesc writes the alternative text of sh, when it has one.

@@ -64,7 +64,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		zr: zr, d: &model.Document{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},
 		outline: map[int]string{}, tableAligns: map[string]string{}, columns: map[string]int64{},
-		cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(), pageLayouts: map[string]*pageLayout{},
+		cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(zr), pageLayouts: map[string]*pageLayout{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -136,6 +136,9 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 			return nil
 		case name(odf.NSDraw, "gradient"):
 			r.graphics.AddGradient(x, se)
+			return nil
+		case name(odf.NSDraw, "fill-image"):
+			r.graphics.AddFillImage(se)
 			return nil
 		case name(odf.NSStyle, "style"):
 			kind := model.ParagraphStyle
