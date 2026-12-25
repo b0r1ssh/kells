@@ -243,14 +243,16 @@ func (sh *Shape) setEndpoints(start, end Point) {
 	sh.placeCells()
 }
 
-// SetFillColor fills the shape with color c.
-func (sh *Shape) SetFillColor(c Color) { sh.model.Fill, sh.model.HasFill = model.Color(c.rgb()), true }
+// SetFillColor fills the shape with color c, in place of a gradient.
+func (sh *Shape) SetFillColor(c Color) {
+	sh.model.Fill, sh.model.HasFill, sh.model.Gradient = model.Color(c.rgb()), true, nil
+}
 
 // RemoveFill leaves the shape without fill: what is behind it shows.
-func (sh *Shape) RemoveFill() { sh.model.HasFill = false }
+func (sh *Shape) RemoveFill() { sh.model.HasFill, sh.model.Gradient = false, nil }
 
-// FillColor returns the color the shape is filled with, and false when it
-// has no fill.
+// FillColor returns the color the shape is filled with, the first of a
+// gradient, and false when it has no fill.
 func (sh *Shape) FillColor() (Color, bool) {
 	return color(model.Opt[model.Color]{Value: sh.model.Fill, Set: sh.model.HasFill})
 }

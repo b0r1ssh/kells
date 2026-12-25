@@ -48,14 +48,12 @@ type reader struct {
 	columns map[string]int64
 	cells   map[string]*cellLook
 	// pages gives the look of each style of slides; fillImages the
-	// picture of each fill image, gradients the first color of each
-	// gradient; pageLayouts the classes of the placeholders of each
-	// presentation page layout; masterFrames the frames of the
-	// placeholders of each master page by class; fonts of styles the font
-	// of each presentation style.
+	// picture of each fill image; pageLayouts the classes of the
+	// placeholders of each presentation page layout; masterFrames the
+	// frames of the placeholders of each master page by class; fonts of
+	// styles the font of each presentation style.
 	pages        map[string]*pageStyle
 	fillImages   map[string]string
-	gradients    map[string]model.Color
 	pageLayouts  map[string][]string
 	masterFrames map[string]map[string]model.Rect
 	styleFonts   map[string]string
@@ -82,7 +80,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		graphics: odf.NewGraphicStyles(), layouts: map[string][2]int64{}, masters: map[string]string{},
 		columns: map[string]int64{}, cells: map[string]*cellLook{},
-		pages: map[string]*pageStyle{}, fillImages: map[string]string{}, gradients: map[string]model.Color{},
+		pages: map[string]*pageStyle{}, fillImages: map[string]string{},
 		pageLayouts: map[string][]string{}, masterFrames: map[string]map[string]model.Rect{}, styleFonts: map[string]string{},
 		masterStyles: map[string]string{}, jumps: map[*model.Shape]string{}, pageNames: map[string]*model.Slide{},
 	}
@@ -191,9 +189,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 		case name(odf.NSDraw, "stroke-dash"):
 			r.graphics.AddDash(se)
 		case name(odf.NSDraw, "gradient"):
-			if c, ok := odf.ParseColor(attr(se, odf.NSDraw, "start-color")); ok {
-				r.gradients[attr(se, odf.NSDraw, "name")] = c
-			}
+			r.graphics.AddGradient(x, se)
 		case name(odf.NSStyle, "presentation-page-layout"):
 			n := attr(se, odf.NSStyle, "name")
 			return x.Children(func(se xml.StartElement) error {

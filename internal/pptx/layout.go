@@ -149,13 +149,10 @@ func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, s
 	x.Start("p:spPr")
 	writeFrame(x, sh.Frame)
 	if sh.HasFill {
-		dml.SolidFill(x, "a:solidFill", sh.Fill)
+		dml.WriteFill(x, sh)
 	}
 	if sh.HasLine {
-		x.Start("a:ln")
-		x.AttrInt("w", sh.LineWidth)
-		dml.SolidFill(x, "a:solidFill", sh.Line)
-		x.End()
+		dml.WriteOutline(x, sh)
 	}
 	x.End()
 	x.Raw(`<p:txBody>`)

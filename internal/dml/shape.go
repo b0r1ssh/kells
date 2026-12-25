@@ -25,6 +25,7 @@ type Look struct {
 	styleFillColor    model.Color
 	styleLineColor    model.Color
 	styleFontColor    model.Opt[model.Color]
+	bareGradient      *model.Gradient // an a:gradFill of no stops, which takes those of the style
 }
 
 // arrowheadKinds gives the arrowhead of each type of a:headEnd and
@@ -107,9 +108,22 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 				}
 				return nil
 			})
+		case an("gradFill"):
+			g := t.ReadGradient(x)
+			if len(g.Stops) == 0 {
+				look.bareGradient = g // the style fills it with its stops
+				return nil
+			}
+			look.fillSet, sh.HasFill, sh.Gradient = true, true, nil
+			if sh.HasFill {
+				sh.Fill = g.Stops[0].Color
+			}
+			if len(g.Stops) >= 2 {
+				sh.Gradient = g
+			}
 		default:
 			if known, fills, c := t.Fill(x, se); known {
-				look.fillSet, sh.HasFill, sh.Fill = true, fills, c
+				look.fillSet, sh.HasFill, sh.Fill, sh.Gradient = true, fills, c, nil
 			}
 		}
 		return nil
@@ -165,7 +179,10 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 		}
 	}
 	if !l.fillSet && l.styleFill > 0 {
-		sh.HasFill, sh.Fill = true, l.styleFillColor
+		sh.HasFill, sh.Fill, sh.Gradient = t.StyleFill(l.styleFill, l.styleFillColor)
+		if g := l.bareGradient; g != nil && sh.Gradient != nil {
+			sh.Gradient.Kind, sh.Gradient.Angle, sh.Gradient.FocusX, sh.Gradient.FocusY = g.Kind, g.Angle, g.FocusX, g.FocusY
+		}
 	}
 	if l.lineSet && !l.lineFill || !l.lineSet && l.styleLine > 0 {
 		if l.styleLine > 0 {
@@ -259,56 +276,70 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	x.End()
 	writeGeometry(x, sh)
 	if sh.Kind != model.LineShape && (sh.HasFill || sh.Kind != model.PictureShape) {
-		if sh.HasFill {
-			SolidFill(x, "a:solidFill", sh.Fill)
-		} else {
-			x.Raw(`<a:noFill/>`)
-		}
+		WriteFill(x, sh)
 	}
 	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
-		x.Start("a:ln")
-		if sh.HasLine {
-			x.AttrInt("w", sh.LineWidth)
-			if sh.Cap != model.DefaultCap {
-				x.Attr("cap", capNames[sh.Cap])
-			}
-			SolidFill(x, "a:solidFill", sh.Line)
-			if sh.Dash != model.SolidLine {
-				x.Start("a:prstDash")
-				x.Attr("val", dashNames[sh.Dash])
+		WriteOutline(x, sh)
+	}
+	x.End()
+}
+
+// WriteFill writes the fill of sh: its gradient, its color, or none.
+func WriteFill(x *xmlx.Writer, sh *model.Shape) {
+	switch {
+	case sh.HasFill && sh.Gradient != nil:
+		WriteGradient(x, sh.Gradient)
+	case sh.HasFill:
+		SolidFill(x, "a:solidFill", sh.Fill)
+	default:
+		x.Raw(`<a:noFill/>`)
+	}
+}
+
+// WriteOutline writes the a:ln of sh: its width, ends, color, dashes and
+// joins, or none, and the arrowheads of a line.
+func WriteOutline(x *xmlx.Writer, sh *model.Shape) {
+	x.Start("a:ln")
+	if sh.HasLine {
+		x.AttrInt("w", sh.LineWidth)
+		if sh.Cap != model.DefaultCap {
+			x.Attr("cap", capNames[sh.Cap])
+		}
+		SolidFill(x, "a:solidFill", sh.Line)
+		if sh.Dash != model.SolidLine {
+			x.Start("a:prstDash")
+			x.Attr("val", dashNames[sh.Dash])
+			x.End()
+		}
+		switch sh.Join {
+		case model.RoundJoin:
+			x.Raw(`<a:round/>`)
+		case model.BevelJoin:
+			x.Raw(`<a:bevel/>`)
+		case model.MiterJoin:
+			x.Raw(`<a:miter lim="800000"/>`)
+		}
+	} else {
+		x.Raw(`<a:noFill/>`)
+	}
+	if sh.Kind == model.LineShape {
+		for _, end := range []struct {
+			name string
+			head model.Arrowhead
+			size model.ArrowSize
+		}{{"a:headEnd", sh.HeadEnd, sh.HeadSize}, {"a:tailEnd", sh.TailEnd, sh.TailSize}} {
+			if end.head != model.NoArrowhead {
+				x.Start(end.name)
+				x.Attr("type", arrowheads[end.head])
+				if end.size.Width != model.MediumArrow {
+					x.Attr("w", extentNames[end.size.Width])
+				}
+				if end.size.Length != model.MediumArrow {
+					x.Attr("len", extentNames[end.size.Length])
+				}
 				x.End()
 			}
-			switch sh.Join {
-			case model.RoundJoin:
-				x.Raw(`<a:round/>`)
-			case model.BevelJoin:
-				x.Raw(`<a:bevel/>`)
-			case model.MiterJoin:
-				x.Raw(`<a:miter lim="800000"/>`)
-			}
-		} else {
-			x.Raw(`<a:noFill/>`)
 		}
-		if sh.Kind == model.LineShape {
-			for _, end := range []struct {
-				name string
-				head model.Arrowhead
-				size model.ArrowSize
-			}{{"a:headEnd", sh.HeadEnd, sh.HeadSize}, {"a:tailEnd", sh.TailEnd, sh.TailSize}} {
-				if end.head != model.NoArrowhead {
-					x.Start(end.name)
-					x.Attr("type", arrowheads[end.head])
-					if end.size.Width != model.MediumArrow {
-						x.Attr("w", extentNames[end.size.Width])
-					}
-					if end.size.Length != model.MediumArrow {
-						x.Attr("len", extentNames[end.size.Length])
-					}
-					x.End()
-				}
-			}
-		}
-		x.End()
 	}
 	x.End()
 }

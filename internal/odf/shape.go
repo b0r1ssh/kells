@@ -16,14 +16,7 @@ import (
 // wrap and its anchor say.
 type look struct {
 	kind         model.ShapeKind
-	hasFill      bool
-	fill         model.Color
-	hasLine      bool
-	line         model.Color
-	width        int64
-	dash         model.LineDash
-	join         model.LineJoin
-	cap          model.LineCap
+	paint        Paint
 	head, tail   model.Arrowhead
 	sizes        [2]model.ArrowSize // of the arrowheads, at the start and the end
 	inText       bool
@@ -33,8 +26,38 @@ type look struct {
 	flipH, flipV bool            // of a picture
 }
 
+// Paint is the fill and the outline of a shape, which its style sets; a
+// line has no fill.
+type Paint struct {
+	line     bool
+	hasFill  bool
+	fill     model.Color
+	gradient string // the key of the gradient that fills it
+	hasLine  bool
+	stroke   model.Color
+	width    int64
+	dash     model.LineDash
+	join     model.LineJoin
+	cap      model.LineCap
+}
+
+// PaintOf returns the paint of sh.
+func PaintOf(sh *model.Shape) Paint {
+	p := Paint{line: sh.Kind == model.LineShape, hasLine: sh.HasLine}
+	if sh.HasFill && !p.line {
+		p.hasFill, p.fill = true, sh.Fill
+		if sh.Gradient != nil {
+			p.gradient = gradientKey(sh.Gradient)
+		}
+	}
+	if sh.HasLine {
+		p.stroke, p.width, p.dash, p.join, p.cap = sh.Line, sh.LineWidth, sh.Dash, sh.Join, sh.Cap
+	}
+	return p
+}
+
 func lookOf(sh *model.Shape, inText bool) look {
-	l := look{kind: sh.Kind, hasFill: sh.HasFill, hasLine: sh.HasLine, inText: inText}
+	l := look{kind: sh.Kind, paint: PaintOf(sh), inText: inText}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
 		l.kind = model.DrawnShape // what tells them apart: text boxes and lines
 		if sh.Kind == model.TextBoxShape {
@@ -48,14 +71,7 @@ func lookOf(sh *model.Shape, inText bool) look {
 			l.flipH, l.flipV = sh.FlipH != sh.FlipV, false
 		}
 	}
-	if sh.HasFill {
-		l.fill = sh.Fill
-	}
-	if sh.HasLine {
-		l.line, l.width, l.dash, l.join, l.cap = sh.Line, sh.LineWidth, sh.Dash, sh.Join, sh.Cap
-	}
 	if sh.Kind == model.LineShape {
-		l.hasFill = false
 		l.head, l.tail = sh.HeadEnd, sh.TailEnd
 		l.sizes = [2]model.ArrowSize{sh.HeadSize, sh.TailSize}
 	}
@@ -75,12 +91,22 @@ type Graphics struct {
 	order   []look
 	markers map[marker]bool
 	dashes  map[model.LineDash]bool
+	// The gradients, by key, named in their order.
+	gradientNames map[string]string
+	gradients     []namedGradient
+}
+
+// namedGradient is a gradient of a draw:gradient, and its name.
+type namedGradient struct {
+	name     string
+	gradient *model.Gradient
 }
 
 // NewGraphics returns the graphic styles of the shapes of a presentation,
 // or of the drawings of a text document when inText, named after prefix.
 func NewGraphics(prefix string, inText bool) *Graphics {
-	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{}}
+	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{},
+		gradientNames: map[string]string{}}
 }
 
 // Add gives sh a graphic style.
@@ -95,8 +121,54 @@ func (g *Graphics) Add(sh *model.Shape) {
 			g.markers[marker{a, l.sizes[i]}] = true
 		}
 	}
-	if l.dash != model.SolidLine {
-		g.dashes[l.dash] = true
+	g.AddPaint(sh)
+}
+
+// AddPaint keeps the dashes and the gradient of the paint of sh, which
+// WriteDrawStyles writes.
+func (g *Graphics) AddPaint(sh *model.Shape) {
+	p := PaintOf(sh)
+	if p.hasLine && p.dash != model.SolidLine {
+		g.dashes[p.dash] = true
+	}
+	if p.gradient != "" && g.gradientNames[p.gradient] == "" {
+		name := "Gradient_20_" + g.prefix + strconv.Itoa(len(g.gradients)+1)
+		g.gradientNames[p.gradient] = name
+		g.gradients = append(g.gradients, namedGradient{name, sh.Gradient})
+	}
+}
+
+// WritePaint writes the outline and the fill p sets, or none, those of a
+// line but its fill, the gradients and dashes AddPaint kept.
+func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
+	if p.hasLine {
+		if p.dash != model.SolidLine {
+			x.Attr("draw:stroke", "dash")
+			x.Attr("draw:stroke-dash", dashStyles[p.dash].name)
+		} else {
+			x.Attr("draw:stroke", "solid")
+		}
+		x.Attr("svg:stroke-color", Color(p.stroke))
+		x.Attr("svg:stroke-width", Length(p.width))
+		if p.join != model.DefaultJoin {
+			x.Attr("draw:stroke-linejoin", joinNames[p.join])
+		}
+		if p.cap != model.DefaultCap {
+			x.Attr("svg:stroke-linecap", capNames[p.cap])
+		}
+	} else {
+		x.Attr("draw:stroke", "none")
+	}
+	switch {
+	case p.line:
+	case p.gradient != "":
+		x.Attr("draw:fill", "gradient")
+		x.Attr("draw:fill-gradient-name", g.gradientNames[p.gradient])
+	case p.hasFill:
+		x.Attr("draw:fill", "solid")
+		x.Attr("draw:fill-color", Color(p.fill))
+	default:
+		x.Attr("draw:fill", "none")
 	}
 }
 
@@ -117,39 +189,14 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		x.Attr("style:name", g.names[l])
 		x.Attr("style:family", "graphic")
 		x.Start("style:graphic-properties")
-		if l.hasLine {
-			if l.dash != model.SolidLine {
-				x.Attr("draw:stroke", "dash")
-				x.Attr("draw:stroke-dash", dashStyles[l.dash].name)
-			} else {
-				x.Attr("draw:stroke", "solid")
-			}
-			x.Attr("svg:stroke-color", Color(l.line))
-			x.Attr("svg:stroke-width", Length(l.width))
-			if l.join != model.DefaultJoin {
-				x.Attr("draw:stroke-linejoin", joinNames[l.join])
-			}
-			if l.cap != model.DefaultCap {
-				x.Attr("svg:stroke-linecap", capNames[l.cap])
-			}
-		} else {
-			x.Attr("draw:stroke", "none")
-		}
-		if l.kind != model.LineShape {
-			if l.hasFill {
-				x.Attr("draw:fill", "solid")
-				x.Attr("draw:fill-color", Color(l.fill))
-			} else {
-				x.Attr("draw:fill", "none")
-			}
-		}
+		g.WritePaint(x, l.paint)
 		for i, end := range []struct {
 			attr string
 			head model.Arrowhead
 		}{{"draw:marker-start", l.head}, {"draw:marker-end", l.tail}} {
 			if end.head != model.NoArrowhead {
 				x.Attr(end.attr, marker{end.head, l.sizes[i]}.name())
-				x.Attr(end.attr+"-width", Length(markerWidth(l.sizes[i].Width, l.width)))
+				x.Attr(end.attr+"-width", Length(markerWidth(l.sizes[i].Width, l.paint.width)))
 			}
 		}
 		if l.kind == model.TextBoxShape || l.kind == model.DrawnShape {
@@ -303,9 +350,23 @@ func (g *Graphics) Extended() bool {
 	return false
 }
 
-// WriteStrokes writes the markers the arrowheads of the shapes of gs need,
-// and the dashes of their outlines, each once, in office:styles.
-func WriteStrokes(x *xmlx.Writer, gs ...*Graphics) {
+// Gradiented reports whether the gradients of gs need the stops of
+// LibreOffice 7.6, whose namespace, loext, office:styles then declares.
+func Gradiented(gs ...*Graphics) bool {
+	for _, g := range gs {
+		for _, n := range g.gradients {
+			if !bordered(odfStops(n.gradient)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// WriteDrawStyles writes in office:styles the markers the arrowheads of
+// the shapes of gs need and the dashes of their outlines, each once, and
+// the gradients that fill them.
+func WriteDrawStyles(x *xmlx.Writer, gs ...*Graphics) {
 	var heads []marker
 	for _, g := range gs {
 		for m := range g.markers {
@@ -325,6 +386,11 @@ func WriteStrokes(x *xmlx.Writer, gs ...*Graphics) {
 	slices.Sort(dashes)
 	for _, d := range slices.Compact(dashes) {
 		writeDash(x, d)
+	}
+	for _, g := range gs {
+		for _, n := range g.gradients {
+			writeGradient(x, n.name, n.gradient)
+		}
 	}
 }
 

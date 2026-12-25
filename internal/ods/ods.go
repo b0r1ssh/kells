@@ -230,7 +230,10 @@ func writeStyles(x *xmlx.Writer, wb *model.Workbook, d *drawings) {
 	x.Attr("xmlns:style", odf.NSStyle)
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
-	x.Attr("xmlns:draw", odf.NSDraw) // for the markers of arrowheads and the dashes of outlines
+	x.Attr("xmlns:draw", odf.NSDraw) // for the markers of arrowheads, the dashes of outlines and gradients
+	if odf.Gradiented(d.graphics) {
+		x.Attr("xmlns:loext", odf.NSLoext)
+	}
 	x.Attr("office:version", odf.Version)
 	f := wb.CellText(model.RunFormat{})
 	f.EastAsianFont, f.ComplexFont = f.Font, f.Font
@@ -238,7 +241,7 @@ func writeStyles(x *xmlx.Writer, wb *model.Workbook, d *drawings) {
 	fonts.Add(f)
 	fonts.Write(x)
 	x.Start("office:styles")
-	odf.WriteStrokes(x, d.graphics)
+	odf.WriteDrawStyles(x, d.graphics)
 	if d.count > 0 {
 		// The text of shapes in the font of the cells, as in xlsx.
 		x.Start("style:default-style")

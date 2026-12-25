@@ -359,7 +359,7 @@ func TestWordShapes(t *testing.T) {
 	}
 	fill, _ := shapes[0].FillColor()
 	line, width, _ := shapes[0].Outline()
-	if fill != RGB(0x44, 0x72, 0xC4) || line != RGB(0x22, 0x39, 0x62) || width != Pt(1) {
-		t.Errorf("fill %v, outline %v %v; want the accent of the theme, and half of it in 1 pt", fill, line, width)
+	if fill != RGB(0x44, 0x72, 0xC4) || line != RGB(0x2F, 0x52, 0x8F) || width != Pt(1) {
+		t.Errorf("fill %v, outline %v %v; want the accent of the theme, and shaded by half in 1 pt, as Office draws it", fill, line, width)
 	}
 }

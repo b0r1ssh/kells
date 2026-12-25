@@ -55,9 +55,12 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, 
 	if len(pages.fills) > 0 {
 		x.Attr("xmlns:xlink", odf.NSXLink)
 	}
+	if odf.Gradiented(graphics) {
+		x.Attr("xmlns:loext", odf.NSLoext)
+	}
 	x.Attr("office:version", odf.Version)
 	x.Start("office:styles")
-	odf.WriteStrokes(x, graphics)
+	odf.WriteDrawStyles(x, graphics)
 	pages.writeFills(x)
 	if notes {
 		writeNotesStyle(x)
@@ -155,7 +158,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 	graphics.Write(x)
 	tables.write(x)
 	pages.write(x)
-	placeholders.write(x)
+	placeholders.write(x, graphics)
 	if _, content := layoutsUsed(p); content {
 		writeBullets(x)
 	}
