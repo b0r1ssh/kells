@@ -26,6 +26,10 @@ const (
 	PropLineJoinStyle      = 0x01D6
 	PropLineEndCapStyle    = 0x01D7
 	PropLineBools          = 0x01FF // the booleans of the line, Lined among them
+	PropShadowColor        = 0x0201
+	PropShadowOpacity      = 0x0204
+	PropShadowOffsetX      = 0x0205 // in EMU, and down at 0x0206
+	PropShadowBools        = 0x023F // the booleans of the shadow, Shadowed among them
 )
 
 // The joins of PropLineJoinStyle, the ends of PropLineEndCapStyle and the
@@ -39,8 +43,9 @@ var (
 
 // The booleans of PropFillBools and PropLineBools.
 const (
-	Filled = 1 << 4 // fFilled: the shape is filled
-	Lined  = 1 << 3 // fLine: the shape has an outline
+	Filled   = 1 << 4 // fFilled: the shape is filled
+	Lined    = 1 << 3 // fLine: the shape has an outline
+	Shadowed = 1 << 1 // fShadow: the shape casts a shadow
 )
 
 // The types of fills: shaded ones, from fillShade to fillShadeTitle, and
@@ -56,6 +61,8 @@ const (
 	defaultFill      = 0xFFFFFF
 	defaultLine      = 0x000000
 	defaultLineWidth = 9525 // ¾ point
+	defaultShadow    = 0x808080
+	defaultOffset    = 25400 // 2 points, across and down
 	// maxLineWidth bounds the width of an outline read: 1 m.
 	maxLineWidth = 36_000_000
 )
@@ -66,11 +73,13 @@ const (
 var arrowheads = []model.Arrowhead{model.NoArrowhead, model.TriangleArrowhead, model.StealthArrowhead,
 	model.DiamondArrowhead, model.OvalArrowhead, model.OpenArrowhead, model.OpenArrowhead, model.OpenArrowhead}
 
-// Paint gives sh the fill, the outline and the arrowheads of the shape of
-// props, its colors of the scheme picked from scheme, the pictures of its
-// fills, by their index from 1, from blip, nil for none: filled and lined
-// tell whether the shape has a fill and an outline when props does not
-// say, as their defaults differ between kinds of shapes.
+// Paint gives sh the fill, the outline, the arrowheads and the shadow of
+// the shape of props, its colors of the scheme picked from scheme, the
+// pictures of its fills, by their index from 1, from blip, nil for none:
+// filled and lined tell whether the shape has a fill and an outline when
+// props does not say, as their defaults differ between kinds of shapes.
+// The shadow is cast at its offset, as LibreOffice casts it, without the
+// perspective of some kinds of shadows.
 func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, blip func(int) *model.Picture, filled, lined bool) {
 	val := func(id uint16, def uint32) uint32 {
 		if p, ok := props[id]; ok && p.Complex == nil {
@@ -129,6 +138,13 @@ func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, blip fu
 	sh.HeadSize = model.ArrowSize{Width: extent(PropLineStartArrowSize), Length: extent(PropLineStartArrowSize + 1)}
 	sh.TailSize = model.ArrowSize{Width: extent(PropLineEndArrowSize), Length: extent(PropLineEndArrowSize + 1)}
 	model.SettleOutline(sh)
+	if on, _ := props[PropShadowBools].Bool(Shadowed); on && sh.Kind != model.GroupShape && sh.Kind != model.TableShape {
+		s := model.Shadow{Kind: model.OuterShadow, Color: Color(val(PropShadowColor, defaultShadow), props, scheme),
+			Transparency: opacity(PropShadowOpacity), ScaleX: 1, ScaleY: 1}
+		s.Distance, s.Angle = model.ShadowAt(int64(int32(val(PropShadowOffsetX, defaultOffset))), int64(int32(val(PropShadowOffsetX+1, defaultOffset))))
+		model.SettleShadow(&s)
+		sh.Shadow = s
+	}
 }
 
 // maxColorDepth bounds the colors that refer to other colors of a shape.

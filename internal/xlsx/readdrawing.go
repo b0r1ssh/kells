@@ -247,7 +247,7 @@ func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.Tex
 				return nil
 			})
 		case xdr("grpSpPr"):
-			gs, err = dml.ReadGroupProperties(x)
+			gs, err = dml.ReadGroupProperties(x, r.theme)
 			return err
 		case xdr("sp"), xdr("cxnSp"):
 			sh, err = r.readShape(x, se.Name == xdr("cxnSp"), text)

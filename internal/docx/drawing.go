@@ -230,7 +230,7 @@ func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text fun
 
 // writePicture writes the picture sh, of ID id, as pic:pic: its picture,
 // which rel points to, held or linked, at its frame, turned and flipped as
-// it is, with its outline.
+// it is, with its outline and its effects.
 func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, rel string) {
 	x.Raw(`<pic:pic><pic:nvPicPr>`)
 	x.Start("pic:cNvPr")
@@ -242,34 +242,7 @@ func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, 
 	x.End()
 	x.Raw(`<pic:cNvPicPr/></pic:nvPicPr>`)
 	dml.WritePictureFill(x, "pic:blipFill", sh, rel)
-	x.Start("pic:spPr")
-	x.Start("a:xfrm")
-	if sh.Rotation != 0 {
-		x.AttrInt("rot", int64(sh.Rotation))
-	}
-	if sh.FlipH {
-		x.Attr("flipH", "1")
-	}
-	if sh.FlipV {
-		x.Attr("flipV", "1")
-	}
-	x.Start("a:off")
-	x.AttrInt("x", sh.Frame.X)
-	x.AttrInt("y", sh.Frame.Y)
-	x.End()
-	x.Start("a:ext")
-	x.AttrInt("cx", sh.Frame.Width)
-	x.AttrInt("cy", sh.Frame.Height)
-	x.End()
-	x.End()
-	x.Raw(`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`)
-	if sh.HasLine {
-		x.Start("a:ln")
-		x.AttrInt("w", sh.LineWidth)
-		x.Raw(`<a:solidFill><a:srgbClr val="` + sh.Line.Hex() + `"/></a:solidFill>`)
-		x.End()
-	}
-	x.End()
+	dml.WriteShapeProperties(x, "pic:spPr", sh, "")
 	x.Raw(`</pic:pic>`)
 }
 
