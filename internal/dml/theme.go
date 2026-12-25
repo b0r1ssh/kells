@@ -124,8 +124,11 @@ func (t *Theme) Read(x *xmlx.Reader) error {
 							}
 							var e effectsSpec
 							err := x.Children(func(se xml.StartElement) error {
-								if se.Name == an("effectLst") {
-									e = t.readEffects(x)
+								switch se.Name {
+								case an("effectLst"):
+									t.readEffectList(x, &e)
+								case an("scene3d"), an("sp3d"):
+									t.read3D(x, se, &e)
 								}
 								return nil
 							})

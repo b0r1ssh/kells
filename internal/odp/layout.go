@@ -181,6 +181,7 @@ type placeholderLook struct {
 	ph         model.Placeholder
 	titleSlide bool
 	paint      odf.Paint
+	effects    model.Effects
 }
 
 // placeholderStyles names the automatic presentation styles of the
@@ -192,7 +193,7 @@ type placeholderStyles struct {
 
 func lookOfPlaceholder(sh *model.Shape, l model.Layout) placeholderLook {
 	return placeholderLook{ph: sh.Placeholder, titleSlide: l == model.TitleLayout && sh.Placeholder == model.TitlePlaceholder,
-		paint: odf.PaintOf(sh)}
+		paint: odf.PaintOf(sh), effects: odf.EffectsOf(sh)}
 }
 
 func placeholderStylesOf(p *model.Presentation) *placeholderStyles {
@@ -213,6 +214,16 @@ func placeholderStylesOf(p *model.Presentation) *placeholderStyles {
 	return ps
 }
 
+// extended reports whether the styles use the effects of LibreOffice.
+func (ps *placeholderStyles) extended() bool {
+	for _, l := range ps.order {
+		if odf.Extended(l.effects) {
+			return true
+		}
+	}
+	return false
+}
+
 // name returns the presentation style of sh, on a slide of layout l.
 func (ps *placeholderStyles) name(sh *model.Shape, l model.Layout) string {
 	if name := ps.names[lookOfPlaceholder(sh, l)]; name != "" {
@@ -231,6 +242,7 @@ func (ps *placeholderStyles) write(x *xmlx.Writer, graphics *odf.Graphics) {
 		x.Attr("style:parent-style-name", commonStyles[l.ph])
 		x.Start("style:graphic-properties")
 		graphics.WritePaint(x, l.paint)
+		odf.WriteEffects(x, l.effects)
 		if l.titleSlide {
 			x.Attr("draw:textarea-vertical-align", "bottom")
 		}

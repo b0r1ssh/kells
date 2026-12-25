@@ -22,6 +22,7 @@ type Look struct {
 	fillSet, lineFill bool      // whether they set the fill, and the fill of the outline
 	lineSet           bool      // whether they have an outline element
 	effectsSet        bool      // whether they have an a:effectLst
+	threeDSet         bool      // whether they have an a:scene3d or an a:sp3d
 	effects           effectsSpec
 	styleFill         int64
 	styleLine         int64
@@ -85,7 +86,10 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 			})
 		case an("effectLst"):
 			look.effectsSet = true
-			look.effects = t.readEffects(x)
+			t.readEffectList(x, &look.effects)
+		case an("scene3d"), an("sp3d"):
+			look.threeDSet = true
+			t.read3D(x, se, &look.effects)
 		case an("custGeom"):
 			look.geometry = "custom"
 			var err error
@@ -209,10 +213,15 @@ func ReadStyle(x *xmlx.Reader, look *Look, t *Theme) error {
 // properties, and the styles of the paragraphs and the runs of a
 // document, set none.
 func (l *Look) Apply(sh *model.Shape, t *Theme) {
+	// Its own effects, and its own 3D look, take the place of those of
+	// the style.
+	own, style := l.effects.resolve(0, sh.Rotation), t.StyleEffects(l.styleEffects, l.styleEffectsColor, sh.Rotation)
+	sh.Effects = style
 	if l.effectsSet {
-		sh.Effects = l.effects.resolve(0, sh.Rotation)
-	} else if l.styleEffects > 0 {
-		sh.Effects = t.StyleEffects(l.styleEffects, l.styleEffectsColor, sh.Rotation)
+		sh.Effects, sh.ThreeD = own, style.ThreeD
+	}
+	if l.threeDSet {
+		sh.ThreeD = own.ThreeD
 	}
 	if l.styleFontColor.Set {
 		for _, p := range sh.Paragraphs {

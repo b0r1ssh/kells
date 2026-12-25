@@ -2,6 +2,7 @@ package kells
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -121,3 +122,156 @@ func (sh *Shape) Reflection() (Reflection, bool) {
 
 // RemoveReflection leaves the shape without reflection.
 func (sh *Shape) RemoveReflection() { sh.model.Reflection = model.Reflection{} }
+
+// ThreeD is the 3D look of a shape, as Office's 3-D Format and 3-D
+// Rotation set it: bevels on its edges, a depth and a contour, the
+// material of its surface, and the camera and the lights it is seen with.
+// Presets are named as DrawingML names them (ECMA-376 Part 1, 20.1.10).
+type ThreeD struct {
+	// Camera is the preset camera, "" for "orthographicFront", the front
+	// view: "perspectiveFront", "isometricTopUp", "obliqueBottomRight",
+	// "legacyPerspectiveTopLeft" and the like. Rotation, when not nil,
+	// turns it in place of the turn of its preset; FieldOfView, in
+	// degrees, widens a camera in perspective, 0 for that of its preset.
+	Camera      string
+	Rotation    *Rotation3D
+	FieldOfView float64
+	// LightRig is the preset light rig, "" for "threePt": "balanced",
+	// "soft", "harsh", "flood", "contrasting", "morning", "sunrise",
+	// "sunset", "chilly", "freezing", "flat", "twoPt", "glow",
+	// "brightRoom", and the legacy ones, "legacyFlat1" to "legacyHarsh4".
+	// LightDirection is the side its lights come from, "" for "t", the
+	// top: "tl", "tr", "l", "r", "bl", "b" or "br"; LightRotation, when
+	// not nil, turns them.
+	LightRig       string
+	LightDirection string
+	LightRotation  *Rotation3D
+	// Material is the preset material of its surface, "" for "warmMatte":
+	// "matte", "plastic", "metal", "translucentPowder", "powder", "dkEdge",
+	// "softEdge", "clear", "flat", "softmetal", and the legacy ones,
+	// "legacyMatte", "legacyPlastic", "legacyMetal" and "legacyWireframe".
+	Material string
+	// Depth is how far the shape extends backwards, in DepthColor, that of
+	// its fill when nil; Contour the width of the band drawn around its
+	// edges, in ContourColor, that of its outline when nil.
+	Depth        Length
+	DepthColor   *Color
+	Contour      Length
+	ContourColor *Color
+	// BevelTop shapes the edges of the face of the shape, BevelBottom
+	// those of its back.
+	BevelTop, BevelBottom Bevel3D
+}
+
+// Rotation3D turns a camera or lights in 3D, in degrees: by Latitude,
+// about the axis across, Longitude, about the axis down, and Revolution,
+// about the axis toward the viewer.
+type Rotation3D struct {
+	Latitude, Longitude, Revolution float64
+}
+
+// Bevel3D is the shape of an edge of a 3D shape.
+type Bevel3D struct {
+	// Kind is the preset bevel, "" for none: "circle", "relaxedInset",
+	// "cross", "coolSlant", "angle", "softRound", "convex", "slope",
+	// "divot", "riblet", "hardEdge" or "artDeco".
+	Kind string
+	// Width is how far the bevel goes into the face of the shape, Height
+	// how far it rises from it.
+	Width, Height Length
+}
+
+// SetThreeD gives the shape the 3D look t, in place of the one it has; the
+// zero ThreeD leaves it flat. It fails for a preset kells does not know,
+// an angle that is not a number, a field of view out of the range 0 to
+// 180 degrees, a negative length, and for a table or a group.
+func (sh *Shape) SetThreeD(t ThreeD) error {
+	if err := sh.effected("a 3D look"); err != nil {
+		return err
+	}
+	for _, p := range []struct {
+		what, name string
+		set        map[string]bool
+	}{
+		{"camera", t.Camera, model.Cameras}, {"light rig", t.LightRig, model.LightRigs},
+		{"light direction", t.LightDirection, model.LightDirections}, {"material", t.Material, model.Materials},
+		{"bevel", t.BevelTop.Kind, model.Bevels}, {"bevel", t.BevelBottom.Kind, model.Bevels},
+	} {
+		if p.name != "" && !p.set[p.name] {
+			return fmt.Errorf("kells: unknown %s %q", p.what, p.name)
+		}
+	}
+	if !(t.FieldOfView >= 0 && t.FieldOfView <= 180) {
+		return fmt.Errorf("kells: field of view %g out of the range 0 to 180", t.FieldOfView)
+	}
+	if t.Depth < 0 || t.Contour < 0 || t.BevelTop.Width < 0 || t.BevelTop.Height < 0 || t.BevelBottom.Width < 0 || t.BevelBottom.Height < 0 {
+		return fmt.Errorf("kells: a 3D look of a negative length")
+	}
+	degrees := func(v float64) int32 { return int32(math.Round(math.Mod(v, 360) * 60000)) }
+	rotation := func(r *Rotation3D) (model.Opt[model.Rotation3D], error) {
+		if r == nil {
+			return model.Opt[model.Rotation3D]{}, nil
+		}
+		for _, v := range []float64{r.Latitude, r.Longitude, r.Revolution} {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return model.Opt[model.Rotation3D]{}, fmt.Errorf("kells: 3D rotation %g", v)
+			}
+		}
+		return model.Some(model.Rotation3D{Latitude: degrees(r.Latitude), Longitude: degrees(r.Longitude), Revolution: degrees(r.Revolution)}), nil
+	}
+	m := model.ThreeD{
+		Camera: t.Camera, FieldOfView: int32(math.Round(t.FieldOfView * 60000)), LightRig: t.LightRig, LightDirection: t.LightDirection,
+		Material: t.Material, Depth: int64(t.Depth), Contour: int64(t.Contour),
+		BevelTop:    model.Bevel{Kind: t.BevelTop.Kind, Width: int64(t.BevelTop.Width), Height: int64(t.BevelTop.Height)},
+		BevelBottom: model.Bevel{Kind: t.BevelBottom.Kind, Width: int64(t.BevelBottom.Width), Height: int64(t.BevelBottom.Height)},
+	}
+	var err error
+	if m.Rotation, err = rotation(t.Rotation); err != nil {
+		return err
+	}
+	if m.LightRotation, err = rotation(t.LightRotation); err != nil {
+		return err
+	}
+	if t.DepthColor != nil {
+		m.DepthColor = model.Some(model.Color(t.DepthColor.rgb()))
+	}
+	if t.ContourColor != nil {
+		m.ContourColor = model.Some(model.Color(t.ContourColor.rgb()))
+	}
+	model.SettleThreeD(&m)
+	sh.model.ThreeD = m
+	return nil
+}
+
+// ThreeD returns the 3D look of the shape, and false when it is flat.
+func (sh *Shape) ThreeD() (ThreeD, bool) {
+	m := sh.model.ThreeD
+	if m == (model.ThreeD{}) {
+		return ThreeD{}, false
+	}
+	rotation := func(r model.Opt[model.Rotation3D]) *Rotation3D {
+		if !r.Set {
+			return nil
+		}
+		return &Rotation3D{Latitude: float64(r.Value.Latitude) / 60000, Longitude: float64(r.Value.Longitude) / 60000,
+			Revolution: float64(r.Value.Revolution) / 60000}
+	}
+	colorOf := func(o model.Opt[model.Color]) *Color {
+		c, ok := color(o)
+		if !ok {
+			return nil
+		}
+		return &c
+	}
+	return ThreeD{
+		Camera: m.Camera, Rotation: rotation(m.Rotation), FieldOfView: float64(m.FieldOfView) / 60000,
+		LightRig: m.LightRig, LightDirection: m.LightDirection, LightRotation: rotation(m.LightRotation),
+		Material: m.Material, Depth: Length(m.Depth), DepthColor: colorOf(m.DepthColor),
+		Contour: Length(m.Contour), ContourColor: colorOf(m.ContourColor),
+		BevelTop:    Bevel3D{Kind: m.BevelTop.Kind, Width: Length(m.BevelTop.Width), Height: Length(m.BevelTop.Height)},
+		BevelBottom: Bevel3D{Kind: m.BevelBottom.Kind, Width: Length(m.BevelBottom.Width), Height: Length(m.BevelBottom.Height)},
+	}, true
+}
+
+// RemoveThreeD leaves the shape flat.
+func (sh *Shape) RemoveThreeD() { sh.model.ThreeD = model.ThreeD{} }

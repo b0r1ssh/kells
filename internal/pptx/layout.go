@@ -154,6 +154,7 @@ func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, id int, s
 	if sh.HasLine {
 		dml.WriteOutline(x, sh)
 	}
+	dml.WriteEffects(x, &sh.Effects)
 	x.End()
 	x.Raw(`<p:txBody>`)
 	dml.WriteBodyProperties(x, "a:bodyPr", sh)

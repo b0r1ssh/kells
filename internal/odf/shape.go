@@ -91,7 +91,7 @@ func FillPaint(f *model.Filling) Paint {
 }
 
 func lookOf(sh *model.Shape, inText bool) look {
-	l := look{kind: sh.Kind, paint: PaintOf(sh), inText: inText, effects: odfEffects(sh)}
+	l := look{kind: sh.Kind, paint: PaintOf(sh), inText: inText, effects: EffectsOf(sh)}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
 		l.kind = model.DrawnShape // what tells them apart: text boxes and lines
 		if sh.Kind == model.TextBoxShape {
@@ -301,7 +301,7 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		x.Attr("style:family", "graphic")
 		x.Start("style:graphic-properties")
 		g.WritePaint(x, l.paint)
-		writeEffects(x, l.effects)
+		WriteEffects(x, l.effects)
 		for i, end := range []struct {
 			attr string
 			head model.Arrowhead
@@ -456,7 +456,7 @@ func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
 // directions of vertical text and the effects of LibreOffice.
 func (g *Graphics) Extended() bool {
 	for _, l := range g.order {
-		if l.text.Direction != model.Horizontal || extended(l.effects) {
+		if l.text.Direction != model.Horizontal || Extended(l.effects) {
 			return true
 		}
 	}
