@@ -24,8 +24,11 @@ type Shape struct {
 	// text.
 	Z int
 	// The fill, and the outline of LineWidth, when HasFill and HasLine.
+	// A gradient fills the shape in place of Fill, which holds its first
+	// color.
 	Fill      Color
 	HasFill   bool
+	Gradient  *Gradient
 	Line      Color
 	LineWidth int64
 	HasLine   bool

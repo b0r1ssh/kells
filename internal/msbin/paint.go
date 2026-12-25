@@ -40,8 +40,13 @@ const (
 	Lined  = 1 << 3 // fLine: the shape has an outline
 )
 
-// fillBackground is the type of fill that shows what is behind the shape.
-const fillBackground = 9
+// The types of fills: shaded ones, from fillShade to fillShadeTitle, and
+// the one that shows what is behind the shape.
+const (
+	fillShade      = 4
+	fillShadeTitle = 8
+	fillBackground = 9
+)
 
 // The defaults of the properties of the look of shapes.
 const (
@@ -72,8 +77,12 @@ func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, filled,
 	if v, set := props[PropFillBools].Bool(Filled); set {
 		filled = v
 	}
-	if filled && val(PropFillType, 0) != fillBackground {
+	if typ := val(PropFillType, 0); filled && typ != fillBackground {
 		sh.HasFill, sh.Fill = true, Color(val(PropFillColor, defaultFill), props, scheme)
+		if typ >= fillShade && typ <= fillShadeTitle {
+			sh.Gradient = shade(typ, val, props, scheme, sh.Fill)
+			sh.Fill = sh.Gradient.Stops[0].Color
+		}
 	}
 	if v, set := props[PropLineBools].Bool(Lined); set {
 		lined = v

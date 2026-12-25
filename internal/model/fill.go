@@ -1,0 +1,90 @@
+package model
+
+import (
+	"cmp"
+	"math"
+	"slices"
+)
+
+// GradientKind is how a gradient runs: along a line, or out from its
+// focus.
+type GradientKind uint8
+
+// The kinds of gradients.
+const (
+	// LinearGradient runs along a line, turned by its angle.
+	LinearGradient GradientKind = iota
+	// RadialGradient runs out from its focus in circles.
+	RadialGradient
+	// RectangularGradient runs out from its focus in rectangles.
+	RectangularGradient
+	// PathGradient runs out from the middle along the outline of the
+	// shape.
+	PathGradient
+)
+
+// MaxGradientStops bounds the colors of a gradient readers keep.
+const MaxGradientStops = 256
+
+// A Gradient fills a shape with colors that run into one another: from its
+// first stop to its last, along a line or out from its focus to the edges.
+type Gradient struct {
+	Kind GradientKind
+	// Angle turns a linear gradient clockwise from left to right, in the
+	// units of Shape.Rotation: a quarter turn runs from top to bottom.
+	Angle int32
+	// FocusX and FocusY place where a gradient other than linear starts,
+	// from the left and the top of the shape, in proportion to its width
+	// and its height: 0.5 and 0.5 is the middle.
+	FocusX, FocusY float64
+	// Stops are the colors, by position.
+	Stops []GradientStop
+}
+
+// A GradientStop is a color of a gradient, at its position from 0, the
+// start, to 1, the end.
+type GradientStop struct {
+	Position float64
+	Color    Color
+}
+
+// Clone returns a copy of g, nil for none.
+func (g *Gradient) Clone() *Gradient {
+	if g == nil {
+		return nil
+	}
+	c := *g
+	c.Stops = slices.Clone(g.Stops)
+	return &c
+}
+
+// SettleGradient leaves g as readers keep it: its stops sorted, at most
+// MaxGradientStops of them, within 0 and 1, its focus in the shape, its
+// angle within a turn; and reports whether it holds two stops at least,
+// which a gradient needs.
+func SettleGradient(g *Gradient) bool {
+	if len(g.Stops) > MaxGradientStops {
+		g.Stops = g.Stops[:MaxGradientStops]
+	}
+	unit := func(v float64) float64 {
+		if math.IsNaN(v) {
+			return 0
+		}
+		return min(max(v, 0), 1)
+	}
+	for i := range g.Stops {
+		g.Stops[i].Position = unit(g.Stops[i].Position)
+	}
+	slices.SortStableFunc(g.Stops, func(a, b GradientStop) int { return cmp.Compare(a.Position, b.Position) })
+	if math.IsNaN(g.FocusX) || math.IsNaN(g.FocusY) {
+		g.FocusX, g.FocusY = 0.5, 0.5
+	}
+	g.FocusX, g.FocusY = unit(g.FocusX), unit(g.FocusY)
+	if g.Kind == LinearGradient {
+		g.FocusX, g.FocusY = 0, 0
+	} else {
+		g.Angle = 0
+	}
+	g.Angle = Turn(g.Angle, 0)
+	return len(g.Stops) >= 2
+}

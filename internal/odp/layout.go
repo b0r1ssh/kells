@@ -180,11 +180,7 @@ func writeMasterPlaceholders(x *xmlx.Writer, p *model.Presentation) {
 type placeholderLook struct {
 	ph         model.Placeholder
 	titleSlide bool
-	hasFill    bool
-	fill       model.Color
-	hasLine    bool
-	line       model.Color
-	width      int64
+	paint      odf.Paint
 }
 
 // placeholderStyles names the automatic presentation styles of the
@@ -195,15 +191,8 @@ type placeholderStyles struct {
 }
 
 func lookOfPlaceholder(sh *model.Shape, l model.Layout) placeholderLook {
-	pl := placeholderLook{ph: sh.Placeholder, titleSlide: l == model.TitleLayout && sh.Placeholder == model.TitlePlaceholder,
-		hasFill: sh.HasFill, hasLine: sh.HasLine}
-	if sh.HasFill {
-		pl.fill = sh.Fill
-	}
-	if sh.HasLine {
-		pl.line, pl.width = sh.Line, sh.LineWidth
-	}
-	return pl
+	return placeholderLook{ph: sh.Placeholder, titleSlide: l == model.TitleLayout && sh.Placeholder == model.TitlePlaceholder,
+		paint: odf.PaintOf(sh)}
 }
 
 func placeholderStylesOf(p *model.Presentation) *placeholderStyles {
@@ -232,22 +221,16 @@ func (ps *placeholderStyles) name(sh *model.Shape, l model.Layout) string {
 	return commonStyles[sh.Placeholder]
 }
 
-func (ps *placeholderStyles) write(x *xmlx.Writer) {
+// write writes the presentation styles, the paint of their placeholders
+// that graphics kept.
+func (ps *placeholderStyles) write(x *xmlx.Writer, graphics *odf.Graphics) {
 	for _, l := range ps.order {
 		x.Start("style:style")
 		x.Attr("style:name", ps.names[l])
 		x.Attr("style:family", "presentation")
 		x.Attr("style:parent-style-name", commonStyles[l.ph])
 		x.Start("style:graphic-properties")
-		if l.hasFill {
-			x.Attr("draw:fill", "solid")
-			x.Attr("draw:fill-color", odf.Color(l.fill))
-		}
-		if l.hasLine {
-			x.Attr("draw:stroke", "solid")
-			x.Attr("svg:stroke-color", odf.Color(l.line))
-			x.Attr("svg:stroke-width", odf.Length(l.width))
-		}
+		graphics.WritePaint(x, l.paint)
 		if l.titleSlide {
 			x.Attr("draw:textarea-vertical-align", "bottom")
 		}

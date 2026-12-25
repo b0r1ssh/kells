@@ -163,7 +163,7 @@ func TestLayoutsWritten(t *testing.T) {
 				`presentation:class="outline" presentation:placeholder="true"><draw:text-box/></draw:frame>`,
 			},
 			"content.xml": {
-				`<style:style style:name="pr1" style:family="presentation" style:parent-style-name="Default-title"><style:graphic-properties draw:textarea-vertical-align="bottom"/></style:style>`,
+				`<style:style style:name="pr1" style:family="presentation" style:parent-style-name="Default-title"><style:graphic-properties draw:stroke="none" draw:fill="none" draw:textarea-vertical-align="bottom"/></style:style>`,
 				`<text:list-style style:name="Lcontent"><text:list-level-style-bullet text:level="1" text:bullet-char="•"><style:list-level-properties text:space-before="0cm" text:min-label-width="0.635cm"/>`,
 				`<draw:page draw:name="page1" draw:master-page-name="Default" presentation:presentation-page-layout-name="AL1T0"><draw:frame presentation:style-name="pr1"`,
 				`presentation:class="title"><draw:text-box><text:p text:style-name="P1"><text:span text:style-name="T1">Title</text:span></text:p></draw:text-box></draw:frame>`,

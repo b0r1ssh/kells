@@ -17,6 +17,8 @@ type GraphicStyle struct {
 	Parent                 string
 	stroke, fill           model.Opt[string] // none, solid, dash, gradient...
 	strokeColor, fillColor model.Opt[model.Color]
+	fillGradient           model.Opt[string] // the name of the draw:gradient of the fill
+	gradient               *model.Gradient   // that fillGradient names, which Look finds
 	strokeWidth            model.Opt[int64]
 	markerStart, markerEnd model.Opt[string]
 	// The dashes of the outline, by name, the joins and the ends of its
@@ -52,6 +54,7 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	}
 	opt(&g.stroke, NSDraw, "stroke")
 	opt(&g.fill, NSDraw, "fill")
+	opt(&g.fillGradient, NSDraw, "fill-gradient-name")
 	opt(&g.markerStart, NSDraw, "marker-start")
 	opt(&g.markerEnd, NSDraw, "marker-end")
 	opt(&g.strokeDash, NSDraw, "stroke-dash")
@@ -120,9 +123,10 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 // GraphicStyles are the graphic styles of a file, named and automatic, by
 // their names, with its default graphic style.
 type GraphicStyles struct {
-	styles  map[string]*GraphicStyle
-	Default *GraphicStyle
-	dashes  map[string]strokeDash // the draw:stroke-dash, by name
+	styles    map[string]*GraphicStyle
+	Default   *GraphicStyle
+	dashes    map[string]strokeDash      // the draw:stroke-dash, by name
+	gradients map[string]*model.Gradient // the draw:gradient, by name
 }
 
 // NewGraphicStyles returns graphic styles without any.
@@ -130,6 +134,23 @@ func NewGraphicStyles() *GraphicStyles { return &GraphicStyles{styles: map[strin
 
 // Add adds g, the style called name.
 func (gs *GraphicStyles) Add(name string, g *GraphicStyle) { gs.styles[name] = g }
+
+// AddGradient reads the draw:gradient se, which styles name.
+func (gs *GraphicStyles) AddGradient(x *xmlx.Reader, se xml.StartElement) {
+	if gs.gradients == nil {
+		gs.gradients = map[string]*model.Gradient{}
+	}
+	gs.gradients[attr(se, NSDraw, "name")] = readGradient(x, se)
+}
+
+// Gradient returns the gradient of the draw:gradient called name, nil when
+// there is none of two stops at least.
+func (gs *GraphicStyles) Gradient(name string) *model.Gradient {
+	if g := gs.gradients[name]; g != nil && len(g.Stops) >= 2 {
+		return g
+	}
+	return nil
+}
 
 // AddDash adds the draw:stroke-dash se, which styles name.
 func (gs *GraphicStyles) AddDash(se xml.StartElement) {
@@ -154,7 +175,7 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 			{&out.shrink, &g.shrink}, {&out.fitToSize, &g.fitToSize}, {&out.writingMode, &g.writingMode},
 			{&out.hPos, &g.hPos}, {&out.hRel, &g.hRel}, {&out.vPos, &g.vPos}, {&out.vRel, &g.vRel},
 			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode}, {&out.mirror, &g.mirror},
-			{&out.strokeDash, &g.strokeDash}, {&out.join, &g.join}, {&out.cap, &g.cap},
+			{&out.strokeDash, &g.strokeDash}, {&out.join, &g.join}, {&out.cap, &g.cap}, {&out.fillGradient, &g.fillGradient},
 		} {
 			if !o.to.Set {
 				*o.to = *o.from
@@ -198,6 +219,7 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 	if d, ok := gs.dashes[out.strokeDash.Value]; ok {
 		out.dash = &d
 	}
+	out.gradient = gs.Gradient(out.fillGradient.Value)
 	return out
 }
 
@@ -241,6 +263,10 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		}
 	} else if g.fill.Set && g.fill.Value != "none" {
 		sh.HasFill, sh.Fill = true, g.fillColor.Value
+		if g.fill.Value == "gradient" && g.gradient != nil {
+			sh.Gradient = g.gradient.Clone()
+			sh.Fill = sh.Gradient.Stops[0].Color
+		}
 	}
 	model.SettleOutline(sh)
 }

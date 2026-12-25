@@ -18,6 +18,17 @@ type Theme struct {
 	major      [3]string // the Latin, East Asian and complex fonts of the headings
 	minor      [3]string // those of the body
 	lineWidths []int64
+	// The fills of the format scheme, and those of backgrounds.
+	fills, backgroundFills []fillStyle
+}
+
+// fillStyle is a fill of the format scheme of a theme: none, a color or a
+// gradient, whose colors may be that of the style that picks it. A fill
+// kells does not keep fills with that color.
+type fillStyle struct {
+	none     bool
+	color    colorSpec
+	gradient *gradientSpec
 }
 
 // NewTheme returns an empty theme, which knows no color.
@@ -91,16 +102,28 @@ func (t *Theme) Read(x *xmlx.Reader) error {
 				})
 			case an("fmtScheme"):
 				return x.Children(func(se xml.StartElement) error {
-					if se.Name != an("lnStyleLst") {
-						return nil
-					}
-					return x.Children(func(se xml.StartElement) error {
-						if se.Name == an("ln") {
-							w := number(se, "w")
-							t.lineWidths = append(t.lineWidths, w)
+					switch se.Name {
+					case an("lnStyleLst"):
+						return x.Children(func(se xml.StartElement) error {
+							if se.Name == an("ln") {
+								w := number(se, "w")
+								t.lineWidths = append(t.lineWidths, w)
+							}
+							return nil
+						})
+					case an("fillStyleLst"), an("bgFillStyleLst"):
+						fills := &t.fills
+						if se.Name.Local == "bgFillStyleLst" {
+							fills = &t.backgroundFills
 						}
-						return nil
-					})
+						return x.Children(func(se xml.StartElement) error {
+							if len(*fills) < maxFillStyles {
+								*fills = append(*fills, t.readFillStyle(x, se))
+							}
+							return nil
+						})
+					}
+					return nil
 				})
 			}
 			return nil
@@ -139,112 +162,239 @@ var presetColors = map[string]model.Color{
 
 // Color reads the color element se, srgbClr, schemeClr, sysClr, prstClr or
 // scrgbClr, with the changes its children make to it: lumMod, lumOff,
-// tint and shade.
+// satMod, tint and shade. The color of the style, phClr, is none.
 func (t *Theme) Color(x *xmlx.Reader, se xml.StartElement) (model.Color, bool) {
-	var c model.Color
+	c, ok := t.readColor(x, se)
+	if c.style {
+		return 0, false
+	}
+	return c.resolve(0), ok
+}
+
+// colorSpec is a color element read: its color, or that of the style that
+// uses it, and the changes its children make to it.
+type colorSpec struct {
+	c       model.Color
+	style   bool // phClr: the color of the style
+	changes []colorChange
+}
+
+// colorChange is a child of a color element: lumMod, tint and the like,
+// with its value as a proportion.
+type colorChange struct {
+	name string
+	f    float64
+}
+
+// readColor reads the color element se.
+func (t *Theme) readColor(x *xmlx.Reader, se xml.StartElement) (colorSpec, bool) {
+	var c colorSpec
 	ok := true
 	switch se.Name {
 	case an("srgbClr"):
 		v, err := strconv.ParseUint(attr(se, "val"), 16, 32)
-		c, ok = model.Color(v), err == nil && v <= 0xFFFFFF
+		c.c, ok = model.Color(v), err == nil && v <= 0xFFFFFF
 	case an("sysClr"):
 		v, err := strconv.ParseUint(attr(se, "lastClr"), 16, 32)
-		c, ok = model.Color(v), err == nil && v <= 0xFFFFFF
+		c.c, ok = model.Color(v), err == nil && v <= 0xFFFFFF
 		if !ok && attr(se, "val") == "window" {
-			c, ok = 0xFFFFFF, true
+			c.c, ok = 0xFFFFFF, true
 		} else if !ok {
-			c, ok = 0, attr(se, "val") == "windowText"
+			c.c, ok = 0, attr(se, "val") == "windowText"
 		}
 	case an("schemeClr"):
-		c, ok = t.colors[attr(se, "val")]
+		if attr(se, "val") == "phClr" {
+			c.style = true
+		} else {
+			c.c, ok = t.colors[attr(se, "val")]
+		}
 	case an("prstClr"):
-		c, ok = presetColors[attr(se, "val")]
+		c.c, ok = presetColors[attr(se, "val")]
 	case an("scrgbClr"):
 		var rgb [3]float64
 		for i, n := range []string{"r", "g", "b"} {
 			v := number(se, n)
 			rgb[i] = math.Max(0, math.Min(1, float64(v)/HundredPercent))
 		}
-		c = model.Color(uint32(math.Round(rgb[0]*255))<<16 | uint32(math.Round(rgb[1]*255))<<8 | uint32(math.Round(rgb[2]*255)))
+		c.c = model.Color(uint32(math.Round(rgb[0]*255))<<16 | uint32(math.Round(rgb[1]*255))<<8 | uint32(math.Round(rgb[2]*255)))
 	default:
-		return 0, false
+		return c, false
 	}
-	lumMod, lumOff := 1.0, 0.0
 	_ = x.Children(func(se xml.StartElement) error {
-		v := number(se, "val")
-		f := float64(v) / HundredPercent
-		switch se.Name {
-		case an("lumMod"):
-			lumMod = f
-		case an("lumOff"):
-			lumOff = f
-		case an("tint"):
-			c = mix(c, 0xFFFFFF, 1-f)
-		case an("shade"):
-			c = mix(c, 0, 1-f)
+		switch se.Name.Local {
+		case "lumMod", "lumOff", "satMod", "tint", "shade":
+			if len(c.changes) < 16 {
+				c.changes = append(c.changes, colorChange{se.Name.Local, float64(number(se, "val")) / HundredPercent})
+			}
 		}
 		return nil
 	})
-	if lumMod != 1 || lumOff != 0 {
-		c = luminance(c, lumMod, lumOff)
-	}
 	return c, ok
 }
 
-// mix returns c moved toward to by f, from 0 to 1.
-func mix(c, to model.Color, f float64) model.Color {
-	f = math.Max(0, math.Min(1, f))
-	var out model.Color
-	for shift := 16; shift >= 0; shift -= 8 {
-		from, dest := float64(c>>shift&0xFF), float64(to>>shift&0xFF)
-		out |= model.Color(math.Round(from+(dest-from)*f)) << shift
+// resolve returns the color of c, that of the style style for phClr, as
+// its changes make it in their order, as Office does: tint and shade in
+// linear light, the changes of luminance and saturation in HSL.
+func (c colorSpec) resolve(style model.Color) model.Color {
+	base := c.c
+	if c.style {
+		base = style
 	}
-	return out
+	rgb := [3]float64{float64(base>>16&0xFF) / 255, float64(base>>8&0xFF) / 255, float64(base&0xFF) / 255}
+	unit := func(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+	for _, ch := range c.changes {
+		f := unit(ch.f)
+		switch ch.name {
+		case "tint", "shade":
+			for i, v := range rgb {
+				l := linear(v)
+				if ch.name == "tint" {
+					l = 1 - (1-l)*f
+				} else {
+					l *= f
+				}
+				rgb[i] = gamma(l)
+			}
+		default:
+			h, s, l := toHSL(rgb)
+			switch ch.name {
+			case "lumMod":
+				l *= ch.f
+			case "lumOff":
+				l += ch.f
+			case "satMod":
+				s *= ch.f
+			}
+			rgb = fromHSL(h, unit(s), unit(l))
+		}
+	}
+	to := func(v float64) model.Color { return model.Color(math.Round(unit(v) * 255)) }
+	return to(rgb[0])<<16 | to(rgb[1])<<8 | to(rgb[2])
 }
 
-// luminance returns c with its luminance, in HSL, multiplied by mod, then
-// raised by off, as lumMod and lumOff change it.
-func luminance(c model.Color, mod, off float64) model.Color {
-	r, g, b := float64(c>>16&0xFF)/255, float64(c>>8&0xFF)/255, float64(c&0xFF)/255
-	hi, lo := math.Max(r, math.Max(g, b)), math.Min(r, math.Min(g, b))
-	l := (hi + lo) / 2
-	var h, s float64
-	if d := hi - lo; d > 0 {
-		s = d / (1 - math.Abs(2*l-1))
-		switch hi {
-		case r:
-			h = math.Mod((g-b)/d, 6)
-		case g:
-			h = (b-r)/d + 2
-		default:
-			h = (r-g)/d + 4
-		}
-		h *= 60
-		if h < 0 {
-			h += 360
-		}
+// linear returns the sRGB value v, from 0 to 1, in linear light; gamma
+// the other way.
+func linear(v float64) float64 {
+	if v <= 0.04045 {
+		return v / 12.92
 	}
-	l = math.Max(0, math.Min(1, l*mod+off))
+	return math.Pow((v+0.055)/1.055, 2.4)
+}
+
+func gamma(v float64) float64 {
+	if v <= 0.0031308 {
+		return v * 12.92
+	}
+	return 1.055*math.Pow(v, 1/2.4) - 0.055
+}
+
+// toHSL returns the hue, from 0 to 360, the saturation and the luminance of
+// rgb; fromHSL the other way.
+func toHSL(rgb [3]float64) (h, s, l float64) {
+	r, g, b := rgb[0], rgb[1], rgb[2]
+	hi, lo := math.Max(r, math.Max(g, b)), math.Min(r, math.Min(g, b))
+	l = (hi + lo) / 2
+	d := hi - lo
+	if d <= 0 {
+		return 0, 0, l
+	}
+	s = d / (1 - math.Abs(2*l-1))
+	switch hi {
+	case r:
+		h = math.Mod((g-b)/d, 6)
+	case g:
+		h = (b-r)/d + 2
+	default:
+		h = (r-g)/d + 4
+	}
+	h *= 60
+	if h < 0 {
+		h += 360
+	}
+	return h, s, l
+}
+
+func fromHSL(h, s, l float64) [3]float64 {
 	ch := (1 - math.Abs(2*l-1)) * s
 	xc := ch * (1 - math.Abs(math.Mod(h/60, 2)-1))
 	m := l - ch/2
-	var rr, gg, bb float64
+	var r, g, b float64
 	switch {
 	case h < 60:
-		rr, gg = ch, xc
+		r, g = ch, xc
 	case h < 120:
-		rr, gg = xc, ch
+		r, g = xc, ch
 	case h < 180:
-		gg, bb = ch, xc
+		g, b = ch, xc
 	case h < 240:
-		gg, bb = xc, ch
+		g, b = xc, ch
 	case h < 300:
-		rr, bb = xc, ch
+		r, b = xc, ch
 	default:
-		rr, bb = ch, xc
+		r, b = ch, xc
 	}
-	to := func(v float64) model.Color { return model.Color(math.Round(math.Max(0, math.Min(1, v+m)) * 255)) }
-	return to(rr)<<16 | to(gg)<<8 | to(bb)
+	return [3]float64{r + m, g + m, b + m}
+}
+
+// maxFillStyles bounds the fills of a format scheme kells reads: Office
+// gives it three of each.
+const maxFillStyles = 64
+
+// readFillStyle reads the fill se of a format scheme.
+func (t *Theme) readFillStyle(x *xmlx.Reader, se xml.StartElement) fillStyle {
+	f := fillStyle{color: colorSpec{style: true}}
+	switch se.Name {
+	case an("noFill"):
+		f.none = true
+	case an("gradFill"):
+		g := t.readGradient(x)
+		f.gradient = &g
+	case an("solidFill"), an("pattFill"):
+		_ = x.Children(func(c xml.StartElement) error {
+			if c.Name == an("fgClr") {
+				return x.Children(func(c xml.StartElement) error {
+					if v, ok := t.readColor(x, c); ok {
+						f.color = v
+					}
+					return nil
+				})
+			}
+			if v, ok := t.readColor(x, c); ok && se.Name == an("solidFill") {
+				f.color = v
+			}
+			return nil
+		})
+	}
+	return f
+}
+
+// StyleFill returns the fill of the format scheme of index idx, those of
+// backgrounds from 1001, its colors the color of the style c: whether it
+// fills, with what color, and its gradient. An index past those of the
+// theme fills with c.
+func (t *Theme) StyleFill(idx int64, c model.Color) (fills bool, color model.Color, g *model.Gradient) {
+	list, i := t.fills, idx-1
+	if idx > 1000 {
+		list, i = t.backgroundFills, idx-1001
+	}
+	if i < 0 || i >= int64(len(list)) {
+		return true, c, nil
+	}
+	f := list[i]
+	switch {
+	case f.none:
+		return false, 0, nil
+	case f.gradient != nil:
+		g := f.gradient.resolve(model.Some(c))
+		if len(g.Stops) >= 2 {
+			return true, g.Stops[0].Color, g
+		}
+		if len(g.Stops) == 1 {
+			return true, g.Stops[0].Color, nil
+		}
+		return true, c, nil
+	}
+	return true, f.color.resolve(c), nil
 }
 
 // Fill reads the fill element se: whether it is one, whether it fills,
@@ -263,21 +413,10 @@ func (t *Theme) Fill(x *xmlx.Reader, se xml.StartElement) (known, fills bool, c 
 		})
 		return true, fills, c
 	case an("gradFill"):
-		first := true
-		_ = x.Children(func(se xml.StartElement) error {
-			if se.Name != an("gsLst") {
-				return nil
-			}
-			return x.Children(func(se xml.StartElement) error {
-				return x.Children(func(se xml.StartElement) error {
-					if v, ok := t.Color(x, se); ok && first {
-						fills, c, first = true, v, false
-					}
-					return nil
-				})
-			})
-		})
-		return true, fills, c
+		if g := t.ReadGradient(x); len(g.Stops) > 0 {
+			return true, true, g.Stops[0].Color
+		}
+		return true, false, 0
 	case an("pattFill"):
 		_ = x.Children(func(se xml.StartElement) error {
 			if se.Name != an("fgClr") {

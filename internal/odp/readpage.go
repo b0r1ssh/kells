@@ -71,8 +71,8 @@ func (r *reader) background(s *model.Slide, ps *pageStyle) {
 	case "bitmap":
 		s.BackgroundPicture = r.picture(r.fillImages[ps.image])
 	case "gradient":
-		if c, ok := r.gradients[ps.gradient]; ok {
-			s.BackgroundColor = model.Some(c)
+		if g := r.graphics.Gradient(ps.gradient); g != nil {
+			s.BackgroundColor = model.Some(g.Stops[0].Color)
 		}
 	}
 }

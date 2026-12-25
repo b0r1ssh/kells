@@ -134,6 +134,9 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 		case name(odf.NSDraw, "stroke-dash"):
 			r.graphics.AddDash(se)
 			return nil
+		case name(odf.NSDraw, "gradient"):
+			r.graphics.AddGradient(x, se)
+			return nil
 		case name(odf.NSStyle, "style"):
 			kind := model.ParagraphStyle
 			switch attr(se, odf.NSStyle, "family") {

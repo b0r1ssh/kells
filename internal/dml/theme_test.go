@@ -37,9 +37,10 @@ func TestTheme(t *testing.T) {
 		{`<a:schemeClr val="accent1"/>`, 0x4472C4},
 		{`<a:schemeClr val="tx1"/>`, 0x000000},
 		{`<a:schemeClr val="bg1"/>`, 0xFFFFFF},
-		{`<a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr>`, 0x223962},
-		{`<a:schemeClr val="accent1"><a:tint val="50000"/></a:schemeClr>`, 0xA2B9E2},
+		{`<a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr>`, 0x2F528F},
+		{`<a:schemeClr val="accent1"><a:tint val="50000"/></a:schemeClr>`, 0xC0C9E4},
 		{`<a:schemeClr val="bg1"><a:lumMod val="50000"/></a:schemeClr>`, 0x808080},
+		{`<a:srgbClr val="4F81BD"><a:tint val="44500"/><a:satMod val="160000"/></a:srgbClr>`, 0xC2D1ED}, // LibreOffice, which rounds as it goes, C1D1EC
 		{`<a:prstClr val="red"/>`, 0xFF0000},
 		{`<a:scrgbClr r="100000" g="0" b="0"/>`, 0xFF0000},
 	} {

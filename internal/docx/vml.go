@@ -96,6 +96,79 @@ func vmlColor(s string) (model.Color, bool) {
 	return 0, false
 }
 
+// vmlGradient returns the gradient of the v:fill se of the color fill, nil
+// for another fill, as LibreOffice reads it: a gradient from fill to
+// color2, or along colors, turned by the angle, which a focus of a half
+// makes run to the middle and back and a focus past it swaps; a radial
+// one from fill at its focus position to color2 at the edges, in
+// rectangles.
+func vmlGradient(se xml.StartElement, fill model.Color) *model.Gradient {
+	typ := strings.ToLower(attrNS(se, "type"))
+	if typ != "gradient" && typ != "gradientradial" {
+		return nil
+	}
+	c2, ok := vmlColor(attrNS(se, "color2"))
+	if !ok {
+		c2 = 0xFFFFFF
+	}
+	number := func(s string) float64 {
+		s = strings.TrimSpace(s)
+		k := 1.0
+		switch {
+		case strings.HasSuffix(s, "fd"):
+			s, k = strings.TrimSuffix(s, "fd"), 1.0/65536
+		case strings.HasSuffix(s, "f"):
+			s, k = strings.TrimSuffix(s, "f"), 1.0/65536
+		case strings.HasSuffix(s, "%"):
+			s, k = strings.TrimSuffix(s, "%"), 1.0/100
+		}
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0
+		}
+		return f * k
+	}
+	g := &model.Gradient{Stops: []model.GradientStop{{Position: 0, Color: fill}, {Position: 1, Color: c2}}}
+	if colors := attrNS(se, "colors"); colors != "" {
+		var stops []model.GradientStop
+		for part := range strings.SplitSeq(colors, ";") {
+			at, c, _ := strings.Cut(strings.TrimSpace(part), " ")
+			if col, ok := vmlColor(c); ok && len(stops) < model.MaxGradientStops {
+				stops = append(stops, model.GradientStop{Position: number(at), Color: col})
+			}
+		}
+		if len(stops) >= 2 {
+			g.Stops = stops
+		}
+	}
+	if typ == "gradientradial" {
+		g.Kind = model.RectangularGradient
+		if p, ok := vmlValues(attrNS(se, "focusposition")); ok && len(p) == 2 {
+			g.FocusX, g.FocusY = p[0], p[1]
+		}
+		model.SettleGradient(g)
+		return g
+	}
+	g.Angle = int32(math.Round(math.Mod(number(attrNS(se, "angle")), 360) * 60000))
+	focus := number(attrNS(se, "focus")) // a proportion, from -1 to 1
+	if a := math.Abs(focus); a >= 0.35 && a <= 0.65 {
+		edge, middle := g.Stops[0], g.Stops[len(g.Stops)-1]
+		if a > 0.5 {
+			edge, middle = middle, edge
+		}
+		edge.Position, middle.Position = 0, 0.5
+		end := edge
+		end.Position = 1
+		g.Stops = []model.GradientStop{edge, middle, end}
+	} else if focus <= -0.5 || focus >= 0.5 {
+		for i := range g.Stops {
+			g.Stops[i].Position = 1 - g.Stops[i].Position
+		}
+	}
+	model.SettleGradient(g)
+	return g
+}
+
 // vmlOn reports whether the boolean s of VML is true, def when unset.
 func vmlOn(s string, def bool) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
@@ -240,6 +313,9 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 			sh.HasFill = vmlOn(attrNS(se, "on"), sh.HasFill)
 			if c, ok := vmlColor(attrNS(se, "color")); ok {
 				sh.Fill = c
+			}
+			if sh.Gradient = vmlGradient(se, sh.Fill); sh.Gradient != nil {
+				sh.Fill = sh.Gradient.Stops[0].Color
 			}
 		case se.Name == v("stroke"):
 			sh.HasLine = vmlOn(attrNS(se, "on"), sh.HasLine)

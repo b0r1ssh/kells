@@ -53,6 +53,7 @@ func (sh *Shape) Clone() *Shape {
 	c := *sh
 	c.Geometry.Adjust = maps.Clone(sh.Geometry.Adjust)
 	c.Geometry.Path = sh.Geometry.Path.Clone()
+	c.Gradient = sh.Gradient.Clone()
 	c.Paragraphs = cloneParagraphs(sh.Paragraphs)
 	if sh.Table != nil {
 		c.Table = sh.Table.Clone()
