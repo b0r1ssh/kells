@@ -79,6 +79,9 @@ func (t *text) writeNamespaces(x *xmlx.Writer) {
 	if len(t.dr.ids) > 0 {
 		x.Attr("xmlns:draw", odf.NSDraw)
 	}
+	if t.dr.graphics.Extruded() {
+		x.Attr("xmlns:dr3d", odf.NSDR3D)
+	}
 	if len(t.ls.order) > 0 || t.dr.graphics.Extended() {
 		x.Attr("xmlns:loext", odf.NSLoext)
 	}

@@ -18,10 +18,11 @@ type GraphicStyle struct {
 	Parent                 string
 	stroke, fill           model.Opt[string] // none, solid, dash, gradient...
 	strokeColor, fillColor model.Opt[model.Color]
-	fillGradient           model.Opt[string] // the name of the draw:gradient of the fill
-	gradient               *model.Gradient   // that fillGradient names, which Look finds
-	fillImage, repeat      model.Opt[string] // the name of the draw:fill-image of the fill, and how it repeats
-	fillPicture            *model.Picture    // its picture, which Look finds
+	sideColor              model.Opt[model.Color] // draw:secondary-fill-color, of the sides of an extrusion
+	fillGradient           model.Opt[string]      // the name of the draw:gradient of the fill
+	gradient               *model.Gradient        // that fillGradient names, which Look finds
+	fillImage, repeat      model.Opt[string]      // the name of the draw:fill-image of the fill, and how it repeats
+	fillPicture            *model.Picture         // its picture, which Look finds
 	// The opacity of the fill, or the name of its draw:opacity, those of
 	// the outline and of a picture, and the edges a picture cuts off.
 	opacity, opacityName, strokeOpacity, imageOpacity, clip model.Opt[string]
@@ -124,6 +125,9 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	if c, ok := ParseColor(attr(se, NSDraw, "fill-color")); ok {
 		g.fillColor = model.Some(c)
 	}
+	if c, ok := ParseColor(attr(se, NSDraw, "secondary-fill-color")); ok {
+		g.sideColor = model.Some(c)
+	}
 	border := attr(se, NSFO, "border")
 	if b, ok := ParseBorder(border); ok && b.Style != model.NoBorder {
 		g.Border, g.HasBorder = b, true
@@ -218,6 +222,9 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		if !out.fillColor.Set {
 			out.fillColor = g.fillColor
 		}
+		if !out.sideColor.Set {
+			out.sideColor = g.sideColor
+		}
 		if !out.strokeWidth.Set {
 			out.strokeWidth = g.strokeWidth
 		}
@@ -265,10 +272,14 @@ func (gs *GraphicStyles) Resolve(g GraphicStyle) GraphicStyle {
 // Apply gives sh the outline of g, its dashes, joins and ends, and its
 // arrowheads and their widths to a line, its fill to the other shapes,
 // its mirroring to a picture, one mirrored across and turned half a turn
-// being one mirrored down, and its effects but to a table or a group.
+// being one mirrored down, and its effects but to a table or a group, the
+// sides of the extrusion of a custom shape of its secondary color when it
+// is not the one LibreOffice gives them.
 func (g GraphicStyle) Apply(sh *model.Shape) {
 	if sh.Kind != model.TableShape && sh.Kind != model.GroupShape {
+		threeD := sh.ThreeD // of the geometry of a custom shape
 		sh.Effects = g.effects.model()
+		sh.ThreeD = threeD
 	}
 	if sh.Kind == model.PictureShape {
 		sh.FlipH, sh.FlipV = g.Mirrored()
@@ -311,6 +322,19 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		g.ApplyFill(&sh.Filling)
 	}
 	model.SettleOutline(sh)
+	if sh.ThreeD != (model.ThreeD{}) && g.sideColor.Set && g.sideColor.Value != sideColor(sh) {
+		sh.ThreeD.DepthColor = g.sideColor
+	}
+}
+
+// sideColor returns the color of the sides of the extrusion of sh when its
+// 3D look sets none, as LibreOffice gives them: that of its outline, or
+// of its fill.
+func sideColor(sh *model.Shape) model.Color {
+	if sh.HasLine {
+		return sh.Line
+	}
+	return sh.Fill
 }
 
 // Mirrored reports whether a picture of style g shows mirrored across and
@@ -474,6 +498,9 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 			sh.FlipV = attr(se, NSDraw, "mirror-vertical") == "true"
 			if kind != model.DrawnShape {
 				return nil
+			}
+			if solid, ok := readExtrusion(se); ok {
+				sh.ThreeD = solid.ThreeD(sh.Rotation)
 			}
 			equations := map[string]string{}
 			err := x.Children(func(eq xml.StartElement) error {

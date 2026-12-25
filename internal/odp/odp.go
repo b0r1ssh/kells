@@ -146,6 +146,9 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 	if !tables.empty() || graphics.Extended() || placeholders.extended() {
 		x.Attr("xmlns:loext", odf.NSLoext)
 	}
+	if graphics.Extruded() {
+		x.Attr("xmlns:dr3d", odf.NSDR3D)
+	}
 	x.Attr("office:version", odf.Version)
 	styles.WriteFontFaces(x)
 	// The name of the page of each slide, which a click goes to.

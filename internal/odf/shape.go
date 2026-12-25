@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/extrusion"
 	"github.com/b0r1ssh/kells/internal/geom"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -26,6 +27,10 @@ type look struct {
 	flipH, flipV bool            // of a picture
 	picture      PictureLook
 	effects      model.Effects
+	// Of an extruded custom shape: the color of its sides, and whether it
+	// is a metal of Office, an extension of LibreOffice.
+	extruded, msMetal bool
+	sides             model.Color
 }
 
 // Paint is the fill and the outline of a shape, which its style sets; a
@@ -92,6 +97,12 @@ func FillPaint(f *model.Filling) Paint {
 
 func lookOf(sh *model.Shape, inText bool) look {
 	l := look{kind: sh.Kind, paint: PaintOf(sh), inText: inText, effects: EffectsOf(sh)}
+	if solid, _, ok := extrusionOf(sh); ok {
+		l.extruded, l.msMetal, l.sides = true, solid.Metal && solid.MSMetal, sideColor(sh)
+		if sh.ThreeD.DepthColor.Set {
+			l.sides = sh.ThreeD.DepthColor.Value
+		}
+	}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
 		l.kind = model.DrawnShape // what tells them apart: text boxes and lines
 		if sh.Kind == model.TextBoxShape {
@@ -302,6 +313,9 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		x.Start("style:graphic-properties")
 		g.WritePaint(x, l.paint)
 		WriteEffects(x, l.effects)
+		if l.extruded {
+			x.Attr("draw:secondary-fill-color", Color(l.sides))
+		}
 		for i, end := range []struct {
 			attr string
 			head model.Arrowhead
@@ -453,10 +467,23 @@ func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
 
 // Extended reports whether the graphic styles use the extensions of
 // LibreOffice, whose namespace, loext, the part then declares: the
-// directions of vertical text and the effects of LibreOffice.
+// directions of vertical text, the effects of LibreOffice and the metals
+// of Office of extrusions.
 func (g *Graphics) Extended() bool {
 	for _, l := range g.order {
-		if l.text.Direction != model.Horizontal || Extended(l.effects) {
+		if l.text.Direction != model.Horizontal || Extended(l.effects) || l.msMetal {
+			return true
+		}
+	}
+	return false
+}
+
+// Extruded reports whether the graphic styles are those of extruded
+// custom shapes, whose geometries take attributes of the namespace dr3d,
+// which the part then declares.
+func (g *Graphics) Extruded() bool {
+	for _, l := range g.order {
+		if l.extruded {
 			return true
 		}
 	}
@@ -590,12 +617,13 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	if sh.Kind == model.TextBoxShape {
 		element = "draw:frame"
 	}
+	solid, rotation, extruded := extrusionOf(sh) // which turns the shape too
 	x.Start(element)
 	x.Attr("draw:style-name", style)
 	place()
 	WriteID(x, sh, ids)
 	if at {
-		WritePosition(x, f, sh.Rotation)
+		WritePosition(x, f, rotation)
 	}
 	x.Attr("svg:width", Length(f.Width))
 	x.Attr("svg:height", Length(f.Height))
@@ -613,7 +641,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		events() // a frame after its content, before its description
 		WriteDesc(x, sh)
 	} else {
-		writeGeometry(x, sh, unit)
+		writeGeometry(x, sh, unit, solid, extruded)
 	}
 	x.End()
 }
@@ -638,9 +666,13 @@ var geometries = map[string][4]string{
 // preset geometry or a path, mirrored as it is: as LibreOffice writes a
 // rectangle and an ellipse, or else its outline drawn on its frame, in
 // units of unit EMU, and the draw:type and draw:modifiers by which
-// LibreOffice knows its preset, or "non-primitive" for a path.
-func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64) {
+// LibreOffice knows its preset, or "non-primitive" for a path; with its
+// extrusion solid when extruded.
+func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64, solid extrusion.Extrusion, extruded bool) {
 	x.Start("draw:enhanced-geometry")
+	if extruded {
+		writeExtrusion(x, solid)
+	}
 	if sh.FlipH {
 		x.Attr("draw:mirror-horizontal", "true")
 	}

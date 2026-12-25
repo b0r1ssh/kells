@@ -79,7 +79,8 @@ var arrowheads = []model.Arrowhead{model.NoArrowhead, model.TriangleArrowhead, m
 // filled and lined tell whether the shape has a fill and an outline when
 // props does not say, as their defaults differ between kinds of shapes.
 // The shadow is cast at its offset, as LibreOffice casts it, without the
-// perspective of some kinds of shadows.
+// perspective of some kinds of shadows; the 3D look of a drawn shape is
+// that of its extrusion.
 func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, blip func(int) *model.Picture, filled, lined bool) {
 	val := func(id uint16, def uint32) uint32 {
 		if p, ok := props[id]; ok && p.Complex == nil {
@@ -138,6 +139,7 @@ func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, blip fu
 	sh.HeadSize = model.ArrowSize{Width: extent(PropLineStartArrowSize), Length: extent(PropLineStartArrowSize + 1)}
 	sh.TailSize = model.ArrowSize{Width: extent(PropLineEndArrowSize), Length: extent(PropLineEndArrowSize + 1)}
 	model.SettleOutline(sh)
+	readThreeD(sh, props, scheme)
 	if on, _ := props[PropShadowBools].Bool(Shadowed); on && sh.Kind != model.GroupShape && sh.Kind != model.TableShape {
 		s := model.Shadow{Kind: model.OuterShadow, Color: Color(val(PropShadowColor, defaultShadow), props, scheme),
 			Transparency: opacity(PropShadowOpacity), ScaleX: 1, ScaleY: 1}

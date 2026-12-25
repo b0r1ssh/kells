@@ -1,9 +1,13 @@
 package kells
 
 import (
+	"archive/zip"
 	"bytes"
+	"io"
 	"math"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -128,6 +132,98 @@ func TestPlaceholderEffects(t *testing.T) {
 		_, threeD := title.ThreeD()
 		if !shadow || !glow || threeD != (format == Pptx) {
 			t.Errorf("%v: shadow %v, glow %v, 3D look %v read back", format, shadow, glow, threeD)
+		}
+	}
+}
+
+// TestExtrusion writes 3D looks in the ODF formats as extrusions, as
+// LibreOffice converts them: a turned one in perspective, an isometric one
+// in metal and an oblique one of its own depth color come back of the
+// same depth, material and color, and written again the same; a flat one,
+// of a bevel, is lost.
+func TestExtrusion(t *testing.T) {
+	t.Parallel()
+
+	purple := Color{R: 0x70, G: 0x30, B: 0xA0}
+	solids := []ThreeD{
+		{Camera: "perspectiveFront", Rotation: &Rotation3D{Latitude: 20, Longitude: 320}, Depth: Pt(20)},
+		{Camera: "isometricTopUp", Material: "metal", Depth: Pt(20)},
+		{Camera: "obliqueBottomRight", Depth: Pt(25), DepthColor: &purple, LightRig: "harsh"},
+		{BevelTop: Bevel3D{Kind: "circle", Width: Pt(6), Height: Pt(6)}},
+	}
+	frame := func(i int) Rect { return Rect{X: Cm(float64(5 * i)), Y: Cm(2), Width: Cm(4), Height: Cm(3)} }
+	extrusions := func(b []byte) string {
+		r, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+		check(t, err)
+		f, err := r.Open("content.xml")
+		check(t, err)
+		data, err := io.ReadAll(f)
+		check(t, err)
+		return strings.Join(regexp.MustCompile(`(draw|dr3d):(extrusion[a-z-]*|projection|shade-mode)="[^"]*"`).FindAllString(string(data), -1), " ")
+	}
+	for _, format := range []Format{Odp, Odt, Ods} {
+		var file File
+		var shapes func(f File) []*Shape
+		switch format {
+		case Odp:
+			pres, _ := NewPresentation(format)
+			s := pres.AddSlide()
+			for i := range solids {
+				s.AddShape(Rectangle, frame(i))
+			}
+			file, shapes = pres, func(f File) []*Shape { return f.(*Presentation).Slides()[0].Shapes() }
+		case Odt:
+			doc, _ := NewDocument(format)
+			p := doc.AddParagraph("3D")
+			for i := range solids {
+				_, err := p.AddShape(Rectangle, frame(i))
+				check(t, err)
+			}
+			file, shapes = doc, func(f File) []*Shape { return f.(*Document).Paragraphs()[0].Shapes() }
+		case Ods:
+			book, _ := NewWorkbook(format)
+			sheet, _ := book.AddSheet("3D")
+			for i := range solids {
+				_, err := sheet.AddShape(Rectangle, cellRef(1, 3*i)+":"+cellRef(5, 3*i+1))
+				check(t, err)
+			}
+			file, shapes = book, func(f File) []*Shape { return f.(*Workbook).Sheets()[0].Shapes() }
+		}
+		for i, sh := range shapes(file) {
+			check(t, sh.SetThreeD(solids[i]))
+		}
+		var first bytes.Buffer
+		check(t, file.Write(&first))
+		var read File
+		var err error
+		switch r := bytes.NewReader(first.Bytes()); format {
+		case Odp:
+			read, err = ReadPresentation(r, r.Size())
+		case Odt:
+			read, err = ReadDocument(r, r.Size())
+		default:
+			read, err = ReadWorkbook(r, r.Size())
+		}
+		check(t, err)
+		back := shapes(read)
+		for i, want := range solids {
+			got, ok := back[i].ThreeD()
+			switch {
+			case i == 3:
+				if ok {
+					t.Errorf("%v: a flat 3D look read back: %+v", format, got)
+				}
+			case !ok:
+				t.Errorf("%v: 3D look %d not read back", format, i)
+			case got.Depth-want.Depth > 40 || want.Depth-got.Depth > 40 || got.Material != want.Material || !reflect.DeepEqual(got.DepthColor, want.DepthColor) ||
+				want.LightRig != "" && got.LightRig != want.LightRig:
+				t.Errorf("%v: 3D look %d read back as %+v", format, i, got)
+			}
+		}
+		var second bytes.Buffer
+		check(t, read.Write(&second))
+		if a, b := extrusions(first.Bytes()), extrusions(second.Bytes()); a != b || a == "" {
+			t.Errorf("%v: extrusions written again otherwise:\n%s\n%s", format, a, b)
 		}
 	}
 }
