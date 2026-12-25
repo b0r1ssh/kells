@@ -185,10 +185,8 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 			// with a master of kells.
 			var bg model.Slide
 			sc.background(dr, &bg)
-			if bg.BackgroundPicture != nil {
-				s.BackgroundPicture = bg.BackgroundPicture
-			} else if bg.BackgroundColor.Set && bg.BackgroundColor.Value != 0xFFFFFF {
-				s.BackgroundColor = bg.BackgroundColor
+			if f := bg.Background; f.HasFill && !f.White() {
+				s.Background = f
 			}
 		}
 	}

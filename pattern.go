@@ -94,17 +94,27 @@ func (sh *Shape) SetPattern(p Pattern, foreground, background Color) error {
 	if err := sh.filled("a pattern"); err != nil {
 		return err
 	}
-	sh.model.Pattern = &model.PatternFill{Pattern: model.Pattern(p), Foreground: model.Color(foreground.rgb()),
-		Background: model.Color(background.rgb())}
-	sh.model.HasFill, sh.model.Fill, sh.model.Gradient, sh.model.FillPicture = true, sh.model.Pattern.Foreground, nil, nil
+	setPattern(&sh.model.Filling, p, foreground, background)
 	return nil
+}
+
+// setPattern fills f with the pattern p, known, in place of another fill,
+// of the transparency it had.
+func setPattern(f *model.Filling, p Pattern, foreground, background Color) {
+	pf := &model.PatternFill{Pattern: model.Pattern(p), Foreground: model.Color(foreground.rgb()), Background: model.Color(background.rgb())}
+	*f = model.Filling{HasFill: true, Fill: pf.Foreground, Pattern: pf, FillTransparency: f.FillTransparency}
 }
 
 // Pattern returns the pattern the shape is filled with, its foreground and
 // its background colors, and false when it has none.
 func (sh *Shape) Pattern() (p Pattern, foreground, background Color, ok bool) {
-	m := sh.model.Pattern
-	if m == nil || !sh.model.HasFill {
+	return patternOf(&sh.model.Filling)
+}
+
+// patternOf returns the pattern that fills f, and false for none.
+func patternOf(f *model.Filling) (p Pattern, foreground, background Color, ok bool) {
+	m := f.Pattern
+	if m == nil || !f.HasFill {
 		return 0, Color{}, Color{}, false
 	}
 	fg, _ := color(model.Some(m.Foreground))
@@ -120,20 +130,31 @@ func (sh *Shape) SetFillPicture(picture []byte, tiled bool) error {
 	if err := sh.filled("a picture fill"); err != nil {
 		return err
 	}
+	return setFillPicture(&sh.model.Filling, picture, tiled)
+}
+
+// setFillPicture fills f with picture, tiled or not, in place of another
+// fill, of the transparency it had, as SetFillPicture does.
+func setFillPicture(f *model.Filling, picture []byte, tiled bool) error {
 	pic, err := decodePicture(picture)
 	if err != nil {
 		return err
 	}
-	sh.model.FillPicture = &model.PictureFill{Picture: pic, Tiled: tiled}
-	sh.model.HasFill, sh.model.Gradient, sh.model.Pattern = true, nil, nil
+	*f = model.Filling{HasFill: true, FillPicture: &model.PictureFill{Picture: pic, Tiled: tiled}, FillTransparency: f.FillTransparency}
 	return nil
 }
 
 // FillPicture returns the picture the shape is filled with, whether it is
 // tiled, and false when it has none.
 func (sh *Shape) FillPicture() (picture []byte, tiled, ok bool) {
-	m := sh.model.FillPicture
-	if m == nil || m.Picture == nil || !sh.model.HasFill {
+	return fillPictureOf(&sh.model.Filling)
+}
+
+// fillPictureOf returns the picture that fills f, whether it is tiled, and
+// false for none.
+func fillPictureOf(f *model.Filling) (picture []byte, tiled, ok bool) {
+	m := f.FillPicture
+	if m == nil || m.Picture == nil || !f.HasFill {
 		return nil, false, false
 	}
 	return bytes.Clone(m.Picture.Data), m.Tiled, true

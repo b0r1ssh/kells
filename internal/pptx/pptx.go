@@ -85,9 +85,9 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 	for i, s := range p.Slides {
 		links, rels := slideRelsOf(s, &m, dir, slides)
 		sr := slideRels{links: links, rels: rels}
-		if s.BackgroundPicture != nil && !s.BackgroundColor.Set {
+		if pic := s.Background.FilledPicture(); pic != nil {
 			sr.background = "rId" + strconv.Itoa(len(rels)+2)
-			sr.rels = append(sr.rels, opc.Rel{ID: sr.background, Type: opc.RelImage, Target: "../media/" + m.name(s.BackgroundPicture)[len("ppt/media/"):]})
+			sr.rels = append(sr.rels, opc.Rel{ID: sr.background, Type: opc.RelImage, Target: "../media/" + m.name(pic)[len("ppt/media/"):]})
 		}
 		srels[i] = sr
 	}

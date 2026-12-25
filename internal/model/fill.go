@@ -23,6 +23,40 @@ const (
 	PathGradient
 )
 
+// Filling is how the inside of a shape, or a background, is painted, when
+// HasFill: in Fill, or by a gradient, a pattern or a picture in its place,
+// one of them at most, Fill then the first color of a gradient, the
+// foreground of a pattern. FillTransparency is that of the fill but a
+// gradient, whose stops have their own, from 0, opaque, to 1.
+type Filling struct {
+	Fill             Color
+	HasFill          bool
+	Gradient         *Gradient
+	Pattern          *PatternFill
+	FillPicture      *PictureFill
+	FillTransparency float64
+}
+
+// Clone returns a copy of f, its gradient and pattern copied.
+func (f Filling) Clone() Filling {
+	f.Gradient = f.Gradient.Clone()
+	if f.Pattern != nil {
+		p := *f.Pattern
+		f.Pattern = &p
+	}
+	if f.FillPicture != nil {
+		p := *f.FillPicture
+		f.FillPicture = &p
+	}
+	return f
+}
+
+// White reports whether f fills with plain opaque white, as the masters of
+// kells do.
+func (f Filling) White() bool {
+	return f.HasFill && f.Fill == 0xFFFFFF && f.FillTransparency == 0 && f.Gradient == nil && f.Pattern == nil && f.FillPicture == nil
+}
+
 // MaxGradientStops bounds the colors of a gradient readers keep.
 const MaxGradientStops = 256
 

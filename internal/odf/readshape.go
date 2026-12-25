@@ -243,14 +243,20 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 	if d, ok := gs.dashes[out.strokeDash.Value]; ok {
 		out.dash = &d
 	}
-	out.gradient = gs.Gradient(out.fillGradient.Value)
-	if o := gs.opacities[out.opacityName.Value]; o != nil && len(o.Stops) >= 2 {
-		out.opacityGradient = o
+	return gs.Resolve(out)
+}
+
+// Resolve returns g with the gradient, the gradient of opacity and the
+// picture of its fill, which it names, as those of gs.
+func (gs *GraphicStyles) Resolve(g GraphicStyle) GraphicStyle {
+	g.gradient = gs.Gradient(g.fillGradient.Value)
+	if o := gs.opacities[g.opacityName.Value]; o != nil && len(o.Stops) >= 2 {
+		g.opacityGradient = o
 	}
-	if out.fill.Value == "bitmap" {
-		out.fillPicture = gs.Picture(gs.fillImages[out.fillImage.Value])
+	if g.fill.Value == "bitmap" {
+		g.fillPicture = gs.Picture(gs.fillImages[g.fillImage.Value])
 	}
-	return out
+	return g
 }
 
 // Apply gives sh the outline of g, its dashes, joins and ends, and its
@@ -295,47 +301,8 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 				end.size.Width = arrowExtent(end.width.Value, sh.LineWidth)
 			}
 		}
-	} else if g.fill.Set && g.fill.Value != "none" {
-		sh.HasFill, sh.Fill = true, g.fillColor.Value
-		switch {
-		case g.fill.Value == "gradient" && g.gradient != nil:
-			sh.Gradient = g.gradient.Clone()
-			sh.Fill = sh.Gradient.Stops[0].Color
-		case g.fill.Value == "bitmap" && g.fillPicture != nil:
-			tiled := g.repeat.Value != "stretch" && g.repeat.Value != "no-repeat" // repeated unless set
-			if p, ok := model.PatternTile(g.fillPicture, g.fillColor); ok && tiled {
-				sh.Pattern, sh.Fill = p, p.Foreground
-			} else {
-				sh.FillPicture = &model.PictureFill{Picture: g.fillPicture, Tiled: tiled}
-			}
-		}
-		if g.opacity.Set {
-			sh.FillTransparency = model.Transparency(1 - percent(g.opacity.Value, 1))
-		}
-		if o := g.opacityGradient; o != nil && !g.opacity.Set {
-			sh.FillTransparency = o.Stops[0].Transparency
-		}
-		if gr := sh.Gradient; gr != nil {
-			// Its stops take the transparency of the fill, or that of the
-			// gradient of opacity, which runs as the gradient does: of its
-			// stops at the same places, or else where they are.
-			o := g.opacityGradient
-			same := o != nil && len(o.Stops) == len(gr.Stops)
-			for i := range gr.Stops {
-				same = same && math.Abs(o.Stops[i].Position-gr.Stops[i].Position) < 1e-6
-			}
-			for i := range gr.Stops {
-				switch {
-				case o == nil || g.opacity.Set:
-					gr.Stops[i].Transparency = sh.FillTransparency
-				case same:
-					gr.Stops[i].Transparency = o.Stops[i].Transparency
-				default:
-					gr.Stops[i].Transparency = transparencyAt(o, gr.Stops[i].Position)
-				}
-			}
-			sh.FillTransparency = 0
-		}
+	} else {
+		g.ApplyFill(&sh.Filling)
 	}
 	model.SettleOutline(sh)
 }
@@ -600,4 +567,51 @@ func (g GraphicStyle) textFrame() model.TextFrame {
 		f.Direction = model.Vertical270
 	}
 	return f
+}
+
+// ApplyFill gives f the fill of g: its color, gradient, pattern or
+// picture, and its transparency.
+func (g GraphicStyle) ApplyFill(f *model.Filling) {
+	if g.fill.Set && g.fill.Value != "none" {
+		f.HasFill, f.Fill = true, g.fillColor.Value
+		switch {
+		case g.fill.Value == "gradient" && g.gradient != nil:
+			f.Gradient = g.gradient.Clone()
+			f.Fill = f.Gradient.Stops[0].Color
+		case g.fill.Value == "bitmap" && g.fillPicture != nil:
+			tiled := g.repeat.Value != "stretch" && g.repeat.Value != "no-repeat" // repeated unless set
+			if p, ok := model.PatternTile(g.fillPicture, g.fillColor); ok && tiled {
+				f.Pattern, f.Fill = p, p.Foreground
+			} else {
+				f.FillPicture = &model.PictureFill{Picture: g.fillPicture, Tiled: tiled}
+			}
+		}
+		if g.opacity.Set {
+			f.FillTransparency = model.Transparency(1 - percent(g.opacity.Value, 1))
+		}
+		if o := g.opacityGradient; o != nil && !g.opacity.Set {
+			f.FillTransparency = o.Stops[0].Transparency
+		}
+		if gr := f.Gradient; gr != nil {
+			// Its stops take the transparency of the fill, or that of the
+			// gradient of opacity, which runs as the gradient does: of its
+			// stops at the same places, or else where they are.
+			o := g.opacityGradient
+			same := o != nil && len(o.Stops) == len(gr.Stops)
+			for i := range gr.Stops {
+				same = same && math.Abs(o.Stops[i].Position-gr.Stops[i].Position) < 1e-6
+			}
+			for i := range gr.Stops {
+				switch {
+				case o == nil || g.opacity.Set:
+					gr.Stops[i].Transparency = f.FillTransparency
+				case same:
+					gr.Stops[i].Transparency = o.Stops[i].Transparency
+				default:
+					gr.Stops[i].Transparency = transparencyAt(o, gr.Stops[i].Position)
+				}
+			}
+			f.FillTransparency = 0
+		}
+	}
 }

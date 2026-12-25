@@ -27,22 +27,22 @@ type Codec struct{}
 func (Codec) Write(w io.Writer, p *model.Presentation, _ codec.Options) error {
 	pics := picturesOf(p)
 	graphics := newGraphicStyles(p, pics)
-	pages := pageStylesOf(p, pics)
+	pages := pageStylesOf(p)
 	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics, pages) })},
-		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics, pages) })},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics) })},
 		odf.MetaPart(&p.Meta),
 	}, pics.Parts()...)
 	parts = append(parts, odf.Kept(p.Original, formatName, parts)...)
 	return odf.Write(w, odf.MediaPresentation, odf.WithModifyPassword(parts, model.ODFHash(p.ModifyPassword)))
 }
 
-// writeStyles writes styles.xml: the markers of the lines and the pictures
-// of the backgrounds, then the master page of every slide, whose page
-// layout gives the size of the slides, with its notes page. LibreOffice
-// takes that size only from a styles.xml that has office:styles, be it
-// empty.
-func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, pages *pageStyles) {
+// writeStyles writes styles.xml: the markers, dashes, gradients and
+// pictures of the fills of shapes and backgrounds, then the master page of
+// every slide, whose page layout gives the size of the slides, with its
+// notes page. LibreOffice takes that size only from a styles.xml that has
+// office:styles, be it empty.
+func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics) {
 	notes := p.HasNotes()
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
@@ -52,7 +52,7 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, 
 	x.Attr("xmlns:svg", nsSVG)
 	x.Attr("xmlns:text", odf.NSText)
 	x.Attr("xmlns:presentation", odf.NSPresentation)
-	if len(pages.fills) > 0 || odf.FillImaged(graphics) {
+	if odf.FillImaged(graphics) {
 		x.Attr("xmlns:xlink", odf.NSXLink)
 	}
 	if odf.Gradiented(graphics) {
@@ -61,7 +61,6 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, 
 	x.Attr("office:version", odf.Version)
 	x.Start("office:styles")
 	odf.WriteDrawStyles(x, graphics)
-	pages.writeFills(x)
 	if notes {
 		writeNotesStyle(x)
 	}
@@ -157,7 +156,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 	x.Start("office:automatic-styles")
 	graphics.Write(x)
 	tables.write(x)
-	pages.write(x)
+	pages.write(x, graphics)
 	placeholders.write(x, graphics)
 	if _, content := layoutsUsed(p); content {
 		writeBullets(x)

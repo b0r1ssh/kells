@@ -26,29 +26,22 @@ const (
 // pageLook is what the style of a slide sets: whether the slide show skips
 // it, and its background.
 type pageLook struct {
-	hidden  bool
-	color   model.Opt[model.Color]
-	picture string // the name of the fill image of its background
+	hidden     bool
+	background odf.Paint
 }
 
 // pageStyles names the styles of the slides that set their own look,
-// dp1..., one per look, and the pictures of their backgrounds, the fill
-// images Background1...
+// dp1..., one per look.
 type pageStyles struct {
 	looks map[*model.Slide]pageLook
 	names map[pageLook]string
 	order []pageLook
-	fills []*model.Picture
-	pics  *odf.Pictures
 }
 
-func pageStylesOf(p *model.Presentation, pics *odf.Pictures) *pageStyles {
-	ps := &pageStyles{looks: map[*model.Slide]pageLook{}, names: map[pageLook]string{}, pics: pics}
+func pageStylesOf(p *model.Presentation) *pageStyles {
+	ps := &pageStyles{looks: map[*model.Slide]pageLook{}, names: map[pageLook]string{}}
 	for _, s := range p.Slides {
-		l := pageLook{hidden: s.Hidden, color: s.BackgroundColor}
-		if s.BackgroundPicture != nil && !s.BackgroundColor.Set {
-			l.picture = ps.fill(s.BackgroundPicture)
-		}
+		l := pageLook{hidden: s.Hidden, background: odf.FillPaint(&s.Background)}
 		if l == (pageLook{}) {
 			continue
 		}
@@ -61,40 +54,15 @@ func pageStylesOf(p *model.Presentation, pics *odf.Pictures) *pageStyles {
 	return ps
 }
 
-// fill returns the name of the fill image of pic, adding it the first
-// time.
-func (ps *pageStyles) fill(pic *model.Picture) string {
-	name := ps.pics.Name(pic)
-	for i, f := range ps.fills {
-		if ps.pics.Name(f) == name {
-			return "Background" + strconv.Itoa(i+1)
-		}
-	}
-	ps.fills = append(ps.fills, pic)
-	return "Background" + strconv.Itoa(len(ps.fills))
-}
-
-// writeFills writes the fill images of the backgrounds, in office:styles.
-func (ps *pageStyles) writeFills(x *xmlx.Writer) {
-	for i, pic := range ps.fills {
-		x.Start("draw:fill-image")
-		x.Attr("draw:name", "Background"+strconv.Itoa(i+1))
-		x.Attr("xlink:href", ps.pics.Name(pic))
-		x.Attr("xlink:type", "simple")
-		x.Attr("xlink:show", "embed")
-		x.Attr("xlink:actuate", "onLoad")
-		x.End()
-	}
-}
-
 // writeNotesStyle writes the style of the notes, in office:styles.
 func writeNotesStyle(x *xmlx.Writer) {
 	x.Raw(`<style:style style:name="` + notesStyle + `" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/>` +
 		`<style:text-properties fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style>`)
 }
 
-// write writes the styles of the slides.
-func (ps *pageStyles) write(x *xmlx.Writer) {
+// write writes the styles of the slides, their backgrounds the fills
+// graphics kept.
+func (ps *pageStyles) write(x *xmlx.Writer, graphics *odf.Graphics) {
 	for _, l := range ps.order {
 		x.Start("style:style")
 		x.Attr("style:name", ps.names[l])
@@ -103,18 +71,10 @@ func (ps *pageStyles) write(x *xmlx.Writer) {
 		if l.hidden {
 			x.Attr("presentation:visibility", "hidden")
 		}
-		if l.color.Set || l.picture != "" {
+		if l.background != (odf.Paint{}) {
 			x.Attr("presentation:background-visible", "true")
 			x.Attr("presentation:background-objects-visible", "true")
-		}
-		switch {
-		case l.color.Set:
-			x.Attr("draw:fill", "solid")
-			x.Attr("draw:fill-color", odf.Color(l.color.Value))
-		case l.picture != "":
-			x.Attr("draw:fill", "bitmap")
-			x.Attr("draw:fill-image-name", l.picture)
-			x.Attr("style:repeat", "stretch")
+			graphics.WriteFill(x, l.background)
 		}
 		x.End()
 		x.End()

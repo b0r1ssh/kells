@@ -78,7 +78,7 @@ func slideRelsOf(s *model.Slide, m *media, dir string, slides map[*model.Slide]i
 	}
 	targets := map[string]string{}
 	for sh := range model.AllShapes(s.Shapes) {
-		if pic := model.FilledPicture(sh); pic != nil {
+		if pic := sh.FilledPicture(); pic != nil {
 			target := "../media/" + m.name(pic)[len("ppt/media/"):]
 			if targets[target] == "" {
 				targets[target] = next()

@@ -139,7 +139,7 @@ func TestPackages(t *testing.T) {
 			s.SetBackgroundColor(RGB(0xDD, 0xEB, 0xF7))
 			hidden := pres.AddSlide()
 			hidden.SetHidden(true)
-			check(t, hidden.SetBackgroundPicture(testPNG(t, 8, 8)))
+			check(t, hidden.SetBackgroundPicture(testPNG(t, 8, 8), false))
 			check(t, pres.SetThemeFonts("Georgia", "Trebuchet MS"))
 			title, err := pres.AddSlideWithLayout(TitleLayout)
 			check(t, err)

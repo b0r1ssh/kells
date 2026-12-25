@@ -86,25 +86,14 @@ func writeNotes(x *xmlx.Writer, s *model.Slide, links map[string]string) {
 }
 
 // writeBackground writes the background of s, when it has its own: its
-// color, or its picture of relationship rel stretched over the slide.
+// fill, its picture that of the relationship rel.
 func writeBackground(x *xmlx.Writer, s *model.Slide, rel string) {
-	if !s.BackgroundColor.Set && rel == "" {
+	if !s.Background.HasFill || s.Background.FillPicture != nil && rel == "" {
 		return
 	}
 	x.Start("p:bg")
 	x.Start("p:bgPr")
-	if s.BackgroundColor.Set {
-		dml.SolidFill(x, "a:solidFill", s.BackgroundColor.Value)
-	} else {
-		x.Start("a:blipFill")
-		x.Attr("dpi", "0")
-		x.Attr("rotWithShape", "1")
-		x.Start("a:blip")
-		x.Attr("r:embed", rel)
-		x.End()
-		x.Raw(`<a:srcRect/><a:stretch><a:fillRect/></a:stretch>`)
-		x.End()
-	}
+	dml.WriteFill(x, &s.Background, rel)
 	x.Raw(`<a:effectLst/>`)
 	x.End()
 	x.End()

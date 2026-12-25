@@ -63,10 +63,8 @@ type reader struct {
 // pageStyle is what the style of a slide sets: whether the slide show
 // skips it, and its background.
 type pageStyle struct {
-	hidden          bool
-	fill            string
-	color           model.Opt[model.Color]
-	image, gradient string
+	hidden bool
+	fill   odf.GraphicStyle // that of its background
 }
 
 // Read reads the presentation of the package of src, an odp file: its
@@ -213,11 +211,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 						return nil
 					}
 					ps.hidden = attr(se, odf.NSPresentation, "visibility") == "hidden"
-					ps.fill = attr(se, odf.NSDraw, "fill")
-					if c, ok := odf.ParseColor(attr(se, odf.NSDraw, "fill-color")); ok {
-						ps.color = model.Some(c)
-					}
-					ps.image, ps.gradient = attr(se, odf.NSDraw, "fill-image-name"), attr(se, odf.NSDraw, "fill-gradient-name")
+					ps.fill.ReadProperties(se)
 					return nil
 				})
 			case "table-column":

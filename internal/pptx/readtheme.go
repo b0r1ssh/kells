@@ -75,6 +75,10 @@ func (r *reader) themeOf(master string) *dml.Theme {
 	for _, rel := range mrels {
 		if rel.Type == opc.RelTheme && !rel.External {
 			if name := opc.Resolve(master, rel.Target); r.zr.File(name) != nil {
+				// The pictures of its fills are those of its part.
+				if trels, err := opc.ReadRels(r.zr, name); err == nil {
+					t.Pictures = dml.Pictures{Zip: r.zr, Rels: resolveRels(name, trels)}
+				}
 				_ = opc.ReadXML(r.zr, name, t.Read)
 			}
 			break

@@ -463,10 +463,10 @@ func TestReadNotes(t *testing.T) {
 		title.Shapes[1].Placeholder != model.SubtitlePlaceholder || !reflect.DeepEqual(notes, []string{"Say hello", "Then go on"}) {
 		t.Errorf("title slide %+v, notes %q", title, notes)
 	}
-	if hidden.Layout != model.TitleContentLayout || !hidden.Hidden || hidden.BackgroundColor != model.Some(model.Color(0xCC0000)) || title.Hidden {
+	if hidden.Layout != model.TitleContentLayout || !hidden.Hidden || hidden.Background != (model.Filling{HasFill: true, Fill: 0xCC0000}) || title.Hidden {
 		t.Errorf("hidden slide %+v", hidden)
 	}
-	if bg := blank.BackgroundPicture; blank.Layout != model.BlankLayout || bg == nil || bg.PixelWidth != 4 || blank.BackgroundColor.Set {
+	if bg := blank.Background.FilledPicture(); blank.Layout != model.BlankLayout || bg == nil || bg.PixelWidth != 4 {
 		t.Errorf("blank slide %+v", blank)
 	}
 }
@@ -537,14 +537,14 @@ func TestReadMasters(t *testing.T) {
 		return out
 	}
 	s := p.Slides
-	if !s[0].Hidden || s[0].Layout != model.TitleLayout || s[0].BackgroundColor.Set || !reflect.DeepEqual(notesOf(s[0]), []string{"One"}) {
+	if !s[0].Hidden || s[0].Layout != model.TitleLayout || s[0].Background.HasFill || !reflect.DeepEqual(notesOf(s[0]), []string{"One"}) {
 		t.Errorf("first slide %+v, notes %q", s[0], notesOf(s[0]))
 	}
-	if s[1].Hidden || s[1].Layout != model.TitleLayout || s[1].BackgroundColor != model.Some(model.Color(0xFF0000)) ||
+	if s[1].Hidden || s[1].Layout != model.TitleLayout || s[1].Background != (model.Filling{HasFill: true, Fill: 0xFF0000}) ||
 		!reflect.DeepEqual(notesOf(s[1]), []string{"Three"}) {
 		t.Errorf("second slide %+v, notes %q", s[1], notesOf(s[1]))
 	}
-	if s[2].Layout != model.BlankLayout || s[2].BackgroundColor != model.Some(model.Color(0x0000FF)) || s[2].Notes != nil {
+	if s[2].Layout != model.BlankLayout || s[2].Background != (model.Filling{HasFill: true, Fill: 0x0000FF}) || s[2].Notes != nil {
 		t.Errorf("third slide %+v", s[2])
 	}
 }

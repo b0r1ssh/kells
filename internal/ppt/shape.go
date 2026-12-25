@@ -103,17 +103,8 @@ func (sc *scope) layout(geom uint32) model.Layout {
 	return model.BlankLayout
 }
 
-// The types of fills read of backgrounds, a picture tiled or stretched.
-const (
-	fillTexture = 2
-	fillPicture = 3
-)
-
 // background gives slide s the background of the drawing dr, the fill of
-// its shape of background: its picture, or its color, a gradient its
-// first color and a pattern its color, as pptx reads them; none for a
-// picture in a format kells does not take. It reports whether the drawing
-// has one.
+// its shape of background. It reports whether the drawing has one.
 func (sc *scope) background(dr record, s *model.Slide) bool {
 	dg, ok := dr.Child(msbin.RecDgContainer)
 	if !ok {
@@ -127,17 +118,9 @@ func (sc *scope) background(dr record, s *model.Slide) bool {
 		if bg.flags&fspBackground == 0 {
 			continue
 		}
-		if t := bg.props[msbin.PropFillType]; t.Value == fillTexture || t.Value == fillPicture {
-			if b, ok := bg.props[msbin.PropFillBlip]; ok && b.Complex == nil {
-				s.BackgroundPicture = sc.rd.picture(int(b.Value))
-				return true
-			}
-		}
 		var look model.Shape
 		msbin.Paint(&look, bg.props, sc.scheme, sc.rd.picture, true, false)
-		if look.HasFill {
-			s.BackgroundColor = model.Some(look.Fill)
-		}
+		s.Background = look.Filling
 		return true
 	}
 	return false

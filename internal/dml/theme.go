@@ -20,6 +20,9 @@ type Theme struct {
 	lineWidths []int64
 	// The fills of the format scheme, and those of backgrounds.
 	fills, backgroundFills []fillStyle
+	// Pictures gives the pictures of the part of the theme, those of its
+	// fills.
+	Pictures Pictures
 }
 
 // fillStyle is a fill of the format scheme of a theme: none, a color or a
@@ -29,6 +32,7 @@ type fillStyle struct {
 	none     bool
 	color    colorSpec
 	gradient *gradientSpec
+	picture  *model.PictureFill
 }
 
 // NewTheme returns an empty theme, which knows no color.
@@ -379,6 +383,8 @@ func (t *Theme) readFillStyle(x *xmlx.Reader, se xml.StartElement) fillStyle {
 	case an("gradFill"):
 		g := t.readGradient(x)
 		f.gradient = &g
+	case an("blipFill"):
+		f.picture, _ = readPictureFill(x, t.Pictures)
 	case an("solidFill"), an("pattFill"):
 		_ = x.Children(func(c xml.StartElement) error {
 			if c.Name == an("fgClr") {
@@ -399,32 +405,33 @@ func (t *Theme) readFillStyle(x *xmlx.Reader, se xml.StartElement) fillStyle {
 }
 
 // StyleFill returns the fill of the format scheme of index idx, those of
-// backgrounds from 1001, its colors the color of the style c: whether it
-// fills, with what color and transparency, and its gradient. An index past those of the
-// theme fills with c.
-func (t *Theme) StyleFill(idx int64, c model.Color) (fills bool, color model.Color, transparency float64, g *model.Gradient) {
+// backgrounds from 1001, its colors the color of the style c. An index
+// past those of the theme fills with c.
+func (t *Theme) StyleFill(idx int64, c model.Color) model.Filling {
 	list, i := t.fills, idx-1
 	if idx > 1000 {
 		list, i = t.backgroundFills, idx-1001
 	}
 	if i < 0 || i >= int64(len(list)) {
-		return true, c, 0, nil
+		return model.Filling{HasFill: true, Fill: c}
 	}
 	f := list[i]
 	switch {
 	case f.none:
-		return false, 0, 0, nil
+		return model.Filling{}
+	case f.picture != nil:
+		return model.Filling{HasFill: true, Fill: c, FillPicture: f.picture}
 	case f.gradient != nil:
 		g := f.gradient.resolve(model.Some(c))
-		if len(g.Stops) >= 2 {
-			return true, g.Stops[0].Color, 0, g
+		switch len(g.Stops) {
+		case 0:
+			return model.Filling{HasFill: true, Fill: c}
+		case 1:
+			return model.Filling{HasFill: true, Fill: g.Stops[0].Color, FillTransparency: g.Stops[0].Transparency}
 		}
-		if len(g.Stops) == 1 {
-			return true, g.Stops[0].Color, g.Stops[0].Transparency, nil
-		}
-		return true, c, 0, nil
+		return model.Filling{HasFill: true, Fill: g.Stops[0].Color, Gradient: g}
 	}
-	return true, f.color.resolve(c), f.color.transparency(), nil
+	return model.Filling{HasFill: true, Fill: f.color.resolve(c), FillTransparency: f.color.transparency()}
 }
 
 // Fill reads the fill element se: whether it is one, whether it fills,

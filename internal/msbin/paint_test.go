@@ -76,11 +76,11 @@ func TestPaint(t *testing.T) {
 		want          model.Shape // of a line where it has arrowheads
 	}{
 		{"defaults of a drawn shape", nil, true, true,
-			model.Shape{HasFill: true, Fill: 0xFFFFFF, HasLine: true, Line: 0, LineWidth: 9525}},
+			model.Shape{Filling: model.Filling{HasFill: true, Fill: 0xFFFFFF}, HasLine: true, Line: 0, LineWidth: 9525}},
 		{"defaults of a text box", nil, false, false, model.Shape{}},
 		{"set", simple(PropFillBools, Filled|Filled<<16, PropFillColor, 0x000000FF, PropLineBools, Lined|Lined<<16,
 			PropLineColor, 0x08000006, PropLineWidth, 25400, PropLineStartArrowhead, 2, PropLineEndArrowhead, 7), false, false,
-			model.Shape{Kind: model.LineShape, HasFill: true, Fill: 0xFF0000, HasLine: true, Line: 0x0000FF, LineWidth: 25400,
+			model.Shape{Kind: model.LineShape, Filling: model.Filling{HasFill: true, Fill: 0xFF0000}, HasLine: true, Line: 0x0000FF, LineWidth: 25400,
 				HeadEnd: model.StealthArrowhead, TailEnd: model.OpenArrowhead}},
 		{"arrowheads of a shape but a line", simple(PropLineStartArrowhead, 2), false, true,
 			model.Shape{Kind: model.DrawnShape, HasLine: true, LineWidth: 9525}},
@@ -96,7 +96,7 @@ func TestPaint(t *testing.T) {
 				HeadSize: model.ArrowSize{Width: model.LargeArrow, Length: model.SmallArrow}, TailSize: model.ArrowSize{Width: model.SmallArrow}}},
 		{"sizes of no arrowheads, outline of no line", simple(PropLineDashing, 8, PropLineStartArrowSize, 2), false, false, model.Shape{}},
 		{"transparent", simple(PropFillOpacity, 0x4000, PropLineOpacity, 0x8000), true, true,
-			model.Shape{HasFill: true, Fill: 0xFFFFFF, FillTransparency: 0.75, HasLine: true, LineWidth: 9525, LineTransparency: 0.5}},
+			model.Shape{Filling: model.Filling{HasFill: true, Fill: 0xFFFFFF, FillTransparency: 0.75}, HasLine: true, LineWidth: 9525, LineTransparency: 0.5}},
 		{"dashes and joins kells does not know", simple(PropLineDashing, 99, PropLineJoinStyle, 9, PropLineEndCapStyle, 9, PropLineEndArrowSize, 9),
 			false, true, model.Shape{HasLine: true, LineWidth: 9525}},
 	} {
