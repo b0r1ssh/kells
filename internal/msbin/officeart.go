@@ -205,9 +205,10 @@ func ShapeID(sp Record) (uint32, bool) {
 
 // The flags of an FSP read ([MS-ODRAW] 2.2.40).
 const (
-	FSPFlipH     = 0x0040
-	FSPFlipV     = 0x0080
-	FSPConnector = 0x0100
+	FSPFlipH      = 0x0040
+	FSPFlipV      = 0x0080
+	FSPConnector  = 0x0100
+	FSPBackground = 0x0400 // the shape of the background of a page
 )
 
 // The types of shapes kells tells apart (MSOSPT).

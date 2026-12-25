@@ -18,6 +18,8 @@ type pageLayout struct {
 	columns                  int
 	gap                      model.Opt[int64]
 	header, footer           model.Opt[int64]
+	fill                     odf.GraphicStyle       // that of the background of its pages
+	color                    model.Opt[model.Color] // the fo:background-color of ODF 1.1
 }
 
 // readPageLayout reads a style:page-layout, se.
@@ -34,6 +36,10 @@ func (r *reader) readPageLayout(x *xmlx.Reader, se xml.StartElement) error {
 			pl.width, pl.height = length(se, "page-width"), length(se, "page-height")
 			pl.top, pl.bottom = length(se, "margin-top"), length(se, "margin-bottom")
 			pl.left, pl.right = length(se, "margin-left"), length(se, "margin-right")
+			pl.fill.ReadProperties(se)
+			if c, ok := odf.ParseColor(attr(se, odf.NSFO, "background-color")); ok {
+				pl.color = model.Some(c)
+			}
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == name(odf.NSStyle, "columns") {
 					if n, err := strconv.Atoi(attr(se, odf.NSFO, "column-count")); err == nil && n > 1 {
@@ -110,6 +116,11 @@ func (r *reader) readMasterStyles(x *xmlx.Reader) error {
 		r.d.Headers, r.d.Footers = headers, footers
 		if pl := r.pageLayouts[attr(se, odf.NSStyle, "page-layout-name")]; pl != nil {
 			r.d.Page = pl.page(headers[model.AllPages] != nil, footers[model.AllPages] != nil)
+			// The background of the pages, or the color of ODF 1.1.
+			r.graphics.Resolve(pl.fill).ApplyFill(&r.d.Background)
+			if !r.d.Background.HasFill && pl.color.Set {
+				r.d.Background = model.Filling{HasFill: true, Fill: pl.color.Value}
+			}
 		}
 		return err
 	})

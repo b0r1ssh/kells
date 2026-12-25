@@ -117,12 +117,13 @@ func vmlFraction(s string, def float64) float64 {
 	return f * k
 }
 
-// vmlGradient returns the gradient of the v:fill se of the color fill, nil
-// for another fill, as LibreOffice reads it: a gradient from fill to
-// color2, or along colors, turned by the angle, which a focus of a half
-// makes run to the middle and back and a focus past it swaps; a radial
-// one from fill at its focus position to color2 at the edges, in
-// rectangles.
+// vmlGradient returns the gradient of the v:fill se, of the color fill,
+// or nil when it fills otherwise. It reads it as Word draws it, which
+// LibreOffice follows: color2 at the start of a linear gradient, whose
+// angle VML counts counterclockwise from the bottom, and at the focus of
+// one from a focus, but where a focus of 100% or -100%, or a negative
+// angle, swaps the colors; a focus of 50% or -50% makes it axial. The
+// positions of colors run from color to color2.
 func vmlGradient(se xml.StartElement, fill model.Color) *model.Gradient {
 	typ := strings.ToLower(attrNS(se, "type"))
 	if typ != "gradient" && typ != "gradientradial" {
@@ -149,42 +150,62 @@ func vmlGradient(se xml.StartElement, fill model.Color) *model.Gradient {
 		}
 		return f * k
 	}
-	g := &model.Gradient{Stops: []model.GradientStop{{Position: 0, Color: fill}, {Position: 1, Color: c2}}}
+	stops := []model.GradientStop{{Position: 0, Color: fill}, {Position: 1, Color: c2}} // from color to color2
 	if colors := attrNS(se, "colors"); colors != "" {
-		var stops []model.GradientStop
+		var parsed []model.GradientStop
 		for part := range strings.SplitSeq(colors, ";") {
 			at, c, _ := strings.Cut(strings.TrimSpace(part), " ")
-			if col, ok := vmlColor(c); ok && len(stops) < model.MaxGradientStops {
-				stops = append(stops, model.GradientStop{Position: number(at), Color: col})
+			if col, ok := vmlColor(c); ok && len(parsed) < model.MaxGradientStops/2 {
+				parsed = append(parsed, model.GradientStop{Position: number(at), Color: col})
 			}
 		}
-		if len(stops) >= 2 {
-			g.Stops = stops
+		if len(parsed) >= 2 {
+			stops = parsed
 		}
 	}
+	g := &model.Gradient{}
+	// place gives g the stops, from color2 when reversed.
+	place := func(reversed bool) {
+		for _, s := range stops {
+			if reversed {
+				s.Position = 1 - s.Position
+			}
+			g.Stops = append(g.Stops, s)
+		}
+	}
+	focus := number(attrNS(se, "focus")) // a proportion, from -1 to 1
 	if typ == "gradientradial" {
 		g.Kind = model.RectangularGradient
 		if p, ok := vmlValues(attrNS(se, "focusposition")); ok && len(p) == 2 {
 			g.FocusX, g.FocusY = p[0], p[1]
+			if size, ok := vmlValues(attrNS(se, "focussize")); ok && len(size) == 2 {
+				g.FocusX, g.FocusY = p[0]+size[0]/2, p[1]+size[1]/2 // the middle of the focus
+			}
 		}
+		place(focus >= -0.5 && focus <= 0.5)
 		model.SettleGradient(g)
 		return g
 	}
-	g.Angle = int32(math.Round(math.Mod(number(attrNS(se, "angle")), 360) * 60000))
-	focus := number(attrNS(se, "focus")) // a proportion, from -1 to 1
-	if a := math.Abs(focus); a >= 0.35 && a <= 0.65 {
-		edge, middle := g.Stops[0], g.Stops[len(g.Stops)-1]
-		if a > 0.5 {
-			edge, middle = middle, edge
+	angle := number(attrNS(se, "angle"))
+	g.Angle = int32(math.Round(math.Mod(math.Mod(90-angle, 360)+360, 360) * 60000))
+	if a := math.Abs(focus); a >= 0.25 && a <= 0.75 {
+		// From the edges, of color when the focus is positive, to the
+		// middle.
+		toColor2 := focus > 0 != (angle < 0)
+		for _, s := range stops {
+			d := s.Position
+			if !toColor2 {
+				d = 1 - d
+			}
+			s.Position = d / 2
+			g.Stops = append(g.Stops, s)
+			if d < 1 {
+				s.Position = 1 - d/2
+				g.Stops = append(g.Stops, s)
+			}
 		}
-		edge.Position, middle.Position = 0, 0.5
-		end := edge
-		end.Position = 1
-		g.Stops = []model.GradientStop{edge, middle, end}
-	} else if focus <= -0.5 || focus >= 0.5 {
-		for i := range g.Stops {
-			g.Stops[i].Position = 1 - g.Stops[i].Position
-		}
+	} else {
+		place(math.Abs(focus) > 0.5 == (angle < 0))
 	}
 	model.SettleGradient(g)
 	return g

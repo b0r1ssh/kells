@@ -2,6 +2,8 @@ package msbin
 
 import (
 	"bytes"
+	"image"
+	imagecolor "image/color"
 	"image/png"
 
 	"github.com/b0r1ssh/kells/internal/binx"
@@ -80,6 +82,24 @@ func PatternBits(pic *model.Picture) (bits [8]uint8, ok bool) {
 		return dibBits(pic.Data)
 	}
 	return bits, false
+}
+
+// PatternPicture returns the tile of the pattern p as PatternBits reads
+// it, and as Word paints it in the colors of a VML fill: 8 by 8 pixels of
+// one bit, white where the foreground shows, black where the background
+// does.
+func PatternPicture(p model.Pattern) *model.Picture {
+	m := image.NewPaletted(image.Rect(0, 0, 8, 8), imagecolor.Palette{imagecolor.Black, imagecolor.White})
+	for y, row := range p.Bits() {
+		for x := range 8 {
+			if row&(0x80>>x) != 0 {
+				m.SetColorIndex(x, y, 1)
+			}
+		}
+	}
+	var b bytes.Buffer
+	_ = png.Encode(&b, m) // to memory: it cannot fail
+	return &model.Picture{Type: model.PNG, Data: b.Bytes(), PixelWidth: 8, PixelHeight: 8}
 }
 
 // dibBits reads PatternBits from a .bmp file of an uncompressed bitmap of

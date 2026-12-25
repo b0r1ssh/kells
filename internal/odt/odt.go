@@ -23,6 +23,7 @@ func (Codec) Write(w io.Writer, d *model.Document, _ codec.Options) error {
 	sh := newShared(d)
 	body := newText(d, d.Body, false, sh)
 	heads := newText(d, headerBlocks(d), true, sh)
+	body.dr.graphics.AddFill(&d.Background) // which the page layout fills with
 	markers := []*odf.Graphics{body.dr.graphics, heads.dr.graphics}
 	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, d, body) })},

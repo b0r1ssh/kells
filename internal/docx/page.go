@@ -117,19 +117,20 @@ func (h *headersFooters) parts(d *model.Document, ids map[string]string, num *nu
 // settings returns the settings part and its relationship, which every
 // document has: without the compatibility of its settings, Word opens it
 // in compatibility mode, as a document of Word 2007.
-func settings(d *model.Document, even bool) ([]opc.Rel, []opc.Part) {
+func settings(d *model.Document, even, background bool) ([]opc.Rel, []opc.Part) {
 	h := model.OfficeHash(d.ModifyPassword)
 	kept := fragmentsOf(d)
 	return []opc.Rel{{ID: "rIdSettings", Type: relSettings, Target: "settings.xml"}},
-		[]opc.Part{{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.XML(func(x *xmlx.Writer) { writeSettings(x, h, even, kept) })}}
+		[]opc.Part{{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.XML(func(x *xmlx.Writer) { writeSettings(x, h, even, background, kept) })}}
 }
 
 // writeSettings writes the settings: the hash of the password asked before
 // the document is changed, as Word writes it, h, nil for none; whether
-// the even pages have their own headers and footers; and between them,
+// Word shows the background of the pages; whether the even pages have
+// their own headers and footers; and between them,
 // in the order of the schema, the settings kept of those read, or the
 // compatibility of a new document when it keeps none.
-func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even bool, kept map[string][]byte) {
+func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even, background bool, kept map[string][]byte) {
 	_, own := kept[settingsPrefix+opc.NamespacesKey]
 	x.Start("w:settings")
 	x.Attr("xmlns:w", nsW)
@@ -138,6 +139,11 @@ func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even bool, kept map[st
 		switch {
 		case name == "writeProtection" && h != nil:
 			writeWriteProtection(x, h)
+		case name == "displayBackgroundShape":
+			if background {
+				x.Start("w:displayBackgroundShape")
+				x.End()
+			}
 		case name == "evenAndOddHeaders" && even:
 			x.Start("w:evenAndOddHeaders")
 			x.End()

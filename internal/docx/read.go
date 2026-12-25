@@ -113,6 +113,9 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	}
 	if err := opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
+			if se.Name == w("background") {
+				return readBackground(x, se, &r.d.Background, dml.Pictures{Zip: r.zr, Rels: r.rels})
+			}
 			if se.Name == w("body") {
 				err := r.readBlocks(x, &r.d.Body)
 				r.breaker.End(&r.d.Body)

@@ -41,7 +41,10 @@ func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 		docRels = append(docRels, opc.Rel{ID: "rIdNumbering", Type: relNumbering, Target: "numbering.xml"})
 	}
 	docRels = append(docRels, hfs.rels()...)
-	setRels, setParts := settings(d, hfs.even)
+	if pic := backgroundPicture(&d.Background); pic != nil {
+		docRels = append(docRels, opc.Rel{ID: backgroundRel, Type: opc.RelImage, Target: dr.media(pic)})
+	}
+	setRels, setParts := settings(d, hfs.even, d.Background.HasFill)
 	docRels = append(docRels, setRels...)
 	parts := make([]opc.Part, 0, 4+len(numParts)+len(props))
 	parts = append(parts,
@@ -107,6 +110,11 @@ func writeNamespaces(x *xmlx.Writer, l links) {
 func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]string, num *numbering, hfs *headersFooters) {
 	x.Start("w:document")
 	writeNamespaces(x, l)
+	if vmlBackground(&d.Background) {
+		x.Attr("xmlns:v", nsV)
+		x.Attr("xmlns:o", nsO)
+	}
+	writeBackground(x, &d.Background)
 	x.Start("w:body")
 	writeBlocks(x, d.Body, func(p *model.Paragraph) {
 		writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel}, nil)

@@ -26,16 +26,24 @@ func TestVMLGradient(t *testing.T) {
 		want *model.Gradient
 	}{
 		{"solid", fill("color2", "blue"), nil},
-		{"linear", fill("type", "gradient", "color2", "#0000FF", "angle", "-90"),
-			&model.Gradient{Angle: 270 * 60000, Stops: []model.GradientStop{stop(0, 0xFF0000), stop(1, 0x0000FF)}}},
-		{"swapped by its focus", fill("type", "gradient", "color2", "#0000FF", "focus", "100%"),
+		{"plain", fill("type", "gradient", "color2", "#0000FF"),
+			&model.Gradient{Angle: 90 * 60000, Stops: []model.GradientStop{stop(0, 0x0000FF), stop(1, 0xFF0000)}}},
+		{"turned", fill("type", "gradient", "color2", "#0000FF", "angle", "90"),
 			&model.Gradient{Stops: []model.GradientStop{stop(0, 0x0000FF), stop(1, 0xFF0000)}}},
+		{"negative", fill("type", "gradient", "color2", "#0000FF", "angle", "-90"),
+			&model.Gradient{Angle: 180 * 60000, Stops: []model.GradientStop{stop(0, 0xFF0000), stop(1, 0x0000FF)}}},
+		{"swapped by its focus", fill("type", "gradient", "color2", "#0000FF", "focus", "100%"),
+			&model.Gradient{Angle: 90 * 60000, Stops: []model.GradientStop{stop(0, 0xFF0000), stop(1, 0x0000FF)}}},
 		{"axial", fill("type", "gradient", "color2", "#0000FF", "focus", "50%", "angle", "90"),
-			&model.Gradient{Angle: 90 * 60000, Stops: []model.GradientStop{stop(0, 0xFF0000), stop(0.5, 0x0000FF), stop(1, 0xFF0000)}}},
+			&model.Gradient{Stops: []model.GradientStop{stop(0, 0xFF0000), stop(0.5, 0x0000FF), stop(1, 0xFF0000)}}},
+		{"axial inside out", fill("type", "gradient", "color2", "#0000FF", "focus", "-50%"),
+			&model.Gradient{Angle: 90 * 60000, Stops: []model.GradientStop{stop(0, 0x0000FF), stop(0.5, 0xFF0000), stop(1, 0x0000FF)}}},
 		{"colors", fill("type", "gradient", "colors", "0 #FF0000;32768f #00FF00;1 blue"),
-			&model.Gradient{Stops: []model.GradientStop{stop(0, 0xFF0000), stop(0.5, 0x00FF00), stop(1, 0x0000FF)}}},
+			&model.Gradient{Angle: 90 * 60000, Stops: []model.GradientStop{stop(0, 0x0000FF), stop(0.5, 0x00FF00), stop(1, 0xFF0000)}}},
 		{"radial", fill("type", "gradientRadial", "color2", "#0000FF", "focusposition", ".5,.25"),
-			&model.Gradient{Kind: model.RectangularGradient, FocusX: 0.5, FocusY: 0.25, Stops: []model.GradientStop{stop(0, 0xFF0000), stop(1, 0x0000FF)}}},
+			&model.Gradient{Kind: model.RectangularGradient, FocusX: 0.5, FocusY: 0.25, Stops: []model.GradientStop{stop(0, 0x0000FF), stop(1, 0xFF0000)}}},
+		{"radial swapped", fill("type", "gradientRadial", "color2", "#0000FF", "focus", "100%", "focusposition", ".25,.25", "focussize", ".5,.5"),
+			&model.Gradient{Kind: model.RectangularGradient, FocusX: 0.5, FocusY: 0.5, Stops: []model.GradientStop{stop(0, 0xFF0000), stop(1, 0x0000FF)}}},
 	} {
 		if got := vmlGradient(tt.se, 0xFF0000); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)

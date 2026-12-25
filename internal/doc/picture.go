@@ -70,6 +70,9 @@ func (rd *reader) readArt() {
 				rd.shapes[label] = map[uint32]msbin.Record{}
 				rd.indexShapes(root, rd.shapes[label], 0)
 			}
+			if label == 0 {
+				rd.readBackground(dg)
+			}
 		}
 	}
 	rd.anchors = map[int]anchor{}
@@ -91,6 +94,24 @@ func (rd *reader) readArt() {
 				start: at.base + texts.cp(i), end: at.base + texts.cp(i+1), shape: binx.U32(d, 14),
 			})
 		}
+	}
+}
+
+// readBackground gives the document the background of the pages, the fill
+// of the shape of background of the drawing of the main text, dg, but a
+// plain white one.
+func (rd *reader) readBackground(dg msbin.Record) {
+	sp, ok := dg.Child(msbin.RecSpContainer)
+	if !ok {
+		return
+	}
+	if _, flags, ok := msbin.ShapeType(sp); !ok || flags&msbin.FSPBackground == 0 {
+		return
+	}
+	var look model.Shape
+	msbin.Paint(&look, msbin.ShapeProps(sp), nil, rd.storePicture, true, false)
+	if look.HasFill && !look.White() {
+		rd.d.Background = look.Filling
 	}
 }
 
