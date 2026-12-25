@@ -24,6 +24,9 @@ type Document struct {
 	// Watermark is a text written across every page, behind the text; ""
 	// for none.
 	Watermark string
+	// Background fills every page, when it has a fill, behind the text and
+	// the watermark.
+	Background Filling
 }
 
 // WatermarkSize returns the size of the watermark of d, in EMU, as Word

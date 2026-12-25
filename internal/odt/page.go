@@ -92,7 +92,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.
 	if d.Watermark != "" {
 		writeWatermarkStyles(x, d)
 	}
-	writePageLayout(x, d)
+	writePageLayout(x, d, markers[0])
 	x.End()
 	x.Start("office:master-styles")
 	writeMasterPage(x, d, heads)
@@ -101,12 +101,14 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.
 }
 
 // writePageLayout writes the page layout of d: the size and margins of its
-// pages, its columns, and the room of its headers and footers. Word puts
+// pages, their background, of the fills graphics kept, over the whole
+// page, as Word fills it, its columns, and the room of its headers and
+// footers. Word puts
 // the text at the margin and the header at its distance from the edge,
 // where LibreOffice puts the header at the margin and the text below it:
 // so the page has the header at its margin, the header as high as the
 // distance to the text, as LibreOffice reads the page of Word.
-func writePageLayout(x *xmlx.Writer, d *model.Document) {
+func writePageLayout(x *xmlx.Writer, d *model.Document, graphics *odf.Graphics) {
 	p := d.Page.Resolved()
 	m := p.Margins.Value
 	headers, footers := hasAny(d.Headers) || d.Watermark != "", hasAny(d.Footers)
@@ -131,6 +133,10 @@ func writePageLayout(x *xmlx.Writer, d *model.Document) {
 	x.Attr("fo:margin-bottom", odf.Length(bottom))
 	x.Attr("fo:margin-left", odf.Length(m.Left))
 	x.Attr("fo:margin-right", odf.Length(m.Right))
+	if d.Background.HasFill {
+		graphics.WriteFill(x, odf.FillPaint(&d.Background))
+		x.Attr("draw:background-size", "full")
+	}
 	if p.Columns > 1 {
 		x.Start("style:columns")
 		x.AttrInt("fo:column-count", int64(p.Columns))

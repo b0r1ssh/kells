@@ -1,7 +1,6 @@
 package kells
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -80,11 +79,7 @@ func (s *Slide) BackgroundGradient() (Gradient, bool) { return gradientOf(&s.mod
 // its master or of the background it has. It fails for a pattern kells
 // does not know.
 func (s *Slide) SetBackgroundPattern(p Pattern, foreground, background Color) error {
-	if p < Percent5Pattern || p > ZigZagPattern {
-		return fmt.Errorf("kells: unknown pattern %d", p)
-	}
-	setPattern(&s.model.Background, p, foreground, background)
-	return nil
+	return setPattern(&s.model.Background, p, foreground, background)
 }
 
 // BackgroundPattern returns the pattern of the background of the slide,
