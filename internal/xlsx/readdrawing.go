@@ -190,7 +190,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 		case xdr("style"):
 			return dml.ReadStyle(x, &look, r.theme)
 		case xdr("txBody"):
-			return text.ReadTextBody(x, &sh.Paragraphs, &sh.Text)
+			return text.ReadTextBody(x, &sh.Paragraphs, &sh.Text, &look.Text3D)
 		}
 		return nil
 	})

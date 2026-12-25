@@ -31,6 +31,9 @@ type look struct {
 	// is a metal of Office, an extension of LibreOffice.
 	extruded, msMetal bool
 	sides             model.Color
+	// Of Fontwork, whose fill colors its letters, those its style sets.
+	fontwork bool
+	letters  letters
 }
 
 // Paint is the fill and the outline of a shape, which its style sets; a
@@ -109,6 +112,12 @@ func lookOf(sh *model.Shape, inText bool) look {
 			l.kind = model.TextBoxShape
 		}
 		l.text = sh.Text
+	}
+	if fontwork(sh) {
+		var c model.Color
+		c, l.letters = lettersOf(sh)
+		l.kind, l.fontwork = model.DrawnShape, true
+		l.paint = Paint{hasFill: true, fill: c}
 	}
 	if sh.Kind == model.PictureShape {
 		l.picture = PictureLookOf(sh)
@@ -336,6 +345,9 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 			WritePlace(x, l.wrap, l.across, l.down)
 		}
 		x.End()
+		if l.fontwork {
+			writeLetters(x, l.letters)
+		}
 		x.End()
 	}
 }
@@ -614,7 +626,8 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		return
 	}
 	element := "draw:custom-shape"
-	if sh.Kind == model.TextBoxShape {
+	frame := sh.Kind == model.TextBoxShape && !fontwork(sh) // Fontwork is a custom shape
+	if frame {
 		element = "draw:frame"
 	}
 	solid, rotation, extruded := extrusionOf(sh) // which turns the shape too
@@ -627,7 +640,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	}
 	x.Attr("svg:width", Length(f.Width))
 	x.Attr("svg:height", Length(f.Height))
-	if sh.Kind == model.TextBoxShape {
+	if frame {
 		x.Start("draw:text-box")
 	} else {
 		WriteDesc(x, sh) // a custom shape has its description and events before its text
@@ -636,7 +649,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	for _, p := range sh.Paragraphs {
 		paragraph(model.ShapeParagraph(sh, p))
 	}
-	if sh.Kind == model.TextBoxShape {
+	if frame {
 		x.End()
 		events() // a frame after its content, before its description
 		WriteDesc(x, sh)
@@ -666,8 +679,9 @@ var geometries = map[string][4]string{
 // preset geometry or a path, mirrored as it is: as LibreOffice writes a
 // rectangle and an ellipse, or else its outline drawn on its frame, in
 // units of unit EMU, and the draw:type and draw:modifiers by which
-// LibreOffice knows its preset, or "non-primitive" for a path; with its
-// extrusion solid when extruded.
+// LibreOffice knows its preset, or "non-primitive" for a path; or that
+// of its Fontwork when its text is warped; with its extrusion solid when
+// extruded.
 func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64, solid extrusion.Extrusion, extruded bool) {
 	x.Start("draw:enhanced-geometry")
 	if extruded {
@@ -678,6 +692,11 @@ func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64, solid extrusio
 	}
 	if sh.FlipV {
 		x.Attr("draw:mirror-vertical", "true")
+	}
+	if fontwork(sh) {
+		writeFontwork(x, sh)
+		x.End()
+		return
 	}
 	g, ok := geometries[sh.Geometry.Preset]
 	if !ok || sh.Geometry.Path != nil {

@@ -2,6 +2,8 @@ package dml
 
 import (
 	"encoding/xml"
+	"strconv"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -19,10 +21,11 @@ var textDirections = map[string]model.TextDirection{"vert": model.Vertical, "eaV
 
 // ReadBodyProperties reads the body properties se, a:bodyPr, wps:bodyPr
 // or another, into f: its insets, where its text sits, whether it wraps,
-// its direction and its fit; and returns the font scale and the line
+// its direction, its warp and its fit, and the 3D look of its text, that
+// of WordArt, into t3 unless nil, its colors from t; and returns the font scale and the line
 // spacing reduction of a fit that shrinks the text, HundredPercent and 0
 // for none.
-func ReadBodyProperties(x *xmlx.Reader, se xml.StartElement, f *model.TextFrame) (scale, reduction int64, err error) {
+func (t *Theme) ReadBodyProperties(x *xmlx.Reader, se xml.StartElement, f *model.TextFrame, t3 *model.ThreeD) (scale, reduction int64, err error) {
 	insets, set := model.DefaultInsets, false
 	for _, side := range []struct {
 		name string
@@ -43,6 +46,23 @@ func ReadBodyProperties(x *xmlx.Reader, se xml.StartElement, f *model.TextFrame)
 	scale = HundredPercent
 	err = x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case an("prstTxWarp"):
+			f.Warp = model.TextWarp{Preset: attr(se, "prst")}
+			return x.Children(func(se xml.StartElement) error {
+				if se.Name != an("avLst") {
+					return nil
+				}
+				return x.Children(func(se xml.StartElement) error {
+					n, ok := guideValue(se)
+					switch attr(se, "name") {
+					case "adj", "adj1":
+						f.Warp.Adjust[0] = model.Opt[int64]{Value: n, Set: ok}
+					case "adj2":
+						f.Warp.Adjust[1] = model.Opt[int64]{Value: n, Set: ok}
+					}
+					return nil
+				})
+			})
 		case an("normAutofit"):
 			f.AutoFit = model.ShrinkText
 			if v, ok := numberOK(se, "fontScale"); ok && v > 0 && v < HundredPercent {
@@ -53,17 +73,51 @@ func ReadBodyProperties(x *xmlx.Reader, se xml.StartElement, f *model.TextFrame)
 			}
 		case an("spAutoFit"):
 			f.AutoFit = model.GrowShape
+		case an("scene3d"), an("sp3d"):
+			if t3 != nil {
+				t.Read3D(x, se, t3)
+			}
 		}
 		return nil
 	})
+	model.SettleWarp(&f.Warp)
 	return scale, reduction, err
+}
+
+// guideValue returns the value of the a:gd se of a value, "val n"; false
+// for another.
+func guideValue(se xml.StartElement) (int64, bool) {
+	v, ok := strings.CutPrefix(attr(se, "fmla"), "val ")
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	return n, se.Name == an("gd") && ok && err == nil
+}
+
+// writeWarp writes the a:prstTxWarp of the text warp w, when it has one,
+// with the adjustments it sets.
+func writeWarp(x *xmlx.Writer, w model.TextWarp) {
+	if w.Preset == "" {
+		return
+	}
+	x.Start("a:prstTxWarp")
+	x.Attr("prst", w.Preset)
+	x.Start("a:avLst")
+	for i, a := range w.Adjust {
+		if a.Set {
+			x.Start("a:gd")
+			x.Attr("name", model.WarpGuide(w.Preset, i))
+			x.Attr("fmla", "val "+strconv.FormatInt(a.Value, 10))
+			x.End()
+		}
+	}
+	x.End()
+	x.End()
 }
 
 // WriteBodyProperties writes the body properties of sh, element, a:bodyPr
 // or wps:bodyPr: its insets, those office suites give when it sets none,
 // where its text sits, a text box from its top and the other shapes in
-// their middle unless it says otherwise, whether it wraps, its direction
-// and its fit. A placeholder, which takes what its layout gives, has only
+// their middle unless it says otherwise, whether it wraps, its direction,
+// its warp and its fit. A placeholder, which takes what its layout gives, has only
 // what it sets.
 func WriteBodyProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	insets, anchor := model.TextLayout(sh)
@@ -91,6 +145,7 @@ func WriteBodyProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	}
 	x.Attr("rtlCol", "0")
 	x.Attr("anchor", [...]string{model.VAlignTop: "t", model.VAlignMiddle: "ctr", model.VAlignBottom: "b"}[anchor])
+	writeWarp(x, sh.Text.Warp)
 	switch sh.Text.AutoFit {
 	case model.ShrinkText:
 		x.Raw(`<a:normAutofit/>`)
@@ -99,7 +154,17 @@ func WriteBodyProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	default:
 		x.Raw(`<a:noAutofit/>`)
 	}
+	if WordArt(sh) {
+		write3D(x, &sh.ThreeD)
+	}
 	x.End()
+}
+
+// WordArt reports whether sh is a text box of WordArt, whose text is
+// warped: its 3D look is that of its text, in its body properties, as
+// Office draws the 3D look of WordArt, not that of its box.
+func WordArt(sh *model.Shape) bool {
+	return sh.Kind == model.TextBoxShape && sh.Text.Warp.Preset != ""
 }
 
 // writeOwnBody writes the body properties of a placeholder, element, of
@@ -124,6 +189,7 @@ func writeOwnBody(x *xmlx.Writer, element string, f model.TextFrame) {
 	if a := f.Anchor; a.Set {
 		x.Attr("anchor", [...]string{model.VAlignTop: "t", model.VAlignMiddle: "ctr", model.VAlignBottom: "b"}[a.Value])
 	}
+	writeWarp(x, f.Warp)
 	switch f.AutoFit {
 	case model.ShrinkText:
 		x.Raw(`<a:normAutofit/>`)

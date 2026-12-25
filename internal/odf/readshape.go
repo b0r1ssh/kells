@@ -290,7 +290,9 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		g.ApplyPicture(sh)
 	}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
+		warp := sh.Text.Warp // of the geometry of Fontwork
 		sh.Text = g.textFrame()
+		sh.Text.Warp = warp
 	}
 	if g.stroke.Set && g.stroke.Value != "none" {
 		sh.HasLine, sh.Line, sh.LineWidth = true, g.strokeColor.Value, g.strokeWidth.Value
@@ -325,6 +327,27 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 	if sh.ThreeD != (model.ThreeD{}) && g.sideColor.Set && g.sideColor.Value != sideColor(sh) {
 		sh.ThreeD.DepthColor = g.sideColor
 	}
+	if sh.Kind == model.DrawnShape && sh.Text.Warp.Preset != "" {
+		unwarp(sh)
+	}
+}
+
+// unwarp makes sh, a custom shape of Fontwork, the text box of WordArt it
+// draws: its letters of its fill, unless they set their own color, in a
+// frame of no geometry, fill nor outline.
+func unwarp(sh *model.Shape) {
+	if sh.HasFill {
+		for _, p := range sh.Paragraphs {
+			for i := range p.Runs {
+				if !p.Runs[i].Format.Color.Set {
+					p.Runs[i].Format.Color = model.Some(sh.Fill)
+				}
+			}
+		}
+	}
+	sh.Kind, sh.Geometry = model.TextBoxShape, model.Geometry{}
+	sh.Filling, sh.HasLine, sh.Line, sh.LineWidth = model.Filling{}, false, 0, 0
+	model.SettleOutline(sh)
 }
 
 // sideColor returns the color of the sides of the extrusion of sh when its
@@ -498,6 +521,9 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 			sh.FlipV = attr(se, NSDraw, "mirror-vertical") == "true"
 			if kind != model.DrawnShape {
 				return nil
+			}
+			if w, ok := readWarp(se); ok {
+				sh.Text.Warp = w // which GraphicStyle.Apply makes a text box
 			}
 			if solid, ok := readExtrusion(se); ok {
 				sh.ThreeD = solid.ThreeD(sh.Rotation)

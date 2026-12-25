@@ -342,7 +342,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 		case pn("style"):
 			return dml.ReadStyle(x, &look, r.theme)
 		case pn("txBody"):
-			return r.text().ReadTextBody(x, &sh.Paragraphs, &sh.Text)
+			return r.text().ReadTextBody(x, &sh.Paragraphs, &sh.Text, &look.Text3D)
 		}
 		return nil
 	})

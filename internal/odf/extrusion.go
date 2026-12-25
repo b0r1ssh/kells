@@ -15,11 +15,11 @@ import (
 // of custom shapes take their projection and their shading.
 const NSDR3D = "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0"
 
-// extrusionOf returns the extrusion of sh, a custom shape, and the
+// extrusionOf returns the extrusion of sh, a custom shape or Fontwork, and the
 // rotation of the shape that carries it, as LibreOffice converts its 3D
 // look; false for none.
 func extrusionOf(sh *model.Shape) (extrusion.Extrusion, int32, bool) {
-	if sh.Kind != model.DrawnShape || sh.ThreeD == (model.ThreeD{}) {
+	if sh.Kind != model.DrawnShape && !fontwork(sh) || sh.ThreeD == (model.ThreeD{}) {
 		return extrusion.Extrusion{}, sh.Rotation, false
 	}
 	return extrusion.Of(sh.ThreeD, sh.Rotation)

@@ -15,6 +15,8 @@ type TextFrame struct {
 	AutoFit AutoFit
 	// Direction is the way the lines of the text run.
 	Direction TextDirection
+	// Warp bends the text to a preset shape: WordArt.
+	Warp TextWarp
 }
 
 // Insets are the margins of a text frame, in EMU.
@@ -79,4 +81,5 @@ func SettleText(sh *Shape) {
 			sh.Text.Anchor = a
 		}
 	}
+	SettleWarp(&sh.Text.Warp)
 }

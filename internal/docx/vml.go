@@ -409,6 +409,9 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 	}
 	sh.Text.NoWrap = style["mso-wrap-style"] == "none"
 	watermark, picture := false, false
+	shape := se                    // whose id tells the watermark of the document
+	var art string                 // the text of WordArt, of its textpath
+	var artStyle map[string]string // the style of its textpath
 	err := x.Children(func(se xml.StartElement) error {
 		switch {
 		case se.Name == v("fill"):
@@ -472,17 +475,25 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 				sh.Wrap = wr
 			}
 		default:
-			if text, ok := watermarkOf(se); ok {
+			text, ok := watermarkOf(se)
+			switch {
+			case !ok:
+			case strings.HasPrefix(attrNS(shape, "id"), "PowerPlusWaterMarkObject"):
 				if r.d.Watermark == "" {
 					r.d.Watermark = text
 				}
 				r.watermarked, watermark = true, true
+			default:
+				art, artStyle = text, vmlStyle(attrNS(se, "style"))
 			}
 		}
 		return nil
 	})
 	if err != nil || watermark {
 		return nil, err
+	}
+	if art != "" {
+		vmlWordArt(sh, shape, art, artStyle)
 	}
 	if picture {
 		sh.Kind, sh.HasFill, sh.Paragraphs = model.PictureShape, false, nil
@@ -506,6 +517,47 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 		vmlPlace(sh, se, style)
 	}
 	return sh, nil
+}
+
+// vmlWordArt makes sh, the VML shape se painted, the WordArt of text it
+// draws: a text box of its lines, warped to the preset of its shape type,
+// of the adjustments of se, its letters of the font, bold and italic of
+// the style of its textpath and of the fill of the shape, in a box of no
+// geometry, fill nor outline.
+func vmlWordArt(sh *model.Shape, se xml.StartElement, text string, style map[string]string) {
+	preset := model.WarpOfShapeType(vmlType(se))
+	if preset == "" {
+		preset = "textPlain"
+	}
+	var values []float64
+	adj := vmlAdjust(se)
+	for i := range model.WarpAdjusts(preset) {
+		v, ok := adj[i]
+		if !ok {
+			break
+		}
+		values = append(values, float64(v))
+	}
+	sh.Kind, sh.Geometry, sh.Paragraphs = model.TextBoxShape, model.Geometry{}, nil
+	sh.Text.Warp = model.WarpFromOfficeAdjusts(preset, values)
+	format := model.RunFormat{Font: strings.Trim(style["font-family"], `"' `)}
+	if style["font-weight"] == "bold" {
+		format.Bold = model.Some(true)
+	}
+	if style["font-style"] == "italic" {
+		format.Italic = model.Some(true)
+	}
+	if sh.HasFill {
+		format.Color = model.Some(sh.Fill)
+	}
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		p := &model.Paragraph{}
+		if line != "" {
+			p.Runs = []model.Run{{Text: line, Format: format}}
+		}
+		sh.Paragraphs = append(sh.Paragraphs, p)
+	}
+	sh.Filling, sh.HasLine, sh.Line, sh.LineWidth = model.Filling{}, false, 0, 0
 }
 
 // vmlType returns the type of the shape se: its o:spt, or the number of
