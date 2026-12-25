@@ -244,21 +244,25 @@ func (sh *Shape) setEndpoints(start, end Point) {
 }
 
 // SetFillColor fills the shape with color c, in place of another fill.
-func (sh *Shape) SetFillColor(c Color) {
-	sh.model.Fill, sh.model.HasFill = model.Color(c.rgb()), true
-	sh.model.Gradient, sh.model.Pattern, sh.model.FillPicture = nil, nil, nil
+func (sh *Shape) SetFillColor(c Color) { setFillColor(&sh.model.Filling, c) }
+
+// setFillColor fills f with c, in place of another fill, of the
+// transparency it had.
+func setFillColor(f *model.Filling, c Color) {
+	*f = model.Filling{HasFill: true, Fill: model.Color(c.rgb()), FillTransparency: f.FillTransparency}
 }
 
 // RemoveFill leaves the shape without fill: what is behind it shows.
-func (sh *Shape) RemoveFill() {
-	sh.model.HasFill, sh.model.Gradient, sh.model.Pattern, sh.model.FillPicture = false, nil, nil, nil
-}
+func (sh *Shape) RemoveFill() { sh.model.Filling = model.Filling{} }
 
 // FillColor returns the color the shape is filled with, the first of a
 // gradient, the foreground of a pattern, and false when it has no fill or
 // a picture fills it.
-func (sh *Shape) FillColor() (Color, bool) {
-	return color(model.Opt[model.Color]{Value: sh.model.Fill, Set: sh.model.HasFill && sh.model.FillPicture == nil})
+func (sh *Shape) FillColor() (Color, bool) { return fillColorOf(&sh.model.Filling) }
+
+// fillColorOf returns the color of f, as FillColor does.
+func fillColorOf(f *model.Filling) (Color, bool) {
+	return color(model.Opt[model.Color]{Value: f.Fill, Set: f.HasFill && f.FillPicture == nil})
 }
 
 // SetOutline draws the outline of the shape, or a line, in color c and of

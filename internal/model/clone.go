@@ -16,6 +16,7 @@ func (s *Slide) Clone() *Slide {
 	}
 	Reconnect(s.Shapes, c.Shapes)
 	c.Notes = cloneParagraphs(s.Notes)
+	c.Background = s.Background.Clone()
 	return &c
 }
 
@@ -53,15 +54,7 @@ func (sh *Shape) Clone() *Shape {
 	c := *sh
 	c.Geometry.Adjust = maps.Clone(sh.Geometry.Adjust)
 	c.Geometry.Path = sh.Geometry.Path.Clone()
-	c.Gradient = sh.Gradient.Clone()
-	if sh.Pattern != nil {
-		p := *sh.Pattern
-		c.Pattern = &p
-	}
-	if sh.FillPicture != nil {
-		f := *sh.FillPicture
-		c.FillPicture = &f
-	}
+	c.Filling = sh.Filling.Clone()
 	c.Paragraphs = cloneParagraphs(sh.Paragraphs)
 	if sh.Table != nil {
 		c.Table = sh.Table.Clone()

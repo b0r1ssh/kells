@@ -117,39 +117,50 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 				}
 				return nil
 			})
-		case an("solidFill"):
-			c, ok := t.readSolid(x)
-			look.fillSet, sh.HasFill, sh.Fill, sh.FillTransparency = true, ok, c.resolve(0), c.transparency()
-			sh.Gradient, sh.Pattern, sh.FillPicture = nil, nil, nil
-		case an("pattFill"):
-			p, transparency := t.readPattern(x, se)
-			look.fillSet, sh.HasFill, sh.Fill, sh.FillTransparency = true, true, p.Foreground, transparency
-			sh.Gradient, sh.Pattern, sh.FillPicture = nil, p, nil
-		case an("blipFill"):
-			f, transparency := readPictureFill(x, look.Pictures)
-			look.fillSet, sh.HasFill, sh.FillTransparency = true, f != nil, transparency
-			sh.Gradient, sh.Pattern, sh.FillPicture = nil, nil, f
-		case an("gradFill"):
-			g := t.ReadGradient(x)
-			if len(g.Stops) == 0 {
-				look.bareGradient = g // the style fills it with its stops
-				return nil
-			}
-			look.fillSet, sh.HasFill, sh.Gradient, sh.Pattern, sh.FillPicture = true, true, nil, nil, nil
-			if sh.HasFill {
-				sh.Fill = g.Stops[0].Color
-			}
-			if len(g.Stops) >= 2 {
-				sh.Gradient = g
-			}
 		default:
-			if known, fills, c := t.Fill(x, se); known {
-				look.fillSet, sh.HasFill, sh.Fill = true, fills, c
-				sh.Gradient, sh.Pattern, sh.FillPicture = nil, nil, nil
+			known, bare := t.ReadFilling(x, se, &sh.Filling, look.Pictures)
+			switch {
+			case bare != nil:
+				look.bareGradient = bare // the style fills it with its stops
+			case known:
+				look.fillSet = true
 			}
 		}
 		return nil
 	})
+}
+
+// ReadFilling reads the fill element se into f, its pictures from pics:
+// whether it is one. A gradient of no stops, which takes those of the
+// style of a shape, leaves f as it is: it returns it.
+func (t *Theme) ReadFilling(x *xmlx.Reader, se xml.StartElement, f *model.Filling, pics Pictures) (known bool, bare *model.Gradient) {
+	switch se.Name {
+	case an("solidFill"):
+		c, ok := t.readSolid(x)
+		*f = model.Filling{HasFill: ok, Fill: c.resolve(0), FillTransparency: c.transparency()}
+	case an("pattFill"):
+		p, transparency := t.readPattern(x, se)
+		*f = model.Filling{HasFill: true, Fill: p.Foreground, Pattern: p, FillTransparency: transparency}
+	case an("blipFill"):
+		pf, transparency := readPictureFill(x, pics)
+		*f = model.Filling{HasFill: pf != nil, FillPicture: pf, FillTransparency: transparency}
+	case an("gradFill"):
+		g := t.ReadGradient(x)
+		if len(g.Stops) == 0 {
+			return false, g
+		}
+		*f = model.Filling{HasFill: true, Fill: g.Stops[0].Color, FillTransparency: g.Stops[0].Transparency}
+		if len(g.Stops) >= 2 {
+			f.Gradient, f.FillTransparency = g, 0
+		}
+	default:
+		known, fills, c := t.Fill(x, se)
+		if known {
+			*f = model.Filling{HasFill: fills, Fill: c}
+		}
+		return known, nil
+	}
+	return true, nil
 }
 
 // ReadStyle reads the style of a shape, p:style, wps:style or another:
@@ -201,7 +212,7 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 		}
 	}
 	if !l.fillSet && l.styleFill > 0 {
-		sh.HasFill, sh.Fill, sh.FillTransparency, sh.Gradient = t.StyleFill(l.styleFill, l.styleFillColor)
+		sh.Filling = t.StyleFill(l.styleFill, l.styleFillColor)
 		if g := l.bareGradient; g != nil && sh.Gradient != nil {
 			sh.Gradient.Kind, sh.Gradient.Angle, sh.Gradient.FocusX, sh.Gradient.FocusY = g.Kind, g.Angle, g.FocusX, g.FocusY
 		}
@@ -298,7 +309,7 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape, fillR
 	x.End()
 	writeGeometry(x, sh)
 	if sh.Kind != model.LineShape && (sh.HasFill || sh.Kind != model.PictureShape) {
-		WriteFill(x, sh, fillRel)
+		WriteFill(x, &sh.Filling, fillRel)
 	}
 	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
 		WriteOutline(x, sh)
@@ -306,18 +317,18 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape, fillR
 	x.End()
 }
 
-// WriteFill writes the fill of sh: its gradient, its pattern, its picture,
+// WriteFill writes the fill f: its gradient, its pattern, its picture,
 // that of the relationship fillRel, its color, or none.
-func WriteFill(x *xmlx.Writer, sh *model.Shape, fillRel string) {
+func WriteFill(x *xmlx.Writer, f *model.Filling, fillRel string) {
 	switch {
-	case sh.HasFill && sh.Gradient != nil:
-		WriteGradient(x, sh.Gradient)
-	case sh.HasFill && sh.Pattern != nil:
-		writePattern(x, sh.Pattern, sh.FillTransparency)
-	case sh.HasFill && sh.FillPicture != nil && fillRel != "":
-		writePictureFill(x, sh.FillPicture, fillRel, sh.FillTransparency)
-	case sh.HasFill:
-		solidFill(x, "a:solidFill", sh.Fill, sh.FillTransparency)
+	case f.HasFill && f.Gradient != nil:
+		WriteGradient(x, f.Gradient)
+	case f.HasFill && f.Pattern != nil:
+		writePattern(x, f.Pattern, f.FillTransparency)
+	case f.HasFill && f.FillPicture != nil && fillRel != "":
+		writePictureFill(x, f.FillPicture, fillRel, f.FillTransparency)
+	case f.HasFill:
+		solidFill(x, "a:solidFill", f.Fill, f.FillTransparency)
 	default:
 		x.Raw(`<a:noFill/>`)
 	}

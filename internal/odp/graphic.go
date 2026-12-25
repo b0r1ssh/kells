@@ -6,11 +6,13 @@ import (
 )
 
 // newGraphicStyles names the graphic styles of the shapes of p but its
-// placeholders, which take presentation styles: of those, it keeps the
-// gradients, dashes and pictures of their paint, the pictures in pics.
+// placeholders, which take presentation styles: of those, and of the
+// backgrounds of the slides, it keeps the gradients, dashes and pictures
+// of their paint, the pictures in pics.
 func newGraphicStyles(p *model.Presentation, pics *odf.Pictures) *odf.Graphics {
 	g := odf.NewGraphics("", false, pics)
 	for _, s := range p.Slides {
+		g.AddFill(&s.Background)
 		for sh := range model.AllShapes(s.Shapes) {
 			switch {
 			case sh.Placeholder != model.NoPlaceholder:

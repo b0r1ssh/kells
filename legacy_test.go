@@ -537,7 +537,7 @@ func TestOpenPptNotes(t *testing.T) {
 	if c, ok := slides[1].BackgroundColor(); !slides[1].Hidden() || !ok || c != RGB(0xCC, 0, 0) {
 		t.Errorf("hidden slide %v, background %v %v", slides[1].Hidden(), c, ok)
 	}
-	if b, ok := slides[2].BackgroundPicture(); !ok || len(b) == 0 {
+	if b, _, ok := slides[2].BackgroundPicture(); !ok || len(b) == 0 {
 		t.Errorf("background picture of %d bytes", len(b))
 	}
 }

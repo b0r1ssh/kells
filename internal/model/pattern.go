@@ -196,12 +196,12 @@ type PictureFill struct {
 	Tiled   bool
 }
 
-// FilledPicture returns the picture that fills sh, nil for none.
-func FilledPicture(sh *Shape) *Picture {
-	if !sh.HasFill || sh.FillPicture == nil {
+// FilledPicture returns the picture that fills f, nil for none.
+func (f *Filling) FilledPicture() *Picture {
+	if !f.HasFill || f.FillPicture == nil {
 		return nil
 	}
-	return sh.FillPicture.Picture
+	return f.FillPicture.Picture
 }
 
 // Tile returns the tile of p, as LibreOffice writes a pattern of Office: a

@@ -23,18 +23,18 @@ func seedPresentation() *model.Presentation {
 	return &model.Presentation{
 		SlideWidth: 9144000, SlideHeight: 6858000, HeadingFont: "Georgia", BodyFont: "Verdana",
 		Slides: []*model.Slide{{Layout: model.TitleLayout, Notes: text(model.Run{Text: "notes", Link: "https://example.com/n"}),
-			BackgroundPicture: seedPicture(), Shapes: []*model.Shape{
+			Background: model.Filling{HasFill: true, FillPicture: &model.PictureFill{Picture: seedPicture()}}, Shapes: []*model.Shape{
 				{Kind: model.TextBoxShape, Placeholder: model.TitlePlaceholder, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000},
-					HasFill: true, Fill: 0xFFF2CC, Paragraphs: text(model.Run{Text: "Title"})},
+					Filling: model.Filling{HasFill: true, Fill: 0xFFF2CC}, Paragraphs: text(model.Run{Text: "Title"})},
 				{Kind: model.TextBoxShape, Placeholder: model.SubtitlePlaceholder, Frame: model.Rect{X: 360000, Y: 1440000, Width: 3600000, Height: 720000}},
-			}}, {Layout: model.TitleContentLayout, Hidden: true, BackgroundColor: model.Some[model.Color](0xDDEBF7), Shapes: []*model.Shape{
+			}}, {Layout: model.TitleContentLayout, Hidden: true, Background: model.Filling{HasFill: true, Fill: 0xDDEBF7}, Shapes: []*model.Shape{
 			{Kind: model.TextBoxShape, Placeholder: model.ContentPlaceholder, Frame: model.Rect{X: 360000, Y: 1440000, Width: 3600000, Height: 2160000},
 				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "one"}}}, {ListLevel: 1, Runs: []model.Run{{Text: "two"}}}}},
 		}}, {Shapes: []*model.Shape{
 			{Kind: model.TextBoxShape, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000},
 				Paragraphs: text(model.Run{Text: "Sales "}, model.Run{Text: "up\t12%", Format: bold}, model.Run{Text: " here", Link: "https://example.com"})},
 			{Kind: model.DrawnShape, Frame: model.Rect{X: 360000, Y: 1440000, Width: 1800000, Height: 900000},
-				HasFill: true, Fill: 0x4472C4, HasLine: true, Line: 0x2F528F, LineWidth: 12700, Alt: "box", Paragraphs: text(model.Run{Text: "a\nb"})},
+				Filling: model.Filling{HasFill: true, Fill: 0x4472C4}, HasLine: true, Line: 0x2F528F, LineWidth: 12700, Alt: "box", Paragraphs: text(model.Run{Text: "a\nb"})},
 			{Kind: model.DrawnShape, Geometry: model.Geometry{Preset: "ellipse"}, Frame: model.Rect{X: 2520000, Y: 1440000, Width: 900000, Height: 900000}},
 			{Kind: model.LineShape, Frame: model.Rect{X: 360000, Y: 2880000, Width: 1800000, Height: 360000}, FlipH: true,
 				HasLine: true, Line: 0x008000, LineWidth: 25400, HeadEnd: model.OvalArrowhead, TailEnd: model.TriangleArrowhead},

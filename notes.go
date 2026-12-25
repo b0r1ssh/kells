@@ -1,7 +1,7 @@
 package kells
 
 import (
-	"bytes"
+	"fmt"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -57,40 +57,57 @@ func (s *Slide) SetHidden(hidden bool) { s.model.Hidden = hidden }
 // Hidden returns whether the slide show skips the slide.
 func (s *Slide) Hidden() bool { return s.model.Hidden }
 
-// SetBackgroundColor fills the background of the slide with c, in place of
-// the white of its master or of the picture it has.
-func (s *Slide) SetBackgroundColor(c Color) {
-	s.model.BackgroundColor, s.model.BackgroundPicture = model.Some(model.Color(c.rgb())), nil
-}
+// SetBackgroundColor fills the background of the slide with c, in place
+// of the white of its master or of the background it has.
+func (s *Slide) SetBackgroundColor(c Color) { setFillColor(&s.model.Background, c) }
 
-// BackgroundColor returns the color of the background of the slide, and
-// false when it has none of its own.
-func (s *Slide) BackgroundColor() (Color, bool) { return color(s.model.BackgroundColor) }
+// BackgroundColor returns the color of the background of the slide, the
+// first of a gradient, the foreground of a pattern, and false when it has
+// none of its own or a picture.
+func (s *Slide) BackgroundColor() (Color, bool) { return fillColorOf(&s.model.Background) }
 
-// SetBackgroundPicture fills the background of the slide with picture, a
-// PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or PICT stretched over the
-// slide, in place of the white of its master or of the color it has. It
-// fails for data that is no such picture.
-func (s *Slide) SetBackgroundPicture(picture []byte) error {
-	pic, err := decodePicture(picture)
-	if err != nil {
-		return err
+// SetBackgroundGradient fills the background of the slide with g, in place
+// of the white of its master or of the background it has. It fails as
+// Shape.SetGradient does.
+func (s *Slide) SetBackgroundGradient(g Gradient) error { return setGradient(&s.model.Background, g) }
+
+// BackgroundGradient returns the gradient of the background of the slide,
+// and false when it has none.
+func (s *Slide) BackgroundGradient() (Gradient, bool) { return gradientOf(&s.model.Background) }
+
+// SetBackgroundPattern fills the background of the slide with the pattern
+// p, its pixels in foreground over background, in place of the white of
+// its master or of the background it has. It fails for a pattern kells
+// does not know.
+func (s *Slide) SetBackgroundPattern(p Pattern, foreground, background Color) error {
+	if p < Percent5Pattern || p > ZigZagPattern {
+		return fmt.Errorf("kells: unknown pattern %d", p)
 	}
-	s.model.BackgroundColor, s.model.BackgroundPicture = model.Opt[model.Color]{}, pic
+	setPattern(&s.model.Background, p, foreground, background)
 	return nil
 }
 
-// BackgroundPicture returns the picture of the background of the slide, and
-// false when it has none.
-func (s *Slide) BackgroundPicture() ([]byte, bool) {
-	if s.model.BackgroundPicture == nil {
-		return nil, false
-	}
-	return bytes.Clone(s.model.BackgroundPicture.Data), true
+// BackgroundPattern returns the pattern of the background of the slide,
+// its foreground and its background colors, and false when it has none.
+func (s *Slide) BackgroundPattern() (p Pattern, foreground, background Color, ok bool) {
+	return patternOf(&s.model.Background)
+}
+
+// SetBackgroundPicture fills the background of the slide with picture, a
+// PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or PICT, stretched over the
+// slide, or tiled at its own size from the top left corner, in place of
+// the white of its master or of the background it has. It fails for data
+// that is no such picture.
+func (s *Slide) SetBackgroundPicture(picture []byte, tiled bool) error {
+	return setFillPicture(&s.model.Background, picture, tiled)
+}
+
+// BackgroundPicture returns the picture of the background of the slide,
+// whether it is tiled, and false when it has none.
+func (s *Slide) BackgroundPicture() (picture []byte, tiled, ok bool) {
+	return fillPictureOf(&s.model.Background)
 }
 
 // RemoveBackground gives the slide the background of its master back:
 // white.
-func (s *Slide) RemoveBackground() {
-	s.model.BackgroundColor, s.model.BackgroundPicture = model.Opt[model.Color]{}, nil
-}
+func (s *Slide) RemoveBackground() { s.model.Background = model.Filling{} }

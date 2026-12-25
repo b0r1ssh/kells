@@ -33,11 +33,10 @@ func slide() *Slide {
 			{Kind: PictureShape, Picture: pic, Alt: "a picture"},
 			{Kind: TableShape, Table: table()},
 		},
-		Notes:             []*Paragraph{para("a note", nil)},
-		Hidden:            true,
-		BackgroundColor:   Some(Color(0x123456)),
-		BackgroundPicture: pic,
-		Original:          &Original{Format: "pptx", Links: []OriginalLink{{Kind: "slideLayout", Target: "ppt/slideLayouts/slideLayout1.xml"}}},
+		Notes:      []*Paragraph{para("a note", nil)},
+		Hidden:     true,
+		Background: Filling{HasFill: true, FillPicture: &PictureFill{Picture: pic, Tiled: true}},
+		Original:   &Original{Format: "pptx", Links: []OriginalLink{{Kind: "slideLayout", Target: "ppt/slideLayouts/slideLayout1.xml"}}},
 	}
 }
 
@@ -131,7 +130,7 @@ func TestSlideClone(t *testing.T) {
 	if !reflect.DeepEqual(c, s) {
 		t.Fatalf("the clone differs:\n%+v\n%+v", c, s)
 	}
-	if c.BackgroundPicture != s.BackgroundPicture || c.Shapes[1].Picture != s.Shapes[1].Picture || c.Original != s.Original {
+	if c.Background.FilledPicture() != s.Background.FilledPicture() || c.Shapes[1].Picture != s.Shapes[1].Picture || c.Original != s.Original {
 		t.Error("the clone has pictures, or what its file keeps, of its own")
 	}
 	for i := range s.Shapes {
@@ -144,7 +143,8 @@ func TestSlideClone(t *testing.T) {
 	c.Shapes = append(c.Shapes[:1], &Shape{Kind: TextBoxShape})
 	c.Notes[0].Runs[0].Text = "changed"
 	c.Notes = append(c.Notes, para("more", nil))
-	c.Hidden, c.Layout, c.BackgroundColor = false, Layout(2), Opt[Color]{}
+	c.Hidden, c.Layout = false, Layout(2)
+	c.Background.FillPicture.Tiled = false
 	if !reflect.DeepEqual(s, slide()) {
 		t.Errorf("changing the clone changed the slide: %+v", s)
 	}

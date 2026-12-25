@@ -19,12 +19,11 @@ func (r *reader) readPage(x *xmlx.Reader, se xml.StartElement, s *model.Slide) e
 		r.background(s, ps)
 	}
 	// A slide without a background of its own takes that of its master,
-	// when it is a picture or a color but white: it then looks as it did
-	// with a master of kells.
-	if ps := r.pages[r.masterStyles[r.pageMaster]]; ps != nil && !s.BackgroundColor.Set && s.BackgroundPicture == nil {
+	// but a white one: it then looks as it did with a master of kells.
+	if ps := r.pages[r.masterStyles[r.pageMaster]]; ps != nil && !s.Background.HasFill {
 		r.background(s, ps)
-		if s.BackgroundColor.Set && s.BackgroundColor.Value == 0xFFFFFF {
-			s.BackgroundColor = model.Opt[model.Color]{}
+		if s.Background.White() {
+			s.Background = model.Filling{}
 		}
 	}
 	err := x.Children(func(se xml.StartElement) error {
@@ -60,20 +59,9 @@ func (r *reader) readPage(x *xmlx.Reader, se xml.StartElement, s *model.Slide) e
 }
 
 // background gives slide s the background of the style of a page ps: its
-// color, its picture, or the first color of its gradient.
+// fill.
 func (r *reader) background(s *model.Slide, ps *pageStyle) {
-	switch ps.fill {
-	case "solid":
-		if ps.color.Set {
-			s.BackgroundColor = ps.color
-		}
-	case "bitmap":
-		s.BackgroundPicture = r.graphics.Picture(r.graphics.FillImage(ps.image))
-	case "gradient":
-		if g := r.graphics.Gradient(ps.gradient); g != nil {
-			s.BackgroundColor = model.Some(g.Stops[0].Color)
-		}
-	}
+	r.graphics.Resolve(ps.fill).ApplyFill(&s.Background)
 }
 
 // readNotes reads presentation:notes, the notes page of slide s: the

@@ -58,7 +58,7 @@ func (dr *drawings) add(blocks []model.Block) []opc.Rel {
 			}
 			dr.clicks[sh] = clicks[a.Target]
 		}
-		if pic := model.FilledPicture(sh); pic != nil {
+		if pic := sh.FilledPicture(); pic != nil {
 			target := dr.media(pic)
 			if targets[target] == "" {
 				targets[target] = "rIdPicture" + strconv.Itoa(len(targets)+1)

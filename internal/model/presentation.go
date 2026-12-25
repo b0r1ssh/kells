@@ -88,10 +88,9 @@ type Slide struct {
 	Notes []*Paragraph
 	// Hidden slides are skipped by the slide show.
 	Hidden bool
-	// BackgroundColor or BackgroundPicture, stretched over the slide, is
-	// the background of the slide in place of that of its master.
-	BackgroundColor   Opt[Color]
-	BackgroundPicture *Picture
+	// Background fills the slide, when it has a fill, in place of the
+	// background of its master.
+	Background Filling
 	// Original is what its file keeps, nil for none: see [Original].
 	Original *Original
 }

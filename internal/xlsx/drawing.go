@@ -64,7 +64,7 @@ func drawingOf(wb *model.Workbook, sh *model.Sheet, i int, media *mediaSet, writ
 		*written = append(*written, opc.Part{Name: d.part}, opc.Part{Name: opc.RelsName(d.part)})
 	}
 	for s := range model.AllShapes(sh.Drawings) {
-		for _, pic := range []*model.Picture{s.Picture, model.FilledPicture(s)} {
+		for _, pic := range []*model.Picture{s.Picture, s.FilledPicture()} {
 			if pic != nil {
 				name, isNew := media.name(pic)
 				d.media[pic] = name
@@ -185,7 +185,7 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			}
 			clicks[s] = clickRels[a.Target]
 		}
-		for _, pic := range []*model.Picture{s.Picture, model.FilledPicture(s)} {
+		for _, pic := range []*model.Picture{s.Picture, s.FilledPicture()} {
 			if pic != nil && pictures[d.media[pic]] == "" {
 				id := prefix + strconv.Itoa(len(rels)+1)
 				pictures[d.media[pic]] = id
@@ -220,7 +220,7 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			}
 			return links[s.PictureLink]
 		}, fill: func(s *model.Shape) string {
-			if pic := model.FilledPicture(s); pic != nil {
+			if pic := s.FilledPicture(); pic != nil {
 				return pictures[d.media[pic]]
 			}
 			return ""

@@ -50,6 +50,12 @@ func (sh *Shape) SetGradient(g Gradient) error {
 	if err := sh.filled("a gradient"); err != nil {
 		return err
 	}
+	return setGradient(&sh.model.Filling, g)
+}
+
+// setGradient fills f with g, in place of another fill, as SetGradient
+// does.
+func setGradient(f *model.Filling, g Gradient) error {
 	if g.Kind < LinearGradient || g.Kind > PathGradient {
 		return fmt.Errorf("kells: unknown gradient kind %d", g.Kind)
 	}
@@ -72,16 +78,18 @@ func (sh *Shape) SetGradient(g Gradient) error {
 		m.Stops = append(m.Stops, model.GradientStop{Position: s.Position, Color: model.Color(s.Color.rgb()), Transparency: s.Transparency})
 	}
 	model.SettleGradient(m)
-	sh.model.Gradient, sh.model.HasFill, sh.model.Fill = m, true, m.Stops[0].Color
-	sh.model.Pattern, sh.model.FillPicture = nil, nil
+	*f = model.Filling{HasFill: true, Fill: m.Stops[0].Color, Gradient: m}
 	return nil
 }
 
 // Gradient returns the gradient the shape is filled with, and false when
 // it has none.
-func (sh *Shape) Gradient() (Gradient, bool) {
-	m := sh.model.Gradient
-	if m == nil || !sh.model.HasFill {
+func (sh *Shape) Gradient() (Gradient, bool) { return gradientOf(&sh.model.Filling) }
+
+// gradientOf returns the gradient that fills f, and false for none.
+func gradientOf(f *model.Filling) (Gradient, bool) {
+	m := f.Gradient
+	if m == nil || !f.HasFill {
 		return Gradient{}, false
 	}
 	g := Gradient{Kind: GradientKind(m.Kind), Angle: float64(m.Angle) / 60000, FocusX: m.FocusX, FocusY: m.FocusY,

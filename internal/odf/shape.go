@@ -53,28 +53,38 @@ type Paint struct {
 
 // PaintOf returns the paint of sh.
 func PaintOf(sh *model.Shape) Paint {
-	p := Paint{line: sh.Kind == model.LineShape, hasLine: sh.HasLine}
-	if sh.HasFill && !p.line {
-		p.hasFill, p.fill = true, sh.Fill
-		p.fillTransparency = sh.FillTransparency
-		switch {
-		case sh.Gradient != nil:
-			p.gradient = gradientKey(sh.Gradient)
-			p.fillTransparency = 0
-			if t, same := uniform(sh.Gradient); same {
-				p.fillTransparency = t
-			} else {
-				p.opacity = opacityKey(sh.Gradient)
-			}
-		case sh.Pattern != nil:
-			p.pattern, p.patterned = *sh.Pattern, true
-		case sh.FillPicture != nil && sh.FillPicture.Picture != nil:
-			p.picture, p.tiled = sh.FillPicture.Picture, sh.FillPicture.Tiled
-		}
+	p := Paint{line: sh.Kind == model.LineShape}
+	if !p.line {
+		p = FillPaint(&sh.Filling)
 	}
+	p.hasLine = sh.HasLine
 	if sh.HasLine {
 		p.stroke, p.width, p.dash, p.join, p.cap = sh.Line, sh.LineWidth, sh.Dash, sh.Join, sh.Cap
 		p.lineTransparency = sh.LineTransparency
+	}
+	return p
+}
+
+// FillPaint returns the paint of the fill f, of a shape or a background.
+func FillPaint(f *model.Filling) Paint {
+	var p Paint
+	if !f.HasFill {
+		return p
+	}
+	p.hasFill, p.fill, p.fillTransparency = true, f.Fill, f.FillTransparency
+	switch {
+	case f.Gradient != nil:
+		p.gradient = gradientKey(f.Gradient)
+		p.fillTransparency = 0
+		if t, same := uniform(f.Gradient); same {
+			p.fillTransparency = t
+		} else {
+			p.opacity = opacityKey(f.Gradient)
+		}
+	case f.Pattern != nil:
+		p.pattern, p.patterned = *f.Pattern, true
+	case f.FillPicture != nil && f.FillPicture.Picture != nil:
+		p.picture, p.tiled = f.FillPicture.Picture, f.FillPicture.Tiled
 	}
 	return p
 }
@@ -163,15 +173,24 @@ func (g *Graphics) AddPaint(sh *model.Shape) {
 	if p.hasLine && p.dash != model.SolidLine {
 		g.dashes[p.dash] = true
 	}
+	if !p.line {
+		g.AddFill(&sh.Filling)
+	}
+}
+
+// AddFill keeps the gradient, the gradient of opacity and the picture of
+// the fill f, of a shape or a background, which WriteDrawStyles writes.
+func (g *Graphics) AddFill(f *model.Filling) {
+	p := FillPaint(f)
 	if p.gradient != "" && g.gradientNames[p.gradient] == "" {
 		name := "Gradient_20_" + g.prefix + strconv.Itoa(len(g.gradients)+1)
 		g.gradientNames[p.gradient] = name
-		g.gradients = append(g.gradients, namedGradient{name, sh.Gradient})
+		g.gradients = append(g.gradients, namedGradient{name, f.Gradient})
 	}
 	if p.opacity != "" && g.opacityNames[p.opacity] == "" {
 		name := "Transparency_20_" + g.prefix + strconv.Itoa(len(g.opacities)+1)
 		g.opacityNames[p.opacity] = name
-		g.opacities = append(g.opacities, namedGradient{name, sh.Gradient})
+		g.opacities = append(g.opacities, namedGradient{name, f.Gradient})
 	}
 	if href := g.fillImage(p); href != "" && g.imageNames[href] == "" {
 		name := "Bitmap_20_" + g.prefix + strconv.Itoa(len(g.images)+1)
@@ -220,9 +239,16 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 	} else {
 		x.Attr("draw:stroke", "none")
 	}
+	if !p.line {
+		g.WriteFill(x, p)
+	}
+}
+
+// WriteFill writes the fill p sets, or none, and its transparency, the
+// gradients and pictures AddFill kept.
+func (g *Graphics) WriteFill(x *xmlx.Writer, p Paint) {
 	href := g.fillImage(p)
 	switch {
-	case p.line:
 	case p.gradient != "":
 		x.Attr("draw:fill", "gradient")
 		x.Attr("draw:fill-gradient-name", g.gradientNames[p.gradient])
@@ -248,7 +274,7 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 		x.Attr("draw:fill", "none")
 	}
 	switch {
-	case p.line || !p.hasFill:
+	case !p.hasFill:
 	case p.opacity != "":
 		x.Attr("draw:opacity-name", g.opacityNames[p.opacity])
 	case p.fillTransparency > 0:

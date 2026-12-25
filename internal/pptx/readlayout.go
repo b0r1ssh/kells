@@ -2,7 +2,10 @@ package pptx
 
 import (
 	"encoding/xml"
+	"strconv"
+	"strings"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -303,52 +306,31 @@ func (r *reader) inheritBackground(s *model.Slide, layout, master string) {
 		if !found {
 			continue // the background of the master
 		}
-		if bg.BackgroundPicture != nil {
-			s.BackgroundPicture = bg.BackgroundPicture
-		} else if bg.BackgroundColor.Set && bg.BackgroundColor.Value != 0xFFFFFF {
-			s.BackgroundColor = bg.BackgroundColor
+		if f := bg.Background; f.HasFill && !f.White() {
+			s.Background = f
 		}
 		return
 	}
 }
 
-// readBackground reads p:bg, the background of slide s: the color or the
-// picture of p:bgPr, or the color p:bgRef gives the style of the theme it
-// names. A gradient is read as its first color, a pattern as its color.
+// readBackground reads p:bg, the background of slide s: the fill of
+// p:bgPr, or the fill of the theme p:bgRef names, of its color.
 func (r *reader) readBackground(x *xmlx.Reader, s *model.Slide) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case pn("bgPr"):
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name == an("blipFill") {
-					return x.Children(func(se xml.StartElement) error {
-						if se.Name != an("blip") {
-							return nil
-						}
-						id, _ := xmlx.Attr(se, opc.NSRelationship, "embed")
-						rel, ok := r.rels[id]
-						if !ok || rel.External || r.zr.File(rel.Target) == nil {
-							return nil
-						}
-						data, err := r.zr.ReadFile(rel.Target)
-						if err != nil {
-							return err
-						}
-						if pic, err := model.DecodePicture(data); err == nil {
-							s.BackgroundPicture = pic
-						}
-						return nil
-					})
-				}
-				if known, fills, c := r.theme.Fill(x, se); known && fills {
-					s.BackgroundColor = model.Some(c)
-				}
+				r.theme.ReadFilling(x, se, &s.Background, dml.Pictures{Zip: r.zr, Rels: r.rels})
 				return nil
 			})
 		case pn("bgRef"):
+			idx := int64(0)
+			if v, err := strconv.ParseInt(strings.TrimSpace(attr(se, "idx")), 10, 64); err == nil {
+				idx = v
+			}
 			return x.Children(func(se xml.StartElement) error {
-				if c, ok := r.theme.Color(x, se); ok {
-					s.BackgroundColor = model.Some(c)
+				if c, ok := r.theme.Color(x, se); ok && idx > 0 {
+					s.Background = r.theme.StyleFill(idx, c)
 				}
 				return nil
 			})

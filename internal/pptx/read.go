@@ -190,7 +190,7 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 		return nil, err
 	}
 	r.resolvePlaceholders(s, layout, master)
-	if !s.BackgroundColor.Set && s.BackgroundPicture == nil {
+	if !s.Background.HasFill {
 		r.inheritBackground(s, layout, master)
 	}
 	for _, rel := range rels {

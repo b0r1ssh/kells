@@ -45,23 +45,23 @@ func TestSlideNotesHiddenBackground(t *testing.T) {
 		t.Errorf("BackgroundColor() = %v, %v", c, ok)
 	}
 	png := testPNG(t, 4, 2)
-	check(t, s.SetBackgroundPicture(png))
-	if data, ok := s.BackgroundPicture(); !ok || !bytes.Equal(data, png) {
+	check(t, s.SetBackgroundPicture(png, false))
+	if data, _, ok := s.BackgroundPicture(); !ok || !bytes.Equal(data, png) {
 		t.Error("BackgroundPicture() lost the picture")
 	}
 	if _, ok := s.BackgroundColor(); ok {
 		t.Error("the picture kept the color")
 	}
 	s.SetBackgroundColor(RGB(1, 2, 3))
-	if _, ok := s.BackgroundPicture(); ok {
+	if _, _, ok := s.BackgroundPicture(); ok {
 		t.Error("the color kept the picture")
 	}
-	if s.SetBackgroundPicture([]byte("no")) == nil {
+	if s.SetBackgroundPicture([]byte("no"), false) == nil {
 		t.Error("a background of data that is no picture")
 	}
 	s.RemoveBackground()
 	_, color := s.BackgroundColor()
-	_, picture := s.BackgroundPicture()
+	_, _, picture := s.BackgroundPicture()
 	if color || picture {
 		t.Error("RemoveBackground left a background")
 	}
@@ -80,7 +80,7 @@ func notesPresentation(t *testing.T, format Format) *Presentation {
 	s.AddNotesParagraph("").AddLink("link", "https://example.com/n")
 	hidden := pres.AddSlide()
 	hidden.SetHidden(true)
-	check(t, hidden.SetBackgroundPicture(testPNG(t, 4, 2)))
+	check(t, hidden.SetBackgroundPicture(testPNG(t, 4, 2), false))
 	return pres
 }
 
@@ -120,14 +120,14 @@ func TestNotesWritten(t *testing.T) {
 			"content.xml": {
 				`<style:style style:name="dp1" style:family="drawing-page"><style:drawing-page-properties presentation:background-visible="true" presentation:background-objects-visible="true" draw:fill="solid" draw:fill-color="#DDEBF7"/></style:style>` +
 					`<style:style style:name="dp2" style:family="drawing-page"><style:drawing-page-properties presentation:visibility="hidden" presentation:background-visible="true" presentation:background-objects-visible="true" ` +
-					`draw:fill="bitmap" draw:fill-image-name="Background1" style:repeat="stretch"/></style:style>`,
+					`draw:fill="bitmap" draw:fill-image-name="Bitmap_20_1" draw:fill-image-width="0cm" draw:fill-image-height="0cm" style:repeat="stretch"/></style:style>`,
 				`<draw:page draw:name="page1" draw:style-name="dp1" draw:master-page-name="Default"><presentation:notes><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" ` +
 					`draw:page-number="1" presentation:class="page"/><draw:frame presentation:style-name="Default-notes" draw:layer="layout" svg:width="15.24cm" svg:height="10.0013cm" svg:x="1.905cm" svg:y="12.2238cm" presentation:class="notes">` +
 					`<draw:text-box><text:p>one</text:p><text:p><text:span text:style-name="T1"><text:a xlink:type="simple" xlink:href="https://example.com/n">link</text:a></text:span></text:p></draw:text-box></draw:frame></presentation:notes></draw:page>` +
 					`<draw:page draw:name="page2" draw:style-name="dp2" draw:master-page-name="Default"/>`,
 			},
 			"styles.xml": {
-				`<office:styles><draw:fill-image draw:name="Background1" xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>` +
+				`<office:styles><draw:fill-image draw:name="Bitmap_20_1" draw:display-name="Bitmap 1" xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>` +
 					`<style:style style:name="Default-notes" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/><style:text-properties fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style><style:default-style`,
 				`<style:page-layout style:name="PM2"><style:page-layout-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm" fo:page-width="19.05cm" fo:page-height="25.4cm" style:print-orientation="portrait"/></style:page-layout>`,
 				`<style:master-page style:name="Default" style:page-layout-name="PM1"><presentation:notes style:page-layout-name="PM2"><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" presentation:class="page"/>` +
