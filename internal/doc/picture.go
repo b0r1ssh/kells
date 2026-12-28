@@ -341,6 +341,7 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 	sh.Paragraphs = rd.boxText(sp, props, drawing)
 	sh.Text = msbin.TextFrame(props)
 	model.SettleText(sh)
+	rd.d.SettleParagraphs(sh, rd.index, model.AlignLeft, model.AutoColor(sh.Filling, rd.d.Background))
 	return sh
 }
 

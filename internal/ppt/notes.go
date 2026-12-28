@@ -69,7 +69,8 @@ func (rd *reader) notes(slideID, notesID uint32, sc *scope) []*model.Paragraph {
 		if s.ph != ptNotesBody && s.ph != ptMasterNotesBody || s.flags&fspDeleted != 0 {
 			continue
 		}
-		for _, p := range ns.textOf(s) {
+		paras, _ := ns.textOf(s)
+		for _, p := range paras {
 			p.ListLevel = 0
 			out = append(out, p)
 		}

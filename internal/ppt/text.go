@@ -13,7 +13,7 @@ import (
 // textGroup is the text of a shape: the records that follow a
 // TextHeaderAtom, up to the next one.
 type textGroup struct {
-	typ  uint32 // TextTypeEnum: title, body, notes…
+	typ  uint16 // of the TextHeaderAtom: title, body, notes…
 	recs []record
 }
 
@@ -23,7 +23,7 @@ func textGroups(recs []record) []textGroup {
 	for _, r := range recs {
 		switch {
 		case r.Type == rtTextHeaderAtom:
-			out = append(out, textGroup{typ: binx.U32(r.Data, 0)})
+			out = append(out, textGroup{typ: binx.U16(r.Data, 0)})
 		case len(out) > 0:
 			g := &out[len(out)-1]
 			g.recs = append(g.recs, r)
@@ -617,7 +617,7 @@ func (w *textWriter) runFormat(i int) model.RunFormat {
 		f.Size = model.Some(int64(r.size) * model.Point)
 	}
 	if r.mask&cfColor != 0 {
-		if c, ok := w.color(r.color); ok {
+		if c, ok := w.sc.color(r.color); ok {
 			f.Color = model.Some(c)
 		}
 	}
@@ -636,12 +636,12 @@ func (w *textWriter) runFormat(i int) model.RunFormat {
 
 // color returns the color of the ColorIndexStruct c: an RGB value, or an
 // index in the color scheme of the slide.
-func (w *textWriter) color(c [4]byte) (model.Color, bool) {
+func (sc *scope) color(c [4]byte) (model.Color, bool) {
 	switch idx := int(c[3]); {
 	case idx == 0xFE:
 		return model.Color(c[0])<<16 | model.Color(c[1])<<8 | model.Color(c[2]), true
-	case idx < len(w.sc.scheme):
-		return w.sc.scheme[idx], true
+	case idx < len(sc.scheme):
+		return sc.scheme[idx], true
 	}
 	return 0, false
 }

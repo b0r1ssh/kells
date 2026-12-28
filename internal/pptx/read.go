@@ -17,6 +17,7 @@ import (
 // reader reads the parts of a pptx file into a presentation.
 type reader struct {
 	zr     *zipx.Reader
+	main   string // the part of the presentation
 	p      *model.Presentation
 	themes map[string]*dml.Theme // by the name of the master
 	// masters gives the master of each layout, frames the placeholders of
@@ -50,7 +51,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, p: &model.Presentation{}, themes: map[string]*dml.Theme{},
+	r := &reader{zr: zr, main: main, p: &model.Presentation{}, themes: map[string]*dml.Theme{},
 		masters: map[string]string{}, frames: map[string][]phFrame{}, layoutTypes: map[string]string{},
 		jumps: map[*model.Shape]string{}, slides: map[string]*model.Slide{}}
 	// Properties damaged do not keep the presentation from being read, as
@@ -342,7 +343,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 		case pn("style"):
 			return dml.ReadStyle(x, &look, r.theme)
 		case pn("txBody"):
-			return r.text().ReadTextBody(x, &sh.Paragraphs, &sh.Text, &look.Text3D)
+			return r.text().ReadTextBody(x, sh, &look)
 		}
 		return nil
 	})
@@ -360,9 +361,6 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error)
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
-	}
-	if len(sh.Paragraphs) == 1 && dml.IsEmpty(sh.Paragraphs[0]) {
-		sh.Paragraphs = nil // the paragraph a text body needs
 	}
 	return sh, nil
 }

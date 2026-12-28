@@ -216,6 +216,8 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 	default:
 		look.Apply(sh)
 		model.SettleText(sh)
+		align, color := look.Text(sh, r.d.Background)
+		r.d.SettleParagraphs(sh, r.index, align, color)
 		if sh.Kind == model.LineShape {
 			sh.Paragraphs = nil
 		}

@@ -253,6 +253,11 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 	look.SetKind(sh, connector, textBox)
 	model.SettleText(sh)
 	look.Apply(sh, r.theme)
+	color := look.FontColor
+	if !color.Set {
+		color.Value = model.AutoColor(sh.Filling, r.d.Background)
+	}
+	r.d.SettleParagraphs(sh, r.index, model.AlignLeft, color.Value)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
 	}

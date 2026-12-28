@@ -52,3 +52,44 @@ func TestTint(t *testing.T) {
 		t.Errorf("Mix = %06X", uint32(got))
 	}
 }
+
+// TestAutoColor checks the color of a text that sets none on fills of each
+// kind, those LibreOffice 26.8 gives on colors around where it changes.
+func TestAutoColor(t *testing.T) {
+	t.Parallel()
+
+	const black, white = Color(0), Color(0xFFFFFF)
+	fill := func(c Color) Filling { return Filling{HasFill: true, Fill: c} }
+	for c, want := range map[Color]Color{
+		0x000000: white, 0x9E9E9E: white, 0x9F9F9F: black, 0xFFFFFF: black, 0xFF0000: white, 0x0000FF: white,
+		0x00FF00: black, 0xFF7400: white, 0xFF7800: black, 0x00B800: white, 0x9090FF: white, 0x9494FF: black,
+		0x729FCE: white, 0x729FCF: black,
+	} {
+		if got := AutoColor(fill(c)); got != want {
+			t.Errorf("on %s: %s, want %s", c.Hex(), got.Hex(), want.Hex())
+		}
+	}
+	gradient := func(from, to Color) Filling {
+		return Filling{HasFill: true, Fill: from, Gradient: &Gradient{Stops: []GradientStop{{Color: from}, {Position: 1, Color: to}}}}
+	}
+	pattern := func(p Pattern) Filling {
+		return Filling{HasFill: true, Fill: black, Pattern: &PatternFill{Pattern: p, Foreground: black, Background: white}}
+	}
+	for name, f := range map[string]struct {
+		fills []Filling
+		want  Color
+	}{
+		"no fill":              {nil, black},
+		"the page behind":      {[]Filling{{}, fill(0x101040)}, white},
+		"not the page behind":  {[]Filling{fill(white), fill(0x101040)}, black},
+		"dark to light":        {[]Filling{gradient(0x1F497D, white)}, black},
+		"dark to dark":         {[]Filling{gradient(0x1F497D, 0x4472C4)}, white},
+		"a pattern of dots":    {[]Filling{pattern(Percent5Pattern)}, black},
+		"a pattern of a color": {[]Filling{pattern(Percent90Pattern)}, white},
+		"a picture":            {[]Filling{{HasFill: true, Fill: 0x729FCF, FillPicture: &PictureFill{}}}, white},
+	} {
+		if got := AutoColor(f.fills...); got != f.want {
+			t.Errorf("%s: %s, want %s", name, got.Hex(), f.want.Hex())
+		}
+	}
+}

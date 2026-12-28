@@ -13,7 +13,7 @@ import (
 // its layout, from the placeholders of its presentation page layout, or of
 // the slide; and its notes.
 func (r *reader) readPage(x *xmlx.Reader, se xml.StartElement, s *model.Slide) error {
-	r.pageMaster = attr(se, odf.NSDraw, "master-page-name")
+	r.slide, r.pageMaster = s, attr(se, odf.NSDraw, "master-page-name")
 	if ps := r.pages[attr(se, odf.NSDraw, "style-name")]; ps != nil {
 		s.Hidden = ps.hidden
 		r.background(s, ps)

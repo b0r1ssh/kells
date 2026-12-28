@@ -1,6 +1,9 @@
 package doc
 
 import (
+	"bytes"
+	"maps"
+	"os"
 	"strings"
 	"testing"
 
@@ -53,5 +56,36 @@ func TestReadShapes(t *testing.T) {
 			(!sh.HasFill || sh.Fill != 0x4472C4 || !sh.HasLine || sh.Line != 0x2F528F) {
 			t.Errorf("rectangle %+v", sh)
 		}
+	}
+}
+
+// TestReadShapeText checks that the text of a shape that sets no alignment
+// nor color reads left and black, the automatic color on its white fill:
+// that of testdata/shapes.doc, its text boxes made rectangles.
+func TestReadShapeText(t *testing.T) {
+	t.Parallel()
+
+	b, err := os.ReadFile("testdata/shapes.doc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The header of an OfficeArtFSP: its type, then that of the record.
+	d, err := readBytes(bytes.ReplaceAll(b, []byte{0xA2, 0x0C, 0x0A, 0xF0}, []byte{0x12, 0x00, 0x0A, 0xF0}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]any{}
+	model.Drawings(d.Body, func(sh *model.Shape) {
+		for _, p := range sh.Paragraphs {
+			if sh.Kind == model.DrawnShape {
+				got[p.Text()] = [2]any{p.Format.Align, p.Runs[0].Format.Color}
+			}
+		}
+	})
+	set := [2]any{model.Some(model.AlignCenter), model.Some(model.Color(0xFFFFFF))}
+	unset := [2]any{model.Some(model.AlignLeft), model.Some(model.Color(0))}
+	want := map[string][2]any{"Rectangle": set, "Ellipse": set, "Page": set, "Zone de texte": unset, "sur deux lignes": unset}
+	if !maps.Equal(got, want) {
+		t.Errorf("read %v, want %v", got, want)
 	}
 }

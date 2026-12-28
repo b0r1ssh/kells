@@ -190,7 +190,7 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 		case xdr("style"):
 			return dml.ReadStyle(x, &look, r.theme)
 		case xdr("txBody"):
-			return text.ReadTextBody(x, &sh.Paragraphs, &sh.Text, &look.Text3D)
+			return text.ReadTextBody(x, sh, &look)
 		}
 		return nil
 	})
@@ -199,9 +199,6 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 	look.Apply(sh, r.theme)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
-	}
-	if len(sh.Paragraphs) == 1 && dml.IsEmpty(sh.Paragraphs[0]) {
-		sh.Paragraphs = nil // the paragraph a text body needs
 	}
 	return sh, err
 }

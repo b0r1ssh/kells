@@ -24,6 +24,8 @@ type reader struct {
 	// ID of the default paragraph style.
 	styles map[string]string
 	normal string
+	// index finds the styles of the document, those of the text of shapes.
+	index model.StyleIndex
 	// lists gives the list each w:num numbers, and restarts the level and
 	// number its w:lvlOverride restarts at; started tells the w:num whose
 	// first item was read.
@@ -111,6 +113,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 			return nil, err
 		}
 	}
+	r.index = r.d.IndexStyles()
 	if err := opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("background") {

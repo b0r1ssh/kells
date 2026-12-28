@@ -24,30 +24,81 @@ func numberOK(se xml.StartElement, local string) (int64, bool) {
 	return v, err == nil
 }
 
-// ReadTextBody reads a text body, p:txBody, xdr:txBody or another: its
-// paragraphs into ps, shrunk as the a:normAutofit of its body properties
-// shrinks them to fit their shape, the sizes their runs set scaled down by
-// its font scale, their line spacing narrowed by its reduction; and its
-// body properties into f, the 3D look of its text into t3 unless nil.
-func (t TextReader) ReadTextBody(x *xmlx.Reader, ps *[]*model.Paragraph, f *model.TextFrame, t3 *model.ThreeD) error {
+// ListStyle is what a list style, a:lstStyle or the default text style of a
+// presentation, gives the paragraphs of each level that set none: their
+// alignment and the color of their text.
+type ListStyle [model.ListLevels]listLevel
+
+type listLevel struct {
+	align model.Opt[model.Align]
+	color model.Opt[model.Color]
+}
+
+// or returns l with what other gives where l gives nothing.
+func (l listLevel) or(other listLevel) listLevel {
+	if !l.align.Set {
+		l.align = other.align
+	}
+	if !l.color.Set {
+		l.color = other.color
+	}
+	return l
+}
+
+// ReadListStyle reads a list style into ls.
+func (t TextReader) ReadListStyle(x *xmlx.Reader, ls *ListStyle) error {
+	return x.Children(func(se xml.StartElement) error {
+		// a:lvl1pPr to a:lvl9pPr
+		level, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(se.Name.Local, "lvl"), "pPr")) // 0 when it is none
+		if se.Name.Space != opc.NSDrawing || level < 1 || level > len(ls) {
+			return nil
+		}
+		l := &ls[level-1]
+		if a, ok := alignKinds[attr(se, "algn")]; ok {
+			l.align = model.Some(a)
+		}
+		return x.Children(func(se xml.StartElement) error {
+			if se.Name != an("defRPr") {
+				return nil
+			}
+			f, _, err := t.readRunFormat(x, se)
+			l.color = f.Color
+			return err
+		})
+	})
+}
+
+// ReadTextBody reads a text body, p:txBody, xdr:txBody or another, into sh:
+// its paragraphs, none for one empty paragraph, shrunk as the a:normAutofit
+// of its body properties shrinks them to fit their shape, the sizes their
+// runs set scaled down by its font scale, their line spacing narrowed by
+// its reduction; and its body properties. Its list style and the 3D look of
+// its text go to look.
+func (t TextReader) ReadTextBody(x *xmlx.Reader, sh *model.Shape, look *Look) error {
 	scale, reduction := int64(HundredPercent), int64(0)
+	look.list = &ListStyle{}
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("bodyPr"):
 			var err error
-			scale, reduction, err = t.Theme.ReadBodyProperties(x, se, f, t3)
+			scale, reduction, err = t.Theme.ReadBodyProperties(x, se, &sh.Text, &look.Text3D)
 			return err
+		case an("lstStyle"):
+			return t.ReadListStyle(x, look.list)
 		case an("p"):
 			para, err := t.ReadParagraph(x)
-			*ps = append(*ps, para)
+			sh.Paragraphs = append(sh.Paragraphs, para)
 			return err
 		}
 		return nil
 	})
+	if len(sh.Paragraphs) == 1 && IsEmpty(sh.Paragraphs[0]) {
+		sh.Paragraphs = nil // the paragraph a text body needs
+	}
 	if scale == HundredPercent && reduction == 0 {
 		return err
 	}
-	for _, p := range *ps {
+	for _, p := range sh.Paragraphs {
 		for i := range p.Runs {
 			if s := &p.Runs[i].Format.Size; s.Set {
 				s.Value = s.Value * scale / HundredPercent / model.HundredthPoint * model.HundredthPoint // whole hundredths of a point

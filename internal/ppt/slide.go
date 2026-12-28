@@ -24,7 +24,7 @@ func slideList(c record) []listEntry {
 		case len(out) == 0:
 		case r.Type == rtTextHeaderAtom:
 			e := &out[len(out)-1]
-			e.texts = append(e.texts, textGroup{typ: binx.U32(r.Data, 0)})
+			e.texts = append(e.texts, textGroup{typ: binx.U16(r.Data, 0)})
 		default:
 			if e := &out[len(out)-1]; len(e.texts) > 0 {
 				g := &e.texts[len(e.texts)-1]
@@ -169,7 +169,7 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	if scheme == nil {
 		scheme = defaultScheme
 	}
-	sc := &scope{rd: rd, number: n, scheme: scheme, texts: e.texts, hf: hf, used: map[int]bool{}}
+	sc := &scope{rd: rd, number: n, scheme: scheme, master: masterID, texts: e.texts, hf: hf, used: map[int]bool{}}
 	if hasDrawing {
 		s.Shapes = sc.drawing(drawing)
 	}

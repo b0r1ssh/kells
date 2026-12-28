@@ -93,6 +93,10 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	default:
 		look.Apply(s)
 		model.SettleText(s)
+		align, color := look.Text(s, model.Filling{})
+		for _, p := range s.Paragraphs {
+			model.SettleParagraph(s, p, align, color)
+		}
 		if s.Kind == model.LineShape {
 			s.Paragraphs = nil
 		}

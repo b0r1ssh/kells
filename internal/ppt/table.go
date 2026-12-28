@@ -57,7 +57,8 @@ func (sc *scope) table(self *sp, kids []record, frame model.Rect, m space) *mode
 		}
 		var look model.Shape
 		msbin.Paint(&look, s.props, sc.scheme, nil, true, false)
-		c := tableCell{a: s.child, paras: sc.textOf(s)}
+		paras, _ := sc.textOf(s)
+		c := tableCell{a: s.child, paras: paras}
 		if look.HasFill {
 			c.fill = model.Some(look.Fill)
 		}

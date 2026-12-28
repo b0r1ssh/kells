@@ -78,7 +78,9 @@ type scope struct {
 	scheme []model.Color // the color scheme, of the colors given by index
 	texts  []textGroup   // the text of the placeholders of PowerPoint 97
 	used   map[int]bool  // the texts of texts read, each by one placeholder
-	hf     headerFooter  // the headers and footers, for their fields
+	master uint32        // the slide id of the master, and the styles of texts read of it, by type
+	styles map[uint16]*textStyle
+	hf     headerFooter // the headers and footers, for their fields
 	// The placeholders read: of a title, centered or not, of a subtitle,
 	// of content, which give the layout of the slide.
 	title, centered, subtitle, content bool
@@ -392,7 +394,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		msbin.Paint(sh, s.props, sc.scheme, nil, false, false)
 		return msbin.FinishPicture(sh, s.props, "")
 	}
-	paras := sc.textOf(s)
+	paras, typ := sc.textOf(s)
 	gtext := s.props[msbin.PropGText].Text()
 	filled, lined := false, false
 	switch {
@@ -440,6 +442,10 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	}
 	msbin.Paint(sh, s.props, sc.scheme, sc.rd.picture, filled, lined)
 	sh.Paragraphs = paras
+	for _, p := range paras {
+		style := sc.textStyle(typ)[min(p.ListLevel, 4)]
+		model.SettleParagraph(sh, p, style.align, style.color)
+	}
 	if sh.Placeholder == model.NoPlaceholder { // a placeholder takes that of its master
 		sh.Text = msbin.TextFrame(s.props)
 		if gtext != "" && len(paras) > 0 && model.WarpOfShapeType(int(s.typ)) != "" {
@@ -450,27 +456,27 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	return sh
 }
 
-// textOf returns the paragraphs of the text of the shape s: in its text
-// box, or in the list of slides for a placeholder of PowerPoint 97. A
-// text of the list is that of one placeholder: another that refers to it
-// has none, rather than a copy for each.
-func (sc *scope) textOf(s *sp) []*model.Paragraph {
+// textOf returns the paragraphs of the text of the shape s and its type: in
+// its text box, or in the list of slides for a placeholder of PowerPoint
+// 97. A text of the list is that of one placeholder: another that refers to
+// it has none, rather than a copy for each.
+func (sc *scope) textOf(s *sp) ([]*model.Paragraph, uint16) {
 	if !s.hasTextbox {
-		return nil
+		return nil, txOther
 	}
 	for _, r := range s.textbox {
 		if r.Type == rtOutlineTextRefAtom {
 			if i := int(binx.I32(r.Data, 0)); i >= 0 && i < len(sc.texts) && !sc.used[i] {
 				sc.used[i] = true
-				return sc.paragraphs(&sc.texts[i])
+				return sc.paragraphs(&sc.texts[i]), sc.texts[i].typ
 			}
-			return nil
+			return nil, txOther
 		}
 	}
 	if gs := textGroups(s.textbox); len(gs) > 0 {
-		return sc.paragraphs(&gs[0])
+		return sc.paragraphs(&gs[0]), gs[0].typ
 	}
-	return nil
+	return nil, txOther
 }
 
 // click gives sh what a click on the shape s does, a jump to a slide

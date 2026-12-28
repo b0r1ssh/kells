@@ -39,6 +39,8 @@ type reader struct {
 	last       map[string]*model.List
 	// outline is the heading style of each outline level.
 	outline map[int]string
+	// index finds the styles of the document, those of the text of shapes.
+	index model.StyleIndex
 	// The automatic styles of tables, columns, cells and frames.
 	tableAligns map[string]string // the table:align of each table style
 	columns     map[string]int64  // the width of each column style, 0 for a relative one
@@ -190,6 +192,7 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 		}
 		r.d.Styles = append(r.d.Styles, s.style)
 	}
+	r.index = r.d.IndexStyles()
 	return err
 }
 
