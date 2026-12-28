@@ -39,7 +39,7 @@ func WriteEffects(x *xmlx.Writer, e model.Effects) {
 		x.Attr("draw:shadow-offset-x", Length(dx))
 		x.Attr("draw:shadow-offset-y", Length(dy))
 		x.Attr("draw:shadow-color", Color(s.Color))
-		x.Attr("draw:shadow-opacity", opacityAttr(s.Transparency))
+		x.Attr("draw:shadow-opacity", Opacity(s.Transparency))
 		if s.Blur > 0 {
 			x.Attr("loext:shadow-blur", Length(s.Blur))
 		}
@@ -123,7 +123,7 @@ func (s effectStyle) model() model.Effects {
 			m.Color = s.color.Value
 		}
 		if s.opacity.Set {
-			m.Transparency = model.Transparency(1 - percent(s.opacity.Value, 1))
+			m.Transparency = transparencyOf(s.opacity.Value)
 		}
 		m.Distance, m.Angle = model.ShadowAt(s.dx.Value, s.dy.Value)
 		e.Shadow = m

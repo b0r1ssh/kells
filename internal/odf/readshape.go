@@ -189,59 +189,58 @@ func (gs *GraphicStyles) AddDash(se xml.StartElement) {
 	gs.dashes[attr(se, NSDraw, "name")] = readDash(se)
 }
 
+// Inherit gives g what base sets where g sets nothing.
+func (g *GraphicStyle) Inherit(base *GraphicStyle) {
+	for _, o := range []struct{ to, from *model.Opt[string] }{
+		{&g.stroke, &base.stroke}, {&g.fill, &base.fill}, {&g.markerStart, &base.markerStart},
+		{&g.markerEnd, &base.markerEnd}, {&g.wrap, &base.wrap}, {&g.runThrough, &base.runThrough},
+		{&g.vAlign, &base.vAlign}, {&g.wrapOption, &base.wrapOption}, {&g.grow, &base.grow},
+		{&g.shrink, &base.shrink}, {&g.fitToSize, &base.fitToSize}, {&g.writingMode, &base.writingMode},
+		{&g.textAlign, &base.textAlign}, {&g.textColor, &base.textColor},
+		{&g.hPos, &base.hPos}, {&g.hRel, &base.hRel}, {&g.vPos, &base.vPos}, {&g.vRel, &base.vRel},
+		{&g.contour, &base.contour}, {&g.contourMode, &base.contourMode}, {&g.mirror, &base.mirror},
+		{&g.strokeDash, &base.strokeDash}, {&g.join, &base.join}, {&g.cap, &base.cap}, {&g.fillGradient, &base.fillGradient},
+		{&g.fillImage, &base.fillImage}, {&g.repeat, &base.repeat},
+		{&g.opacity, &base.opacity}, {&g.opacityName, &base.opacityName}, {&g.strokeOpacity, &base.strokeOpacity},
+		{&g.imageOpacity, &base.imageOpacity}, {&g.clip, &base.clip},
+	} {
+		if !o.to.Set {
+			*o.to = *o.from
+		}
+	}
+	for i := range g.padding {
+		if !g.padding[i].Set {
+			g.padding[i] = base.padding[i]
+		}
+	}
+	if !g.strokeColor.Set {
+		g.strokeColor = base.strokeColor
+	}
+	if !g.fillColor.Set {
+		g.fillColor = base.fillColor
+	}
+	if !g.sideColor.Set {
+		g.sideColor = base.sideColor
+	}
+	if !g.strokeWidth.Set {
+		g.strokeWidth = base.strokeWidth
+	}
+	if !g.markerStartWidth.Set {
+		g.markerStartWidth = base.markerStartWidth
+	}
+	if !g.markerEndWidth.Set {
+		g.markerEndWidth = base.markerEndWidth
+	}
+	g.effects.merge(base.effects)
+	if !g.HasBorder && base.HasBorder {
+		g.Border, g.BorderWidth, g.HasBorder = base.Border, base.BorderWidth, true
+	}
+}
+
 // Look returns what the graphic style called name sets, with what the
 // styles it inherits from and the default style set.
 func (gs *GraphicStyles) Look(name string) GraphicStyle {
 	var out GraphicStyle
-	merge := func(g *GraphicStyle) {
-		if g == nil {
-			return
-		}
-		for _, o := range []struct{ to, from *model.Opt[string] }{
-			{&out.stroke, &g.stroke}, {&out.fill, &g.fill}, {&out.markerStart, &g.markerStart},
-			{&out.markerEnd, &g.markerEnd}, {&out.wrap, &g.wrap}, {&out.runThrough, &g.runThrough},
-			{&out.vAlign, &g.vAlign}, {&out.wrapOption, &g.wrapOption}, {&out.grow, &g.grow},
-			{&out.shrink, &g.shrink}, {&out.fitToSize, &g.fitToSize}, {&out.writingMode, &g.writingMode},
-			{&out.textAlign, &g.textAlign}, {&out.textColor, &g.textColor},
-			{&out.hPos, &g.hPos}, {&out.hRel, &g.hRel}, {&out.vPos, &g.vPos}, {&out.vRel, &g.vRel},
-			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode}, {&out.mirror, &g.mirror},
-			{&out.strokeDash, &g.strokeDash}, {&out.join, &g.join}, {&out.cap, &g.cap}, {&out.fillGradient, &g.fillGradient},
-			{&out.fillImage, &g.fillImage}, {&out.repeat, &g.repeat},
-			{&out.opacity, &g.opacity}, {&out.opacityName, &g.opacityName}, {&out.strokeOpacity, &g.strokeOpacity},
-			{&out.imageOpacity, &g.imageOpacity}, {&out.clip, &g.clip},
-		} {
-			if !o.to.Set {
-				*o.to = *o.from
-			}
-		}
-		for i := range out.padding {
-			if !out.padding[i].Set {
-				out.padding[i] = g.padding[i]
-			}
-		}
-		if !out.strokeColor.Set {
-			out.strokeColor = g.strokeColor
-		}
-		if !out.fillColor.Set {
-			out.fillColor = g.fillColor
-		}
-		if !out.sideColor.Set {
-			out.sideColor = g.sideColor
-		}
-		if !out.strokeWidth.Set {
-			out.strokeWidth = g.strokeWidth
-		}
-		if !out.markerStartWidth.Set {
-			out.markerStartWidth = g.markerStartWidth
-		}
-		if !out.markerEndWidth.Set {
-			out.markerEndWidth = g.markerEndWidth
-		}
-		out.effects.merge(g.effects)
-		if !out.HasBorder && g.HasBorder {
-			out.Border, out.BorderWidth, out.HasBorder = g.Border, g.BorderWidth, true
-		}
-	}
 	seen := map[string]bool{}
 	for name != "" && !seen[name] {
 		seen[name] = true
@@ -249,10 +248,12 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		if g == nil {
 			break
 		}
-		merge(g)
+		out.Inherit(g)
 		name = g.Parent
 	}
-	merge(gs.Default)
+	if gs.Default != nil {
+		out.Inherit(gs.Default)
+	}
 	if d, ok := gs.dashes[out.strokeDash.Value]; ok {
 		out.dash = &d
 	}
@@ -307,7 +308,7 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		}
 		sh.Join, sh.Cap = invertName[model.LineJoin](joinNames[:], g.join.Value), invertName[model.LineCap](capNames[:], g.cap.Value)
 		if g.strokeOpacity.Set {
-			sh.LineTransparency = model.Transparency(1 - percent(g.strokeOpacity.Value, 1))
+			sh.LineTransparency = transparencyOf(g.strokeOpacity.Value)
 		}
 	}
 	if sh.Kind == model.LineShape {
@@ -684,7 +685,7 @@ func (g GraphicStyle) ApplyFill(f *model.Filling) {
 			}
 		}
 		if g.opacity.Set {
-			f.FillTransparency = model.Transparency(1 - percent(g.opacity.Value, 1))
+			f.FillTransparency = transparencyOf(g.opacity.Value)
 		}
 		if o := g.opacityGradient; o != nil && !g.opacity.Set {
 			f.FillTransparency = o.Stops[0].Transparency

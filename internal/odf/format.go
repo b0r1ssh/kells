@@ -407,8 +407,9 @@ func isLetters(s string) bool {
 
 var textAligns = [...]string{model.AlignLeft: "left", model.AlignCenter: "center", model.AlignRight: "right", model.AlignJustify: "justify"}
 
-// WriteParagraphProperties writes style:paragraph-properties of f.
-func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
+// WriteParagraphProperties writes style:paragraph-properties of f, with
+// attrs, the names and values of other attributes.
+func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat, attrs ...string) {
 	x.Start("style:paragraph-properties")
 	if f.Align.Set {
 		x.Attr("fo:text-align", textAligns[f.Align.Value])
@@ -441,6 +442,9 @@ func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
 	onOff(x, f.KeepTogether, "always", "auto", "fo:keep-together")
 	if f.BreakBefore.Set {
 		x.Attr("fo:break-before", breaks[f.BreakBefore.Value])
+	}
+	for i := 0; i+1 < len(attrs); i += 2 {
+		x.Attr(attrs[i], attrs[i+1])
 	}
 	x.End()
 }

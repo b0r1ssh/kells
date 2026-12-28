@@ -25,7 +25,7 @@ const (
 type tableCell struct {
 	a     [4]int32
 	paras []*model.Paragraph
-	fill  model.Opt[model.Color]
+	fill  model.Opt[model.CellFill]
 }
 
 // rule is a line of the group of a table: a border of the cells along it.
@@ -60,7 +60,7 @@ func (sc *scope) table(self *sp, kids []record, frame model.Rect, m space) *mode
 		paras, _ := sc.textOf(s)
 		c := tableCell{a: s.child, paras: paras}
 		if look.HasFill {
-			c.fill = model.Some(look.Fill)
+			c.fill = model.Some(look.OfCell())
 		}
 		if self.hasGroup && !within(c.a, self.group) {
 			// Some files hold a cell whose anchor is off the table: it may
@@ -148,7 +148,7 @@ func (sc *scope) table(self *sp, kids []record, frame model.Rect, m space) *mode
 	if !alike {
 		t.ColumnWidths = widths
 	}
-	return &model.Shape{Kind: model.TableShape, Frame: frame, Table: t, Alt: self.props[msbin.PropDescription].Text()}
+	return &model.Shape{Kind: model.TableShape, Frame: frame, Table: sc.styleTable(t, self), Alt: self.props[msbin.PropDescription].Text()}
 }
 
 // borders gives the cells of t the borders of the lines rules along the

@@ -100,7 +100,7 @@ func TestSlideTablesWritten(t *testing.T) {
 					`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="1080000"/><a:gridCol w="1080000"/></a:tblGrid>` +
 					`<a:tr h="360000"><a:tc gridSpan="2"><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr u="sng"><a:solidFill><a:srgbClr val="0563C1"/></a:solidFill><a:hlinkClick r:id="rId2"/></a:rPr><a:t>head</a:t></a:r></a:p></a:txBody>` +
 					`<a:tcPr>` + grid + `<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></a:tcPr></a:tc>` +
-					`<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr>` + grid + `</a:tcPr></a:tc></a:tr>`,
+					`<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc></a:tr>`,
 				`<a:lnB w="6350"><a:solidFill><a:srgbClr val="0000C0"/></a:solidFill><a:prstDash val="dash"/></a:lnB>`,
 			},
 			"ppt/slides/_rels/slide1.xml.rels": {`Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/t" TargetMode="External"`},

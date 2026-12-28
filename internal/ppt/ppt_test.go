@@ -1,6 +1,7 @@
 package ppt
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"image"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/b0r1ssh/cfb"
@@ -312,7 +314,7 @@ func TestReadTables(t *testing.T) {
 	if !reflect.DeepEqual(tbl.ColumnWidths, []int64{2520103, 1440286, 1440286}) {
 		t.Errorf("widths %v", tbl.ColumnWidths)
 	}
-	if f := tbl.Cells[1][1].Fill; f != model.Some(model.Color(0xFFCC00)) {
+	if f := tbl.Cells[1][1].Fill; f != model.Some(model.CellFill{Filled: true, Color: 0xFFCC00}) {
 		t.Errorf("fill of B2 %+v", f)
 	}
 	red := model.Some(model.Border{Style: model.BorderMedium, Color: 0xFF0000})
@@ -427,7 +429,7 @@ func TestReadTableBuilt(t *testing.T) {
 		}
 		return s
 	}
-	if text(0, 0) != "A1" || text(0, 1) != "BC1" || text(1, 2) != "C2" || tbl.Cells[0][1].Fill != model.Some(model.Color(0xFF0000)) ||
+	if text(0, 0) != "A1" || text(0, 1) != "BC1" || text(1, 2) != "C2" || tbl.Cells[0][1].Fill != model.Some(model.CellFill{Filled: true, Color: 0xFF0000}) ||
 		tbl.Cells[0][0].Fill.Set {
 		t.Errorf("cells %+v", tbl.Cells)
 	}
@@ -441,6 +443,111 @@ func TestReadTableBuilt(t *testing.T) {
 	if c[0][0].Bottom != dotted || c[1][2].Top != dotted || c[0][0].Top.Set ||
 		c[0][0].Right != dashed || c[1][1].Left != dashed || c[1][1].Right != double || c[1][2].Left != double || c[0][1].Right.Set {
 		t.Errorf("borders %+v", c)
+	}
+}
+
+// packed returns a package of one part.
+func packed(t *testing.T, name, content string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	w, err := zw.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestReadTableStyles checks the styles of tables, which PowerPoint keeps in
+// packages of its own beside the shapes it draws them with: a cell sets what
+// is drawn otherwise than its style does, all of it without that style.
+func TestReadTableStyles(t *testing.T) {
+	t.Parallel()
+
+	const (
+		main   = 0x80000000
+		ns     = ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"`
+		house  = "{0A1B2C3D-0000-4000-8000-000000000001}"
+		theme  = `<a:theme` + ns + `><a:themeElements><a:clrScheme name="T"><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent2><a:srgbClr val="FF0000"/></a:accent2></a:clrScheme></a:themeElements></a:theme>`
+		colors = `<a:clrMap` + ns + ` bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent2" accent2="accent1" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>`
+		styles = `<a:tblStyleLst` + ns + ` def=""><a:tblStyle styleId="` + house + `" styleName="House"><a:wholeTbl><a:tcStyle><a:tcBdr><a:insideH><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></a:insideH></a:tcBdr>` +
+			`<a:fill><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>` +
+			`<a:firstRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:fill></a:tcStyle></a:firstRow></a:tblStyle></a:tblStyleLst>`
+		table = `<x><a:graphic` + ns + `><a:tbl><a:tblPr firstRow="1"><a:tableStyleId>` + house + `</a:tableStyleId></a:tblPr></a:tbl></a:graphic></x>`
+	)
+	cell := func(l, tp int32, fill uint32) []byte {
+		return shape(1, 0, childAnchor(l, tp, l+100, tp+100), textbox("x"), props(0x01BF, 0x00100010, 0x0181, fill))
+	}
+	line := func(l, tp, r, b int32) []byte { return shape(sptLine, 0, childAnchor(l, tp, r, b), props(0x01C0, 0)) }
+	filled := func(c model.Color) model.Opt[model.CellFill] { return model.FillOf(model.Some(c)) }
+	red, blue, none, black := filled(0xFF0000), filled(0x0000FF), model.Opt[model.CellFill]{}, model.Border{Style: model.BorderThin}
+	drawn := [4]model.Opt[model.CellFill]{red, red, filled(0x00FF00), blue}
+	for _, tt := range []struct {
+		name                         string
+		theme, styles, table, colors []byte
+		style                        string
+		fills                        [4]model.Opt[model.CellFill] // row by row
+		line                         bool                         // whether the cells set the one between the rows
+		bold                         model.Opt[bool]              // what the header sets, whose text is not bold
+	}{
+		{"all of them", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, tablePart, table), []byte(colors),
+			"House", [4]model.Opt[model.CellFill]{none, none, none, blue}, false, model.Some(false)},
+		{"no color map, which gives the header another color", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, tablePart, table), nil,
+			"House", [4]model.Opt[model.CellFill]{red, red, none, blue}, false, model.Some(false)},
+		{"no theme", nil, packed(t, tableStylesPart, styles), packed(t, tablePart, table), nil,
+			"", drawn, true, model.Opt[bool]{}},
+		{"no definition", packed(t, themePart, theme), []byte("not a package"), packed(t, tablePart, table), []byte(colors),
+			"", drawn, true, model.Opt[bool]{}},
+		{"no table", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, "drs/other.xml", table), []byte(colors),
+			"", drawn, true, model.Opt[bool]{}},
+		{"a damaged table", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, tablePart, "<x><a:graphic>"), []byte(colors),
+			"", drawn, true, model.Opt[bool]{}},
+	} {
+		master := [][]byte{drawing()}
+		if tt.theme != nil {
+			master = append(master, rec(rtRoundTripTheme, 0, tt.theme))
+		}
+		if tt.colors != nil {
+			master = append(master, rec(rtRoundTripColorMap, 0, tt.colors))
+		}
+		pkg := rec(0xF122, 1, le16(propPackage|0x8000), le32(uint32(len(tt.table))), tt.table)
+		grid := group([4]int32{0, 0, 200, 200}, slices.Concat(props(propTableProperties, 1), pkg, anchor(0, 0, 200, 200)),
+			cell(0, 0, 0x0000FF), cell(100, 0, 0x0000FF), cell(0, 100, 0x00FF00), cell(100, 100, 0xFF0000), line(0, 100, 200, 100))
+		p, _, err := readWith(compound(t, builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256)), slideListOf(1, persistAtom(3, main)), rec(rtRoundTripTableStyles, 0, tt.styles)),
+			[][]byte{slide(main, 0, drawing(grid))}, [][]byte{rec(rtMainMaster, 0, master...)})), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tbl := p.Slides[0].Shapes[0].Table
+		if tbl.Style != tt.style || tbl.Look != (model.TableLook{HeaderRow: tt.style != ""}) || len(tbl.Cells) != 2 || tbl.Columns() != 2 {
+			t.Errorf("%s: a table of style %q, look %+v, %d by %d", tt.name, tbl.Style, tbl.Look, len(tbl.Cells), tbl.Columns())
+			continue
+		}
+		for i, want := range tt.fills {
+			c := tbl.Cells[i/2][i%2]
+			if c.Fill != want {
+				t.Errorf("%s: cell %d sets the fill %+v, want %+v", tt.name, i, c.Fill, want)
+			}
+			shared := c.Bottom
+			if i >= 2 {
+				shared = c.Top
+			}
+			if (shared == model.Some(black)) != tt.line || shared.Set != tt.line || c.Left.Set || c.Right.Set {
+				t.Errorf("%s: cell %d sets the lines %+v, %+v, %+v, %+v", tt.name, i, c.Top, c.Bottom, c.Left, c.Right)
+			}
+			if bold := c.Paragraphs[0].Runs[0].Format.Bold; i < 2 && bold != tt.bold || i >= 2 && bold.Set {
+				t.Errorf("%s: the text of cell %d is bold: %+v", tt.name, i, bold)
+			}
+		}
+		if n := len(p.TableStyles); n != 1 && tt.style != "" || n == 1 && p.TableStyles[0].Name != "House" {
+			t.Errorf("%s: %d styles", tt.name, n)
+		}
 	}
 }
 

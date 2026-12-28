@@ -90,17 +90,13 @@ func writeTable(x *xmlx.Writer, t *model.Table, style string, para func(p *model
 				width += grid[i]
 			}
 			first := &t.Cells[m.Top][m.Left]
-			// The borders of the range in this row: those of its first cell,
-			// the right one of its last, none between rows of the range.
-			b := [4]model.Opt[model.Border]{
-				t.Cells[r][m.Left].Top, t.Cells[r][m.Left].Left,
-				t.Cells[r][m.Left].Bottom, t.Cells[r][m.Right].Right,
-			}
-			if r > m.Top {
-				b[model.TopLine] = model.Opt[model.Border]{}
-			}
-			if r < m.Bottom {
-				b[model.BottomLine] = model.Opt[model.Border]{}
+			// The borders of the range in this row, none between its rows.
+			var b [4]model.Opt[model.Border]
+			for side := range b {
+				if side == model.TopLine && r > m.Top || side == model.BottomLine && r < m.Bottom {
+					continue
+				}
+				b[side], _ = t.Side(model.CellRange{Top: r, Left: m.Left, Bottom: r, Right: m.Right}, side)
 			}
 			x.Start("w:tc")
 			x.Start("w:tcPr")
@@ -119,7 +115,7 @@ func writeTable(x *xmlx.Writer, t *model.Table, style string, para func(p *model
 				}
 			}
 			writeLines(x, "w:tcBorders", b[:])
-			writeShade(x, first.Fill, first.NoFill)
+			writeShade(x, first.Fill)
 			x.End()
 			if r == m.Top && len(first.Paragraphs) > 0 {
 				for _, p := range first.Paragraphs {

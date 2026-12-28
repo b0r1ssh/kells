@@ -14,7 +14,6 @@ type Document struct {
 	DefaultRun       RunFormat
 	DefaultParagraph ParagraphFormat
 	Styles           []*Style
-	TableStyles      TableStyles
 	// Lists are the lists the paragraphs refer to, and those unused.
 	Lists []*List
 	// Page is the page setup of the whole document.

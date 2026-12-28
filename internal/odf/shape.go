@@ -255,7 +255,7 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 			x.Attr("svg:stroke-linecap", capNames[p.cap])
 		}
 		if p.lineTransparency > 0 {
-			x.Attr("svg:stroke-opacity", opacityAttr(p.lineTransparency))
+			x.Attr("svg:stroke-opacity", Opacity(p.lineTransparency))
 		}
 	} else {
 		x.Attr("draw:stroke", "none")
@@ -299,7 +299,7 @@ func (g *Graphics) WriteFill(x *xmlx.Writer, p Paint) {
 	case p.opacity != "":
 		x.Attr("draw:opacity-name", g.opacityNames[p.opacity])
 	case p.fillTransparency > 0:
-		x.Attr("draw:opacity", opacityAttr(p.fillTransparency))
+		x.Attr("draw:opacity", Opacity(p.fillTransparency))
 	}
 }
 

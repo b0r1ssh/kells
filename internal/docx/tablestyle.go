@@ -64,9 +64,9 @@ func writeTableStyle(x *xmlx.Writer, s *model.TableStyle, ids styleIDs) {
 	}
 	writeLines(x, "w:tblBorders", whole.Lines[:])
 	x.End()
-	if whole.Fill.Set || whole.NoFill {
+	if whole.Fill.Set {
 		x.Start("w:tcPr")
-		writeShade(x, whole.Fill, whole.NoFill)
+		writeShade(x, whole.Fill)
 		x.End()
 	}
 	for part, name := range tableParts {
@@ -82,7 +82,7 @@ func writeTableStyle(x *xmlx.Writer, s *model.TableStyle, ids styleIDs) {
 		x.Raw(`<w:tblPr/>`)
 		x.Start("w:tcPr")
 		writeLines(x, "w:tcBorders", f.Lines[:])
-		writeShade(x, f.Fill, f.NoFill)
+		writeShade(x, f.Fill)
 		x.End()
 		x.End()
 	}
@@ -117,17 +117,17 @@ func writeLines(x *xmlx.Writer, name string, lines []model.Opt[model.Border]) {
 
 // writeShade writes the fill of a cell or of a part of a table, when it has
 // one, or the one it takes off.
-func writeShade(x *xmlx.Writer, fill model.Opt[model.Color], none bool) {
-	if !fill.Set && !none {
+func writeShade(x *xmlx.Writer, fill model.Opt[model.CellFill]) {
+	if !fill.Set {
 		return
 	}
 	x.Start("w:shd")
 	x.Attr("w:val", "clear")
 	x.Attr("w:color", "auto")
-	if none {
-		x.Attr("w:fill", "auto")
+	if fill.Value.Filled {
+		x.Attr("w:fill", fill.Value.Color.Hex())
 	} else {
-		x.Attr("w:fill", fill.Value.Hex())
+		x.Attr("w:fill", "auto")
 	}
 	x.End()
 }
@@ -201,9 +201,9 @@ var patternCover = map[string]float64{
 }
 
 // readShade reads w:shd, se: the fill of a cell, of a part of a table or
-// behind text, or that it has none. A pattern is the color it looks from
-// afar: its front color over the one behind.
-func readShade(se xml.StartElement) (fill model.Opt[model.Color], none bool) {
+// behind text. A pattern is the color it looks from afar: its front color
+// over the one behind.
+func readShade(se xml.StartElement) model.Opt[model.CellFill] {
 	back, filled := model.ParseHex(attr(se, "fill"))
 	kind := attr(se, "val")
 	cover := patternCover[kind]
@@ -215,9 +215,12 @@ func readShade(se xml.StartElement) (fill model.Opt[model.Color], none bool) {
 		if !filled {
 			back = 0xFFFFFF
 		}
-		return model.Some(model.Mix(front, back, cover)), false
+		back, filled = model.Mix(front, back, cover), true
 	}
-	return model.Opt[model.Color]{Value: back, Set: filled}, !filled && kind != "nil"
+	if !filled {
+		return model.Opt[model.CellFill]{Set: kind != "nil"}
+	}
+	return model.FillOf(model.Some(back))
 }
 
 const (
@@ -288,7 +291,7 @@ func (r *reader) readTablePart(x *xmlx.Reader, se xml.StartElement, ts *tableSty
 			case w("tcBorders"):
 				return readLines(x, &f.Lines)
 			case w("shd"):
-				f.Fill, f.NoFill = readShade(se)
+				f.Fill = readShade(se)
 			}
 			return nil
 		})

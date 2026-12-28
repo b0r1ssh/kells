@@ -39,6 +39,12 @@ func (d *Document) Style(name string, kind StyleKind) *Style {
 	return nil
 }
 
+// HasStyle reports whether d has a style called name, whatever the case and
+// the kind: Word has one style of a name.
+func (d *Document) HasStyle(name string) bool {
+	return d.File.HasStyle(name) || d.Style(name, ParagraphStyle) != nil || d.Style(name, CharacterStyle) != nil
+}
+
 // StyleKey names a style of a document.
 type StyleKey struct {
 	Kind StyleKind

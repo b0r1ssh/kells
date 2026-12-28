@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -49,6 +50,16 @@ var DefaultColorMap = map[string]string{
 	"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2",
 	"accent1": "accent1", "accent2": "accent2", "accent3": "accent3", "accent4": "accent4",
 	"accent5": "accent5", "accent6": "accent6", "hlink": "hlink", "folHlink": "folHlink",
+}
+
+// ReadColorMap returns the color map of se, the p:clrMap of a master or
+// another element of its attributes, for MapColors.
+func ReadColorMap(se xml.StartElement) map[string]string {
+	colorMap := make(map[string]string, len(se.Attr))
+	for _, at := range se.Attr {
+		colorMap[at.Name.Local] = strings.TrimSpace(at.Value)
+	}
+	return colorMap
 }
 
 // Scheme returns the color of the scheme called name: dk1, accent1 and the

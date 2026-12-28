@@ -103,13 +103,13 @@ func TestReadTableStyles(t *testing.T) {
 	facture := &model.TableStyle{Name: "Facture", BasedOn: "Table Grid"}
 	facture.Parts[model.WholeTable].Run.Italic = model.Some(true)
 	header := &facture.Parts[model.HeaderRow]
-	header.Fill = model.Some(model.Color(0x000080))
+	header.Fill = model.FillOf(model.Some(model.Color(0x000080)))
 	header.Lines[model.BottomLine] = model.Some(model.Border{Style: model.BorderDouble, Color: 0xFF0000})
 	header.Paragraph.Align = model.Some(model.AlignCenter)
 	header.Run = model.RunFormat{Bold: model.Some(true), Color: model.Some(model.Color(0xFFFFFF))} // the automatic color, on navy
-	facture.Parts[model.LastColumn].NoFill = true
+	facture.Parts[model.LastColumn].Fill = model.Some(model.CellFill{})
 	facture.Parts[model.LastColumn].Lines[model.LeftLine] = model.Some(model.Border{})
-	facture.Parts[model.OddRows].Fill = model.Some(model.Color(0xDDEEFF))
+	facture.Parts[model.OddRows].Fill = model.FillOf(model.Some(model.Color(0xDDEEFF)))
 	facture.Parts[model.OddRows].Band, facture.Parts[model.EvenRows].Band = 1, 1
 	facture.Parts[model.BottomRightCell].Run.Color = model.Some(model.Color(0x090807))
 	want := model.TableStyles{grid, facture}
@@ -263,7 +263,7 @@ func TestReadStyledTable(t *testing.T) {
 		rd.data = tt.data
 		tb := rd.table(rows)
 		fill := tb.Cells[1][0].Fill
-		if tb.Style != "" || tb.Look != (model.TableLook{}) || fill != model.Some(model.Color(0xDDEEFF)) || !tb.Cells[0][0].Top.Set || tb.Cells[1][1].Left.Set {
+		if tb.Style != "" || tb.Look != (model.TableLook{}) || fill != model.FillOf(model.Some(model.Color(0xDDEEFF))) || !tb.Cells[0][0].Top.Set || tb.Cells[1][1].Left.Set {
 			t.Errorf("%s: a table of style %q, of look %+v, of cells %+v", tt.name, tb.Style, tb.Look, tb.Cells)
 		}
 	}
@@ -279,8 +279,8 @@ func TestReadStyledTable(t *testing.T) {
 	want := [][]cell{
 		{{}, {}},
 		{{}, {}},
-		{{Fill: model.Some(model.Color(0xFF0000)), Bottom: model.Some(model.Border{})}, {Fill: model.Some(model.Color(0xDDEEFF)), Left: line}},
-		{{NoFill: true}, {}},
+		{{Fill: model.FillOf(model.Some(model.Color(0xFF0000))), Bottom: model.Some(model.Border{})}, {Fill: model.FillOf(model.Some(model.Color(0xDDEEFF))), Left: line}},
+		{{Fill: model.Some(model.CellFill{})}, {}},
 	}
 	for r := range want {
 		for c, w := range want[r] {

@@ -61,16 +61,9 @@ func (r *reader) themeOf(master string) *dml.Theme {
 		return t
 	}
 	colorMap := dml.DefaultColorMap
-	_ = opc.ReadXML(r.zr, master, func(x *xmlx.Reader) error {
-		return x.Children(func(se xml.StartElement) error {
-			if se.Name == pn("clrMap") {
-				colorMap = map[string]string{}
-				for _, at := range se.Attr {
-					colorMap[at.Name.Local] = strings.TrimSpace(at.Value)
-				}
-			}
-			return nil
-		})
+	_ = opc.ReadXML(r.zr, master, func(x *xmlx.Reader) (err error) {
+		colorMap, err = readColorMap(x)
+		return err
 	})
 	mrels, _ := opc.ReadRels(r.zr, master)
 	for _, rel := range mrels {
@@ -95,4 +88,17 @@ func (r *reader) themeOf(master string) *dml.Theme {
 		})
 	})
 	return t
+}
+
+// readColorMap reads the color map of the master x is in, that of PowerPoint
+// when it has none.
+func readColorMap(x *xmlx.Reader) (map[string]string, error) {
+	colorMap := dml.DefaultColorMap
+	err := x.Children(func(se xml.StartElement) error {
+		if se.Name == pn("clrMap") {
+			colorMap = dml.ReadColorMap(se)
+		}
+		return nil
+	})
+	return colorMap, err
 }

@@ -370,7 +370,7 @@ func (rd *reader) table(rows []rawRow) *model.Table {
 				continue
 			}
 			cell := &t.Cells[ri][c0]
-			cell.Paragraphs, cell.Fill = rd.cellParagraphs(paras), f.fill
+			cell.Paragraphs, cell.Fill = rd.cellParagraphs(paras), model.FillOf(f.fill)
 			t.SetSides(ri, c0, last, sidesOf(t, ri, c0, last, &f, tp), true)
 			prev, prevMerge, prevTC = c0, -1, f
 			if last > c0 || f.vertRestart {

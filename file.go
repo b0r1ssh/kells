@@ -8,11 +8,17 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// fileModel is the model of a kind of file, by pointer, which gives what
-// the models of every kind hold.
+// fileModel is the model of a kind of file, by pointer.
 type fileModel interface {
 	codec.Model
+	anyModel
+}
+
+// anyModel is the model of a file of any kind: it gives what they all hold,
+// and tells the names its styles take.
+type anyModel interface {
 	Shared() *model.File
+	HasStyle(name string) bool
 }
 
 // file is what documents, presentations and workbooks share: their format,

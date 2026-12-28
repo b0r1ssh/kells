@@ -56,7 +56,7 @@ func TestReadTable(t *testing.T) {
 	}
 	red := model.Some(model.Border{Style: model.BorderDouble, Color: 0xFF0000})
 	a2 := tb.Cells[1][0]
-	if a2.Fill != model.Some(model.Color(0xFFFF00)) || a2.Top != red || a2.Bottom != red || a2.Left != red || a2.Right != red {
+	if a2.Fill != model.FillOf(model.Some(model.Color(0xFFFF00))) || a2.Top != red || a2.Bottom != red || a2.Left != red || a2.Right != red {
 		t.Errorf("A2 %+v", a2)
 	}
 	thin := model.Some(model.Border{Style: model.BorderThin})

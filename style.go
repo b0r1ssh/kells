@@ -202,9 +202,9 @@ func (d *Document) addStyle(name string, kind model.StyleKind) (*model.Style, er
 	return s, nil
 }
 
-// checkNewStyle tells why doc cannot take a style called name, nil when it
-// can: Word has one style of a name, whatever its kind.
-func checkNewStyle(doc *model.Document, name string) error {
+// checkNewStyle tells why m cannot take a style called name, nil when it
+// can.
+func checkNewStyle(m anyModel, name string) error {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("kells: style without a name")
 	}
@@ -213,9 +213,8 @@ func checkNewStyle(doc *model.Document, name string) error {
 			return fmt.Errorf("kells: style name %q holds a control character", name)
 		}
 	}
-	if doc.Style(name, model.ParagraphStyle) != nil || doc.Style(name, model.CharacterStyle) != nil ||
-		doc.TableStyles.Index().Style(name) != nil {
-		return fmt.Errorf("kells: the document has a style %q", name)
+	if m.HasStyle(name) {
+		return fmt.Errorf("kells: there is a style %q already", name)
 	}
 	return nil
 }

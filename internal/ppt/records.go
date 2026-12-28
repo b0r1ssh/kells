@@ -36,7 +36,10 @@ const (
 	rtExternalObjectList      = 0x0409
 	rtDrawingGroup            = 0x040B
 	rtDrawing                 = 0x040C
+	rtRoundTripTheme          = 0x040E
+	rtRoundTripColorMap       = 0x040F
 	rtRoundTripHFPlaceholder  = 0x0420
+	rtRoundTripTableStyles    = 0x0428
 	rtFontCollection          = 0x07D5
 	rtColorSchemeAtom         = 0x07F0
 	rtExObjRefAtom            = 0x0BC1

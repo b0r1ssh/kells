@@ -20,6 +20,7 @@
 package ppt
 
 import (
+	"encoding/xml"
 	"fmt"
 
 	"github.com/b0r1ssh/cfb"
@@ -27,9 +28,11 @@ import (
 	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
+	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
 const (
@@ -91,6 +94,12 @@ type reader struct {
 	// firstMaster is the master of the first slide, whose text styles give
 	// the fonts of the theme.
 	firstMaster uint32
+	// tables are the definitions of the table styles, themes the themes of
+	// the masters, by their slide ids, and unpacked how many bytes the
+	// packages of the file gave.
+	tables   *dml.TableStyles
+	themes   map[uint32]*dml.Theme
+	unpacked int64
 	// read are the persist ids of the slides and notes read: a file may
 	// not list one twice, which would read it again for each time.
 	read map[uint32]bool
@@ -150,7 +159,8 @@ type Codec struct{}
 func read(doc, cu, pics []byte, password string) (*model.Presentation, *offcrypto.BinaryKey, bool, error) {
 	rd := &reader{doc: doc, pics: pics, pictures: map[int]*model.Picture{}, links: map[uint32]string{}, places: map[uint32]string{}, jumps: map[*model.Shape]string{}, masters: map[uint32]uint32{},
 		schemes: map[uint32][]model.Color{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{},
-		notesByID: map[uint32]listEntry{}, notesBySlide: map[uint32]listEntry{}}
+		notesByID: map[uint32]listEntry{}, notesBySlide: map[uint32]listEntry{},
+		tables: &dml.TableStyles{}, themes: map[uint32]*dml.Theme{}}
 	docRef, cryptRef, err := rd.currentEdit(cu)
 	if err != nil {
 		return nil, nil, false, err
@@ -335,6 +345,11 @@ func (rd *reader) readDocument(d record) {
 			if c.Instance == 3 { // those of the slides; 4 are those of notes
 				rd.hf = readHeadersFooters(c, headerFooter{})
 			}
+		case rtRoundTripTableStyles:
+			rd.readPackaged(c.Data, tableStylesPart, xmlx.NewRawReader, func(x *xmlx.Reader, root xml.StartElement) (err error) {
+				rd.tables, err = dml.ReadTableStyles(x, root)
+				return err
+			})
 		}
 	}
 	if w, h = masterToEMU(w), masterToEMU(h); w != model.DefaultSlideWidth || h != model.DefaultSlideHeight {
@@ -344,7 +359,9 @@ func (rd *reader) readDocument(d record) {
 		rd.p.Slides = append(rd.p.Slides, rd.slide(rd.firstNumber+i, e))
 	}
 	rd.resolveJumps(slides)
-	rd.readThemeFonts()
+	if first := rd.theme(rd.firstMaster); first != nil {
+		rd.p.TableStyles = rd.tables.Shown(first)
+	}
 }
 
 // readThemeFonts reads the fonts of the theme: those the text styles of

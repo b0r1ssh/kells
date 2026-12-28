@@ -55,8 +55,7 @@ type tableCell struct {
 	col, span  int
 	vMerge     string // "restart", "continue" or "" for none
 	lines      [model.PartLines]model.Opt[model.Border]
-	fill       model.Opt[model.Color]
-	noFill     bool
+	fill       model.Opt[model.CellFill]
 	paragraphs []*model.Paragraph
 }
 
@@ -103,7 +102,7 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 				case w("tblBorders"):
 					return readLines(x, &own.Lines)
 				case w("shd"):
-					own.Fill, own.NoFill = readShade(se)
+					own.Fill = readShade(se)
 				}
 				return nil
 			})
@@ -163,7 +162,7 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 			}
 			delete(open, tc.col)
 			cell := &t.Cells[ri][tc.col]
-			cell.Paragraphs, cell.Fill, cell.NoFill = tc.paragraphs, tc.fill, tc.noFill
+			cell.Paragraphs, cell.Fill = tc.paragraphs, tc.fill
 			t.SetSides(ri, tc.col, right, [4]model.Opt[model.Border](tc.lines[:4]), true)
 			if right > tc.col || tc.vMerge == "restart" {
 				t.Merges = append(t.Merges, model.CellRange{Top: ri, Left: tc.col, Bottom: ri, Right: right})
@@ -255,7 +254,7 @@ func (r *reader) readCell(x *xmlx.Reader) (tableCell, error) {
 				case w("tcBorders"):
 					return readLines(x, &tc.lines)
 				case w("shd"):
-					tc.fill, tc.noFill = readShade(se)
+					tc.fill = readShade(se)
 				}
 				return nil
 			})

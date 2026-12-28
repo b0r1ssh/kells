@@ -51,8 +51,7 @@ func (rd *reader) readTableStyle(s *style) *model.WordTableStyle {
 		case sprmTTableBorders80, sprmTTableBorders:
 			f.Lines = tableLines(op, arg)
 		case sprmTSetShdTable, sprmTCellShdStyle:
-			f.Fill = shd(arg)
-			f.NoFill = !f.Fill.Set
+			f.Fill = model.Some(model.FillOf(shd(arg)).Value) // none too, which it takes off
 		case sprmCIco:
 			ts.Auto[part] = binx.U8(arg, 0) == 0
 		case sprmCCv:

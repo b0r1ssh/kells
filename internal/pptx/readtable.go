@@ -9,10 +9,11 @@ import (
 )
 
 // The most columns and the most rows a table read keeps, those PowerPoint
-// allows.
+// allows, and the longest length DrawingML has.
 const (
 	maxColumns = 75
 	maxRows    = 75 * 40
+	maxLength  = 27273042316900
 )
 
 // readPicture reads p:pic: its frame, its picture, held in the file or
@@ -118,7 +119,7 @@ func (r *reader) readGraphicFrame(x *xmlx.Reader) (*model.Shape, error) {
 					if se.Name != an("tbl") {
 						return nil
 					}
-					t, err := r.readTable(x, sh.Frame.Width)
+					t, err := r.readTable(x, &sh.Frame)
 					sh.Table = t
 					return err
 				})
@@ -144,19 +145,30 @@ type tableCell struct {
 	covered       bool
 }
 
-// readTable reads a:tbl, of a frame width wide: its columns, its rows and
-// its cells, with their spans, fills, borders and paragraphs. The widths of
-// columns alike across the frame are none, as the writer writes them.
-func (r *reader) readTable(x *xmlx.Reader, width int64) (*model.Table, error) {
+// readTable reads a:tbl: its style, its columns, its rows and its cells, with
+// their spans, fills, borders and paragraphs. The widths of columns alike
+// across frame are none, as the writer writes them; the others make it as wide
+// as they are, and its rows at least as high as they are, as PowerPoint shows
+// them.
+func (r *reader) readTable(x *xmlx.Reader, frame *model.Rect) (*model.Table, error) {
+	length := func(se xml.StartElement, local string) int64 {
+		v, _ := number(se, local)
+		return min(max(v, 0), maxLength)
+	}
 	var widths []int64
+	var width, height int64
 	var rows [][]tableCell
-	err := x.Children(func(se xml.StartElement) error {
+	var props dml.TableProperties
+	err := x.Children(func(se xml.StartElement) (err error) {
 		switch se.Name {
+		case an("tblPr"):
+			props, err = r.theme.ReadTableProperties(x, se)
+			return err
 		case an("tblGrid"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == an("gridCol") && len(widths) < maxColumns {
-					w, _ := number(se, "w")
-					widths = append(widths, max(w, 0))
+					w := length(se, "w")
+					widths, width = append(widths, w), width+w
 				}
 				return nil
 			})
@@ -173,7 +185,7 @@ func (r *reader) readTable(x *xmlx.Reader, width int64) (*model.Table, error) {
 				row = append(row, c)
 				return err
 			})
-			rows = append(rows, row)
+			rows, height = append(rows, row), height+length(se, "h")
 			return err
 		}
 		return nil
@@ -206,16 +218,60 @@ func (r *reader) readTable(x *xmlx.Reader, width int64) (*model.Table, error) {
 			}
 		}
 	}
-	if len(widths) == cols {
+	if len(widths) == cols && width > 0 {
 		alike := true
 		for _, w := range widths {
-			alike = alike && w == width/int64(cols)
+			alike = alike && w == frame.Width/int64(cols)
 		}
 		if !alike {
-			t.ColumnWidths = widths
+			t.ColumnWidths, frame.Width = widths, width
 		}
 	}
-	return t, nil
+	frame.Height = max(frame.Height, height)
+	t.SpreadMerges()
+	// PowerPoint takes the line between two cells from the first alone.
+	for r, row := range t.Cells {
+		for c := range row {
+			if r > 0 {
+				row[c].Top = t.Cells[r-1][c].Bottom
+			}
+			if c > 0 {
+				row[c].Left = row[c-1].Right
+			}
+		}
+	}
+	return r.styleTable(t, props), nil
+}
+
+// styleTable gives t, whose cells have what they set, what props gives it.
+// The presentation has its style as the theme of the first slide that uses it
+// shows it: where that of this slide shows another look, the cells set it.
+func (r *reader) styleTable(t *model.Table, props dml.TableProperties) *model.Table {
+	var styles model.TableIndex
+	d := r.tables.Find(props.Style)
+	if d != nil {
+		styles, t.Style, t.Look = d.Index(r.theme), d.Name, props.Look
+	}
+	styles.Settle(t, model.PartFormat{})
+	looks := styles.Looks(t)
+	if props.Background.Filled {
+		for i, row := range t.Cells {
+			for j := range row {
+				fill := row[j].Show(looks.Cell(i, j)).Fill
+				if f := fill.Over(props.Background); f != fill {
+					row[j].Fill = model.Some(f)
+				}
+			}
+		}
+	}
+	if d == nil {
+		return t
+	}
+	first := d.First(r.theme)
+	if first == r.theme {
+		return t
+	}
+	return r.p.Fit(t, looks.Cell, d.Index(first).Looks(t).Cell)
 }
 
 // readCell reads a:tc, se: its spans, its paragraphs, its borders and its
@@ -253,12 +309,13 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (tableCell, error
 				case an("lnB"):
 					b = &c.cell.Bottom
 				default:
-					if known, fills, col := r.theme.Fill(x, se); known && fills {
-						c.cell.Fill = model.Some(col)
+					if f := r.theme.ReadCellFill(x, se); f.Set {
+						c.cell.Fill = f
 					}
 					return nil
 				}
-				return r.readBorder(x, se, b)
+				*b = r.theme.ReadBorder(x, se)
+				return nil
 			})
 		}
 		return nil
@@ -267,42 +324,4 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (tableCell, error
 		c.cell.Paragraphs = nil // the paragraph a text body needs
 	}
 	return c, err
-}
-
-// readBorder reads a:lnL, a:lnR, a:lnT or a:lnB, se, into b: its style,
-// from its width, compound and dashes, as the writer writes them, and its
-// color. A line without fill is none.
-func (r *reader) readBorder(x *xmlx.Reader, se xml.StartElement, b *model.Opt[model.Border]) error {
-	w, _ := number(se, "w")
-	style := model.BorderThick
-	switch {
-	case attr(se, "cmpd") == "dbl":
-		style = model.BorderDouble
-	case w <= model.Point:
-		style = model.BorderThin
-	case w <= 2*model.Point:
-		style = model.BorderMedium
-	}
-	fills := false
-	var c model.Color
-	err := x.Children(func(se xml.StartElement) error {
-		if known, f, col := r.theme.Fill(x, se); known {
-			fills, c = f, col
-			return nil
-		}
-		if se.Name == an("prstDash") && style != model.BorderDouble {
-			switch attr(se, "val") {
-			case "dot", "sysDot":
-				style = model.BorderDotted
-			case "solid":
-			default:
-				style = model.BorderDashed
-			}
-		}
-		return nil
-	})
-	if fills {
-		*b = model.Some(model.Border{Style: style, Color: c})
-	}
-	return err
 }

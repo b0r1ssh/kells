@@ -37,3 +37,15 @@ func TestWriteCapitals(t *testing.T) {
 		}
 	}
 }
+
+// TestTransparencyOf checks the transparency of opacities, none out of their
+// range, as LibreOffice shows them.
+func TestTransparencyOf(t *testing.T) {
+	t.Parallel()
+
+	for opacity, want := range map[string]float64{"": 0, "100%": 0, "75%": 0.25, "0%": 1, "100.5%": 0, "-1%": 0, "full": 0} {
+		if got := transparencyOf(opacity); got != want {
+			t.Errorf("an opacity of %q: a transparency of %g, want %g", opacity, got, want)
+		}
+	}
+}

@@ -17,7 +17,7 @@ func partsOf(t *Table, s *TableStyle) []string {
 	for r := range t.Cells {
 		cells := make([]string, t.Columns())
 		for c := range cells {
-			m := looks.merge(r, c)
+			m := looks.Span(r, c)
 			for part, bits := range looks.place(r, m.Left, m.Right) {
 				if bits != 0 && part > 0 {
 					cells[c] += "wRrCcflHT1234"[part : part+1]
@@ -87,11 +87,11 @@ func TestTableParts(t *testing.T) {
 		if got := partsOf(tt.table, tt.style); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s:\n%q\nwant\n%q", tt.name, got, tt.want)
 		}
-		all, one := TableStyles{tt.style}.Index().Looks(tt.table), TableStyles{tt.style}.Index().Looks(tt.table)
-		all.indexMerges()
+		x := TableStyles{tt.style}.Index()
+		all := x.Looks(tt.table)
 		for r := range tt.table.Cells {
 			for c := range tt.table.Cells[r] {
-				if all.Cell(r, c) != one.Cell(r, c) {
+				if all.Cell(r, c) != x.Look(tt.table, r, c) {
 					t.Errorf("%s: cell %d, %d has another look alone than with the others", tt.name, r, c)
 				}
 			}
@@ -120,14 +120,14 @@ func TestWordTableStyles(t *testing.T) {
 	word := func(name, base string, rows, columns int) *WordTableStyle {
 		s := &WordTableStyle{TableStyle: TableStyle{Name: name, BasedOn: base}, Bands: [2]int{rows, columns}}
 		for _, part := range []TablePart{OddRows, EvenRows, OddColumns, EvenColumns} {
-			s.Parts[part].Fill, s.Auto[part] = Some(Color(0x000080)), true
+			s.Parts[part].Fill, s.Auto[part] = fill(0x000080), true
 		}
 		s.Auto[LastColumn] = true
 		return s
 	}
 	loop := word("Loop", "LOOP", 0, 0)
 	styles := []*WordTableStyle{word("Base", "", 1, 0), word("Same", "BASE", 0, 3), word("Twos", "same", 2, 0), loop, word("base", "", 0, 9)}
-	styles[1].Parts[WholeTable].Fill = Some(Color(0))
+	styles[1].Parts[WholeTable].Fill = fill(0)
 	for i, want := range [][2]struct {
 		shown bool
 		size  int
@@ -136,7 +136,7 @@ func TestWordTableStyles(t *testing.T) {
 		for k, odd := range [...]TablePart{OddRows, OddColumns} {
 			var part PartFormat
 			if want[k].shown {
-				part = PartFormat{Fill: Some(Color(0x000080)), Band: want[k].size, Run: RunFormat{Color: Some(Color(0xFFFFFF))}}
+				part = PartFormat{Fill: fill(0x000080), Band: want[k].size, Run: RunFormat{Color: Some(Color(0xFFFFFF))}}
 			}
 			if s.Parts[odd] != part || s.Parts[odd+1] != part {
 				t.Errorf("%s: bands %+v and %+v, want %+v", s.Name, s.Parts[odd], s.Parts[odd+1], part)
@@ -153,6 +153,9 @@ func TestWordTableStyles(t *testing.T) {
 	}
 }
 
+// fill returns the opaque fill of color c, as a cell sets it.
+func fill(c Color) Opt[CellFill] { return FillOf(Some(c)) }
+
 // line returns a border of color c, of its own kind for each color.
 func line(c Color) Border { return Border{Style: BorderThin, Color: c} }
 
@@ -167,32 +170,36 @@ func TestCellLook(t *testing.T) {
 		s.Parts[WholeTable].Lines[i] = Some(line(Color(i + 1)))
 		s.Parts[HeaderRow].Lines[i] = Some(line(Color(i + 11)))
 	}
-	s.Parts[WholeTable].Fill = Some(Color(0xAAAAAA))
+	s.Parts[WholeTable].Fill = fill(0xAAAAAA)
 	s.Parts[WholeTable].Run = RunFormat{Font: "Arial", Bold: Some(false)}
 	s.Parts[HeaderRow].Run = RunFormat{Bold: Some(true)}
 	s.Parts[LastColumn].Lines[LeftLine] = Some(Border{})
-	s.Parts[LastColumn].NoFill = true
-	s.Parts[EvenRows].Fill = Some(Color(0xBBBBBB))
+	s.Parts[LastColumn].Fill = Some(CellFill{})
+	s.Parts[EvenRows].Fill = fill(0xBBBBBB)
 	tb := grid(3, 3)
 	tb.Style, tb.Look = "lines", TableLook{HeaderRow: true, LastColumn: true, BandedRows: true}
 	tb.Merges = []CellRange{{Top: 1, Left: 0, Bottom: 2, Right: 0}}
 	looks := TableStyles{s}.Index().Looks(tb)
 	for _, tt := range []struct {
 		row, col int
-		fill     Opt[Color]
+		fill     Color    // 0 for none
 		sides    [4]Color // top, left, bottom, right
 		bold     bool
 	}{
-		{0, 0, Some(Color(0xAAAAAA)), [4]Color{11, 12, 13, 16}, true}, // one header row: no line between its rows
-		{0, 1, Some(Color(0xAAAAAA)), [4]Color{11, 16, 13, 16}, true},
-		{0, 2, Opt[Color]{}, [4]Color{11, 16, 13, 14}, true}, // the header row over the last column
-		{1, 0, Some(Color(0xAAAAAA)), [4]Color{5, 2, 0, 6}, false},
-		{2, 0, Some(Color(0xBBBBBB)), [4]Color{0, 2, 3, 6}, false}, // merged with the one above: no line between them
-		{1, 1, Some(Color(0xAAAAAA)), [4]Color{5, 6, 5, 6}, false},
-		{1, 2, Opt[Color]{}, [4]Color{5, 0, 5, 4}, false},
+		{0, 0, 0xAAAAAA, [4]Color{11, 12, 13, 16}, true}, // one header row: no line between its rows
+		{0, 1, 0xAAAAAA, [4]Color{11, 16, 13, 16}, true},
+		{0, 2, 0, [4]Color{11, 16, 13, 14}, true}, // the header row over the last column
+		{1, 0, 0xAAAAAA, [4]Color{5, 2, 0, 6}, false},
+		{2, 0, 0, [4]Color{0, 2, 3, 6}, false}, // covered by the one above: no line between them, nor a fill
+		{1, 1, 0xAAAAAA, [4]Color{5, 6, 5, 6}, false},
+		{1, 2, 0, [4]Color{5, 0, 5, 4}, false},
 	} {
 		got := looks.Cell(tt.row, tt.col)
-		if got.Fill != tt.fill || got.Run != (RunFormat{Font: "Arial", Bold: Some(tt.bold)}) {
+		run := RunFormat{Font: "Arial", Bold: Some(tt.bold)}
+		if tt.row == 2 {
+			run = RunFormat{}
+		}
+		if got.Fill != (CellFill{Filled: tt.fill != 0, Color: tt.fill}) || got.Run != run {
 			t.Errorf("cell %d, %d: fill %+v, run %+v", tt.row, tt.col, got.Fill, got.Run)
 		}
 		for i, side := range got.Sides {
@@ -207,10 +214,127 @@ func TestCellLook(t *testing.T) {
 	}
 
 	// What a cell sets goes over it.
-	c := TableCell{NoFill: true, Left: Some(line(99)), Right: Some(Border{})}
+	c := TableCell{Fill: Some(CellFill{}), Left: Some(line(99)), Right: Some(Border{})}
 	got := c.Show(looks.Cell(1, 1))
-	if got.Fill.Set || got.Sides != [4]Border{line(5), line(99), line(5), {}} {
+	if got.Fill.Filled || got.Sides != [4]Border{line(5), line(99), line(5), {}} {
 		t.Errorf("a cell with its own sides shows %+v", got)
+	}
+}
+
+// Between two cells shows one line, the wider of their two borders, or that of
+// the last one.
+func TestShownLines(t *testing.T) {
+	t.Parallel()
+
+	line := func(s BorderStyle, c Color) Border { return Border{Style: s, Color: c} }
+	for _, tt := range []struct {
+		name              string
+		first, last, want Border
+	}{
+		{"none", Border{}, Border{}, Border{}},
+		{"alike", line(BorderThin, 1), line(BorderThin, 1), line(BorderThin, 1)},
+		{"of one width", line(BorderThin, 1), line(BorderDotted, 2), line(BorderDotted, 2)},
+		{"the first one wider", line(BorderMedium, 1), line(BorderDashed, 2), line(BorderMedium, 1)},
+		{"the last one wider", line(BorderMedium, 1), line(BorderThick, 2), line(BorderThick, 2)},
+		{"one line and two, as wide", line(BorderMedium, 1), line(BorderDouble, 2), line(BorderMedium, 1)},
+		{"two lines and a thin one", line(BorderDouble, 1), line(BorderThin, 2), line(BorderDouble, 1)},
+		{"the first one alone", line(BorderThin, 1), Border{}, line(BorderThin, 1)},
+		{"the last one alone", Border{}, line(BorderThin, 2), line(BorderThin, 2)},
+	} {
+		tb := grid(2, 2)
+		tb.Cells[0][0] = TableCell{Top: Some(line(BorderThin, 7)), Left: Some(line(BorderThin, 8)), Bottom: Some(tt.first), Right: Some(tt.first)}
+		tb.Cells[0][1].Left, tb.Cells[1][0].Top = Some(tt.last), Some(tt.last)
+		shown := TableIndex{}.Looks(tb).Shown()
+		for _, cell := range []struct {
+			row, col int
+			want     [4]Border // top, left, bottom, right
+		}{
+			{0, 0, [4]Border{line(BorderThin, 7), line(BorderThin, 8), tt.want, tt.want}},
+			{0, 1, [4]Border{LeftLine: tt.want}},
+			{1, 0, [4]Border{TopLine: tt.want}},
+			{1, 1, [4]Border{}},
+		} {
+			if got := shown(cell.row, cell.col).Sides; got != cell.want {
+				t.Errorf("%s: the sides of cell %d, %d show %+v, want %+v", tt.name, cell.row, cell.col, got, cell.want)
+			}
+		}
+	}
+
+	// A cell merged with one of the row above comes before those on its left.
+	tb := grid(2, 2)
+	tb.Merges = []CellRange{{Top: 0, Left: 1, Bottom: 1, Right: 1}}
+	left, right := line(BorderThin, 1), line(BorderThin, 2)
+	for r := range tb.Cells {
+		tb.Cells[r][0].Right, tb.Cells[r][1].Left = Some(left), Some(right)
+	}
+	shown := TableIndex{}.Looks(tb).Shown()
+	for r, want := range []Border{right, left} {
+		if a, b := shown(r, 0).Sides[RightLine], shown(r, 1).Sides[LeftLine]; a != want || b != want {
+			t.Errorf("beside a merged cell, row %d shows %+v and %+v, want %+v", r, a, b, want)
+		}
+	}
+}
+
+// The cells of a slide's table set what a program that shows other looks lacks.
+func TestFitSlideTable(t *testing.T) {
+	t.Parallel()
+
+	p := &Presentation{BodyFont: "Verdana"}
+	thin, thick := line(1), Border{Style: BorderThick, Color: 2}
+	red := RunFormat{Color: Some(Color(3))}
+	text := &Paragraph{Format: ParagraphFormat{SpaceAfter: Some(int64(9))}, Runs: []Run{{Text: "a"}, {Text: "b", Format: red}}}
+	tb := grid(3, 1)
+	tb.Style, tb.Cells[0][0].Paragraphs, tb.Cells[1][0].Fill = "S", []*Paragraph{text}, fill(4)
+	want := []CellLook{
+		{Fill: fill(1).Value, Sides: [4]Border{BottomLine: thick}, Run: RunFormat{Bold: Some(true)}, Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(5))}},
+		{Fill: fill(1).Value, Sides: [4]Border{BottomLine: thin}},
+		{Paragraph: ParagraphFormat{Align: Some(AlignRight)}},
+	}
+	have := []CellLook{
+		{Fill: fill(1).Value, Sides: [4]Border{BottomLine: thin}, Run: RunFormat{Italic: Some(true), Size: Some(int64(5))}},
+		{Sides: [4]Border{TopLine: thin}, Run: RunFormat{Font: "Verdana"}},
+		{Sides: [4]Border{TopLine: thin}},
+	}
+	of := func(looks []CellLook) func(row, col int) CellLook {
+		return func(row, _ int) CellLook { return looks[row] }
+	}
+	got := p.Fit(tb, of(want), of(have))
+	// Both cells set the thick line, though the second is to have none there,
+	// and neither the thin one, which shows all the same. The text loses what
+	// it should not have, for what it has without a style.
+	run := RunFormat{Bold: Some(true), Italic: Some(false), Size: Some(int64(18 * Point))}
+	fitted := [][]TableCell{
+		{{Bottom: Some(thick), Paragraphs: []*Paragraph{{
+			Format: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(9))},
+			Runs:   []Run{{Text: "a", Format: run}, {Text: "b", Format: run.Overlay(red)}},
+		}}}},
+		{{Fill: fill(4), Top: Some(thick)}},
+		{{Paragraphs: []*Paragraph{{Format: ParagraphFormat{Align: Some(AlignRight)}}}}},
+	}
+	if !reflect.DeepEqual(got.Cells, fitted) {
+		t.Errorf("cells\n%+v\nwant\n%+v", got.Cells, fitted)
+	}
+	if got.Style != "S" || tb.Cells[0][0].Bottom.Set || text.Runs[0].Format != (RunFormat{}) {
+		t.Error("fitting the table changed it")
+	}
+	if same := p.Fit(tb, of(want), of(want)); !reflect.DeepEqual(same, tb) {
+		t.Errorf("a table that shows as it should sets\n%+v", same.Cells)
+	}
+
+	// What a cell sets only over the look wanted, which the other look gives
+	// it, it sets no more; what it sets as both looks have it stays.
+	bold := RunFormat{Bold: Some(true)}
+	own := func(f ParagraphFormat, run RunFormat, c TableCell) TableCell {
+		c.Paragraphs = []*Paragraph{{Format: f, Runs: []Run{{Text: "a", Format: run}}}}
+		return c
+	}
+	look := CellLook{Fill: fill(4).Value, Sides: [4]Border{RightLine: thin}, Paragraph: ParagraphFormat{Align: Some(AlignRight)}, Run: red}
+	set := own(look.Paragraph, red.Overlay(bold), TableCell{Fill: fill(4), Right: Some(thin)})
+	tb = grid(2, 1)
+	tb.Cells[0][0], tb.Cells[1][0] = set, set
+	got = p.Fit(tb, of([]CellLook{{}, look}), of([]CellLook{look, look}))
+	if fitted := [][]TableCell{{own(ParagraphFormat{}, bold, TableCell{})}, {set}}; !reflect.DeepEqual(got.Cells, fitted) {
+		t.Errorf("cells\n%+v\nwant\n%+v", got.Cells, fitted)
 	}
 }
 
@@ -229,15 +353,15 @@ func TestTableStyleBases(t *testing.T) {
 		style("B", "C", func(s *TableStyle) {
 			s.Parts[HeaderRow].Run = RunFormat{Bold: Some(false), Italic: Some(true)}
 			s.Parts[OddRows].Band = 2
-			s.Parts[WholeTable].Fill = Some(Color(1))
+			s.Parts[WholeTable].Fill = fill(1)
 		}),
 		style("C", "A", func(s *TableStyle) {
 			s.Parts[OddRows].Band = 3
-			s.Parts[WholeTable].NoFill = true
+			s.Parts[WholeTable].Fill = Some(CellFill{})
 			s.Parts[WholeTable].Lines[TopLine] = Some(line(7))
 			s.Parts[WholeTable].Paragraph.SpaceAfter = Some(int64(0))
 		}),
-		style("a", "", func(s *TableStyle) { s.Parts[HeaderRow].Fill = Some(Color(2)) }), // of the name of another
+		style("a", "", func(s *TableStyle) { s.Parts[HeaderRow].Fill = fill(2) }), // of the name of another
 		style("", "", func(*TableStyle) {}),
 	}
 	x := ts.Index()
@@ -247,14 +371,14 @@ func TestTableStyleBases(t *testing.T) {
 	var want [TableParts]PartFormat
 	want[HeaderRow].Run = RunFormat{Bold: Some(true), Italic: Some(true)}
 	want[OddRows].Band = 2
-	want[WholeTable] = PartFormat{Fill: Some(Color(1)), Paragraph: ParagraphFormat{SpaceAfter: Some(int64(0))}}
+	want[WholeTable] = PartFormat{Fill: fill(1), Paragraph: ParagraphFormat{SpaceAfter: Some(int64(0))}}
 	want[WholeTable].Lines[TopLine] = Some(line(7))
 	for range 2 { // worked out, then kept
-		if got := *x.parts(ts[0]); got != want {
+		if got := *x.Parts(ts[0]); got != want {
 			t.Errorf("parts of A\n%+v\nwant\n%+v", got, want)
 		}
 	}
-	if got := x.parts(ts[2]); !got[WholeTable].NoFill || got[WholeTable].Fill.Set {
+	if got := x.Parts(ts[2]); got[WholeTable].Fill != Some(CellFill{}) {
 		t.Errorf("C takes the fill of a base, %+v, that it takes off", got[WholeTable])
 	}
 }
@@ -263,7 +387,7 @@ func TestSettleTable(t *testing.T) {
 	t.Parallel()
 
 	s := &TableStyle{Name: "S"}
-	s.Parts[WholeTable].Fill, s.Parts[HeaderRow].Fill = Some(Color(1)), Some(Color(2))
+	s.Parts[WholeTable].Fill, s.Parts[HeaderRow].Fill = fill(1), fill(2)
 	s.Parts[WholeTable].Lines[RowLine] = Some(line(1))
 	s.Parts[HeaderRow].Lines[BottomLine] = Some(line(2))
 	x := TableStyles{s}.Index()
@@ -271,14 +395,14 @@ func TestSettleTable(t *testing.T) {
 	// The table sets the lines between its rows and its fill, a cell its own
 	// top and none for its right side.
 	var own PartFormat
-	own.Fill = Some(Color(9))
+	own.Fill = fill(9)
 	own.Lines[RowLine], own.Lines[RightLine], own.Lines[LeftLine] = Some(line(9)), Some(line(8)), Some(Border{})
 	table := func(style string) *Table {
 		tb := grid(3, 2)
 		tb.Style, tb.Look = style, TableLook{HeaderRow: true}
 		tb.Cells[1][0].Top = Some(line(5))
 		tb.Cells[1][1].Right = Some(Border{})
-		tb.Cells[2][0].NoFill = true
+		tb.Cells[2][0].Fill = Some(CellFill{})
 		tb.Merges = []CellRange{{Top: 2, Left: 0, Bottom: 2, Right: 1}}
 		return tb
 	}
@@ -290,14 +414,14 @@ func TestSettleTable(t *testing.T) {
 		// The header row keeps the look of the style where it sets it.
 		{"S", [3][2]TableCell{
 			{{}, {Right: Some(line(8))}},
-			{{Fill: Some(Color(9)), Top: Some(line(5)), Bottom: Some(line(9))}, {Fill: Some(Color(9)), Top: Some(line(9)), Bottom: Some(line(9)), Right: none}},
-			{{NoFill: true, Top: Some(line(9))}, {Top: Some(line(9)), Right: Some(line(8))}},
+			{{Fill: fill(9), Top: Some(line(5)), Bottom: Some(line(9))}, {Fill: fill(9), Top: Some(line(9)), Bottom: Some(line(9)), Right: none}},
+			{{Fill: Some(CellFill{}), Top: Some(line(9))}, {Top: Some(line(9)), Right: Some(line(8))}},
 		}},
 		// Without a style, the lines and the fill are all those of the table,
 		// and none is not set.
 		{"no such style", [3][2]TableCell{
-			{{Fill: Some(Color(9)), Bottom: Some(line(9))}, {Fill: Some(Color(9)), Bottom: Some(line(9)), Right: Some(line(8))}},
-			{{Fill: Some(Color(9)), Top: Some(line(5)), Bottom: Some(line(9))}, {Fill: Some(Color(9)), Top: Some(line(9)), Bottom: Some(line(9))}},
+			{{Fill: fill(9), Bottom: Some(line(9))}, {Fill: fill(9), Bottom: Some(line(9)), Right: Some(line(8))}},
+			{{Fill: fill(9), Top: Some(line(5)), Bottom: Some(line(9))}, {Fill: fill(9), Top: Some(line(9)), Bottom: Some(line(9))}},
 			{{Top: Some(line(9))}, {Top: Some(line(9)), Right: Some(line(8))}},
 		}},
 	} {
@@ -322,7 +446,7 @@ func TestSettleDrawnTable(t *testing.T) {
 	t.Parallel()
 
 	s := &TableStyle{Name: "S"}
-	s.Parts[WholeTable].Fill = Some(Color(1))
+	s.Parts[WholeTable].Fill = fill(1)
 	s.Parts[WholeTable].Lines[RowLine] = Some(line(1))
 	s.Parts[HeaderRow].Lines[BottomLine] = Some(line(2))
 	x := TableStyles{s}.Index()
@@ -331,9 +455,9 @@ func TestSettleDrawnTable(t *testing.T) {
 		tb.Style, tb.Look = style, TableLook{HeaderRow: true}
 		tb.Merges = []CellRange{{Top: 1, Left: 0, Bottom: 2, Right: 0}}
 		tb.Cells = [][]TableCell{
-			{{Fill: Some(Color(1)), Bottom: Some(line(2))}, {Fill: Some(Color(9)), Bottom: Some(line(1))}},
-			{{Fill: Some(Color(1)), Top: Some(line(1))}, {Bottom: Some(line(1))}},
-			{{Right: Some(line(1))}, {Fill: Some(Color(1)), Top: Some(line(1)), Left: Some(Border{})}},
+			{{Fill: fill(1), Bottom: Some(line(2))}, {Fill: fill(9), Bottom: Some(line(1))}},
+			{{Fill: fill(1), Top: Some(line(1))}, {Bottom: Some(line(1))}},
+			{{Right: Some(line(1))}, {Fill: fill(1), Top: Some(line(1)), Left: Some(Border{})}},
 		}
 		return tb
 	}
@@ -342,14 +466,14 @@ func TestSettleDrawnTable(t *testing.T) {
 		want  [][]TableCell
 	}{
 		{"s", [][]TableCell{
-			{{}, {Fill: Some(Color(9)), Bottom: Some(line(1))}},
-			{{}, {NoFill: true, Top: Some(Border{})}},
+			{{}, {Fill: fill(9), Bottom: Some(line(1))}},
+			{{}, {Fill: Some(CellFill{}), Top: Some(Border{})}},
 			{{Right: Some(line(1))}, {}},
 		}},
 		{"no such style", [][]TableCell{
-			{{Fill: Some(Color(1)), Bottom: Some(line(2))}, {Fill: Some(Color(9)), Bottom: Some(line(1))}},
-			{{Fill: Some(Color(1)), Top: Some(line(1))}, {Bottom: Some(line(1))}},
-			{{Right: Some(line(1))}, {Fill: Some(Color(1)), Top: Some(line(1))}},
+			{{Fill: fill(1), Bottom: Some(line(2))}, {Fill: fill(9), Bottom: Some(line(1))}},
+			{{Fill: fill(1), Top: Some(line(1))}, {Bottom: Some(line(1))}},
+			{{Right: Some(line(1))}, {Fill: fill(1), Top: Some(line(1))}},
 		}},
 	} {
 		tb, shown := drawn(tt.style), drawn("")
@@ -394,9 +518,9 @@ func TestDrawn(t *testing.T) {
 		{Text: "a", Style: "Strong"}, {Text: "b", Format: RunFormat{Color: Some(Color(2))}}, {Shape: shape},
 	}}
 	tb := &Table{Style: "S", HeaderRows: 1, ColumnWidths: []int64{1, 2, 3}, Merges: []CellRange{{Top: 0, Left: 1, Bottom: 0, Right: 2}},
-		Cells: [][]TableCell{{{Paragraphs: []*Paragraph{first, {List: list}}, Top: Some(Border{}), Fill: Some(Color(7))}, {}, {}}}}
+		Cells: [][]TableCell{{{Paragraphs: []*Paragraph{first, {List: list}}, Top: Some(Border{}), Fill: fill(7)}, {}, {}}}}
 	unstyled := grid(1, 1)
-	d := &Document{Styles: []*Style{normal, quote, strong}, TableStyles: TableStyles{s}, Body: []Block{first, unstyled, tb}}
+	d := &Document{File: File{TableStyles: TableStyles{s}}, Styles: []*Style{normal, quote, strong}, Body: []Block{first, unstyled, tb}}
 	d.Headers[FirstPage] = &HeaderFooter{Body: []Block{tb}}
 	drawn := d.Drawn()
 
@@ -412,7 +536,7 @@ func TestDrawn(t *testing.T) {
 	// cell takes the format of the paragraph it holds, a covered one nothing.
 	empty := ParagraphFormat{SpaceAfter: Some(int64(0)), Align: Some(AlignCenter), IndentLeft: Some(int64(5))}
 	want := &Table{HeaderRows: 1, ColumnWidths: tb.ColumnWidths, Merges: tb.Merges, Cells: [][]TableCell{{
-		{Fill: Some(Color(7)), Paragraphs: []*Paragraph{
+		{Fill: fill(7), Paragraphs: []*Paragraph{
 			{Style: "Quote", Format: ParagraphFormat{SpaceAfter: Some(int64(0)), IndentLeft: Some(int64(5))}, Runs: []Run{
 				{Text: "a", Style: "Strong", Format: RunFormat{Font: "Arial", Color: Some(Color(1))}},
 				{Text: "b", Format: RunFormat{Font: "Arial", Color: Some(Color(2)), Bold: Some(true)}},
@@ -464,11 +588,38 @@ func TestBuiltinTableStyles(t *testing.T) {
 			}
 			continue
 		}
-		if h, o := s.Parts[HeaderRow].Fill, s.Parts[OddRows].Fill; h != Some(tt.header) || o != Some(tt.odd) || s.Parts[OddColumns].Fill != o {
+		if h, o := s.Parts[HeaderRow].Fill, s.Parts[OddRows].Fill; h != fill(tt.header) || o != fill(tt.odd) || s.Parts[OddColumns].Fill != o {
 			t.Errorf("%s: header row %+v, odd rows %+v", tt.name, h, o)
 		}
 	}
-	for _, name := range []string{"", "Grid Table 4 Accent 7", "Grid Table 5"} {
+	// Those of PowerPoint, all their cells filled.
+	white := Some(Color(0xFFFFFF))
+	for _, tt := range []struct {
+		name               string
+		header, cells, odd Color
+	}{
+		{"Medium Style 2", 0x000000, 0xE7E7E7, 0xCBCBCB},
+		{"Medium Style 2 - Accent 1", 0x4472C4, 0xE9EBF5, 0xCFD5EA},
+		{"Medium Style 2 - Accent 6", 0x70AD47, 0xEBF1E9, 0xD5E3CF},
+	} {
+		s := BuiltinTableStyle(strings.ToUpper(tt.name))
+		if s == nil || s.Name != tt.name {
+			t.Errorf("%s: %+v", tt.name, s)
+			continue
+		}
+		if w, o := s.Parts[WholeTable].Fill, s.Parts[OddRows].Fill; w != fill(tt.cells) || o != fill(tt.odd) || s.Parts[OddColumns].Fill != o {
+			t.Errorf("%s: cells %+v, odd rows %+v", tt.name, w, o)
+		}
+		for _, part := range []TablePart{HeaderRow, TotalRow, FirstColumn, LastColumn} {
+			if f := s.Parts[part]; f.Fill != fill(tt.header) || f.Run != (RunFormat{Bold: Some(true), Color: white}) {
+				t.Errorf("%s: part %d is %+v", tt.name, part, f)
+			}
+		}
+		if h, o := s.Parts[HeaderRow].Lines[BottomLine], s.Parts[TotalRow].Lines[TopLine]; h != Some(Border{Style: BorderThick, Color: white.Value}) || o != h {
+			t.Errorf("%s: lines %+v under the header, %+v over the total", tt.name, h, o)
+		}
+	}
+	for _, name := range []string{"", "Grid Table 4 Accent 7", "Grid Table 5", "Medium Style 2 - Accent 7", "Medium Style 3"} {
 		if s := BuiltinTableStyle(name); s != nil {
 			t.Errorf("%q is a ready-made style, %q", name, s.Name)
 		}

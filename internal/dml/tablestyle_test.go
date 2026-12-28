@@ -1,0 +1,334 @@
+package dml
+
+import (
+	"encoding/xml"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+)
+
+// tableTheme returns a theme of the colors of Office 2013 to 2022, but its
+// accent 1, with a plain fill and two lines, of half a point and of three.
+func tableTheme(t *testing.T, accent1 string) *Theme {
+	t.Helper()
+
+	colors := ""
+	for name, c := range map[string]string{"dk1": "000000", "lt1": "FFFFFF", "accent1": accent1, "accent2": "ED7D31",
+		"accent3": "A5A5A5", "accent4": "FFC000", "accent5": "5B9BD5", "accent6": "70AD47"} {
+		colors += `<a:` + name + `><a:srgbClr val="` + c + `"/></a:` + name + `>`
+	}
+	x := xmlx.NewReader(strings.NewReader(`<a:theme xmlns:a="` + opc.NSDrawing + `"><a:themeElements><a:clrScheme name="C">` + colors + `</a:clrScheme>` +
+		`<a:fontScheme name="F"><a:majorFont><a:latin typeface="Head"/><a:ea typeface="HeadEA"/></a:majorFont><a:minorFont><a:latin typeface="Body"/></a:minorFont></a:fontScheme>` +
+		`<a:fmtScheme name="S"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>` +
+		`<a:lnStyleLst><a:ln w="6350"/><a:ln w="38100"/></a:lnStyleLst></a:fmtScheme></a:themeElements></a:theme>`))
+	if _, err := x.Root(); err != nil {
+		t.Fatal(err)
+	}
+	th := NewTheme()
+	if err := th.Read(x); err != nil {
+		t.Fatal(err)
+	}
+	th.MapColors(DefaultColorMap)
+	return th
+}
+
+// readStyles reads part, the content of a part ppt/tableStyles.xml.
+func readStyles(t *testing.T, part string) *TableStyles {
+	t.Helper()
+
+	x := xmlx.NewRawReader(strings.NewReader(part))
+	root, err := x.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, err := ReadTableStyles(x, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ts
+}
+
+// styleList returns a part ppt/tableStyles.xml of the given definitions.
+func styleList(definitions ...string) string {
+	return `<a:tblStyleLst xmlns:a="` + opc.NSDrawing + `" def="{0}">` + strings.Join(definitions, "") + `</a:tblStyleLst>`
+}
+
+// The styles of PowerPoint get its English names, the others keep theirs, or
+// one close to it when another has it.
+func TestReadTableStyles(t *testing.T) {
+	t.Parallel()
+
+	style := func(id, name string) string {
+		return `<a:tblStyle styleId="` + id + `" styleName="` + name + `"/>`
+	}
+	ts := readStyles(t, styleList(style("{A}", "Medium Style 2 - Accent 1"), style("{b}", "House"), style("{C}", "HOUSE"), style("{B}", "Again"),
+		style("", "No ID"), style("{D}", ""), style(strings.ToLower(newTableStyle), "Style moyen 2 - Accentuation 1")))
+	want := map[string]string{newTableStyle: "Medium Style 2 - Accent 1", "{A}": "Medium Style 2 - Accent 1 (2)", "{B}": "House", "{C}": "HOUSE (2)", "{D}": "Table Style"}
+	if len(ts.Styles) != len(want) || ts.New != "{0}" {
+		t.Errorf("%d styles, %d wanted, %s for new tables", len(ts.Styles), len(want), ts.New)
+	}
+	for id, name := range want {
+		if d := ts.Find(strings.ToLower(id)); d == nil || d.Name != name || ts.Named(strings.ToUpper(name)) != d {
+			t.Errorf("style %s is %+v, want %q", id, d, name)
+		}
+	}
+
+	// A table may name a style of PowerPoint its file does not define.
+	const mediumStyle4 = "{D7AC3CCA-C797-4891-BE02-D94E43425B78}"
+	if ts.Named("Medium Style 4") != nil {
+		t.Error("the file has a style it does not define")
+	}
+	if d := ts.Find(mediumStyle4); d == nil || ts.Named("Medium Style 4") != d || ts.Find(mediumStyle4) != d || len(ts.Styles) != len(want)+1 {
+		t.Errorf("a style of PowerPoint is %+v, of %d", d, len(ts.Styles))
+	}
+	if d := ts.Find("{E}"); d != nil || ts.Find("") != nil {
+		t.Errorf("a style that is none is %+v", d)
+	}
+}
+
+// What a definition says, in the colors, the fonts, the lines and the fills of
+// a theme.
+func TestTableStyle(t *testing.T) {
+	t.Parallel()
+
+	d := readStyles(t, styleList(`<a:tblStyle styleId="{1}" styleName="All">`+
+		`<a:tblBg><a:fillRef idx="1"><a:schemeClr val="accent2"/></a:fillRef></a:tblBg>`+
+		`<a:wholeTbl><a:tcTxStyle b="def"><a:fontRef idx="minor"><a:schemeClr val="accent3"/></a:fontRef><a:schemeClr val="tx1"/></a:tcTxStyle>`+
+		`<a:tcStyle><a:tcBdr><a:left><a:ln w="28575" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:left>`+
+		`<a:right><a:ln><a:noFill/></a:ln></a:right><a:top><a:lnRef idx="2"><a:schemeClr val="accent1"/></a:lnRef></a:top>`+
+		`<a:bottom><a:lnRef idx="0"/></a:bottom><a:insideH><a:ln w="6350"/></a:insideH></a:tcBdr></a:tcStyle></a:wholeTbl>`+
+		`<a:band1H><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:fill></a:tcStyle></a:band1H>`+
+		`<a:band2H><a:tcStyle><a:tcBdr/><a:fill><a:noFill/></a:fill></a:tcStyle></a:band2H>`+
+		`<a:band1V><a:tcStyle><a:tcBdr/><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></a:tcStyle></a:band1V>`+
+		`<a:band2V><a:tcStyle><a:tcBdr/><a:fillRef idx="0"/></a:tcStyle></a:band2V>`+
+		`<a:firstRow><a:tcTxStyle b="on" i="off"><a:fontRef idx="major"/></a:tcTxStyle><a:tcStyle><a:tcBdr/></a:tcStyle></a:firstRow>`+
+		`<a:nwCell><a:tcTxStyle i="on"><a:font><a:latin typeface="Arial"/><a:ea typeface="+mj-ea"/><a:cs typeface=""/></a:font></a:tcTxStyle></a:nwCell>`+
+		`</a:tblStyle>`)).Find("{1}")
+	want := &model.TableStyle{Name: "All"}
+	whole := &want.Parts[model.WholeTable]
+	whole.Run.Color = model.Some[model.Color](0)
+	whole.Fill = model.FillOf(model.Some[model.Color](0xED7D31)) // the background, behind the cells
+	whole.Lines[model.LeftLine] = model.Some(model.Border{Style: model.BorderThick, Color: 0x4472C4})
+	whole.Lines[model.TopLine] = whole.Lines[model.LeftLine]
+	whole.Lines[model.RightLine], whole.Lines[model.BottomLine] = model.Some(model.Border{}), model.Some(model.Border{})
+	want.Parts[model.OddRows].Fill = model.FillOf(model.Some[model.Color](0x773F19)) // half a black over it
+	want.Parts[model.EvenRows].Fill, want.Parts[model.EvenColumns].Fill = whole.Fill, whole.Fill
+	want.Parts[model.OddColumns].Fill = model.FillOf(model.Some[model.Color](0x4472C4))
+	want.Parts[model.HeaderRow].Run = model.RunFormat{Bold: model.Some(true), Italic: model.Some(false), Font: "Head", EastAsianFont: "HeadEA"}
+	want.Parts[model.TopLeftCell].Run = model.RunFormat{Italic: model.Some(true), Font: "Arial", EastAsianFont: "HeadEA"}
+	blue := tableTheme(t, "4472C4")
+	got := d.Style(blue)
+	for i := range want.Parts {
+		if got.Parts[i] != want.Parts[i] {
+			t.Errorf("part %d\n%+v\nwant\n%+v", i, got.Parts[i], want.Parts[i])
+		}
+	}
+	if got.Name != want.Name || d.Style(blue) != got {
+		t.Error("the style has another name, or is read again")
+	}
+
+	// Another theme shows it in other colors; the file has it as the first
+	// slide that uses it shows it.
+	red := tableTheme(t, "C00000")
+	if f := d.Style(red).Parts[model.OddColumns].Fill; f != model.FillOf(model.Some[model.Color](0xC00000)) {
+		t.Errorf("another theme fills its columns with %+v", f)
+	}
+	if d.First(red) != red || d.First(blue) != red {
+		t.Error("the style is not of the theme of the first slide that uses it")
+	}
+}
+
+// The definitions a writer writes for the styles of a presentation: those of
+// its file and of PowerPoint, in the colors of the theme, as long as they show
+// the styles as they are, otherwise others in colors of their own.
+func TestDefineTableStyles(t *testing.T) {
+	t.Parallel()
+
+	const (
+		house  = "{0A1B2C3D-0000-4000-8000-000000000001}"
+		accent = `<a:schemeClr val="accent1"/>`
+	)
+	blue, red := tableTheme(t, "4472C4"), tableTheme(t, "C00000")
+	old := readStyles(t, styleList(`<a:tblStyle styleId="`+house+`" styleName="House"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"/></a:tcTxStyle>`+
+		`<a:tcStyle><a:tcBdr/><a:fill><a:solidFill>`+accent+`</a:solidFill></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>`))
+	own := regexp.MustCompile(`^\{[0-9A-F]{8}-[0-9A-F]{4}-8[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}\}$`)
+	styleOf := func(name, basedOn string, set func(s *model.TableStyle)) *model.TableStyle {
+		s := &model.TableStyle{Name: name, BasedOn: basedOn}
+		set(s)
+		return s
+	}
+	asRead := old.Find(house).Style(blue)
+	const medium2 = "Medium Style 2 - Accent 1"
+	for _, tt := range []struct {
+		name   string
+		style  *model.TableStyle
+		themes []*Theme
+		id     string // "" for one of its own
+		scheme bool   // whether it has colors of the theme
+	}{
+		{"as read", asRead, []*Theme{blue}, house, true},
+		{"on slides of two themes", asRead, []*Theme{red, blue}, house, true},
+		{"on a slide of another theme", asRead, []*Theme{red}, house, false},
+		{"changed", styleOf("house", "", func(s *model.TableStyle) {
+			s.Parts[model.WholeTable].Fill = model.Some(model.CellFill{Filled: true, Color: 0x123456, Transparency: 0.5})
+			s.Parts[model.TotalRow].Run = model.RunFormat{Bold: model.Some(true), Italic: model.Some(false), Color: model.Some[model.Color](7), Font: "Arial"}
+			s.Parts[model.TotalRow].Lines[model.TopLine] = model.Some(model.Border{Style: model.BorderDouble, Color: 8})
+			s.Parts[model.BottomLeftCell].Lines[model.LeftLine] = model.Some(model.Border{})
+		}), []*Theme{blue}, house, false},
+		{"of PowerPoint", model.BuiltinTableStyle(medium2), []*Theme{blue}, newTableStyle, true},
+		{"of PowerPoint, on a slide of another theme", model.BuiltinTableStyle(medium2), []*Theme{red}, "", false},
+		{"of Word", model.BuiltinTableStyle("Grid Table 4 Accent 1"), []*Theme{blue}, "", false},
+		{"based on another", styleOf("New", medium2, func(s *model.TableStyle) {
+			s.Parts[model.TopLeftCell].Fill = model.Some(model.CellFill{})
+			s.Parts[model.OddRows] = model.PartFormat{Band: 2, Paragraph: model.ParagraphFormat{Align: model.Some(model.AlignRight)}}
+		}), []*Theme{blue}, "", false},
+	} {
+		styles := model.TableStyles{tt.style, model.BuiltinTableStyle(medium2)}
+		out := old.Define(styles, func(string) []*Theme { return tt.themes })
+		d := out.Styles[0]
+		if tt.id != "" && d.ID != tt.id || tt.id == "" && !own.MatchString(d.ID) || d.Name != tt.style.Name {
+			t.Errorf("%s: a definition %s called %q, of ID %q wanted", tt.name, d.ID, d.Name, tt.id)
+		}
+		if strings.Contains(d.xml, "schemeClr") != tt.scheme {
+			t.Errorf("%s: colors of the theme wanted %v, in %s", tt.name, tt.scheme, d.xml)
+		}
+		if again := old.Define(styles, func(string) []*Theme { return tt.themes }); again.Styles[0].ID != d.ID || again.Styles[0].xml != d.xml {
+			t.Errorf("%s: defined in another way the second time", tt.name)
+		}
+
+		// Read again, it has all that definitions hold.
+		var b strings.Builder
+		x := xmlx.NewWriter(&b)
+		out.Write(x)
+		if err := x.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		read := readStyles(t, b.String())
+		if len(read.Styles) != len(out.Styles) || read.New != "{0}" {
+			t.Fatalf("%s: %d styles read again, %s for new tables", tt.name, len(read.Styles), read.New)
+		}
+		got, want := read.Find(d.ID).Style(tt.themes[len(tt.themes)-1]).Parts, *styles.Index().Parts(tt.style)
+		for i := range want {
+			want[i].Paragraph, want[i].Band = model.ParagraphFormat{}, 0
+			if got[i] != want[i] {
+				t.Errorf("%s: part %d read again\n%+v\nwant\n%+v", tt.name, i, got[i], want[i])
+			}
+		}
+	}
+
+	// A file without any gets the style of new tables of PowerPoint.
+	if none := (&TableStyles{}).Define(nil, nil); none.New != newTableStyle || len(none.Styles) != 0 {
+		t.Errorf("no style is defined as %+v", none)
+	}
+}
+
+// The styles of PowerPoint kells has: one of each ID and name, and with the
+// colors of Office 2013 to 2022, those that are ready-made.
+func TestBuiltinTableStyles(t *testing.T) {
+	t.Parallel()
+
+	ts := builtinTableStyles()
+	if len(ts.Styles) != 74 {
+		t.Errorf("%d styles, 74 wanted", len(ts.Styles))
+	}
+	office := tableTheme(t, "4472C4")
+	for _, d := range ts.Styles {
+		if strings.Contains(d.Name, "(") || !strings.Contains(d.xml, d.ID) {
+			t.Errorf("a style called %q, of ID %s", d.Name, d.ID)
+		}
+		if d.copy().Style(office).Parts == ([model.TableParts]model.PartFormat{}) {
+			t.Errorf("%s has no format", d.Name)
+		}
+	}
+	for _, accent := range []string{"", " - Accent 1", " - Accent 2", " - Accent 3", " - Accent 4", " - Accent 5", " - Accent 6"} {
+		name := "Medium Style 2" + accent
+		d, want := ts.Named(name), model.BuiltinTableStyle(name)
+		if d == nil || want == nil {
+			t.Errorf("no %s", name)
+			continue
+		}
+		if got := d.copy().Style(office); *got != *want {
+			t.Errorf("%s\n%+v\nwant\n%+v", name, got, want)
+		}
+	}
+}
+
+func TestTableBorders(t *testing.T) {
+	t.Parallel()
+
+	th := tableTheme(t, "4472C4")
+	read := func(s string) (b model.Opt[model.Border]) {
+		x := xmlx.NewReader(strings.NewReader(`<r xmlns:a="` + opc.NSDrawing + `">` + s + `</r>`))
+		if _, err := x.Root(); err != nil {
+			t.Fatal(err)
+		}
+		if err := x.Children(func(se xml.StartElement) error { b = th.ReadBorder(x, se); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	for style := model.NoBorder; style <= model.BorderDouble; style++ {
+		border := model.Border{Style: style, Color: 0x123456}
+		if style == model.NoBorder {
+			border.Color = 0
+		}
+		var b strings.Builder
+		x := xmlx.NewWriter(&b)
+		WriteBorder(x, "a:lnB", border)
+		if err := x.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(b.String()); got != model.Some(border) {
+			t.Errorf("border %+v written as %s, read as %+v", border, b.String(), got)
+		}
+	}
+	const fill = `<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>`
+	for s, want := range map[string]model.BorderStyle{
+		`<a:lnL w="0">` + fill + `</a:lnL>`:                                      model.BorderThin,
+		`<a:lnL w="12700">` + fill + `</a:lnL>`:                                  model.BorderThin,
+		`<a:lnL w="25400">` + fill + `</a:lnL>`:                                  model.BorderMedium,
+		`<a:lnL w="38100">` + fill + `<a:prstDash val="solid"/></a:lnL>`:         model.BorderThick,
+		`<a:lnL w="38100">` + fill + `<a:prstDash val="lgDashDot"/></a:lnL>`:     model.BorderDashed,
+		`<a:lnL w="38100">` + fill + `<a:prstDash val="dot"/></a:lnL>`:           model.BorderDotted,
+		`<a:lnL w="9525" cmpd="dbl">` + fill + `<a:prstDash val="dot"/></a:lnL>`: model.BorderDouble,
+	} {
+		if got := read(s); got != model.Some(model.Border{Style: want, Color: 0x4472C4}) {
+			t.Errorf("%s is %+v, want style %v", s, got, want)
+		}
+	}
+	// A line that says nothing of its fill is not one taken off.
+	if a, b := read(`<a:lnL w="12700"/>`), read(`<a:lnL w="12700"><a:noFill/></a:lnL>`); a.Set || b != model.Some(model.Border{}) {
+		t.Errorf("a line without a fill is %+v, one of no fill %+v", a, b)
+	}
+}
+
+func TestReadTableProperties(t *testing.T) {
+	t.Parallel()
+
+	th := tableTheme(t, "4472C4")
+	for s, want := range map[string]TableProperties{
+		`<a:tblPr/>`: {},
+		`<a:tblPr firstRow="1" lastRow="true" firstCol="0" lastCol="1" bandRow="1" bandCol="false"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill>` +
+			`<a:tableStyleId> {A} </a:tableStyleId></a:tblPr>`: {Style: "{A}", Background: model.CellFill{Filled: true, Color: 0x4472C4},
+			Look: model.TableLook{HeaderRow: true, TotalRow: true, LastColumn: true, BandedRows: true}},
+		`<a:tblPr firstCol="1" bandCol="1"><a:noFill/></a:tblPr>`: {Look: model.TableLook{FirstColumn: true, BandedColumns: true}},
+	} {
+		x := xmlx.NewReader(strings.NewReader(`<r xmlns:a="` + opc.NSDrawing + `">` + s + `</r>`))
+		if _, err := x.Root(); err != nil {
+			t.Fatal(err)
+		}
+		if err := x.Children(func(se xml.StartElement) error {
+			got, err := th.ReadTableProperties(x, se)
+			if got != want {
+				t.Errorf("%s\nis %+v\nwant %+v", s, got, want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

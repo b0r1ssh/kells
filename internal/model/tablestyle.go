@@ -54,8 +54,7 @@ const (
 // PartFormat is the format a table style gives a part of its tables. What
 // it does not set is left to the parts before it.
 type PartFormat struct {
-	Fill      Opt[Color]
-	NoFill    bool // no fill, whatever the parts before it have
+	Fill      Opt[CellFill]
 	Lines     [PartLines]Opt[Border]
 	Paragraph ParagraphFormat
 	Run       RunFormat
@@ -66,9 +65,7 @@ type PartFormat struct {
 
 // Overlay returns f with what top sets in place of what f sets.
 func (f PartFormat) Overlay(top PartFormat) PartFormat {
-	if top.Fill.Set || top.NoFill {
-		f.Fill, f.NoFill = top.Fill, top.NoFill
-	}
+	f.Fill = over(f.Fill, top.Fill)
 	for i, l := range top.Lines {
 		f.Lines[i] = over(f.Lines[i], l)
 	}
@@ -112,9 +109,9 @@ func (ts TableStyles) Index() TableIndex {
 // Style returns the style called name, nil when there is none.
 func (x TableIndex) Style(name string) *TableStyle { return x.styles[strings.ToLower(name)] }
 
-// parts returns the formats of the parts of s, over those of the styles it
+// Parts returns the formats of the parts of s, over those of the styles it
 // is based on.
-func (x TableIndex) parts(s *TableStyle) *[TableParts]PartFormat {
+func (x TableIndex) Parts(s *TableStyle) *[TableParts]PartFormat {
 	if parts := x.resolved[s]; parts != nil {
 		return parts
 	}
@@ -130,11 +127,11 @@ func (x TableIndex) parts(s *TableStyle) *[TableParts]PartFormat {
 	return &parts
 }
 
-// CellLook is how a table shows a cell: its fill, none when not set, its
-// sides, top, left, bottom and right, and the formats of its text, which
-// the styles of its paragraphs and runs go over.
+// CellLook is how a table shows a cell: its fill, its sides, top, left,
+// bottom and right, and the formats of its text, which the styles of its
+// paragraphs and runs go over. A cell another covers has but its lines.
 type CellLook struct {
-	Fill      Opt[Color]
+	Fill      CellFill
 	Sides     [4]Border
 	Paragraph ParagraphFormat
 	Run       RunFormat
@@ -144,7 +141,7 @@ type CellLook struct {
 // them.
 type TableLooks struct {
 	t      *Table
-	parts  *[TableParts]PartFormat
+	parts  *[TableParts]PartFormat // nil without a style
 	look   TableLook
 	header int                    // the rows of the header that shows
 	merges []int32                // the merged range of each cell, from 1, row by row, 0 for none; nil to look for it
@@ -162,9 +159,19 @@ const (
 
 // Looks returns the looks the style of t gives its cells.
 func (x TableIndex) Looks(t *Table) *TableLooks {
-	l := &TableLooks{t: t, parts: &[TableParts]PartFormat{}, cells: map[cellPlace]CellLook{}}
+	l := x.looksOf(t)
+	l.indexMerges()
+	return l
+}
+
+// Look returns the look the style of t gives its cell at row and col, from 0,
+// as Looks, for that cell alone.
+func (x TableIndex) Look(t *Table, row, col int) CellLook { return x.looksOf(t).Cell(row, col) }
+
+func (x TableIndex) looksOf(t *Table) *TableLooks {
+	l := &TableLooks{t: t}
 	if s := x.Style(t.Style); s != nil {
-		l.parts, l.look = x.parts(s), t.Look
+		l.parts, l.look, l.cells = x.Parts(s), t.Look, map[cellPlace]CellLook{}
 	}
 	if l.look.HeaderRow {
 		l.header = min(max(t.HeaderRows, 1), len(t.Cells))
@@ -185,10 +192,8 @@ func (l *TableLooks) indexMerges() {
 		if left -= (m.Bottom - m.Top + 1) * (m.Right - m.Left + 1); left < 0 {
 			break
 		}
-		for r := m.Top; r <= m.Bottom; r++ {
-			for c := m.Left; c <= m.Right; c++ {
-				l.merges[r*columns+c] = int32(i + 1)
-			}
+		for r, c := range m.cells() {
+			l.merges[r*columns+c] = int32(i + 1)
 		}
 	}
 }
@@ -197,12 +202,25 @@ func (l *TableLooks) indexMerges() {
 // is in the parts its first cell is in, and in the last column when it ends
 // there; no line goes through it.
 func (l *TableLooks) Cell(row, col int) CellLook {
-	m := l.merge(row, col)
+	if l.parts == nil {
+		return CellLook{}
+	}
+	m := l.Span(row, col)
 	at := l.place(row, m.Left, m.Right)
 	look, ok := l.cells[at]
 	if !ok {
 		look = l.lookAt(at)
 		l.cells[at] = look
+	}
+	return look.In(m, row, col)
+}
+
+// In returns the part of look, that of the cells m, one alone or a merged
+// range, that the one at row and col of them has: all but the lines inside
+// the range for the first, only its lines for the others.
+func (look CellLook) In(m CellRange, row, col int) CellLook {
+	if row != m.Top || col != m.Left {
+		look = CellLook{Sides: look.Sides}
 	}
 	for side, inside := range [4]bool{row > m.Top, col > m.Left, row < m.Bottom, col < m.Right} {
 		if inside {
@@ -212,15 +230,95 @@ func (l *TableLooks) Cell(row, col int) CellLook {
 	return look
 }
 
-// merge returns the merged range that holds the cell at row and col, itself
-// alone when none does.
-func (l *TableLooks) merge(row, col int) CellRange {
-	if l.merges != nil {
-		if i := l.merges[row*l.t.Columns()+col]; i > 0 {
-			return l.t.Merges[i-1]
+// Shown returns the looks a slide shows the cells of the table with: those
+// its style gives them, what they set themselves, and along each of their
+// sides the one line that shows there.
+func (l *TableLooks) Shown() func(row, col int) CellLook {
+	borders := l.newBorders()
+	for r, row := range l.t.Cells {
+		for c := range row {
+			borders.keep(r, c, row[c].Show(l.Cell(r, c)))
 		}
-	} else if m, ok := l.t.Merge(row, col); ok {
-		return m
+	}
+	return func(row, col int) CellLook {
+		shown := l.t.Cells[row][col].Show(l.Cell(row, col))
+		for side := range shown.Sides {
+			shown.Sides[side] = borders.line(row, col, side)
+		}
+		return shown
+	}
+}
+
+// tableBorders are the borders of the cells of a table, row by row.
+type tableBorders struct {
+	l     *TableLooks
+	cells [][4]Border
+}
+
+func (l *TableLooks) newBorders() tableBorders {
+	return tableBorders{l, make([][4]Border, len(l.t.Cells)*l.t.Columns())}
+}
+
+// keep takes the borders of look for those of the cell at row and col.
+func (b tableBorders) keep(row, col int, look CellLook) {
+	b.cells[row*b.l.t.Columns()+col] = look.Sides
+}
+
+// line returns the one line that slides show along side of the cell at row and
+// col: the wider of its border there and of that of the cell across it, one
+// line before two of the same width, or else that of the cell that comes last,
+// row by row.
+func (b tableBorders) line(row, col, side int) Border {
+	columns := b.l.t.Columns()
+	own := b.cells[row*columns+col][side]
+	r, c := across(row, col, side)
+	if !b.l.t.has(r, c) {
+		return own
+	}
+	other := b.cells[r*columns+c][(side+2)%4]
+	if own == other {
+		return own
+	}
+	x, y := own.weight(), other.weight()
+	if x > y || x == y && b.l.Span(r, c).Before(b.l.Span(row, col)) {
+		return own
+	}
+	return other
+}
+
+// across returns the place of the cell across side of the one at row and col.
+func across(row, col, side int) (int, int) {
+	switch side {
+	case TopLine:
+		row--
+	case LeftLine:
+		col--
+	case BottomLine:
+		row++
+	case RightLine:
+		col++
+	}
+	return row, col
+}
+
+// has reports whether t has a cell at row and col.
+func (t *Table) has(row, col int) bool {
+	return row >= 0 && row < len(t.Cells) && col >= 0 && col < t.Columns()
+}
+
+// weight orders the borders of two cells by which shows between them, none
+// before none.
+func (b Border) weight() int {
+	return [...]int{NoBorder: 0, BorderThin: 1, BorderDashed: 1, BorderDotted: 1, BorderDouble: 2, BorderMedium: 3, BorderThick: 4}[b.Style]
+}
+
+// Span is that of the table, for all its cells to be asked for.
+func (l *TableLooks) Span(row, col int) CellRange {
+	if l.merges == nil {
+		return l.t.Span(row, col)
+	}
+	if i := l.merges[row*l.t.Columns()+col]; i > 0 {
+		return l.t.Merges[i-1]
 	}
 	return CellRange{Top: row, Left: col, Bottom: row, Right: col}
 }
@@ -233,8 +331,8 @@ func (l *TableLooks) lookAt(at cellPlace) CellLook {
 			continue
 		}
 		f := &l.parts[part]
-		if f.Fill.Set || f.NoFill {
-			look.Fill = f.Fill
+		if f.Fill.Set {
+			look.Fill = f.Fill.Value
 		}
 		for side := range look.Sides {
 			line := f.Lines[side]
@@ -329,8 +427,8 @@ func (l *TableLooks) band(odd TablePart, i int) (part TablePart, first, last int
 // Show returns look, that the style of its table gives c, with what c sets
 // itself.
 func (c *TableCell) Show(look CellLook) CellLook {
-	if c.Fill.Set || c.NoFill {
-		look.Fill = c.Fill
+	if c.Fill.Set {
+		look.Fill = c.Fill.Value
 	}
 	for i, side := range c.sides() {
 		if side.Set {
@@ -340,9 +438,29 @@ func (c *TableCell) Show(look CellLook) CellLook {
 	return look
 }
 
+// fit sets in c, where it sets none itself, the fill and the sides that want
+// shows and have does not: over have, c shows as it does over want.
+func (c *TableCell) fit(want, have CellLook) {
+	if !c.Fill.Set && want.Fill != have.Fill {
+		c.Fill = Some(want.Fill)
+	}
+	for i, side := range c.sides() {
+		if !side.Set && want.Sides[i] != have.Sides[i] {
+			*side = Some(want.Sides[i])
+		}
+	}
+}
+
 // sides returns the borders of c in the order of the lines of a part.
 func (c *TableCell) sides() [4]*Opt[Border] {
 	return [4]*Opt[Border]{&c.Top, &c.Left, &c.Bottom, &c.Right}
+}
+
+// bare returns c, a cell of a table without style, without what it sets to
+// none, which it has not all the same.
+func (c TableCell) bare() TableCell {
+	return TableCell{Paragraphs: c.Paragraphs, Fill: c.Fill.Value.Opt(),
+		Top: c.Top.Value.Opt(), Bottom: c.Bottom.Value.Opt(), Left: c.Left.Value.Opt(), Right: c.Right.Value.Opt()}
 }
 
 // Settle ends the reading of t, whose cells have what they set: it leaves t
@@ -355,54 +473,37 @@ func (x TableIndex) Settle(t *Table, own PartFormat) {
 		t.Style, t.Look = "", TableLook{}
 	}
 	styled := x.Looks(t)
-	styled.indexMerges()
-	whole, parts := *styled, *styled.parts
+	whole, parts := *styled, [TableParts]PartFormat{}
+	if styled.parts != nil {
+		parts = *styled.parts
+	}
 	parts[WholeTable] = parts[WholeTable].Overlay(own)
 	whole.parts, whole.cells = &parts, map[cellPlace]CellLook{}
 	for r := range t.Cells {
 		for c := range t.Cells[r] {
 			cell := &t.Cells[r][c]
-			has, wants := styled.Cell(r, c), whole.Cell(r, c)
-			for i, side := range cell.sides() {
-				if !side.Set && wants.Sides[i] != has.Sides[i] {
-					*side = Some(wants.Sides[i])
-				}
-				if t.Style == "" && side.Value.Style == NoBorder {
-					*side = Opt[Border]{} // a cell without style has not what it does not set
-				}
+			cell.fit(whole.Cell(r, c), styled.Cell(r, c))
+			if t.Style == "" {
+				*cell = cell.bare()
 			}
-			m := styled.merge(r, c)
-			if first := r == m.Top && c == m.Left; first && !cell.Fill.Set && !cell.NoFill && wants.Fill != has.Fill {
-				cell.Fill, cell.NoFill = wants.Fill, !wants.Fill.Set
-			}
-			cell.NoFill = cell.NoFill && t.Style != ""
 		}
 	}
 }
 
 // SettleDrawn is Settle for a table whose cells have all that they show, the
-// look of its style included, as a doc file keeps them for Word 97, which has
-// no table styles: it leaves to the style what it gives them alike.
+// look of its style included, as doc and ppt files keep them for the programs
+// that have no table styles: it leaves to the style what it gives them alike.
 func (x TableIndex) SettleDrawn(t *Table) {
 	if x.Style(t.Style) == nil {
 		t.Style, t.Look = "", TableLook{}
 	}
 	looks := x.Looks(t)
-	looks.indexMerges()
 	for r := range t.Cells {
 		for c := range t.Cells[r] {
 			cell, look := &t.Cells[r][c], looks.Cell(r, c)
+			cell.Fill = minus(Some(cell.Fill.Value), Some(look.Fill))
 			for i, side := range cell.sides() {
-				if side.Set = side.Value != look.Sides[i]; !side.Set {
-					*side = Opt[Border]{}
-				}
-			}
-			switch m := looks.merge(r, c); {
-			case r != m.Top || c != m.Left:
-			case cell.Fill == look.Fill:
-				cell.Fill = Opt[Color]{}
-			default:
-				cell.NoFill = !cell.Fill.Set
+				*side = minus(Some(side.Value), Some(look.Sides[i]))
 			}
 		}
 	}
@@ -421,7 +522,18 @@ func (d *Document) Drawn() *Document {
 		blocks = slices.Clone(blocks)
 		for i, b := range blocks {
 			if t, ok := b.(*Table); ok && t.Style != "" {
-				blocks[i] = tables.drawn(t, formats)
+				looks := tables.Looks(t)
+				t = t.withCells(func(row, col int, c *TableCell) {
+					look := looks.Cell(row, col)
+					c.fit(look, CellLook{})
+					*c = c.bare()
+					c.copyText(look.Paragraph != (ParagraphFormat{}))
+					for _, p := range c.Paragraphs {
+						formats.under(p, look)
+					}
+				})
+				t.Style, t.Look = "", TableLook{}
+				blocks[i] = t
 			}
 		}
 		return blocks
@@ -438,34 +550,125 @@ func (d *Document) Drawn() *Document {
 	return &c
 }
 
-// drawn returns t drawn, its paragraphs and runs over the styles of
-// formats.
-func (x TableIndex) drawn(t *Table, formats styleFormats) *Table {
-	looks := x.Looks(t)
-	looks.indexMerges()
+// Fit returns t, a table of p, for a program that gives its cells the looks
+// of have where they should have those of want: a copy that shares all but
+// its cells, which show over have as they do over want. They set, as do their
+// paragraphs and runs, what have does not give them, and no more what they
+// set for want alone, which gives them another. Two cells both set the line
+// that shows between them, all along the side of a merged range.
+func (p *Presentation) Fit(t *Table, want, have func(row, col int) CellLook) *Table {
+	l := &TableLooks{t: t}
+	l.indexMerges()
+	text := p.TableText()
+	wanted, had, shown := l.newBorders(), l.newBorders(), l.newBorders()
+	fitted := t.withCells(func(row, col int, c *TableCell) {
+		want, have := want(row, col), have(row, col)
+		wanted.keep(row, col, want)
+		had.keep(row, col, have)
+		shown.keep(row, col, c.Show(want))
+		if want.Fill != have.Fill {
+			if !c.Fill.Set {
+				c.Fill = Some(want.Fill)
+			} else if c.Fill.Value == have.Fill {
+				c.Fill = Opt[CellFill]{}
+			}
+		}
+		if want.Paragraph != have.Paragraph || want.Run != have.Run {
+			want.Paragraph, want.Run = text.Paragraph.Overlay(want.Paragraph), text.Run.Overlay(want.Run)
+			have.Paragraph, have.Run = text.Paragraph.Overlay(have.Paragraph), text.Run.Overlay(have.Run)
+			c.fitText(want, have)
+		}
+	})
+	set := func(row, col, side int) bool {
+		if t.Cells[row][col].sides()[side].Set {
+			return true
+		}
+		r, c := across(row, col, side)
+		return t.has(r, c) && t.Cells[r][c].sides()[(side+2)%4].Set
+	}
+	for r := range t.Cells {
+		for c := range t.Cells[r] {
+			m := l.Span(r, c)
+			if r != m.Top || c != m.Left {
+				continue // covered by another
+			}
+			for side := range 4 {
+				sets, along := false, m.along(side)
+				for r, c := range along.cells() {
+					line := had.line(r, c, side)
+					sets = sets || shown.line(r, c, side) != line || set(r, c, side) && wanted.line(r, c, side) == line
+				}
+				for r, c := range along.cells() {
+					b := Opt[Border]{}
+					if sets {
+						b = Some(shown.line(r, c, side))
+					}
+					*fitted.Cells[r][c].sides()[side] = b
+				}
+			}
+		}
+	}
+	return fitted
+}
+
+// fitText gives c copies of its paragraphs that show over the formats of have
+// as they do over those of want.
+func (c *TableCell) fitText(want, have CellLook) {
+	lacks := CellLook{Paragraph: want.Paragraph.Minus(have.Paragraph), Run: want.Run.Unlike(have.Run)}
+	gives := CellLook{Paragraph: have.Paragraph.Minus(want.Paragraph), Run: have.Run.Unlike(want.Run)}
+	if lacks == (CellLook{}) && gives == (CellLook{}) {
+		return
+	}
+	c.copyText(lacks.Paragraph != (ParagraphFormat{}))
+	for _, p := range c.Paragraphs {
+		p.Format = lacks.besideList(p).Overlay(p.Format).Minus(gives.Paragraph)
+		for i := range p.Runs {
+			if r := &p.Runs[i]; r.Shape == nil {
+				r.Format = lacks.Run.Overlay(r.Format).Minus(gives.Run)
+			}
+		}
+	}
+}
+
+// withCells returns a copy of t that shares all but its cells, which fn
+// changes.
+func (t *Table) withCells(fn func(row, col int, c *TableCell)) *Table {
 	c := *t
-	c.Style, c.Look = "", TableLook{}
 	c.Cells = make([][]TableCell, len(t.Cells))
-	for r, row := range t.Cells {
-		c.Cells[r] = make([]TableCell, len(row))
-		for i := range row {
-			look := looks.Cell(r, i)
-			shown := row[i].Show(look)
-			cell := TableCell{Fill: shown.Fill}
-			for n, side := range cell.sides() {
-				*side = shown.Sides[n].Opt()
-			}
-			ps := row[i].Paragraphs
-			if m := looks.merge(r, i); len(ps) == 0 && r == m.Top && i == m.Left {
-				ps = []*Paragraph{{}} // the empty one a cell holds, of the format of the style too
-			}
-			for _, p := range ps {
-				cell.Paragraphs = append(cell.Paragraphs, formats.over(look, p))
-			}
-			c.Cells[r][i] = cell
+	for r := range t.Cells {
+		c.Cells[r] = slices.Clone(t.Cells[r])
+		for i := range c.Cells[r] {
+			fn(r, i, &c.Cells[r][i])
 		}
 	}
 	return &c
+}
+
+// copyText gives c copies of its paragraphs, for their formats and those of
+// their runs to change: when it has none, the empty one a cell holds, if blank.
+func (c *TableCell) copyText(blank bool) {
+	if len(c.Paragraphs) == 0 {
+		if blank {
+			c.Paragraphs = []*Paragraph{{}}
+		}
+		return
+	}
+	ps := make([]*Paragraph, len(c.Paragraphs))
+	for i, p := range c.Paragraphs {
+		cp := *p
+		cp.Runs = slices.Clone(p.Runs)
+		ps[i] = &cp
+	}
+	c.Paragraphs = ps
+}
+
+// besideList returns the format of look for p: without its indents for the
+// item of a list, whose own go over them.
+func (look CellLook) besideList(p *Paragraph) ParagraphFormat {
+	if p.List != nil {
+		look.Paragraph.IndentLeft, look.Paragraph.FirstLine = Opt[int64]{}, Opt[int64]{}
+	}
+	return look.Paragraph
 }
 
 // styleFormats gives the formats the styles of a document set, those of the
@@ -497,25 +700,16 @@ func (sf styleFormats) of(kind StyleKind, name string) styleFormat {
 	return f
 }
 
-// over returns a copy of p, a paragraph of a cell of look look, that sets
-// itself what the look gives it: all that neither its style nor those of
-// its runs set.
-func (sf styleFormats) over(look CellLook, p *Paragraph) *Paragraph {
-	c := *p
+// under sets in p, a paragraph of a cell of look look, what the look gives it:
+// all that neither its style nor those of its runs set.
+func (sf styleFormats) under(p *Paragraph, look CellLook) {
 	style := sf.of(ParagraphStyle, cmp.Or(p.Style, NormalStyle))
-	if p.List != nil { // whose indents go over those of the look
-		look.Paragraph.IndentLeft, look.Paragraph.FirstLine = Opt[int64]{}, Opt[int64]{}
-	}
-	c.Format = look.Paragraph.Under(style.paragraph).Overlay(p.Format)
-	c.Runs = slices.Clone(p.Runs)
-	for i := range c.Runs {
-		r := &c.Runs[i]
-		if r.Shape != nil {
-			continue
+	p.Format = look.besideList(p).Under(style.paragraph).Overlay(p.Format)
+	for i := range p.Runs {
+		if r := &p.Runs[i]; r.Shape == nil {
+			r.Format = look.Run.Under(style.run.Overlay(sf.of(CharacterStyle, r.Style).run)).Overlay(r.Format)
 		}
-		r.Format = look.Run.Under(style.run.Overlay(sf.of(CharacterStyle, r.Style).run)).Overlay(r.Format)
 	}
-	return &c
 }
 
 // gridTables are the styles Grid Table 4 of Word, with the colors it writes
@@ -534,34 +728,42 @@ var gridTables = [...]struct {
 	{"Grid Table 4 Accent 6", 0x70AD47, 0xA8D08D, 0xE2EFD9},
 }
 
+// mediumTables are the styles Medium Style 2 of PowerPoint, with the colors
+// it shows for them, in black and in the accent colors of the same theme.
+var mediumTables = [...]struct {
+	name                 string
+	header, cells, bands Color
+}{
+	{"Medium Style 2", 0x000000, 0xE7E7E7, 0xCBCBCB},
+	{"Medium Style 2 - Accent 1", 0x4472C4, 0xE9EBF5, 0xCFD5EA},
+	{"Medium Style 2 - Accent 2", 0xED7D31, 0xFCECE8, 0xF8D7CD},
+	{"Medium Style 2 - Accent 3", 0xA5A5A5, 0xF0F0F0, 0xE1E1E1},
+	{"Medium Style 2 - Accent 4", 0xFFC000, 0xFFF4E7, 0xFFE8CB},
+	{"Medium Style 2 - Accent 5", 0x5B9BD5, 0xEAEFF7, 0xD2DEEF},
+	{"Medium Style 2 - Accent 6", 0x70AD47, 0xEBF1E9, 0xD5E3CF},
+}
+
 // TableGridStyle is the name of the ready-made table style of a plain grid.
 const TableGridStyle = "Table Grid"
 
 // BuiltinTableStyle returns the ready-made table style called name, whatever
-// the case, as Word formats it, nil when there is none: Table Grid, thin
+// the case, nil when there is none: as Word formats it, Table Grid, thin
 // black lines around the cells, or a Grid Table 4, its header row filled and
-// its bands of a lighter color.
+// its bands of a lighter color; as PowerPoint does, a Medium Style 2, all its
+// cells filled, between white lines.
 func BuiltinTableStyle(name string) *TableStyle {
 	if strings.EqualFold(name, TableGridStyle) {
 		return gridStyle(TableGridStyle, 0)
 	}
 	for _, g := range gridTables {
-		if !strings.EqualFold(name, g.name) {
-			continue
+		if strings.EqualFold(name, g.name) {
+			return gridTableStyle(g.name, g.header, g.lines, g.bands)
 		}
-		s := gridStyle(g.name, g.lines)
-		header, total := &s.Parts[HeaderRow], &s.Parts[TotalRow]
-		header.Fill, header.Run.Color = Some(g.header), Some(Color(0xFFFFFF))
-		for i := range 4 { // its sides, without lines between its cells
-			header.Lines[i] = Some(Border{Style: BorderThin, Color: g.header})
+	}
+	for _, m := range mediumTables {
+		if strings.EqualFold(name, m.name) {
+			return mediumTableStyle(m.name, m.header, m.cells, m.bands)
 		}
-		header.Lines[RowLine], header.Lines[ColumnLine] = Some(Border{}), Some(Border{})
-		total.Lines[TopLine] = Some(Border{Style: BorderDouble, Color: g.header})
-		for _, part := range []TablePart{HeaderRow, TotalRow, FirstColumn, LastColumn} {
-			s.Parts[part].Run.Bold = Some(true)
-		}
-		s.Parts[OddRows].Fill, s.Parts[OddColumns].Fill = Some(g.bands), Some(g.bands)
-		return s
 	}
 	return nil
 }
@@ -576,5 +778,43 @@ func gridStyle(name string, c Color) *TableStyle {
 	for i := range whole.Lines {
 		whole.Lines[i] = Some(Border{Style: BorderThin, Color: c})
 	}
+	return s
+}
+
+// gridTableStyle returns a Grid Table 4 called name: white text on color c in
+// its header row, and a double line of c over its total row.
+func gridTableStyle(name string, c, lines, bands Color) *TableStyle {
+	s := gridStyle(name, lines)
+	header, total := &s.Parts[HeaderRow], &s.Parts[TotalRow]
+	header.Fill, header.Run.Color = FillOf(Some(c)), Some(Color(0xFFFFFF))
+	for i := range 4 { // its sides, without lines between its cells
+		header.Lines[i] = Some(Border{Style: BorderThin, Color: c})
+	}
+	header.Lines[RowLine], header.Lines[ColumnLine] = Some(Border{}), Some(Border{})
+	total.Lines[TopLine] = Some(Border{Style: BorderDouble, Color: c})
+	for _, part := range []TablePart{HeaderRow, TotalRow, FirstColumn, LastColumn} {
+		s.Parts[part].Run.Bold = Some(true)
+	}
+	s.Parts[OddRows].Fill, s.Parts[OddColumns].Fill = FillOf(Some(bands)), FillOf(Some(bands))
+	return s
+}
+
+// mediumTableStyle returns a Medium Style 2 called name: white text on color
+// c in its first and last rows and columns, black text on the color cells, or
+// bands, in the others.
+func mediumTableStyle(name string, c, cells, bands Color) *TableStyle {
+	const white = Color(0xFFFFFF)
+	s := &TableStyle{Name: name}
+	whole := &s.Parts[WholeTable]
+	whole.Fill, whole.Run.Color = FillOf(Some(cells)), Some(Color(0))
+	for i := range whole.Lines {
+		whole.Lines[i] = Some(Border{Style: BorderThin, Color: white})
+	}
+	s.Parts[OddRows].Fill, s.Parts[OddColumns].Fill = FillOf(Some(bands)), FillOf(Some(bands))
+	for _, part := range []TablePart{HeaderRow, TotalRow, FirstColumn, LastColumn} {
+		s.Parts[part] = PartFormat{Fill: FillOf(Some(c)), Run: RunFormat{Bold: Some(true), Color: Some(white)}}
+	}
+	thick := Some(Border{Style: BorderThick, Color: white})
+	s.Parts[HeaderRow].Lines[BottomLine], s.Parts[TotalRow].Lines[TopLine] = thick, thick
 	return s
 }

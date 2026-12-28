@@ -44,16 +44,17 @@ func (m *media) parts() []opc.Part {
 	return parts
 }
 
-// slideLinks are the relationships the shapes of a slide refer to, by
-// their IDs: those of the hyperlinks of their text, by target, and those
-// of their pictures and of what a click on them does, by shape; a jump of
-// the slide show, which needs none, has "".
+// slideLinks are what the shapes of a slide refer to: the relationships, by
+// their IDs, of the hyperlinks of their text, by target, and of their
+// pictures and of what a click on them does, by shape; a jump of the slide
+// show, which needs none, has "".
 type slideLinks struct {
 	text     map[string]string
 	pictures map[*model.Shape]string
 	fills    map[*model.Shape]string // the pictures of their fills
 	clicks   map[*model.Shape]string
 	ids      map[*model.Shape]int // the IDs of the shapes, which connectors join them by
+	tables   tableStyles          // the styles of its tables
 }
 
 // slideRelsOf returns the relationships of slide s after the first, which
