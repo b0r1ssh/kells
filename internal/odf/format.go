@@ -295,8 +295,9 @@ func onOff(x *xmlx.Writer, o model.Opt[bool], on, off string, names ...string) {
 	}
 }
 
-// WriteTextProperties writes style:text-properties of f.
-func WriteTextProperties(x *xmlx.Writer, f model.RunFormat) {
+// WriteTextProperties writes style:text-properties of f, with attrs, the
+// names and values of other attributes.
+func WriteTextProperties(x *xmlx.Writer, f model.RunFormat, attrs ...string) {
 	x.Start("style:text-properties")
 	if f.Font != "" {
 		x.Attr("style:font-name", f.Font)
@@ -372,6 +373,9 @@ func WriteTextProperties(x *xmlx.Writer, f model.RunFormat) {
 	}
 	if f.Language != "" {
 		writeLanguage(x, f.Language)
+	}
+	for i := 0; i+1 < len(attrs); i += 2 {
+		x.Attr(attrs[i], attrs[i+1])
 	}
 	x.End()
 }

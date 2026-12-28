@@ -263,7 +263,7 @@ func TestStylesWritten(t *testing.T) {
 		Odt: {
 			"styles.xml": {
 				`<style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0.2117cm" fo:line-height="110%"/><style:text-properties style:font-name="Arial" style:font-name-asian="Calibri" style:font-name-complex="Calibri" fo:font-size="11pt"`,
-				`<style:style style:name="Standard" style:family="paragraph"><style:text-properties style:font-name="Arial"/></style:style>`,
+				`style:use-window-font-color="true"/></style:default-style><style:style style:name="Standard" style:family="paragraph"><style:text-properties style:font-name="Arial"/></style:style>`,
 				`<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Standard" style:default-outline-level="1"><style:paragraph-properties fo:margin-top="0.635cm" fo:margin-bottom="0.2117cm" fo:keep-with-next="always" fo:keep-together="always"/>`,
 				`<style:style style:name="Quote_20_Box" style:display-name="Quote Box" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Standard">`,
 				`<style:style style:name="Quote-Box" style:family="paragraph" style:parent-style-name="Standard">`,
@@ -292,4 +292,22 @@ func TestStylesWritten(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The text that sets no color is black, or white on a dark cell: odt says
+// so, unless Normal has a color.
+func TestAutomaticColorWritten(t *testing.T) {
+	t.Parallel()
+
+	const auto = `style:use-window-font-color="true"`
+	doc, _ := NewDocument(Odt)
+	wantIn(t, written(t, doc), "styles.xml", auto)
+	if c := reread(t, doc).model.DefaultRun.Color; c.Set {
+		t.Errorf("the automatic color reads as %+v", c)
+	}
+	normal, _ := doc.ParagraphStyle(StyleNormal)
+	normal.SetColor(RGB(1, 2, 3))
+	parts := written(t, doc)
+	wantNone(t, parts, "styles.xml", auto)
+	wantIn(t, parts, "styles.xml", `fo:color="#010203"`)
 }
