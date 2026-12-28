@@ -318,7 +318,8 @@ func TestSlideTableStylesWritten(t *testing.T) {
 		`<a:p/></a:txBody><a:tcPr><a:noFill/></a:tcPr></a:tc></a:tr>`, `<a:tc>`+empty+`</a:tr></a:tbl>`)
 	wantIn(t, parts, "ppt/tableStyles.xml", `<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="`+medium+`">`,
 		`<a:tblStyle styleId="`+medium+`" styleName="Medium Style 2 - Accent 1"><a:wholeTbl>`, `<a:schemeClr val="accent1"/>`, `</a:tblStyle>`,
-		`<a:tblStyle styleId="`+house+`" styleName="House"><a:wholeTbl><a:tcStyle><a:tcBdr/>`+
+		// The lines the style has not, which PowerPoint would draw.
+		`<a:tblStyle styleId="`+house+`" styleName="House"><a:wholeTbl><a:tcStyle><a:tcBdr>`+noLine("left", "right", "top", "bottom", "insideH", "insideV")+`</a:tcBdr>`+
 			`<a:fill><a:solidFill><a:srgbClr val="002060"><a:alpha val="75000"/></a:srgbClr></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>`+
 			`<a:lastRow><a:tcTxStyle b="on"><a:fontRef idx="minor"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:top>`+
 			`<a:ln w="19050" cmpd="dbl"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:ln></a:top></a:tcBdr></a:tcStyle></a:lastRow></a:tblStyle></a:tblStyleLst>`)
@@ -353,6 +354,15 @@ func TestSlideTableStylesWritten(t *testing.T) {
 		`<table:table-row table:style-name="ro1"><table:table-cell/><table:table-cell/><table:table-cell/></table:table-row>`+
 			`<table:table-row table:style-name="ro1"><table:table-cell table:style-name="ce1"/><table:table-cell table:number-columns-spanned="2" table:number-rows-spanned="2"/><table:covered-table-cell/></table:table-row>`,
 		`<table:table table:template-name="House" table:use-last-row-styles="true">`, `<table:table-cell table:style-name="ce2"/>`, `<table:table-cell/>`)
+}
+
+// noLine returns the lines names of a part of a table style of a pptx, none.
+func noLine(names ...string) string {
+	s := ""
+	for _, name := range names {
+		s += `<a:` + name + `><a:ln><a:noFill/></a:ln></a:` + name + `>`
+	}
+	return s
 }
 
 // themedPptx returns a pptx file of two slides, each of a master of its own,
@@ -412,8 +422,9 @@ func themedPptx(t *testing.T, styles string, shapes ...string) []byte {
 }
 
 // Tables of slides of two themes, in styles of the file, of PowerPoint alone
-// and of none, and what PowerPoint shows of their lines, of their size and of
-// the fill behind them.
+// and of none, and what PowerPoint shows of their lines, thin and black where
+// neither the cells nor the style say, of their size and of the fill behind
+// them.
 func TestReadSlideTableStyles(t *testing.T) {
 	t.Parallel()
 
@@ -422,11 +433,11 @@ func TestReadSlideTableStyles(t *testing.T) {
 		unused  = "{0A1B2C3D-0000-4000-8000-000000000002}"
 		second  = "{0A1B2C3D-0000-4000-8000-000000000003}"
 		accent1 = `<a:fill><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:fill>`
-		defined = `<a:tblStyle styleId="` + house + `" styleName="House"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"/><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr>` +
-			`<a:insideH><a:ln w="12700"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:ln></a:insideH></a:tcBdr>` + accent1 + `</a:tcStyle></a:wholeTbl></a:tblStyle>` +
-			`<a:tblStyle styleId="` + unused + `" styleName="Unused"><a:wholeTbl><a:tcStyle><a:tcBdr/>` + accent1 + `</a:tcStyle></a:wholeTbl></a:tblStyle>` +
-			`<a:tblStyle styleId="` + second + `" styleName="Second"><a:wholeTbl><a:tcStyle><a:tcBdr/>` + accent1 + `</a:tcStyle></a:wholeTbl></a:tblStyle>`
 	)
+	defined := `<a:tblStyle styleId="` + house + `" styleName="House"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"/><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr>` + noLine("left", "right", "top", "bottom") +
+		`<a:insideH><a:ln w="12700"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:ln></a:insideH>` + noLine("insideV") + `</a:tcBdr>` + accent1 + `</a:tcStyle></a:wholeTbl></a:tblStyle>` +
+		`<a:tblStyle styleId="` + unused + `" styleName="Unused"><a:wholeTbl><a:tcStyle><a:tcBdr/>` + accent1 + `</a:tcStyle></a:wholeTbl></a:tblStyle>` +
+		`<a:tblStyle styleId="` + second + `" styleName="Second"><a:wholeTbl><a:tcStyle><a:tcBdr/>` + accent1 + `</a:tcStyle></a:wholeTbl></a:tblStyle>`
 	// table returns a table of two columns whose cells have the properties
 	// cells, row by row.
 	table := func(props string, cells ...string) string {
@@ -476,14 +487,14 @@ func TestReadSlideTableStyles(t *testing.T) {
 		looks []string
 	}{
 		{"House", []string{"C00000:0010 C00000:0010", "C00000:1000 C00000:1000"}},
-		{"", []string{"-:02(0000FF)1(FF0000)0 -:0002(0000FF)", "-:1(FF0000)000 -:0010"}},
+		{"", []string{"-:12(0000FF)1(FF0000)1 -:1112(0000FF)", "-:1(FF0000)111 -:1111"}},
 		{"House", []string{"4472C4:0010 00FF00:0010", "4472C4:1000 4472C4:1000"}},
 		{"Medium Style 2 - Accent 2", []string{
 			"ED7D31:1(FFFFFF)1(FFFFFF)3(FFFFFF)1(FFFFFF) ED7D31:1(FFFFFF)1(FFFFFF)3(FFFFFF)1(FFFFFF)",
 			"FCECE8:1(FFFFFF)1(FFFFFF)1(FFFFFF)1(FFFFFF) FCECE8:1(FFFFFF)1(FFFFFF)1(FFFFFF)1(FFFFFF)",
 		}},
-		{"", []string{"00FF00:0000 0000FF:0000"}},
-		{"Second", []string{"4472C4:0000 4472C4:0000"}},
+		{"", []string{"00FF00:1111 0000FF:1111"}},
+		{"Second", []string{"4472C4:1111 4472C4:1111"}},
 	} {
 		wantLooks(t, "table "+strconv.Itoa(i+1), tables[i], want.looks...)
 		if s := tables[i].Style(); s != want.style {

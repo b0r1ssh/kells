@@ -474,9 +474,11 @@ func TestReadTableStyles(t *testing.T) {
 		main   = 0x80000000
 		ns     = ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"`
 		house  = "{0A1B2C3D-0000-4000-8000-000000000001}"
+		none   = `<a:ln><a:noFill/></a:ln>`
 		theme  = `<a:theme` + ns + `><a:themeElements><a:clrScheme name="T"><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent2><a:srgbClr val="FF0000"/></a:accent2></a:clrScheme></a:themeElements></a:theme>`
 		colors = `<a:clrMap` + ns + ` bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent2" accent2="accent1" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>`
-		styles = `<a:tblStyleLst` + ns + ` def=""><a:tblStyle styleId="` + house + `" styleName="House"><a:wholeTbl><a:tcStyle><a:tcBdr><a:insideH><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></a:insideH></a:tcBdr>` +
+		styles = `<a:tblStyleLst` + ns + ` def=""><a:tblStyle styleId="` + house + `" styleName="House"><a:wholeTbl><a:tcStyle><a:tcBdr>` +
+			`<a:left>` + none + `</a:left><a:right>` + none + `</a:right><a:top>` + none + `</a:top><a:bottom>` + none + `</a:bottom><a:insideV>` + none + `</a:insideV></a:tcBdr>` +
 			`<a:fill><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>` +
 			`<a:firstRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:fill></a:tcStyle></a:firstRow></a:tblStyle></a:tblStyleLst>`
 		table = `<x><a:graphic` + ns + `><a:tbl><a:tblPr firstRow="1"><a:tableStyleId>` + house + `</a:tableStyleId></a:tblPr></a:tbl></a:graphic></x>`
@@ -486,7 +488,7 @@ func TestReadTableStyles(t *testing.T) {
 	}
 	line := func(l, tp, r, b int32) []byte { return shape(sptLine, 0, childAnchor(l, tp, r, b), props(0x01C0, 0)) }
 	filled := func(c model.Color) model.Opt[model.CellFill] { return model.FillOf(model.Some(c)) }
-	red, blue, none, black := filled(0xFF0000), filled(0x0000FF), model.Opt[model.CellFill]{}, model.Border{Style: model.BorderThin}
+	red, blue, unset, black := filled(0xFF0000), filled(0x0000FF), model.Opt[model.CellFill]{}, model.Border{Style: model.BorderThin}
 	drawn := [4]model.Opt[model.CellFill]{red, red, filled(0x00FF00), blue}
 	for _, tt := range []struct {
 		name                         string
@@ -497,9 +499,9 @@ func TestReadTableStyles(t *testing.T) {
 		bold                         model.Opt[bool]              // what the header sets, whose text is not bold
 	}{
 		{"all of them", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, tablePart, table), []byte(colors),
-			"House", [4]model.Opt[model.CellFill]{none, none, none, blue}, false, model.Some(false)},
+			"House", [4]model.Opt[model.CellFill]{unset, unset, unset, blue}, false, model.Some(false)},
 		{"no color map, which gives the header another color", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, tablePart, table), nil,
-			"House", [4]model.Opt[model.CellFill]{red, red, none, blue}, false, model.Some(false)},
+			"House", [4]model.Opt[model.CellFill]{red, red, unset, blue}, false, model.Some(false)},
 		{"no theme", nil, packed(t, tableStylesPart, styles), packed(t, tablePart, table), nil,
 			"", drawn, true, model.Opt[bool]{}},
 		{"no definition", packed(t, themePart, theme), []byte("not a package"), packed(t, tablePart, table), []byte(colors),

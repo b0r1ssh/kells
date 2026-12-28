@@ -114,7 +114,7 @@ func TestTableStyle(t *testing.T) {
 	whole.Fill = model.FillOf(model.Some[model.Color](0xED7D31)) // the background, behind the cells
 	whole.Lines[model.LeftLine] = model.Some(model.Border{Style: model.BorderThick, Color: 0x4472C4})
 	whole.Lines[model.TopLine] = whole.Lines[model.LeftLine]
-	whole.Lines[model.RightLine], whole.Lines[model.BottomLine] = model.Some(model.Border{}), model.Some(model.Border{})
+	whole.Lines[model.ColumnLine] = model.Some(UnsetLine)                            // which the definition does not name
 	want.Parts[model.OddRows].Fill = model.FillOf(model.Some[model.Color](0x773F19)) // half a black over it
 	want.Parts[model.EvenRows].Fill, want.Parts[model.EvenColumns].Fill = whole.Fill, whole.Fill
 	want.Parts[model.OddColumns].Fill = model.FillOf(model.Some[model.Color](0x4472C4))

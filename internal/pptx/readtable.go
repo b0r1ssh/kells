@@ -200,10 +200,14 @@ func (r *reader) readTable(x *xmlx.Reader, frame *model.Rect) (*model.Table, err
 	if cols == 0 {
 		return nil, nil
 	}
+	style := r.tables.Find(props.Style)
 	t := &model.Table{Cells: make([][]model.TableCell, len(rows))}
 	for i, row := range rows {
 		t.Cells[i] = make([]model.TableCell, cols)
 		for j, c := range row {
+			if style == nil {
+				c.cell.Outline(dml.UnsetLine)
+			}
 			t.Cells[i][j] = c.cell
 			if c.covered || c.rows <= 1 && c.columns <= 1 {
 				continue
@@ -240,15 +244,15 @@ func (r *reader) readTable(x *xmlx.Reader, frame *model.Rect) (*model.Table, err
 			}
 		}
 	}
-	return r.styleTable(t, props), nil
+	return r.styleTable(t, props, style), nil
 }
 
-// styleTable gives t, whose cells have what they set, what props gives it.
-// The presentation has its style as the theme of the first slide that uses it
-// shows it: where that of this slide shows another look, the cells set it.
-func (r *reader) styleTable(t *model.Table, props dml.TableProperties) *model.Table {
+// styleTable gives t, whose cells have what they set, what props gives it, and
+// the style d, nil for none. The presentation has the style as the theme of
+// the first slide that uses it shows it: where that of this slide shows
+// another look, the cells set it.
+func (r *reader) styleTable(t *model.Table, props dml.TableProperties, d *dml.TableStyle) *model.Table {
 	var styles model.TableIndex
-	d := r.tables.Find(props.Style)
 	if d != nil {
 		styles, t.Style, t.Look = d.Index(r.theme), d.Name, props.Look
 	}

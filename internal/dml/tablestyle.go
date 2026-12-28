@@ -272,10 +272,18 @@ func (ts *TableStyles) Shown(t *Theme) model.TableStyles {
 	return styles
 }
 
+// UnsetLine is the line PowerPoint draws at the sides of cells that neither
+// they nor the whole table of their style set.
+var UnsetLine = model.Border{Style: model.BorderThin}
+
 // tableStyle reads the definition d. The background of the table shows where
 // its cells have no fill, and through those of some transparency.
 func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 	s := &model.TableStyle{Name: d.Name}
+	whole := &s.Parts[model.WholeTable]
+	for i := range whole.Lines {
+		whole.Lines[i] = model.Some(UnsetLine)
+	}
 	var background model.CellFill
 	x := xmlx.NewReader(strings.NewReader(`<a:tblStyleLst xmlns:a="` + opc.NSDrawing + `"` + d.namespaces + `>` + d.xml + `</a:tblStyleLst>`))
 	if _, err := x.Root(); err != nil {
@@ -300,6 +308,9 @@ func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 			return nil
 		})
 	})
+	for i, l := range whole.Lines {
+		whole.Lines[i] = l.Value.Opt() // under the other parts, no line is as none set
+	}
 	if background.Filled {
 		for i := range s.Parts {
 			if f := &s.Parts[i].Fill; f.Set || model.TablePart(i) == model.WholeTable {
@@ -547,7 +558,8 @@ func WriteBorder(x *xmlx.Writer, name string, b model.Border) {
 
 // defineTableStyle returns a definition, of ID id, of the style called name
 // of the formats parts: of its text, the emphasis, the fonts and the color,
-// all that definitions hold.
+// all that definitions hold. The whole table says which lines it has not, for
+// PowerPoint not to draw them.
 func defineTableStyle(id, name string, parts *[model.TableParts]model.PartFormat) *TableStyle {
 	var b strings.Builder
 	x := xmlx.NewWriter(&b)
@@ -558,7 +570,8 @@ func defineTableStyle(id, name string, parts *[model.TableParts]model.PartFormat
 		f := &parts[p.part]
 		text := model.RunFormat{Bold: f.Run.Bold, Italic: f.Run.Italic, Color: f.Run.Color,
 			Font: f.Run.Font, EastAsianFont: f.Run.EastAsianFont, ComplexFont: f.Run.ComplexFont}
-		if text == (model.RunFormat{}) && !f.Fill.Set && f.Lines == ([model.PartLines]model.Opt[model.Border]{}) {
+		whole := p.part == model.WholeTable
+		if !whole && text == (model.RunFormat{}) && !f.Fill.Set && f.Lines == ([model.PartLines]model.Opt[model.Border]{}) {
 			continue
 		}
 		x.Start("a:" + p.name)
@@ -568,7 +581,7 @@ func defineTableStyle(id, name string, parts *[model.TableParts]model.PartFormat
 		x.Start("a:tcStyle")
 		x.Start("a:tcBdr")
 		for _, l := range tableLines {
-			if line := f.Lines[l.line]; line.Set {
+			if line := f.Lines[l.line]; line.Set || whole {
 				x.Start("a:" + l.name)
 				WriteBorder(x, "a:ln", line.Value)
 				x.End()

@@ -451,6 +451,15 @@ func (c *TableCell) fit(want, have CellLook) {
 	}
 }
 
+// Outline gives c the border b at the sides it sets none.
+func (c *TableCell) Outline(b Border) {
+	for _, side := range c.sides() {
+		if !side.Set {
+			*side = Some(b)
+		}
+	}
+}
+
 // sides returns the borders of c in the order of the lines of a part.
 func (c *TableCell) sides() [4]*Opt[Border] {
 	return [4]*Opt[Border]{&c.Top, &c.Left, &c.Bottom, &c.Right}

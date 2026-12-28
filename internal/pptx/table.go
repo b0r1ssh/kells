@@ -153,7 +153,8 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 			x.Raw(`</a:txBody>`)
 			x.Start("a:tcPr")
 			for i, name := range []string{"a:lnL", "a:lnR", "a:lnT", "a:lnB"} {
-				if b, _ := t.Side(m, [4]int{model.LeftLine, model.RightLine, model.TopLine, model.BottomLine}[i]); b.Set {
+				b, _ := t.Side(m, [4]int{model.LeftLine, model.RightLine, model.TopLine, model.BottomLine}[i])
+				if b.Set || style == "" { // PowerPoint draws the lines nothing sets
 					dml.WriteBorder(x, name, b.Value)
 				}
 			}
