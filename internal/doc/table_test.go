@@ -220,6 +220,27 @@ func TestReadTap(t *testing.T) {
 	if !tp.header || tp.istd != 13 || tp.look != (model.TableLook{HeaderRow: true, BandedRows: true}) || tp.props != 0x10 {
 		t.Errorf("repeats %v, style %d, look %+v, its own sprms at %d", tp.header, tp.istd, tp.look, tp.props)
 	}
+
+	// A change tracked defines the row again up to the last cell it changes:
+	// the others stay, as the fills do, unless the row has other cells.
+	again := func(cells int) tap {
+		def := []byte{byte(cells)}
+		for x := range cells + 1 {
+			def = le.AppendUint16(def, uint16(500*x))
+		}
+		def = append(def, tc80(0, thickRed)...)
+		return readTap(grpprl(g, sprm(sprmTDefTable, append(le.AppendUint16(nil, uint16(len(def)+1)), def...)...)))
+	}
+	tp = again(3)
+	first := tc{fill: c0.fill}
+	first.sides[0] = model.Some(model.Border{Style: model.BorderThick, Color: 0xFF0000})
+	if want := []int{0, 500, 1000, 1500}; !reflect.DeepEqual(tp.centers, want) || !reflect.DeepEqual(tp.tcs[:3], []tc{first, c1, c2}) {
+		t.Errorf("defined again: edges %v, cells\n%+v\nwant\n%+v", tp.centers, tp.tcs[:3], []tc{first, c1, c2})
+	}
+	if first.fill = (model.Opt[model.Color]{}); !reflect.DeepEqual(again(2).tcs, []tc{first}) {
+		t.Errorf("defined again with other cells: %+v", again(2).tcs)
+	}
+
 	tp = readTap(sprm(sprmTTableBorders80, append([]byte{24}, repeat(6, []byte{8, 7, 2, 0})...)...))
 	if b := tp.lines[model.ColumnLine]; b != model.Some(model.Border{Style: model.BorderDashed, Color: 0x0000FF}) {
 		t.Errorf("Brc80 border %+v", b)

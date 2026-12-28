@@ -140,19 +140,24 @@ func readTap(grpprl []byte) tap {
 	eachSprm(grpprl, func(op uint16, arg []byte) {
 		switch op {
 		case sprmTDefTable:
-			// The edges of the cells, then a TC80 for each.
+			// The edges of the cells, then a TC80 for each. A change
+			// tracked defines the cells again up to the last it changes:
+			// the others, and the fills, stay as they were.
 			n := min(int(binx.U8(arg, 0)), maxColumns)
-			t.centers, t.tcs = t.centers[:0], nil
+			if n != len(t.centers)-1 {
+				t.tcs = nil
+			}
+			t.centers = t.centers[:0]
 			for i := 0; i <= n; i++ {
 				t.centers = append(t.centers, int(binx.I16(arg, 1+2*i)))
 			}
 			off := 1 + 2*(n+1)
 			for i := range n {
-				c, b := cell(i), binx.Bytes(arg, off+20*i, 20)
+				b := binx.Bytes(arg, off+20*i, 20)
 				if len(b) < 20 {
-					continue
+					break
 				}
-				f := binx.U16(b, 0)
+				c, f := cell(i), binx.U16(b, 0)
 				c.firstMerged, c.merged = f&1 != 0, f&2 != 0
 				c.vertMerge, c.vertRestart = f&0x20 != 0, f&0x40 != 0
 				for side := range 4 {
