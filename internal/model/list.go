@@ -23,6 +23,10 @@ type ListLevel struct {
 	// Text is the bullet, or the template of the number, whose %1 to %9
 	// stand for the numbers of the item at each level, as in "%1.%2.".
 	Text string
+	// Font is the font of the label, "" for that of the text: that of the
+	// bullets of Word is a font of symbols, whose characters of private use
+	// no other font draws.
+	Font string
 	// Picture is a picture bullet, shown in place of the bullet of Text.
 	Picture *Picture
 	// Start is the number of the first item.

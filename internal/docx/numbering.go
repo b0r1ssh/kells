@@ -199,5 +199,6 @@ func (n *numbering) writeLevel(x *xmlx.Writer, level int, lv model.ListLevel) {
 	x.Attr("w:hanging", twips(lv.Hanging))
 	x.End()
 	x.End()
+	writeRunFormat(x, "", model.RunFormat{Font: lv.Font})
 	x.End()
 }

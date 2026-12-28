@@ -669,7 +669,7 @@ func TestReadStyleListsAndControls(t *testing.T) {
 	styles := `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>` +
 		`<w:style w:type="paragraph" w:styleId="Numbered"><w:name w:val="Numbered"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>` +
 		`<w:style w:type="paragraph" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Numbered"/></w:style>`
-	numbering := `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>` +
+	numbering := `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:lvlText w:val="%1."/></w:lvl>` + // decimal, for no w:numFmt
 		`<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2."/></w:lvl></w:abstractNum>` +
 		`<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`
 	p := func(pPr, text string) string {
@@ -696,6 +696,12 @@ func TestReadStyleListsAndControls(t *testing.T) {
 		}
 		if level != want {
 			t.Errorf("%q: level %d, want %d", ps[i].Text(), level, want)
+		}
+	}
+	l, _, _ := ps[0].List()
+	for level, want := range []NumberStyle{NumberDecimal, NumberLowerLetter} {
+		if style, _, ok := l.Numbering(level + 1); !ok || style != want {
+			t.Errorf("level %d numbered as %v, %v; want %v", level+1, style, ok, want)
 		}
 	}
 	if got := blockTexts(read.Blocks()); len(got) != 5 || got[4] != "[a|b|c|d]" {

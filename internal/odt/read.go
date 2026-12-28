@@ -327,6 +327,11 @@ func (r *reader) readListStyle(x *xmlx.Reader, se xml.StartElement) error {
 			return nil
 		}
 		return x.Children(func(se xml.StartElement) error {
+			if se.Name == name(odf.NSStyle, "text-properties") {
+				var f model.RunFormat
+				odf.ReadTextProperties(se, r.fonts, &f)
+				lv.Font = f.Font
+			}
 			if se.Name != name(odf.NSStyle, "list-level-properties") {
 				return nil
 			}

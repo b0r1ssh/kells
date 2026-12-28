@@ -152,14 +152,19 @@ func (fs *Fonts) Write(x *xmlx.Writer) {
 	for _, name := range fs.names {
 		x.Start("style:font-face")
 		x.Attr("style:name", name)
-		family := name
-		if strings.ContainsAny(name, " ,") {
-			family = "'" + name + "'" // a CSS font family
-		}
-		x.Attr("svg:font-family", family)
+		x.Attr("svg:font-family", FontFamily(name))
 		x.End()
 	}
 	x.End()
+}
+
+// FontFamily returns the font called name as a CSS font family, quoted
+// when it holds a space or a comma.
+func FontFamily(name string) string {
+	if strings.ContainsAny(name, " ,") {
+		return "'" + name + "'"
+	}
+	return name
 }
 
 // WriteFontFaces writes office:font-face-decls, the fonts the automatic

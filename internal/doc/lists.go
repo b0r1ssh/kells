@@ -42,7 +42,10 @@ func (rd *reader) readLevel(b []byte, off int) (model.ListLevel, int) {
 	}
 	off += cbPapx
 	pic, picture := -1, false
+	var cf model.RunFormat
+	state := newCharState()
 	eachSprm(binx.Bytes(b, off, cbChpx), func(op uint16, arg []byte) {
+		rd.applyChar(&cf, &state, op, arg, &model.RunFormat{})
 		switch op {
 		case sprmCPbiIBullet:
 			pic = int(binx.I32(arg, 0))
@@ -50,6 +53,7 @@ func (rd *reader) readLevel(b []byte, off int) (model.ListLevel, int) {
 			picture = binx.U16(arg, 0)&1 != 0 // fPicBullet
 		}
 	})
+	lv.Font = cf.Font
 	if picture && lv.Style == model.NumBullet && pic >= 0 && pic < len(rd.bullets) {
 		lv.Picture = rd.bullets[pic]
 	}
