@@ -512,6 +512,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 		sh.HasLine = false
 	}
 	model.SettleText(sh)
+	r.d.SettleParagraphs(sh, r.index, model.AlignLeft, model.AutoColor(sh.Filling, r.d.Background))
 	model.SettleOutline(sh)
 	if group == nil {
 		vmlPlace(sh, se, style)

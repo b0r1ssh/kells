@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -369,6 +370,88 @@ func TestReadTablesAndPictures(t *testing.T) {
 	}
 }
 
+// TestReadTextBoxInCell checks that the text of a text box in a cell of a
+// table, or of a table the cell holds, stays in its box alone, however
+// often the document is read and written again.
+func TestReadTextBoxInCell(t *testing.T) {
+	t.Parallel()
+
+	boxed := func(text, box string) string {
+		return `<w:p><w:r><w:t>` + text + `</w:t></w:r><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +
+			`<wp:extent cx="1000000" cy="500000"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">` +
+			`<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr txBox="1"/><wps:spPr/><wps:txbx><w:txbxContent>` +
+			`<w:p><w:r><w:t>` + box + `</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+	}
+	table := func(cell string) string { return `<w:tbl><w:tr><w:tc>` + cell + `</w:tc></w:tr></w:tbl>` }
+	src := minimalDocx(t, table(boxed("outer", "in the first box")+table(boxed("inner", "in the second box"))), "", "")
+	for _, format := range []Format{Docx, Odt} {
+		doc, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+		check(t, err)
+		doc.format = format
+		for trip := range 3 {
+			c, err := doc.Tables()[0].Cell(1, 1)
+			check(t, err)
+			ps := c.Paragraphs()
+			if len(ps) != 2 || ps[0].Text() != "outer" || ps[1].Text() != "inner" {
+				t.Fatalf("%v, trip %d: cell of %q", format, trip, c.Text())
+			}
+			for i, want := range []string{"in the first box", "in the second box"} {
+				if shapes := ps[i].Shapes(); len(shapes) != 1 || len(shapes[0].Paragraphs()) != 1 || shapes[0].Paragraphs()[0].Text() != want {
+					t.Errorf("%v, trip %d: paragraph %d holds %d shapes, want the box %q", format, trip, i, len(shapes), want)
+				}
+			}
+			doc = reread(t, doc)
+		}
+	}
+}
+
+// TestReadLongTable checks that a table reads whole whatever its rows, a
+// merged range going down them, and that a row repeated many times, which
+// the file holds once, adds a bounded number of them.
+func TestReadLongTable(t *testing.T) {
+	t.Parallel()
+
+	const rows = 1500
+	for _, format := range []Format{Docx, Odt} {
+		doc, _ := NewDocument(format)
+		table, err := doc.AddTable(rows, 2)
+		check(t, err)
+		check(t, table.MergeCells(2, 1, rows-1, 1))
+		c, _ := table.Cell(rows, 2)
+		c.AddParagraph("last")
+		read := reread(t, doc).Tables()[0]
+		if read.Rows() != rows {
+			t.Fatalf("%v: %d rows, want %d", format, read.Rows(), rows)
+		}
+		if c, _ := read.Cell(rows, 2); c.Text() != "last" {
+			t.Errorf("%v: the last cell holds %q", format, c.Text())
+		}
+		if got, want := read.model.Merges, table.model.Merges; !slices.Equal(got, want) {
+			t.Errorf("%v: merged ranges %v, want %v", format, got, want)
+		}
+	}
+
+	doc, _ := NewDocument(Odt)
+	table, err := doc.AddTable(2, 1)
+	check(t, err)
+	c, _ := table.Cell(2, 1)
+	c.AddParagraph("after the repeated row")
+	var b bytes.Buffer
+	check(t, doc.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	edit(t, parts, "content.xml", "<table:table-row>", `<table:table-row table:number-rows-repeated="1000000">`)
+	src := rebuild(t, parts, names)
+	doc, err = ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	read := doc.Tables()[0]
+	if n := read.Rows(); n < 3 || n > 2000 {
+		t.Errorf("a repeated row gives a table of %d rows", n)
+	}
+	if c, _ := read.Cell(read.Rows(), 1); c.Text() != "after the repeated row" {
+		t.Errorf("the last row holds %q", c.Text())
+	}
+}
+
 // readablePage returns a document of all D6 writes, as pageDocument, in
 // lengths both formats write exactly.
 func readablePage(t *testing.T, format Format) *Document {
@@ -586,7 +669,7 @@ func TestReadStyleListsAndControls(t *testing.T) {
 	styles := `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>` +
 		`<w:style w:type="paragraph" w:styleId="Numbered"><w:name w:val="Numbered"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>` +
 		`<w:style w:type="paragraph" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Numbered"/></w:style>`
-	numbering := `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>` +
+	numbering := `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:lvlText w:val="%1."/></w:lvl>` + // decimal, for no w:numFmt
 		`<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2."/></w:lvl></w:abstractNum>` +
 		`<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`
 	p := func(pPr, text string) string {
@@ -613,6 +696,12 @@ func TestReadStyleListsAndControls(t *testing.T) {
 		}
 		if level != want {
 			t.Errorf("%q: level %d, want %d", ps[i].Text(), level, want)
+		}
+	}
+	l, _, _ := ps[0].List()
+	for level, want := range []NumberStyle{NumberDecimal, NumberLowerLetter} {
+		if style, _, ok := l.Numbering(level + 1); !ok || style != want {
+			t.Errorf("level %d numbered as %v, %v; want %v", level+1, style, ok, want)
 		}
 	}
 	if got := blockTexts(read.Blocks()); len(got) != 5 || got[4] != "[a|b|c|d]" {

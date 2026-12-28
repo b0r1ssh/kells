@@ -3,6 +3,7 @@ package model
 import (
 	"cmp"
 	"math"
+	"math/bits"
 	"slices"
 )
 
@@ -49,6 +50,47 @@ func (f Filling) Clone() Filling {
 		f.FillPicture = &p
 	}
 	return f
+}
+
+// luminance returns how light f is, from 0 for black to 1 for white: the
+// mean of the stops of a gradient, or of the pixels of a pattern. A picture
+// counts as dark, as most are.
+func (f Filling) luminance() float64 {
+	switch {
+	case f.FillPicture != nil:
+		return 0
+	case f.Gradient != nil:
+		sum := 0.0
+		for _, st := range f.Gradient.Stops {
+			sum += st.Color.luminance()
+		}
+		return sum / float64(len(f.Gradient.Stops))
+	case f.Pattern != nil:
+		drawn := 0
+		for _, row := range f.Pattern.Pattern.Bits() {
+			drawn += bits.OnesCount8(row)
+		}
+		part := float64(drawn) / 64
+		return part*f.Pattern.Foreground.luminance() + (1-part)*f.Pattern.Background.luminance()
+	}
+	return f.Fill.luminance()
+}
+
+// AutoColor returns the color of a text that sets none, which office suites
+// choose to be read on what is behind it, the first of fills that fills:
+// white on a dark one, black on the others and on the blue LibreOffice
+// fills new shapes with, as LibreOffice chooses it.
+func AutoColor(fills ...Filling) Color {
+	for _, f := range fills {
+		if !f.HasFill {
+			continue
+		}
+		if f.luminance() <= 0.345 && (f.Fill != 0x729FCF || f.FillPicture != nil) {
+			return 0xFFFFFF
+		}
+		break
+	}
+	return 0
 }
 
 // White reports whether f fills with plain opaque white, as the masters of

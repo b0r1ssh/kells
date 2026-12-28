@@ -219,6 +219,9 @@ func TestReadLists(t *testing.T) {
 	if lv.Style != model.NumDecimal || lv.Text != "%1." || lv.Start != 1 || lv.Indent != 720*model.Twip || lv.Hanging != 360*model.Twip {
 		t.Errorf("numbered level %+v", lv)
 	}
+	if lv := bullets.Levels[0]; lv.Style != model.NumBullet || lv.Text != "\uF0B7" || lv.Font != "Symbol" {
+		t.Errorf("bullet level %+v", lv)
+	}
 	if lv := bullets.Levels[1]; lv.Style != model.NumBullet || lv.Text != "◦" {
 		t.Errorf("bullet level %+v", lv)
 	}

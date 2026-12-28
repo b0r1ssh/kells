@@ -29,6 +29,21 @@ func ParseHex(s string) (Color, bool) {
 	return Color(v), err == nil
 }
 
+// Linear returns v, a part of a color from 0 to 1, in linear light: sRGB
+// decoded.
+func Linear(v float64) float64 {
+	if v <= 0.04045 {
+		return v / 12.92
+	}
+	return math.Pow((v+0.055)/1.055, 2.4)
+}
+
+// luminance returns how light c is, from 0 for black to 1 for white.
+func (c Color) luminance() float64 {
+	part := func(shift int) float64 { return Linear(float64(c>>shift&0xFF) / 255) }
+	return 0.2126*part(16) + 0.7152*part(8) + 0.0722*part(0)
+}
+
 // Tint lightens c toward white by t, from 0 to 1, or darkens it toward
 // black by -t, as SpreadsheetML tints colors ([ECMA-376] Part 1, 18.8.19):
 // it scales the luminance of the color in HLS space, whose values Excel

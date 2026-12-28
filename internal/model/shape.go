@@ -1,6 +1,9 @@
 package model
 
-import "iter"
+import (
+	"cmp"
+	"iter"
+)
 
 // Shape is a shape of a slide or a drawing of a document: a text box, a
 // rectangle, an ellipse or a line, which may hold text, a line aside, a
@@ -338,4 +341,42 @@ func ShapeParagraph(sh *Shape, p *Paragraph) *Paragraph {
 		q.Runs[i] = r
 	}
 	return &q
+}
+
+// SettleParagraph sets in p, a paragraph read of the shape sh, what its
+// file shows where p sets none, the alignment align and the color of its
+// text, when ShapeParagraph would give it others.
+func SettleParagraph(sh *Shape, p *Paragraph, align Align, color Color) {
+	if sh.Kind != DrawnShape {
+		return
+	}
+	if !p.Format.Align.Set && align != AlignCenter {
+		p.Format.Align = Some(align)
+	}
+	for i := range p.Runs {
+		if f := &p.Runs[i].Format; !f.Color.Set && color != 0xFFFFFF {
+			f.Color = Some(color)
+		}
+	}
+}
+
+// SettleParagraphs is SettleParagraph for each paragraph of sh, a shape
+// read in d: what the styles of its text, found in index, and the defaults
+// of d set goes before align and color.
+func (d *Document) SettleParagraphs(sh *Shape, index StyleIndex, align Align, color Color) {
+	if sh.Kind != DrawnShape {
+		return
+	}
+	colorOf := func(s *Style) Opt[Color] { return s.Run.Color }
+	for _, p := range sh.Paragraphs {
+		style := cmp.Or(p.Style, NormalStyle)
+		styled := inherited(index, ParagraphStyle, style, func(s *Style) Opt[Align] { return s.Paragraph.Align })
+		p.Format.Align = over(over(d.DefaultParagraph.Align, styled), p.Format.Align)
+		text := over(d.DefaultRun.Color, inherited(index, ParagraphStyle, style, colorOf))
+		for i := range p.Runs {
+			r := &p.Runs[i]
+			r.Format.Color = over(over(text, inherited(index, CharacterStyle, r.Style, colorOf)), r.Format.Color)
+		}
+		SettleParagraph(sh, p, align, color)
+	}
 }

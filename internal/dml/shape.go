@@ -30,8 +30,10 @@ type Look struct {
 	styleFillColor    model.Color
 	styleLineColor    model.Color
 	styleEffectsColor model.Color
-	styleFontColor    model.Opt[model.Color]
 	bareGradient      *model.Gradient // an a:gradFill of no stops, which takes those of the style
+	list              *ListStyle      // that of its text, when it is text of DrawingML
+	// FontColor is the color the style gives the text.
+	FontColor model.Opt[model.Color]
 	// Pictures gives the pictures of the part of the shape, those of its
 	// picture fill.
 	Pictures Pictures
@@ -194,7 +196,7 @@ func ReadStyle(x *xmlx.Reader, look *Look, t *Theme) error {
 			// The color of the text, its font one of the theme.
 			return x.Children(func(se xml.StartElement) error {
 				if v, ok := t.Color(x, se); ok {
-					look.styleFontColor = model.Some(v)
+					look.FontColor = model.Some(v)
 				}
 				return nil
 			})
@@ -229,18 +231,7 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 	if !l.threeDSet && WordArt(sh) && l.Text3D != (model.ThreeD{}) {
 		sh.ThreeD = l.Text3D
 	}
-	if l.styleFontColor.Set {
-		for _, p := range sh.Paragraphs {
-			if p.Style != "" {
-				continue
-			}
-			for i := range p.Runs {
-				if !p.Runs[i].Format.Color.Set && p.Runs[i].Style == "" {
-					p.Runs[i].Format.Color = l.styleFontColor
-				}
-			}
-		}
-	}
+	l.applyText(sh, t)
 	if !l.fillSet && l.styleFill > 0 {
 		sh.Filling = t.StyleFill(l.styleFill, l.styleFillColor)
 		if g := l.bareGradient; g != nil && sh.Gradient != nil {
@@ -265,6 +256,29 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 		sh.LineWidth = model.Pixel // the outline PowerPoint draws when it gives no width
 	}
 	model.SettleOutline(sh)
+}
+
+// applyText gives the text of sh the color of the style that l names, where
+// neither it nor its list style sets one, and settles its paragraphs with
+// what that list style, or the default text style of t, gives them.
+func (l *Look) applyText(sh *model.Shape, t *Theme) {
+	for _, p := range sh.Paragraphs {
+		var own listLevel
+		if l.list != nil {
+			own = l.list[p.ListLevel]
+		}
+		if l.FontColor.Set && !own.color.Set && p.Style == "" {
+			for i := range p.Runs {
+				if !p.Runs[i].Format.Color.Set && p.Runs[i].Style == "" {
+					p.Runs[i].Format.Color = l.FontColor
+				}
+			}
+		}
+		if l.list != nil {
+			own = own.or(t.Text[p.ListLevel]).or(listLevel{color: model.Some(t.colors["tx1"])})
+			model.SettleParagraph(sh, p, own.align.Value, own.color.Value)
+		}
+	}
 }
 
 // geometries are the preset geometries of the kinds of shapes but those

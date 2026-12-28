@@ -253,6 +253,11 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 	look.SetKind(sh, connector, textBox)
 	model.SettleText(sh)
 	look.Apply(sh, r.theme)
+	color := look.FontColor
+	if !color.Set {
+		color.Value = model.AutoColor(sh.Filling, r.d.Background)
+	}
+	r.d.SettleParagraphs(sh, r.index, model.AlignLeft, color.Value)
 	if sh.Kind == model.LineShape {
 		sh.HasFill, sh.Fill, sh.Paragraphs = false, 0, nil
 	}
@@ -268,18 +273,7 @@ func (r *reader) readTextBox(x *xmlx.Reader, sh *model.Shape) error {
 	err := r.readBlocks(x, &blocks)
 	r.breaker.End(&blocks)
 	r.field, r.breaks, r.watermarked, r.breaker = field, breaks, watermarked, breaker
-	for _, b := range blocks {
-		switch b := b.(type) {
-		case *model.Paragraph:
-			sh.Paragraphs = append(sh.Paragraphs, b)
-		case *model.Table:
-			for _, row := range b.Cells {
-				for _, c := range row {
-					sh.Paragraphs = append(sh.Paragraphs, c.Paragraphs...)
-				}
-			}
-		}
-	}
+	sh.Paragraphs = append(sh.Paragraphs, model.FlatParagraphs(blocks)...)
 	if len(sh.Paragraphs) == 1 && isEmpty(sh.Paragraphs[0]) {
 		sh.Paragraphs = nil // the paragraph a text box holds at least
 	}

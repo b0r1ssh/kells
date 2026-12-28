@@ -69,6 +69,9 @@ type reader struct {
 	// of the hyperlinks, by their id.
 	fonts []string
 	links map[uint32]string
+	// env is the environment, which holds the master style of the text of
+	// shapes.
+	env record
 	// places are the places of the hyperlinks to slides of the
 	// presentation, by their id; jumps the shapes a click on which goes to
 	// one, with that place.
@@ -318,6 +321,7 @@ func (rd *reader) readDocument(d record) {
 				rd.listNotes(list)
 			}
 		case rtEnvironment:
+			rd.env = c
 			rd.readFonts(c)
 		case rtExternalObjectList:
 			rd.readLinks(c)
@@ -351,23 +355,18 @@ func (rd *reader) readThemeFonts() {
 	if !ok {
 		return
 	}
-	font := func(inst uint16) string {
-		a, ok := childInstance(m, rtTxMasterStyleAtom, inst)
-		if !ok || binx.U16(a.Data, 0) == 0 { // no level
-			return ""
-		}
-		var pf pfRun
-		off, ok := readPF(a.Data, 2, &pf)
-		var cf cfRun
-		if _, read := readCF(a.Data, off, &cf); !ok || !read || cf.mask&cfTypeface == 0 || int(cf.font) >= len(rd.fonts) {
-			return ""
-		}
-		return rd.fonts[cf.font]
+	font := func(typ uint16) (font string) {
+		masterStyle(m, typ, func(level int, _ pfRun, cf cfRun) {
+			if level == 0 && cf.mask&cfTypeface != 0 && int(cf.font) < len(rd.fonts) {
+				font = rd.fonts[cf.font]
+			}
+		})
+		return font
 	}
-	if f := font(0); f != model.DefaultHeadingFont {
+	if f := font(txTitle); f != model.DefaultHeadingFont {
 		rd.p.HeadingFont = f
 	}
-	if f := font(1); f != model.DefaultBodyFont {
+	if f := font(txBody); f != model.DefaultBodyFont {
 		rd.p.BodyFont = f
 	}
 }

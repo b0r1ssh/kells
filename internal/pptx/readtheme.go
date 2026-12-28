@@ -49,7 +49,8 @@ func (r *reader) layoutOf(rels map[string]opc.Rel) (layout, master string) {
 }
 
 // themeOf returns the theme of master, read once: the colors of its theme
-// through its color map, the fonts and the widths of lines of its theme.
+// through its color map, the fonts and the widths of lines of its theme,
+// and the default text style of the presentation in those colors.
 func (r *reader) themeOf(master string) *dml.Theme {
 	if t, ok := r.themes[master]; ok {
 		return t
@@ -85,5 +86,13 @@ func (r *reader) themeOf(master string) *dml.Theme {
 		}
 	}
 	t.MapColors(colorMap)
+	_ = opc.ReadXML(r.zr, r.main, func(x *xmlx.Reader) error {
+		return x.Children(func(se xml.StartElement) error {
+			if se.Name == pn("defaultTextStyle") {
+				return dml.TextReader{Theme: t}.ReadListStyle(x, &t.Text)
+			}
+			return nil
+		})
+	})
 	return t
 }

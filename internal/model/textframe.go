@@ -66,7 +66,8 @@ func TextLayout(sh *Shape) (Insets, VAlign) {
 
 // SettleText leaves unset the insets and the anchor of the text of sh read
 // that are those of its kind, which writers write when unset: a shape
-// written and read again is the same.
+// written and read again is the same. A text files give no anchor sits at
+// the top of its shape, in every format.
 func SettleText(sh *Shape) {
 	// Insets within 36 EMU, the hundredth of a millimetre ODF keeps, of
 	// the default ones, as PowerPoint writes some, are those.
@@ -75,10 +76,10 @@ func SettleText(sh *Shape) {
 		near(i.Left, d.Left) && near(i.Top, d.Top) && near(i.Right, d.Right) && near(i.Bottom, d.Bottom) {
 		sh.Text.Insets = Opt[Insets]{}
 	}
-	if a := sh.Text.Anchor; a.Set {
+	if a := sh.Text.Anchor; a.Set || sh.Kind == DrawnShape && len(sh.Paragraphs) > 0 {
 		sh.Text.Anchor = Opt[VAlign]{}
 		if _, def := TextLayout(sh); def != a.Value {
-			sh.Text.Anchor = a
+			sh.Text.Anchor = Some(a.Value)
 		}
 	}
 	SettleWarp(&sh.Text.Warp)

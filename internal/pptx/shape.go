@@ -51,10 +51,14 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 		x.Raw(`<a:lstStyle/>`)
 	} else {
 		// As PowerPoint makes shapes: their text white and centered,
-		// which the paragraphs and runs may change.
+		// which the paragraphs and runs may change. The paragraphs of the
+		// levels below say so themselves.
 		x.Raw(`<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>`)
 	}
 	for _, p := range sh.Paragraphs {
+		if p.ListLevel > 0 {
+			p = model.ShapeParagraph(sh, p)
+		}
 		dml.WriteParagraph(x, p, sl.text)
 	}
 	if len(sh.Paragraphs) == 0 {

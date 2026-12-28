@@ -39,6 +39,43 @@ func (d *Document) Style(name string, kind StyleKind) *Style {
 	return nil
 }
 
+// StyleKey names a style of a document.
+type StyleKey struct {
+	Kind StyleKind
+	Name string
+}
+
+// StyleIndex are the styles of a document by their kind and name.
+type StyleIndex map[StyleKey]*Style
+
+// IndexStyles returns the index of the styles of d, the first of those of
+// the same name.
+func (d *Document) IndexStyles() StyleIndex {
+	index := make(StyleIndex, len(d.Styles))
+	for _, s := range d.Styles {
+		if k := (StyleKey{s.Kind, s.Name}); index[k] == nil {
+			index[k] = s
+		}
+	}
+	return index
+}
+
+// inherited returns what get finds in the style of index called name and of
+// kind kind, or in the first of those it is based on that sets it.
+func inherited[T comparable](index StyleIndex, kind StyleKind, name string, get func(s *Style) Opt[T]) Opt[T] {
+	for range 50 { // more than Word takes: a loop of BasedOn ends here
+		s := index[StyleKey{kind, name}]
+		if s == nil {
+			break
+		}
+		if v := get(s); v.Set {
+			return v
+		}
+		name = s.BasedOn
+	}
+	return Opt[T]{}
+}
+
 // OutlineLevel returns the heading level of the paragraph style called
 // name, that of the style it is based on when it sets none, 0 when it is
 // no heading.

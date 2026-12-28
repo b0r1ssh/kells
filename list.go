@@ -123,7 +123,7 @@ func (l *List) SetBullet(level int, bullet string) error {
 	if r, size := utf8.DecodeRuneInString(bullet); size == 0 || size != len(bullet) || r == utf8.RuneError || unicode.IsControl(r) {
 		return fmt.Errorf("kells: bullet %q: not one character", bullet)
 	}
-	lv.Style, lv.Text, lv.Picture = model.NumBullet, bullet, nil
+	lv.Style, lv.Text, lv.Font, lv.Picture = model.NumBullet, bullet, "", nil
 	return nil
 }
 
@@ -152,7 +152,7 @@ func (l *List) SetPictureBullet(level int, picture []byte) error {
 		return err
 	}
 	if lv.Style != model.NumBullet || lv.Text == "" {
-		lv.Text = bullets[0]
+		lv.Text, lv.Font = bullets[0], ""
 	}
 	lv.Style, lv.Picture = model.NumBullet, pic
 	return nil
@@ -183,7 +183,7 @@ func (l *List) SetNumbering(level int, style NumberStyle, template string) error
 	if err := checkTemplate(template, level); err != nil {
 		return err
 	}
-	lv.Style, lv.Text, lv.Picture = model.NumberStyle(style), template, nil
+	lv.Style, lv.Text, lv.Font, lv.Picture = model.NumberStyle(style), template, "", nil
 	return nil
 }
 

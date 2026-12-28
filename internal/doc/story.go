@@ -1,6 +1,7 @@
 package doc
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -300,7 +301,17 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 		case c == 0x1F:
 			buf = append(buf, 0x00AD) // an optional hyphen
 		case x.symFont >= 0 && c == 0x28:
+			own := run.Format.Font
+			font := cmp.Or(rd.fontName(x.symFont), own)
+			if font != own { // a run apart
+				flush()
+				run.Format.Font = font
+			}
 			buf = utf16.AppendRune(buf, rune(x.symChar))
+			if font != own {
+				flush()
+				run.Format.Font = own
+			}
 		case c == 0x01 && x.spec, c == 0x08 && x.spec:
 			var sh *model.Shape
 			if c == 0x01 {

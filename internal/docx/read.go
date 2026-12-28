@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"strconv"
@@ -24,6 +25,8 @@ type reader struct {
 	// ID of the default paragraph style.
 	styles map[string]string
 	normal string
+	// index finds the styles of the document, those of the text of shapes.
+	index model.StyleIndex
 	// lists gives the list each w:num numbers, and restarts the level and
 	// number its w:lvlOverride restarts at; started tells the w:num whose
 	// first item was read.
@@ -111,6 +114,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 			return nil, err
 		}
 	}
+	r.index = r.d.IndexStyles()
 	if err := opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("background") {
@@ -392,10 +396,10 @@ var numFormats = map[string]model.NumberStyle{
 }
 
 // readLevel reads the w:lvl of a level of a list into lv: its first number,
-// its number style, its label and indents; a number style kells has not is
-// read as decimal.
+// its number style, its label, the font of that label, and indents; a
+// number style kells has not, or none, is read as decimal.
 func (r *reader) readLevel(x *xmlx.Reader, lv *model.ListLevel, pictures map[string]*model.Picture) error {
-	lv.Start = 1
+	lv.Start, lv.Style = 1, model.NumDecimal
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case w("start"):
@@ -412,6 +416,10 @@ func (r *reader) readLevel(x *xmlx.Reader, lv *model.ListLevel, pictures map[str
 			lv.Text = attr(se, "val")
 		case w("lvlPicBulletId"):
 			lv.Picture = pictures[attr(se, "val")]
+		case w("rPr"):
+			f, _, err := r.readRunFormat(x)
+			lv.Font = f.Font
+			return err
 		case w("pPr"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == w("ind") {
@@ -906,8 +914,18 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 		case w("softHyphen"):
 			text.WriteString("\u00ad")
 		case w("sym"):
-			if v, err := strconv.ParseUint(attr(se, "char"), 16, 32); err == nil && utf8.ValidRune(rune(v)) {
+			if v, err := strconv.ParseUint(attr(se, "char"), 16, 32); err == nil && utf8.ValidRune(rune(v)) && !r.skipping() {
+				own := run.Format.Font
+				font := cmp.Or(attr(se, "font"), own)
+				if font != own { // a run apart
+					flush()
+					run.Format.Font = font
+				}
 				text.WriteRune(rune(v))
+				if font != own {
+					flush()
+					run.Format.Font = own
+				}
 			}
 		}
 		return nil

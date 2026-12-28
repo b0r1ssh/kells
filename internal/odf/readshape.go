@@ -41,6 +41,8 @@ type GraphicStyle struct {
 	padding                          [4]model.Opt[int64]
 	vAlign, wrapOption, grow, shrink model.Opt[string]
 	fitToSize, writingMode           model.Opt[string]
+	// The alignment and the color of the text, "auto" for an automatic one.
+	textAlign, textColor model.Opt[string]
 	// Where a drawing of a text document is placed, across and down, and
 	// whether the text runs along its outline.
 	hPos, hRel, vPos, vRel model.Opt[string]
@@ -200,6 +202,7 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 			{&out.markerEnd, &g.markerEnd}, {&out.wrap, &g.wrap}, {&out.runThrough, &g.runThrough},
 			{&out.vAlign, &g.vAlign}, {&out.wrapOption, &g.wrapOption}, {&out.grow, &g.grow},
 			{&out.shrink, &g.shrink}, {&out.fitToSize, &g.fitToSize}, {&out.writingMode, &g.writingMode},
+			{&out.textAlign, &g.textAlign}, {&out.textColor, &g.textColor},
 			{&out.hPos, &g.hPos}, {&out.hRel, &g.hRel}, {&out.vPos, &g.vPos}, {&out.vRel, &g.vRel},
 			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode}, {&out.mirror, &g.mirror},
 			{&out.strokeDash, &g.strokeDash}, {&out.join, &g.join}, {&out.cap, &g.cap}, {&out.fillGradient, &g.fillGradient},
@@ -559,14 +562,46 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 // right angles.
 var connectorPresets = map[string]string{"": "bentConnector3", "standard": "bentConnector3", "lines": "bentConnector3", "curve": "curvedConnector3"}
 
-// ReadGraphicStyle reads the graphic properties of a graphic style into g.
+// ReadGraphicStyle reads the properties of a graphic style into g.
 func ReadGraphicStyle(x *xmlx.Reader, g *GraphicStyle) error {
 	return x.Children(func(se xml.StartElement) error {
-		if se.Name == (xml.Name{Space: NSStyle, Local: "graphic-properties"}) {
-			g.ReadProperties(se)
-		}
+		g.Read(se)
 		return nil
 	})
+}
+
+// Read reads se, properties of a graphic style, into g: its graphic
+// properties, the alignment its paragraph properties give the text, and
+// the color its text properties do.
+func (g *GraphicStyle) Read(se xml.StartElement) {
+	if se.Name.Space != NSStyle {
+		return
+	}
+	switch se.Name.Local {
+	case "graphic-properties":
+		g.ReadProperties(se)
+	case "paragraph-properties":
+		if v := attr(se, NSFO, "text-align"); v != "" {
+			g.textAlign = model.Some(v)
+		}
+	case "text-properties":
+		if attr(se, NSStyle, "use-window-font-color") == "true" {
+			g.textColor = model.Some("auto")
+		} else if v := attr(se, NSFO, "color"); v != "" {
+			g.textColor = model.Some(v)
+		}
+	}
+}
+
+// Text returns the alignment and the color g gives the text of the shape
+// sh, on a page of the given background: left where it sets none, and an
+// automatic color.
+func (g GraphicStyle) Text(sh *model.Shape, background model.Filling) (model.Align, model.Color) {
+	color, ok := ParseColor(g.textColor.Value)
+	if !ok {
+		color = model.AutoColor(sh.Filling, background)
+	}
+	return textAlignments[g.textAlign.Value], color
 }
 
 // ReadImage reads the draw:image se of a frame, sh, of the package zr,

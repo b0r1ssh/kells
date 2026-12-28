@@ -3,6 +3,7 @@ package doc
 import (
 	"reflect"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -257,6 +258,27 @@ func TestFields(t *testing.T) {
 	}
 	if got := fieldArgs(`a "" "b c"d`); !reflect.DeepEqual(got, []string{"a", "", "b c", "d"}) {
 		t.Errorf("words %q", got)
+	}
+}
+
+// TestSymbol checks that a symbol, a character of a font of its own, is a
+// run apart in that font.
+func TestSymbol(t *testing.T) {
+	t.Parallel()
+
+	s := &story{rd: &reader{d: &model.Document{}, text: &text{chars: utf16.Encode([]rune("a(b("))}, fonts: []string{"Arial", "Wingdings"}}}
+	x := newCharState()
+	x.symFont, x.symChar = 1, 0xF0E0
+	p := &model.Paragraph{}
+	s.chars(p, 0, 3, model.Run{Format: model.RunFormat{Font: "Arial"}}, &x)
+	x.symFont = 9 // a font the file lacks
+	s.chars(p, 3, 4, model.Run{Format: model.RunFormat{Font: "Arial"}}, &x)
+	want := []model.Run{
+		{Text: "a", Format: model.RunFormat{Font: "Arial"}}, {Text: "\uF0E0", Format: model.RunFormat{Font: "Wingdings"}},
+		{Text: "b", Format: model.RunFormat{Font: "Arial"}}, {Text: "\uF0E0", Format: model.RunFormat{Font: "Arial"}},
+	}
+	if !reflect.DeepEqual(p.Runs, want) {
+		t.Errorf("runs %+v, want %+v", p.Runs, want)
 	}
 }
 

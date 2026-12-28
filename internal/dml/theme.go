@@ -25,6 +25,9 @@ type Theme struct {
 	// Pictures gives the pictures of the part of the theme, those of its
 	// fills.
 	Pictures Pictures
+	// Text is the default text style of a presentation, in the colors of
+	// the theme: what the text of its shapes takes last.
+	Text ListStyle
 }
 
 // fillStyle is a fill of the format scheme of a theme: none, a color or a
@@ -271,7 +274,7 @@ func (c colorSpec) resolve(style model.Color) model.Color {
 		switch ch.name {
 		case "tint", "shade":
 			for i, v := range rgb {
-				l := linear(v)
+				l := model.Linear(v)
 				if ch.name == "tint" {
 					l = 1 - (1-l)*f
 				} else {
@@ -326,15 +329,8 @@ func (t *Theme) readSolid(x *xmlx.Reader) (c colorSpec, ok bool) {
 	return c, ok
 }
 
-// linear returns the sRGB value v, from 0 to 1, in linear light; gamma
-// the other way.
-func linear(v float64) float64 {
-	if v <= 0.04045 {
-		return v / 12.92
-	}
-	return math.Pow((v+0.055)/1.055, 2.4)
-}
-
+// gamma is model.Linear the other way: it returns v, in linear light, as a
+// part of an sRGB color.
 func gamma(v float64) float64 {
 	if v <= 0.0031308 {
 		return v * 12.92

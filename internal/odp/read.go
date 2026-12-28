@@ -41,7 +41,8 @@ type reader struct {
 	layouts map[string][2]int64
 	masters map[string]string
 	master  string
-	// pageMaster is the master page of the slide read.
+	// slide is the slide read, and pageMaster its master page.
+	slide      *model.Slide
 	pageMaster string
 	// columns gives the width of each style of table columns, cells the
 	// look of each style of table cells.
@@ -251,19 +252,17 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 	})
 }
 
-// readGraphicProperties reads the style:graphic-properties of a graphic
-// or presentation style, called n, into g, and the font of its text.
+// readGraphicProperties reads the properties of a graphic or presentation
+// style, called n, into g, and the font of its text.
 func (r *reader) readGraphicProperties(x *xmlx.Reader, g *odf.GraphicStyle, n string) error {
 	return x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case name(odf.NSStyle, "text-properties"):
+		g.Read(se)
+		if se.Name == name(odf.NSStyle, "text-properties") {
 			var f model.RunFormat
 			odf.ReadTextProperties(se, r.fonts, &f)
 			if f.Font != "" {
 				r.styleFonts[n] = f.Font
 			}
-		case name(odf.NSStyle, "graphic-properties"):
-			g.ReadProperties(se)
 		}
 		return nil
 	})
@@ -420,6 +419,10 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	}
 	look.Apply(sh)
 	model.SettleText(sh)
+	align, color := look.Text(sh, r.slide.Background)
+	for _, p := range sh.Paragraphs {
+		model.SettleParagraph(sh, p, align, color)
+	}
 	if sh.Placeholder != model.NoPlaceholder {
 		sh.Text = model.TextFrame{} // a placeholder takes that of its master, which its presentation style holds
 	}

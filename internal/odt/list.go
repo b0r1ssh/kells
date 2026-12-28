@@ -3,6 +3,8 @@ package odt
 import (
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -115,6 +117,14 @@ func (ls *lists) writeLevel(x *xmlx.Writer, level int, lv model.ListLevel) {
 	x.Attr("fo:margin-left", odf.Length(lv.Indent))
 	x.End()
 	x.End()
+	if lv.Font != "" && lv.Picture == nil {
+		x.Start("style:text-properties")
+		x.Attr("fo:font-family", odf.FontFamily(lv.Font))
+		if r, _ := utf8.DecodeRuneInString(lv.Text); unicode.Is(unicode.Co, r) {
+			x.Attr("style:font-charset", "x-symbol") // a character of private use, which LibreOffice draws in no other font
+		}
+		x.End()
+	}
 	x.End()
 }
 
