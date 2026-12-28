@@ -2,6 +2,7 @@ package odt
 
 import (
 	"encoding/xml"
+	"math"
 	"strconv"
 	"strings"
 
@@ -11,7 +12,8 @@ import (
 )
 
 // maxColumns and maxRepeat bound what a table read holds: Word takes 63
-// columns, and a repeated row or cell stands for at most so many.
+// columns, and the rows a table repeats, which the file holds once, add at
+// most so many to those it holds.
 const (
 	maxColumns = 63
 	maxRepeat  = 1024
@@ -48,14 +50,14 @@ type tableCell struct {
 	paragraphs      []*model.Paragraph
 }
 
-// repeated returns the attribute local of se as a count of repetitions, 1
-// when it is none, at most maxRepeat.
-func repeated(se xml.StartElement, local string) int {
+// count returns the attribute local of se, how many rows or columns it
+// stands for or spans: 1 when it is none, at most most.
+func count(se xml.StartElement, local string, most int) int {
 	n, err := strconv.Atoi(attr(se, odf.NSTable, local))
 	if err != nil || n < 1 {
 		return 1
 	}
-	return min(n, maxRepeat)
+	return min(n, most)
 }
 
 // readTable reads a table:table, se: its columns, its rows and their
@@ -64,6 +66,7 @@ func repeated(se xml.StartElement, local string) int {
 func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, error) {
 	var columns []string
 	var rows [][]tableCell
+	repeats := 0 // the rows added by those repeated
 	var read func() error
 	read = func() error {
 		return x.Children(func(se xml.StartElement) error {
@@ -72,7 +75,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 			}
 			switch se.Name.Local {
 			case "table-column":
-				for range repeated(se, "number-columns-repeated") {
+				for range count(se, "number-columns-repeated", maxColumns) {
 					if len(columns) < maxColumns {
 						columns = append(columns, attr(se, odf.NSTable, "style-name"))
 					}
@@ -82,10 +85,10 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 				return read()
 			case "table-row":
 				row, err := r.readRow(x)
-				for range repeated(se, "number-rows-repeated") {
-					if len(rows) < maxRepeat {
-						rows = append(rows, row)
-					}
+				rows = append(rows, row)
+				for n := count(se, "number-rows-repeated", maxRepeat); n > 1 && repeats < maxRepeat; n-- {
+					rows = append(rows, row)
+					repeats++
 				}
 				return err
 			}
@@ -124,7 +127,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 			if tc.col >= cols {
 				continue
 			}
-			m := model.CellRange{Top: ri, Left: tc.col, Bottom: min(ri+tc.rows, len(rows)) - 1, Right: min(tc.col+tc.span, cols) - 1}
+			m := model.CellRange{Top: ri, Left: tc.col, Bottom: ri + min(tc.rows, len(rows)-ri) - 1, Right: min(tc.col+tc.span, cols) - 1}
 			first := &t.Cells[ri][tc.col]
 			first.Paragraphs = tc.paragraphs
 			if c := r.cells[tc.style]; c != nil {
@@ -149,11 +152,11 @@ func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSTable, "covered-table-cell"):
-			col += repeated(se, "number-columns-repeated")
+			col += count(se, "number-columns-repeated", maxColumns)
 		case name(odf.NSTable, "table-cell"):
 			tc := tableCell{
 				col: col, style: attr(se, odf.NSTable, "style-name"),
-				span: repeated(se, "number-columns-spanned"), rows: repeated(se, "number-rows-spanned"),
+				span: count(se, "number-columns-spanned", maxColumns), rows: count(se, "number-rows-spanned", math.MaxInt),
 			}
 			var blocks []model.Block
 			if err := r.readBlocks(x, &blocks, nil, 0, 0); err != nil {
@@ -165,7 +168,7 @@ func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
 				tc.paragraphs = nil
 			}
 			// The columns a cell spans hold covered cells, which come next.
-			for range repeated(se, "number-columns-repeated") {
+			for range count(se, "number-columns-repeated", maxColumns) {
 				if col < maxColumns {
 					c := tc
 					c.col = col

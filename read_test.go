@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -401,6 +402,53 @@ func TestReadTextBoxInCell(t *testing.T) {
 			}
 			doc = reread(t, doc)
 		}
+	}
+}
+
+// TestReadLongTable checks that a table reads whole whatever its rows, a
+// merged range going down them, and that a row repeated many times, which
+// the file holds once, adds a bounded number of them.
+func TestReadLongTable(t *testing.T) {
+	t.Parallel()
+
+	const rows = 1500
+	for _, format := range []Format{Docx, Odt} {
+		doc, _ := NewDocument(format)
+		table, err := doc.AddTable(rows, 2)
+		check(t, err)
+		check(t, table.MergeCells(2, 1, rows-1, 1))
+		c, _ := table.Cell(rows, 2)
+		c.AddParagraph("last")
+		read := reread(t, doc).Tables()[0]
+		if read.Rows() != rows {
+			t.Fatalf("%v: %d rows, want %d", format, read.Rows(), rows)
+		}
+		if c, _ := read.Cell(rows, 2); c.Text() != "last" {
+			t.Errorf("%v: the last cell holds %q", format, c.Text())
+		}
+		if got, want := read.model.Merges, table.model.Merges; !slices.Equal(got, want) {
+			t.Errorf("%v: merged ranges %v, want %v", format, got, want)
+		}
+	}
+
+	doc, _ := NewDocument(Odt)
+	table, err := doc.AddTable(2, 1)
+	check(t, err)
+	c, _ := table.Cell(2, 1)
+	c.AddParagraph("after the repeated row")
+	var b bytes.Buffer
+	check(t, doc.Write(&b))
+	parts, names := readZip(t, b.Bytes())
+	edit(t, parts, "content.xml", "<table:table-row>", `<table:table-row table:number-rows-repeated="1000000">`)
+	src := rebuild(t, parts, names)
+	doc, err = ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	read := doc.Tables()[0]
+	if n := read.Rows(); n < 3 || n > 2000 {
+		t.Errorf("a repeated row gives a table of %d rows", n)
+	}
+	if c, _ := read.Cell(read.Rows(), 1); c.Text() != "after the repeated row" {
+		t.Errorf("the last row holds %q", c.Text())
 	}
 }
 
