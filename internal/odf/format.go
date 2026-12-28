@@ -316,8 +316,14 @@ func WriteTextProperties(x *xmlx.Writer, f model.RunFormat) {
 	onOff(x, f.Bold, "bold", "normal", "fo:font-weight", "style:font-weight-asian", "style:font-weight-complex")
 	onOff(x, f.Italic, "italic", "normal", "fo:font-style", "style:font-style-asian", "style:font-style-complex")
 	onOff(x, f.Strike, "solid", "none", "style:text-line-through-style")
-	onOff(x, f.Caps, "uppercase", "none", "fo:text-transform")
+	// LibreOffice takes the last of these two alone: capitals, when on.
+	if !f.Caps.Value {
+		onOff(x, f.Caps, "uppercase", "none", "fo:text-transform")
+	}
 	onOff(x, f.SmallCaps, "small-caps", "normal", "fo:font-variant")
+	if f.Caps.Value {
+		onOff(x, f.Caps, "uppercase", "none", "fo:text-transform")
+	}
 	if f.Underline.Set {
 		style, typ, width := "solid", "single", "auto"
 		switch f.Underline.Value {
