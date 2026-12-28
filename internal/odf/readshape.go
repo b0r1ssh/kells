@@ -551,10 +551,13 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, false, err
+	}
 	if len(sh.Paragraphs) == 1 && len(sh.Paragraphs[0].Runs) == 0 && sh.Paragraphs[0].Format == (model.ParagraphFormat{}) {
 		sh.Paragraphs = nil // the empty paragraph of a shape without text
 	}
-	return sh, textBox, err
+	return sh, textBox, nil
 }
 
 // connectorPresets are the preset geometries of the draw:type of
