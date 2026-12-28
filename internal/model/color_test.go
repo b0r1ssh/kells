@@ -86,6 +86,8 @@ func TestAutoColor(t *testing.T) {
 		"dark to dark":         {[]Filling{gradient(0x1F497D, 0x4472C4)}, white},
 		"a pattern of dots":    {[]Filling{pattern(Percent5Pattern)}, black},
 		"a pattern of a color": {[]Filling{pattern(Percent90Pattern)}, white},
+		"half a dark fill":     {[]Filling{{HasFill: true, Fill: 0x202020, FillTransparency: 0.5}, fill(white)}, white},
+		"less than half of it": {[]Filling{{HasFill: true, Fill: 0x202020, FillTransparency: 0.6}, fill(0x101040)}, black},
 		"a picture":            {[]Filling{{HasFill: true, Fill: 0x729FCF, FillPicture: &PictureFill{}}}, white},
 	} {
 		if got := AutoColor(f.fills...); got != f.want {
