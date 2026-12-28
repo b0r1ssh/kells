@@ -295,8 +295,9 @@ func onOff(x *xmlx.Writer, o model.Opt[bool], on, off string, names ...string) {
 	}
 }
 
-// WriteTextProperties writes style:text-properties of f.
-func WriteTextProperties(x *xmlx.Writer, f model.RunFormat) {
+// WriteTextProperties writes style:text-properties of f, with attrs, the
+// names and values of other attributes.
+func WriteTextProperties(x *xmlx.Writer, f model.RunFormat, attrs ...string) {
 	x.Start("style:text-properties")
 	if f.Font != "" {
 		x.Attr("style:font-name", f.Font)
@@ -316,8 +317,14 @@ func WriteTextProperties(x *xmlx.Writer, f model.RunFormat) {
 	onOff(x, f.Bold, "bold", "normal", "fo:font-weight", "style:font-weight-asian", "style:font-weight-complex")
 	onOff(x, f.Italic, "italic", "normal", "fo:font-style", "style:font-style-asian", "style:font-style-complex")
 	onOff(x, f.Strike, "solid", "none", "style:text-line-through-style")
-	onOff(x, f.Caps, "uppercase", "none", "fo:text-transform")
+	// LibreOffice takes the last of these two alone: capitals, when on.
+	if !f.Caps.Value {
+		onOff(x, f.Caps, "uppercase", "none", "fo:text-transform")
+	}
 	onOff(x, f.SmallCaps, "small-caps", "normal", "fo:font-variant")
+	if f.Caps.Value {
+		onOff(x, f.Caps, "uppercase", "none", "fo:text-transform")
+	}
 	if f.Underline.Set {
 		style, typ, width := "solid", "single", "auto"
 		switch f.Underline.Value {
@@ -366,6 +373,9 @@ func WriteTextProperties(x *xmlx.Writer, f model.RunFormat) {
 	}
 	if f.Language != "" {
 		writeLanguage(x, f.Language)
+	}
+	for i := 0; i+1 < len(attrs); i += 2 {
+		x.Attr(attrs[i], attrs[i+1])
 	}
 	x.End()
 }

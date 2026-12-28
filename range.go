@@ -70,6 +70,25 @@ const (
 	onRight
 )
 
+// edgesOf returns the outer sides of a range of rows by columns cells that
+// the cell at row and col of it, from 0, lies on.
+func edgesOf(row, col, rows, columns int) edges {
+	var e edges
+	if row == 0 {
+		e |= onTop
+	}
+	if row == rows-1 {
+		e |= onBottom
+	}
+	if col == 0 {
+		e |= onLeft
+	}
+	if col == columns-1 {
+		e |= onRight
+	}
+	return e
+}
+
 // each changes with fn the format of each cell of the range, given the
 // outer sides of the range the cell lies on. Cells of the same format on
 // the same sides get the same one, which fn makes once.
@@ -82,19 +101,7 @@ func (r *Range) each(fn func(f *model.CellFormat, e edges)) {
 	made := map[key]uint32{}
 	for row := r.top; row <= r.bottom; row++ {
 		for col := r.left; col <= r.right; col++ {
-			var e edges
-			if row == r.top {
-				e |= onTop
-			}
-			if row == r.bottom {
-				e |= onBottom
-			}
-			if col == r.left {
-				e |= onLeft
-			}
-			if col == r.right {
-				e |= onRight
-			}
+			e := edgesOf(row-r.top, col-r.left, r.bottom-r.top+1, r.right-r.left+1)
 			c := r.sheet.model.Touch(row, col)
 			k := key{c.Format, e}
 			id, ok := made[k]
@@ -186,14 +193,18 @@ const (
 type BorderSides int
 
 // The sides of the cells. BorderAll gives every cell all four sides;
-// BorderOutline draws one rectangle around the range.
+// BorderOutline draws one rectangle around the range,
+// BorderInsideHorizontal and BorderInsideVertical the lines between its rows
+// and between its columns.
 const (
 	BorderTop BorderSides = 1 << iota
 	BorderBottom
 	BorderLeft
 	BorderRight
 	BorderOutline
-	BorderAll = BorderTop | BorderBottom | BorderLeft | BorderRight
+	BorderInsideHorizontal
+	BorderInsideVertical
+	BorderAll = BorderTop | BorderBottom | BorderLeft | BorderRight | BorderInsideHorizontal | BorderInsideVertical
 )
 
 // borderOf returns the border of style and color c for sides, after
@@ -211,8 +222,34 @@ func borderOf(sides BorderSides, style BorderStyle, c Color) (model.Border, erro
 	return model.Border{Style: model.BorderStyle(style), Color: model.Color(c.rgb())}, nil
 }
 
+// borderStyle returns the style and the color of b, black for BorderNone.
+func borderStyle(b model.Border) (BorderStyle, Color) {
+	if b.Style == model.NoBorder {
+		return BorderNone, Color{}
+	}
+	c, _ := color(model.Some(b.Color))
+	return BorderStyle(b.Style), c
+}
+
+// on returns the sides of a cell, BorderTop, BorderBottom, BorderLeft and
+// BorderRight, that sides draws on it, at the outer sides e of its range.
+func (sides BorderSides) on(e edges) BorderSides {
+	cell := sides & (BorderTop | BorderBottom | BorderLeft | BorderRight)
+	for _, s := range [...]struct {
+		edge         edges
+		side, inside BorderSides
+	}{{onTop, BorderTop, BorderInsideHorizontal}, {onBottom, BorderBottom, BorderInsideHorizontal},
+		{onLeft, BorderLeft, BorderInsideVertical}, {onRight, BorderRight, BorderInsideVertical}} {
+		if e&s.edge != 0 && sides&BorderOutline != 0 || e&s.edge == 0 && sides&s.inside != 0 {
+			cell |= s.side
+		}
+	}
+	return cell
+}
+
 // SetBorder draws the sides of the cells in style and color c: those of
-// each cell, or with BorderOutline the outer sides of the range. Style
+// each cell, with BorderOutline the outer sides of the range, or with
+// BorderInsideHorizontal and BorderInsideVertical the lines inside it. Style
 // BorderNone removes them.
 func (r *Range) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
 	b, err := borderOf(sides, style, c)
@@ -220,17 +257,17 @@ func (r *Range) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
 		return err
 	}
 	r.each(func(f *model.CellFormat, e edges) {
-		outline := sides&BorderOutline != 0
-		if sides&BorderTop != 0 || outline && e&onTop != 0 {
+		on := sides.on(e)
+		if on&BorderTop != 0 {
 			f.Top = b
 		}
-		if sides&BorderBottom != 0 || outline && e&onBottom != 0 {
+		if on&BorderBottom != 0 {
 			f.Bottom = b
 		}
-		if sides&BorderLeft != 0 || outline && e&onLeft != 0 {
+		if on&BorderLeft != 0 {
 			f.Left = b
 		}
-		if sides&BorderRight != 0 || outline && e&onRight != 0 {
+		if on&BorderRight != 0 {
 			f.Right = b
 		}
 	})
@@ -338,8 +375,7 @@ func (r *Range) Border(side BorderSides) (BorderStyle, Color) {
 	case BorderRight:
 		b = f.Right
 	}
-	c, _ := color(model.Some(b.Color))
-	return BorderStyle(b.Style), c
+	return borderStyle(b)
 }
 
 // Alignment returns the alignment of the content of the first cell across

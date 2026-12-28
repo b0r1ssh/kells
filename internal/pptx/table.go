@@ -99,7 +99,7 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 			x.Raw(`</a:txBody>`)
 			x.Start("a:tcPr")
 			for i, name := range []string{"a:lnL", "a:lnR", "a:lnT", "a:lnB"} {
-				b := [4]model.Border{cell.Left, cell.Right, cell.Top, cell.Bottom}[i]
+				b := [4]model.Opt[model.Border]{cell.Left, cell.Right, cell.Top, cell.Bottom}[i].Value
 				if b.Style == model.NoBorder {
 					continue
 				}

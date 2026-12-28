@@ -19,19 +19,23 @@ const (
 	defaultFont = "DefaultParagraphFont"
 )
 
-// styleIDs gives each style of d its w:styleId, by its name in lower case:
-// those of the styles Word builds in, the name of the others without what
-// is not a letter nor a digit, made unique.
-func styleIDs(d *model.Document) map[string]string {
-	ids := map[string]string{}
-	taken := map[string]bool{strings.ToLower(defaultFont): true}
-	for _, s := range d.Styles {
+// styleIDs are the w:styleId of the styles of a document by their names in
+// lower case: those of its paragraph and character styles, and those of
+// its table styles.
+type styleIDs struct{ text, tables map[string]string }
+
+// idsOf gives each style of d its w:styleId: those of the styles Word builds
+// in, the name of the others without what is not a letter nor a digit, made
+// unique.
+func idsOf(d *model.Document) styleIDs {
+	taken := map[string]bool{strings.ToLower(defaultFont): true, strings.ToLower(normalTableID): true}
+	add := func(ids map[string]string, name string) {
 		id := strings.Map(func(r rune) rune {
 			if unicode.IsLetter(r) || unicode.IsDigit(r) {
 				return r
 			}
 			return -1
-		}, s.Name)
+		}, name)
 		if id == "" {
 			id = "Style"
 		}
@@ -40,7 +44,14 @@ func styleIDs(d *model.Document) map[string]string {
 			id = base + strconv.Itoa(n)
 		}
 		taken[strings.ToLower(id)] = true
-		ids[strings.ToLower(s.Name)] = id
+		ids[strings.ToLower(name)] = id
+	}
+	ids := styleIDs{text: map[string]string{}, tables: map[string]string{}}
+	for _, s := range d.Styles {
+		add(ids.text, s.Name)
+	}
+	for _, s := range d.TableStyles {
+		add(ids.tables, s.Name)
 	}
 	return ids
 }
@@ -58,8 +69,9 @@ func wordName(s *model.Style) string {
 
 // writeStyles writes styles.xml: the defaults of d, the latent styles kept
 // of those read, the default character style Word expects, then the
-// styles of d, Normal the default one.
-func writeStyles(x *xmlx.Writer, d *model.Document, ids map[string]string) {
+// styles of d, Normal the default one, and those of its tables after the
+// one Word bases them on.
+func writeStyles(x *xmlx.Writer, d *model.Document, ids styleIDs) {
 	kept := fragmentsOf(d)
 	x.Start("w:styles")
 	x.Attr("xmlns:w", nsW)
@@ -85,12 +97,12 @@ func writeStyles(x *xmlx.Writer, d *model.Document, ids map[string]string) {
 		if s.Name == model.NormalStyle {
 			x.Attr("w:default", "1")
 		}
-		x.Attr("w:styleId", ids[strings.ToLower(s.Name)])
+		x.Attr("w:styleId", ids.text[strings.ToLower(s.Name)])
 		val(x, "w:name", wordName(s))
-		if id := ids[strings.ToLower(s.BasedOn)]; s.BasedOn != "" && id != "" {
+		if id := ids.text[strings.ToLower(s.BasedOn)]; s.BasedOn != "" && id != "" {
 			val(x, "w:basedOn", id)
 		}
-		if id := ids[strings.ToLower(s.Next)]; s.Next != "" && id != "" {
+		if id := ids.text[strings.ToLower(s.Next)]; s.Next != "" && id != "" {
 			val(x, "w:next", id)
 		}
 		x.Start("w:qFormat")
@@ -100,6 +112,12 @@ func writeStyles(x *xmlx.Writer, d *model.Document, ids map[string]string) {
 		}
 		writeRunFormat(x, "", s.Run)
 		x.End()
+	}
+	if len(d.TableStyles) > 0 {
+		x.Raw(normalTable)
+	}
+	for _, s := range d.TableStyles {
+		writeTableStyle(x, s, ids)
 	}
 	x.End()
 }

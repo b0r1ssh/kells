@@ -102,8 +102,7 @@ func (rd *reader) cellParagraphs(paras []*rawPara) []*model.Paragraph {
 type tc struct {
 	firstMerged, merged    bool // of a legacy horizontal merge
 	vertMerge, vertRestart bool
-	borders                [4]model.Border // top, left, bottom, right
-	hasBorder              [4]bool
+	sides                  [4]model.Opt[model.Border] // top, left, bottom, right
 	fill                   model.Opt[model.Color]
 }
 
@@ -112,14 +111,16 @@ type tap struct {
 	centers []int // the edges of its cells, in twips
 	tcs     []tc
 	gapHalf int
-	// borders are those of the table: top, left, bottom, right, between
-	// the rows and between the columns.
-	borders [6]model.Border
+	lines   [model.PartLines]model.Opt[model.Border] // those of the table
+	header  bool                                     // it repeats on each page
+	istd    int                                      // the style of the table
+	look    model.TableLook
+	props   int // where the Data stream keeps what the row sets itself, -1 for nowhere
 }
 
 // readTap reads the table sprms of grpprl.
 func readTap(grpprl []byte) tap {
-	var t tap
+	t := tap{props: -1}
 	cell := func(i int) *tc {
 		if i < 0 || i >= maxColumns {
 			return nil
@@ -139,23 +140,28 @@ func readTap(grpprl []byte) tap {
 	eachSprm(grpprl, func(op uint16, arg []byte) {
 		switch op {
 		case sprmTDefTable:
-			// The edges of the cells, then a TC80 for each.
+			// The edges of the cells, then a TC80 for each. A change
+			// tracked defines the cells again up to the last it changes:
+			// the others, and the fills, stay as they were.
 			n := min(int(binx.U8(arg, 0)), maxColumns)
-			t.centers, t.tcs = t.centers[:0], nil
+			if n != len(t.centers)-1 {
+				t.tcs = nil
+			}
+			t.centers = t.centers[:0]
 			for i := 0; i <= n; i++ {
 				t.centers = append(t.centers, int(binx.I16(arg, 1+2*i)))
 			}
 			off := 1 + 2*(n+1)
 			for i := range n {
-				c, b := cell(i), binx.Bytes(arg, off+20*i, 20)
+				b := binx.Bytes(arg, off+20*i, 20)
 				if len(b) < 20 {
-					continue
+					break
 				}
-				f := binx.U16(b, 0)
+				c, f := cell(i), binx.U16(b, 0)
 				c.firstMerged, c.merged = f&1 != 0, f&2 != 0
 				c.vertMerge, c.vertRestart = f&0x20 != 0, f&0x40 != 0
 				for side := range 4 {
-					c.borders[side], c.hasBorder[side] = brc80(b[4+4*side:])
+					c.sides[side] = brc80(b[4+4*side:])
 				}
 			}
 		case sprmTDxaLeft:
@@ -171,30 +177,37 @@ func readTap(grpprl []byte) tap {
 				t.centers[0] += t.gapHalf - v
 			}
 			t.gapHalf = v
-		case sprmTTableBorders80:
-			for i := range 6 {
-				t.borders[i], _ = brc80(binx.Bytes(arg, 4*i, 4))
-			}
-		case sprmTTableBorders:
-			for i := range 6 {
-				t.borders[i], _ = brc(binx.Bytes(arg, 8*i, 8))
+		case sprmPTableProps:
+			t.props = int(binx.U32(arg, 0))
+		case sprmTIstd:
+			t.istd = int(binx.U16(arg, 0))
+		case sprmTTlp: // the index of a look of Word 97, then the parts that show
+			t.look = model.TableLookOf(int64(binx.U16(arg, 2)))
+		case sprmTTableHeader:
+			t.header = binx.U8(arg, 0) != 0
+		case sprmTTableBorders80, sprmTTableBorders:
+			t.lines = tableLines(op, arg)
+		case sprmTBrcTopCv, sprmTBrcTopCv + 1, sprmTBrcTopCv + 2, sprmTBrcRightCv:
+			// The colors of a side of the cells, which a TC80 has as the
+			// nearest of 16.
+			for i := 0; i < len(t.tcs) && 4*i+4 <= len(arg); i++ {
+				if side := &t.tcs[i].sides[op-sprmTBrcTopCv].Value; side.Style != model.NoBorder {
+					side.Color = colorRef(arg, 4*i).Value
+				}
 			}
 		case sprmTSetBrc80, sprmTSetBrc:
-			var b model.Border
-			var ok bool
+			b := brc(binx.Bytes(arg, 3, 8))
 			if op == sprmTSetBrc80 {
-				b, ok = brc80(binx.Bytes(arg, 3, 4))
-			} else {
-				b, ok = brc(binx.Bytes(arg, 3, 8))
+				b = brc80(binx.Bytes(arg, 3, 4))
 			}
-			if !ok {
+			if !b.Set {
 				return
 			}
 			sides := binx.U8(arg, 2)
 			cells(arg, func(c *tc) {
 				for side := range 4 {
 					if sides&(1<<side) != 0 {
-						c.borders[side], c.hasBorder[side] = b, true
+						c.sides[side] = b
 					}
 				}
 			})
@@ -247,21 +260,31 @@ func borderStyle(typ, width byte) model.BorderStyle {
 	return model.BorderThick
 }
 
-// brc80 returns the border of a Brc80, and whether it sets one: 0, and
-// 0xFFFFFFFF, set none. The automatic color is black.
-func brc80(b []byte) (model.Border, bool) {
-	if len(b) < 4 || binx.U32(b, 0) == 0 || binx.U32(b, 0) == 0xFFFFFFFF {
-		return model.Border{}, false
+// brc80 returns the border a Brc80 sets: 0 sets none, 0xFFFFFFFF no line, of
+// brcType 0xFF. The automatic color is black.
+func brc80(b []byte) model.Opt[model.Border] {
+	if len(b) < 4 || binx.U32(b, 0) == 0 {
+		return model.Opt[model.Border]{}
 	}
-	return model.Border{Style: borderStyle(b[1], b[0]), Color: ico(int(b[2])).Value}, true
+	return line(b[1], b[0], ico(int(b[2])).Value)
 }
 
-// brc returns the border of a Brc, and whether it sets one.
-func brc(b []byte) (model.Border, bool) {
-	if len(b) < 8 || binx.U32(b, 4) == 0 || binx.U32(b, 0) == 0xFFFFFFFF && binx.U32(b, 4) == 0xFFFFFFFF {
-		return model.Border{}, false
+// brc returns the border a Brc sets, as brc80 does.
+func brc(b []byte) model.Opt[model.Border] {
+	if len(b) < 8 || binx.U32(b, 4) == 0 {
+		return model.Opt[model.Border]{}
 	}
-	return model.Border{Style: borderStyle(b[5], b[4]), Color: colorRef(b, 0).Value}, true
+	return line(b[5], b[4], colorRef(b, 0).Value)
+}
+
+// line returns the border of the brcType typ, of width in eighths of a point
+// and of color c, which one without a line has not.
+func line(typ, width byte, c model.Color) model.Opt[model.Border] {
+	style := borderStyle(typ, width)
+	if style == model.NoBorder {
+		c = 0
+	}
+	return model.Some(model.Border{Style: style, Color: c})
 }
 
 // table returns the table of rows, nil for none. Its grid holds the edges
@@ -273,9 +296,13 @@ func (rd *reader) table(rows []rawRow) *model.Table {
 	}
 	taps := make([]tap, len(rows))
 	var edges []int
+	header := 0
 	for i, r := range rows {
 		taps[i] = readTap(r.sprms)
 		edges = append(edges, taps[i].centers...)
+		if taps[i].header && header == i {
+			header++
+		}
 	}
 	slices.Sort(edges)
 	edges = slices.Compact(edges)
@@ -284,7 +311,12 @@ func (rd *reader) table(rows []rawRow) *model.Table {
 		i, _ := slices.BinarySearch(edges, x)
 		return i
 	}
-	t := &model.Table{Cells: make([][]model.TableCell, len(rows))}
+	t := &model.Table{Cells: make([][]model.TableCell, len(rows)), HeaderRows: header}
+	// The rows have the look of the style of the table drawn, for Word 97;
+	// what the first one sets itself names the style.
+	if own := readTap(rd.prcData(taps[0].props)); rd.tableStyle(own.istd) != nil {
+		t.Style, t.Look = rd.tableStyle(own.istd).name, own.look
+	}
 	if len(edges) == cols+1 {
 		for i := 1; i < len(edges); i++ {
 			t.ColumnWidths = append(t.ColumnWidths, int64(max(edges[i]-edges[i-1], 0))*model.Twip)
@@ -325,21 +357,21 @@ func (rd *reader) table(rows []rawRow) *model.Table {
 					prevMerge = len(t.Merges) - 1
 				}
 				t.Merges[prevMerge].Right = last
-				rd.cellBorders(t, ri, prev, last, prevTC, tp, true)
+				t.SetSides(ri, prev, last, sidesOf(t, ri, prev, last, &prevTC, tp), true)
 				c0 = last + 1
 				continue
 			case f.vertMerge && !f.vertRestart && ok && t.Merges[mi].Right == last:
 				// The cell continues the one above.
 				t.Merges[mi].Bottom = ri
 				below[c0] = mi
-				rd.cellBorders(t, ri, c0, last, f, tp, false)
+				t.SetSides(ri, c0, last, sidesOf(t, ri, c0, last, &f, tp), false)
 				prev, prevMerge, prevTC = -1, -1, f
 				c0 = last + 1
 				continue
 			}
 			cell := &t.Cells[ri][c0]
 			cell.Paragraphs, cell.Fill = rd.cellParagraphs(paras), f.fill
-			rd.cellBorders(t, ri, c0, last, f, tp, true)
+			t.SetSides(ri, c0, last, sidesOf(t, ri, c0, last, &f, tp), true)
 			prev, prevMerge, prevTC = c0, -1, f
 			if last > c0 || f.vertRestart {
 				t.Merges = append(t.Merges, model.CellRange{Top: ri, Left: c0, Bottom: ri, Right: last})
@@ -357,37 +389,23 @@ func (rd *reader) table(rows []rawRow) *model.Table {
 	if len(t.Merges) == 0 {
 		t.Merges = nil
 	}
+	rd.tableStyles.SettleDrawn(t)
 	return t
 }
 
-// cellBorders gives the cells of row ri from column first to last, those
-// of a cell of format f, their borders: the left of the first, the right
-// of the last, the top and the bottom of each; those of the table tp where
-// the cell sets none. top tells the first row of a merged range, which
-// has a top; the row above another has no bottom inside the range.
-func (rd *reader) cellBorders(t *model.Table, ri, first, last int, f tc, tp *tap, top bool) {
-	rows, cols := len(t.Cells), len(t.Cells[ri])
-	side := func(i, c int) model.Border {
-		if f.hasBorder[i] {
-			return f.borders[i]
-		}
+// sidesOf returns the sides that a cell of format f, of row ri of t, its
+// columns from first to last, sets, those of the table tp where it sets
+// none.
+func sidesOf(t *model.Table, ri, first, last int, f *tc, tp *tap) [4]model.Opt[model.Border] {
+	sides := f.sides
+	for i, edge := range [4]bool{ri == 0, first == 0, ri == len(t.Cells)-1, last == len(t.Cells[ri])-1} {
 		switch {
-		case i == 0 && ri == 0, i == 2 && ri == rows-1, i == 1 && c == 0, i == 3 && c == cols-1:
-			return tp.borders[i]
-		case i == 0 || i == 2:
-			return tp.borders[4]
-		}
-		return tp.borders[5]
-	}
-	row := t.Cells[ri]
-	row[first].Left, row[last].Right = side(1, first), side(3, last)
-	for c := first; c <= last; c++ {
-		if top {
-			row[c].Top = side(0, c)
-		}
-		row[c].Bottom = side(2, c)
-		if !top && ri > 0 {
-			t.Cells[ri-1][c].Bottom = model.Border{}
+		case sides[i].Set:
+		case edge:
+			sides[i] = tp.lines[i]
+		default:
+			sides[i] = tp.lines[model.RowLine+i%2]
 		}
 	}
+	return sides
 }

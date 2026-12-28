@@ -1,0 +1,39 @@
+package odf
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+)
+
+// LibreOffice takes one of capitals and small capitals, the last written:
+// that which is on comes last.
+func TestWriteCapitals(t *testing.T) {
+	t.Parallel()
+
+	const upper, noUpper, small, noSmall = `fo:text-transform="uppercase"`, `fo:text-transform="none"`, `fo:font-variant="small-caps"`, `fo:font-variant="normal"`
+	on, off := model.Some(true), model.Some(false)
+	for _, tt := range []struct {
+		caps, small model.Opt[bool]
+		want        string
+	}{
+		{on, off, noSmall + " " + upper},
+		{off, on, noUpper + " " + small},
+		{on, on, small + " " + upper},
+		{off, off, noUpper + " " + noSmall},
+		{on, model.Opt[bool]{}, upper},
+		{model.Opt[bool]{}, on, small},
+	} {
+		var b strings.Builder
+		x := xmlx.NewWriter(&b)
+		WriteTextProperties(x, model.RunFormat{Caps: tt.caps, SmallCaps: tt.small})
+		if err := x.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.String(); !strings.Contains(got, "<style:text-properties "+tt.want+"/>") {
+			t.Errorf("capitals %v, small ones %v: %s", tt.caps, tt.small, got)
+		}
+	}
+}

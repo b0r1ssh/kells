@@ -84,7 +84,11 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.
 	x.Start("style:default-style")
 	x.Attr("style:family", "paragraph")
 	odf.WriteParagraphProperties(x, para)
-	odf.WriteTextProperties(x, run)
+	if run.Color.Set {
+		odf.WriteTextProperties(x, run)
+	} else { // black, or white on a dark cell, as in Word: LibreOffice takes a color not stated for black
+		odf.WriteTextProperties(x, run, "style:use-window-font-color", "true")
+	}
 	x.End()
 	for _, s := range d.Styles {
 		writeStyle(x, d, s)

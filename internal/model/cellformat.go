@@ -54,6 +54,9 @@ type Border struct {
 	Color Color
 }
 
+// Opt returns b as what a cell sets: not set without a line.
+func (b Border) Opt() Opt[Border] { return Opt[Border]{Value: b, Set: b.Style != NoBorder} }
+
 // VAlign is the vertical alignment of the content of a cell.
 type VAlign int
 

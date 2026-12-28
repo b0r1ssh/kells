@@ -254,17 +254,34 @@ func (rd *reader) applyChar(f *model.RunFormat, x *charState, op uint16, arg []b
 	}
 }
 
+// patternCovers is the part of a cell the front color of each pattern of
+// shading covers, by its ipat: none for a clear one.
+var patternCovers = [...]float64{
+	1: 1, 0.05, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9,
+	14: 0.5, 0.5, 0.5, 0.5, 0.75, 0.75, 0.25, 0.25, 0.25, 0.25, 0.4375, 0.375, // stripes and crosses, the dark ones first
+	35: 0.025, 0.075, 0.125, 0.15, 0.175, 0.225, 0.275, 0.325, 0.35, 0.375, 0.425, 0.45, 0.475, 0.525, 0.55, 0.575, 0.625, 0.65,
+	0.675, 0.725, 0.775, 0.825, 0.85, 0.875, 0.925, 0.95, 0.975, 0.97,
+}
+
+// shade returns the color of a shade of the pattern ipat from afar, as the
+// docx reader reads it: that of front over that of back, white and black
+// when automatic; not set for none.
+func shade(front, back model.Opt[model.Color], ipat uint16) model.Opt[model.Color] {
+	if int(ipat) >= len(patternCovers) || patternCovers[ipat] == 0 {
+		return back
+	}
+	if !back.Set {
+		back.Value = 0xFFFFFF
+	}
+	return model.Some(model.Mix(front.Value, back.Value, patternCovers[ipat]))
+}
+
 // shd80 returns the color behind text of a Shd80, not set for none.
 func shd80(v uint16) model.Opt[model.Color] {
-	fore, back, pattern := int(v&0x1F), int(v>>5&0x1F), v>>10
-	switch {
-	case v == 0xFFFF: // none
-	case pattern == 0: // clear: the color behind
-		return ico(back)
-	case pattern == 1: // solid: the color in front
-		return ico(fore)
+	if v == 0xFFFF {
+		return model.Opt[model.Color]{}
 	}
-	return model.Opt[model.Color]{}
+	return shade(ico(int(v&0x1F)), ico(int(v>>5&0x1F)), v>>10)
 }
 
 // shd returns the color behind text of a SHDOperand, not set for none.
@@ -272,13 +289,8 @@ func shd(arg []byte) model.Opt[model.Color] {
 	if len(arg) >= 11 && arg[0] == 10 {
 		arg = arg[1:]
 	}
-	switch {
-	case len(arg) < 10:
+	if len(arg) < 10 {
 		return model.Opt[model.Color]{}
-	case binx.U16(arg, 8) == 1: // solid: the color in front
-		return colorRef(arg, 0)
-	case binx.U16(arg, 8) == 0:
-		return colorRef(arg, 4)
 	}
-	return model.Opt[model.Color]{}
+	return shade(colorRef(arg, 0), colorRef(arg, 4), binx.U16(arg, 8))
 }

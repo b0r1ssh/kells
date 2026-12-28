@@ -4,26 +4,27 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
-// TestDeepLists checks that lists nested deeper than the levels of the
-// model stay at its last level, which the writer then writes.
-func TestDeepLists(t *testing.T) {
-	t.Parallel()
-
+// readContent reads the odt file of a content.xml alone, of the automatic
+// styles styles and of the text body.
+func readContent(t *testing.T, styles, body string) *model.Document {
+	t.Helper()
 	var b bytes.Buffer
 	zw := zip.NewWriter(&b)
 	for _, f := range [][2]string{
 		{"mimetype", "application/vnd.oasis.opendocument.text"},
-		{"content.xml", `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>` +
-			strings.Repeat(`<text:list><text:list-item>`, 12) + `<text:p>deep</text:p>` + strings.Repeat(`</text:list-item></text:list>`, 12) +
-			`</office:text></office:body></office:document-content>`},
+		{"content.xml", `<office:document-content xmlns:office="` + odf.NSOffice + `" xmlns:style="` + odf.NSStyle + `" xmlns:text="` + odf.NSText +
+			`" xmlns:table="` + odf.NSTable + `" xmlns:fo="` + odf.NSFO + `"><office:automatic-styles>` + styles +
+			`</office:automatic-styles><office:body><office:text>` + body + `</office:text></office:body></office:document-content>`},
 	} {
 		w, err := zw.Create(f[0])
 		if err != nil {
@@ -44,6 +45,15 @@ func TestDeepLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return d
+}
+
+// TestDeepLists checks that lists nested deeper than the levels of the
+// model stay at its last level, which the writer then writes.
+func TestDeepLists(t *testing.T) {
+	t.Parallel()
+
+	d := readContent(t, "", strings.Repeat(`<text:list><text:list-item>`, 12)+`<text:p>deep</text:p>`+strings.Repeat(`</text:list-item></text:list>`, 12))
 	if p, ok := d.Body[0].(*model.Paragraph); !ok || p.List == nil || p.ListLevel != model.ListLevels-1 {
 		t.Fatalf("the paragraph is %+v, not at the last level of a list", d.Body[0])
 	}
@@ -61,5 +71,35 @@ func TestDeepLists(t *testing.T) {
 	}
 	if p, ok := again.Body[0].(*model.Paragraph); !ok || p.Text() != "deep" || p.ListLevel != model.ListLevels-1 {
 		t.Errorf("read again: %+v", again.Body[0])
+	}
+}
+
+// TestFillsBehindCells checks that a cell shows its fill, else that of its
+// row, else that of its table.
+func TestFillsBehindCells(t *testing.T) {
+	t.Parallel()
+
+	const styles = `<style:style style:name="T" style:family="table"><style:table-properties fo:background-color="#010000"/></style:style>` +
+		`<style:style style:name="T" style:family="table-row"><style:table-row-properties fo:background-color="#020000"/></style:style>` +
+		`<style:style style:name="None" style:family="table-row"><style:table-row-properties fo:background-color="transparent"/></style:style>` +
+		`<style:style style:name="T" style:family="table-cell"><style:table-cell-properties fo:background-color="#000000"/></style:style>` +
+		`<style:style style:name="None" style:family="table-cell"><style:table-cell-properties fo:background-color="transparent"/></style:style>`
+	const cells = `<table:table-cell table:style-name="T"/><table:table-cell table:style-name="None"/><table:table-cell/></table:table-row>`
+	d := readContent(t, styles, `<table:table table:style-name="T"><table:table-row table:style-name="T">`+cells+
+		`<table:table-row table:style-name="None">`+cells+`<table:table-row>`+cells+`</table:table>`+
+		`<text:p/><table:table><table:table-row>`+cells+`</table:table>`)
+
+	black, table, row, none := model.Some(model.Color(0)), model.Some(model.Color(0x010000)), model.Some(model.Color(0x020000)), model.Opt[model.Color]{}
+	var got [][3]model.Opt[model.Color]
+	for _, b := range d.Body {
+		if tb, ok := b.(*model.Table); ok {
+			for _, r := range tb.Cells {
+				got = append(got, [3]model.Opt[model.Color]{r[0].Fill, r[1].Fill, r[2].Fill})
+			}
+		}
+	}
+	want := [][3]model.Opt[model.Color]{{black, row, row}, {black, table, table}, {black, table, table}, {black, none, none}}
+	if !slices.Equal(got, want) {
+		t.Errorf("fills\n%+v\nwant\n%+v", got, want)
 	}
 }

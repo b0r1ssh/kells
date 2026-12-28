@@ -61,7 +61,7 @@ func tableStylesOf(p *model.Presentation) *tableStyles {
 func (ts *tableStyles) empty() bool { return len(ts.cellOf) == 0 }
 
 func lookOfCell(c *model.TableCell) cellLook {
-	return cellLook{fill: c.Fill, borders: [4]model.Border{c.Top, c.Left, c.Bottom, c.Right}}
+	return cellLook{fill: c.Fill, borders: [4]model.Border{c.Top.Value, c.Left.Value, c.Bottom.Value, c.Right.Value}}
 }
 
 // columnWidths returns the widths of the columns of the table sh: their

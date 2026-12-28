@@ -315,8 +315,8 @@ func TestReadTables(t *testing.T) {
 	if f := tbl.Cells[1][1].Fill; f != model.Some(model.Color(0xFFCC00)) {
 		t.Errorf("fill of B2 %+v", f)
 	}
-	red := model.Border{Style: model.BorderMedium, Color: 0xFF0000}
-	if c := tbl.Cells[0][2]; c.Bottom != red || c.Top != (model.Border{}) || tbl.Cells[1][2].Top != red {
+	red := model.Some(model.Border{Style: model.BorderMedium, Color: 0xFF0000})
+	if c := tbl.Cells[0][2]; c.Bottom != red || c.Top.Set || tbl.Cells[1][2].Top != red {
 		t.Errorf("borders of C1 %+v, of C2 %+v", c, tbl.Cells[1][2])
 	}
 	for i, want := range []struct {
@@ -434,12 +434,12 @@ func TestReadTableBuilt(t *testing.T) {
 	if !reflect.DeepEqual(tbl.Merges, []model.CellRange{{Top: 0, Left: 1, Bottom: 0, Right: 2}}) {
 		t.Errorf("merges %+v", tbl.Merges)
 	}
-	dotted := model.Border{Style: model.BorderDotted, Color: 0xFF0000}
-	dashed := model.Border{Style: model.BorderDashed}
-	double := model.Border{Style: model.BorderDouble}
+	dotted := model.Some(model.Border{Style: model.BorderDotted, Color: 0xFF0000})
+	dashed := model.Some(model.Border{Style: model.BorderDashed})
+	double := model.Some(model.Border{Style: model.BorderDouble})
 	c := tbl.Cells
-	if c[0][0].Bottom != dotted || c[1][2].Top != dotted || c[0][0].Top != (model.Border{}) ||
-		c[0][0].Right != dashed || c[1][1].Left != dashed || c[1][1].Right != double || c[1][2].Left != double || c[0][1].Right != (model.Border{}) {
+	if c[0][0].Bottom != dotted || c[1][2].Top != dotted || c[0][0].Top.Set ||
+		c[0][0].Right != dashed || c[1][1].Left != dashed || c[1][1].Right != double || c[1][2].Left != double || c[0][1].Right.Set {
 		t.Errorf("borders %+v", c)
 	}
 }

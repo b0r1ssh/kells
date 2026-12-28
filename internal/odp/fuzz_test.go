@@ -57,7 +57,7 @@ func seedPicture() *model.Picture {
 // seedTable returns a table of 3 by 3 cells, merged across and down, with
 // fills, borders of several styles and widths of its own.
 func seedTable() *model.Table {
-	thin := model.Border{Style: model.BorderThin}
+	thin := model.Some(model.Border{Style: model.BorderThin})
 	t := &model.Table{ColumnWidths: []int64{720000, 1080000, 1800000}, Merges: []model.CellRange{{Top: 0, Left: 0, Bottom: 0, Right: 1}, {Top: 1, Left: 2, Bottom: 2, Right: 2}}}
 	t.Cells = make([][]model.TableCell, 3)
 	for r := range t.Cells {
@@ -68,8 +68,8 @@ func seedTable() *model.Table {
 		}
 	}
 	t.Cells[0][0].Fill = model.Some[model.Color](0x4472C4)
-	t.Cells[2][1].Bottom = model.Border{Style: model.BorderDouble, Color: 0xC00000}
-	t.Cells[2][0].Right = model.Border{Style: model.BorderDashed, Color: 0x00C000}
+	t.Cells[2][1].Bottom = model.Some(model.Border{Style: model.BorderDouble, Color: 0xC00000})
+	t.Cells[2][0].Right = model.Some(model.Border{Style: model.BorderDashed, Color: 0x00C000})
 	return t
 }
 
