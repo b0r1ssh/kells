@@ -74,6 +74,27 @@ func BlockParagraphs(blocks []Block, fn func(p *Paragraph)) {
 	}
 }
 
+// FlatParagraphs returns the paragraphs of blocks, in order, those of the
+// cells of its tables in place of the tables, row by row: what a cell or a
+// shape, which hold paragraphs alone, keeps of blocks read in it. Those of
+// a drawing stay in the drawing.
+func FlatParagraphs(blocks []Block) []*Paragraph {
+	var ps []*Paragraph
+	for _, b := range blocks {
+		switch b := b.(type) {
+		case *Paragraph:
+			ps = append(ps, b)
+		case *Table:
+			for _, row := range b.Cells {
+				for _, c := range row {
+					ps = append(ps, c.Paragraphs...)
+				}
+			}
+		}
+	}
+	return ps
+}
+
 // paragraphAndDrawings calls fn on p, then on the paragraphs of its
 // drawings and of the shapes of their groups.
 func paragraphAndDrawings(p *Paragraph, fn func(p *Paragraph)) {

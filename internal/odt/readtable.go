@@ -159,7 +159,7 @@ func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
 			if err := r.readBlocks(x, &blocks, nil, 0, 0); err != nil {
 				return err
 			}
-			model.BlockParagraphs(blocks, func(p *model.Paragraph) { tc.paragraphs = append(tc.paragraphs, p) })
+			tc.paragraphs = model.FlatParagraphs(blocks)
 			// A cell holds a paragraph at least: an empty one alone is none.
 			if len(tc.paragraphs) == 1 && isEmpty(tc.paragraphs[0]) {
 				tc.paragraphs = nil
@@ -317,17 +317,6 @@ func (r *reader) readShapeText(x *xmlx.Reader, sh *model.Shape, se xml.StartElem
 	default:
 		err = r.readBlocks(x, &blocks, nil, 0, 0)
 	}
-	for _, b := range blocks {
-		switch b := b.(type) {
-		case *model.Paragraph:
-			sh.Paragraphs = append(sh.Paragraphs, b)
-		case *model.Table:
-			for _, row := range b.Cells {
-				for _, c := range row {
-					sh.Paragraphs = append(sh.Paragraphs, c.Paragraphs...)
-				}
-			}
-		}
-	}
+	sh.Paragraphs = append(sh.Paragraphs, model.FlatParagraphs(blocks)...)
 	return err
 }

@@ -358,19 +358,7 @@ func (rd *reader) boxText(sp msbin.Record, props map[uint16]msbin.Prop, drawing 
 		return nil
 	}
 	s := &story{rd: rd}
-	var ps []*model.Paragraph
-	for _, b := range s.blocks(boxes[i].start, boxes[i].end) {
-		switch b := b.(type) {
-		case *model.Paragraph:
-			ps = append(ps, b)
-		case *model.Table:
-			for _, row := range b.Cells {
-				for _, c := range row {
-					ps = append(ps, c.Paragraphs...)
-				}
-			}
-		}
-	}
+	ps := model.FlatParagraphs(s.blocks(boxes[i].start, boxes[i].end))
 	// The mark that ends the box ends an empty paragraph after its text.
 	if n := len(ps); n > 0 && len(ps[n-1].Runs) == 0 {
 		ps = ps[:n-1]

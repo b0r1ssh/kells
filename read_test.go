@@ -369,6 +369,41 @@ func TestReadTablesAndPictures(t *testing.T) {
 	}
 }
 
+// TestReadTextBoxInCell checks that the text of a text box in a cell of a
+// table, or of a table the cell holds, stays in its box alone, however
+// often the document is read and written again.
+func TestReadTextBoxInCell(t *testing.T) {
+	t.Parallel()
+
+	boxed := func(text, box string) string {
+		return `<w:p><w:r><w:t>` + text + `</w:t></w:r><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +
+			`<wp:extent cx="1000000" cy="500000"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">` +
+			`<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr txBox="1"/><wps:spPr/><wps:txbx><w:txbxContent>` +
+			`<w:p><w:r><w:t>` + box + `</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+	}
+	table := func(cell string) string { return `<w:tbl><w:tr><w:tc>` + cell + `</w:tc></w:tr></w:tbl>` }
+	src := minimalDocx(t, table(boxed("outer", "in the first box")+table(boxed("inner", "in the second box"))), "", "")
+	for _, format := range []Format{Docx, Odt} {
+		doc, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+		check(t, err)
+		doc.format = format
+		for trip := range 3 {
+			c, err := doc.Tables()[0].Cell(1, 1)
+			check(t, err)
+			ps := c.Paragraphs()
+			if len(ps) != 2 || ps[0].Text() != "outer" || ps[1].Text() != "inner" {
+				t.Fatalf("%v, trip %d: cell of %q", format, trip, c.Text())
+			}
+			for i, want := range []string{"in the first box", "in the second box"} {
+				if shapes := ps[i].Shapes(); len(shapes) != 1 || len(shapes[0].Paragraphs()) != 1 || shapes[0].Paragraphs()[0].Text() != want {
+					t.Errorf("%v, trip %d: paragraph %d holds %d shapes, want the box %q", format, trip, i, len(shapes), want)
+				}
+			}
+			doc = reread(t, doc)
+		}
+	}
+}
+
 // readablePage returns a document of all D6 writes, as pageDocument, in
 // lengths both formats write exactly.
 func readablePage(t *testing.T, format Format) *Document {
