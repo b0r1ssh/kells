@@ -41,14 +41,22 @@ type reader struct {
 	outline map[int]string
 	// index finds the styles of the document, those of the text of shapes.
 	index model.StyleIndex
-	// The automatic styles of tables, columns, cells and frames.
-	tableAligns map[string]string // the table:align of each table style
-	columns     map[string]int64  // the width of each column style, 0 for a relative one
+	// The automatic styles of tables, rows, columns, cells and frames.
+	tables      map[string]tableStyle
+	rowFills    map[string]model.Opt[model.Color]
+	columns     map[string]int64 // the width of each column style, 0 for a relative one
 	cells       map[string]*cellStyle
 	graphics    *odf.GraphicStyles // of the drawings: named, automatic and default
 	pageLayouts map[string]*pageLayout
 	inHeader    bool // the text read is that of a header or a footer
 	watermarked bool // the paragraph read holds the watermark
+}
+
+// tableStyle is what the style of a table sets: its table:align, and the
+// fill behind its rows, which are behind their cells.
+type tableStyle struct {
+	align string
+	fill  model.Opt[model.Color]
 }
 
 // cellStyle is what the style of a cell sets: its fill and borders, top,
@@ -65,8 +73,9 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	r := &reader{
 		zr: zr, d: &model.Document{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},
-		outline: map[int]string{}, tableAligns: map[string]string{}, columns: map[string]int64{},
-		cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(zr), pageLayouts: map[string]*pageLayout{},
+		outline: map[int]string{}, tables: map[string]tableStyle{}, rowFills: map[string]model.Opt[model.Color]{},
+		columns: map[string]int64{}, cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(zr),
+		pageLayouts: map[string]*pageLayout{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -233,7 +242,8 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 }
 
 // readAutoStyles reads the automatic styles of paragraphs and text, of
-// tables, columns, cells and frames, and the list styles, of content.xml.
+// tables, rows, columns, cells and frames, and the list styles, of
+// content.xml.
 func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -248,7 +258,7 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(n, g)
 				return odf.ReadGraphicStyle(x, g)
-			case "table", "table-column", "table-cell":
+			case "table", "table-row", "table-column", "table-cell":
 				return r.readObjectStyle(x, n)
 			}
 			return nil
@@ -262,20 +272,24 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 }
 
 // readObjectStyle reads the automatic style called n: of a table, its
-// alignment; of a column, its width; of a cell, its fill and borders.
+// alignment and fill; of a row, its fill; of a column, its width; of a
+// cell, its fill and borders.
 func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 	return x.Children(func(se xml.StartElement) error {
+		var fill model.Opt[model.Color]
+		if c, ok := odf.ParseColor(attr(se, odf.NSFO, "background-color")); ok {
+			fill = model.Some(c)
+		}
 		switch se.Name {
 		case name(odf.NSStyle, "table-properties"):
-			r.tableAligns[n] = attr(se, odf.NSTable, "align")
+			r.tables[n] = tableStyle{align: attr(se, odf.NSTable, "align"), fill: fill}
+		case name(odf.NSStyle, "table-row-properties"):
+			r.rowFills[n] = fill
 		case name(odf.NSStyle, "table-column-properties"):
 			w, _ := odf.ParseLength(attr(se, odf.NSStyle, "column-width"))
 			r.columns[n] = w
 		case name(odf.NSStyle, "table-cell-properties"):
-			c := &cellStyle{}
-			if col, ok := odf.ParseColor(attr(se, odf.NSFO, "background-color")); ok {
-				c.fill = model.Some(col)
-			}
+			c := &cellStyle{fill: fill}
 			all, _ := odf.ParseBorder(attr(se, odf.NSFO, "border"))
 			for i, side := range []string{"top", "left", "bottom", "right"} {
 				c.borders[i] = all

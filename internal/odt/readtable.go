@@ -1,6 +1,7 @@
 package odt
 
 import (
+	"cmp"
 	"encoding/xml"
 	"math"
 	"strconv"
@@ -43,10 +44,11 @@ func isEmpty(p *model.Paragraph) bool {
 }
 
 // tableCell is a table:table-cell read: where it starts, the columns and
-// rows it spans, its style and paragraphs.
+// rows it spans, its style, the fill of its row and its paragraphs.
 type tableCell struct {
 	col, span, rows int
 	style           string
+	rowFill         model.Opt[model.Color]
 	paragraphs      []*model.Paragraph
 }
 
@@ -91,7 +93,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 				}
 				return err
 			case "table-row":
-				row, err := r.readRow(x)
+				row, err := r.readRow(x, r.rowFills[attr(se, odf.NSTable, "style-name")])
 				rows = append(rows, row)
 				for n := count(se, "number-rows-repeated", maxRepeat); n > 1 && repeats < maxRepeat; n-- {
 					rows = append(rows, row)
@@ -119,7 +121,8 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 	for i := range t.Cells {
 		t.Cells[i] = make([]model.TableCell, cols)
 	}
-	if r.tableAligns[attr(se, odf.NSTable, "style-name")] != "margins" && len(columns) == cols {
+	style := r.tables[attr(se, odf.NSTable, "style-name")]
+	if style.align != "margins" && len(columns) == cols {
 		widths := make([]int64, cols)
 		for i, c := range columns {
 			if widths[i] = r.columns[c]; widths[i] <= 0 {
@@ -136,9 +139,9 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 			}
 			m := model.CellRange{Top: ri, Left: tc.col, Bottom: ri + min(tc.rows, len(rows)-ri) - 1, Right: min(tc.col+tc.span, cols) - 1}
 			first := &t.Cells[ri][tc.col]
-			first.Paragraphs = tc.paragraphs
+			first.Paragraphs, first.Fill = tc.paragraphs, cmp.Or(tc.rowFill, style.fill)
 			if c := r.cells[tc.style]; c != nil {
-				first.Fill = c.fill
+				first.Fill = cmp.Or(c.fill, first.Fill)
 				first.Top, first.Left = c.borders[0].Opt(), c.borders[1].Opt()
 				t.Cells[m.Bottom][m.Left].Bottom = c.borders[2].Opt()
 				t.Cells[m.Top][m.Right].Right = c.borders[3].Opt()
@@ -151,9 +154,9 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 	return t, nil
 }
 
-// readRow reads a table:table-row: its cells, in the columns they start
-// at, those covered skipped.
-func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
+// readRow reads a table:table-row of the fill fill: its cells, in the
+// columns they start at, those covered skipped.
+func (r *reader) readRow(x *xmlx.Reader, fill model.Opt[model.Color]) ([]tableCell, error) {
 	var row []tableCell
 	col := 0
 	err := x.Children(func(se xml.StartElement) error {
@@ -162,7 +165,7 @@ func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
 			col += count(se, "number-columns-repeated", maxColumns)
 		case name(odf.NSTable, "table-cell"):
 			tc := tableCell{
-				col: col, style: attr(se, odf.NSTable, "style-name"),
+				col: col, style: attr(se, odf.NSTable, "style-name"), rowFill: fill,
 				span: count(se, "number-columns-spanned", maxColumns), rows: count(se, "number-rows-spanned", math.MaxInt),
 			}
 			var blocks []model.Block
