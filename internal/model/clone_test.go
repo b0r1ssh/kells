@@ -15,10 +15,11 @@ func table() *Table {
 	return &Table{
 		Cells: [][]TableCell{
 			{{Paragraphs: []*Paragraph{para("a1", nil)}, Fill: Some(Color(0xFF0000))}, {Paragraphs: []*Paragraph{para("b1", nil)}}},
-			{{Paragraphs: []*Paragraph{para("a2", nil)}, Top: Border{Style: 1, Color: 0x00FF00}}, {}},
+			{{Paragraphs: []*Paragraph{para("a2", nil)}, Top: Some(Border{Style: 1, Color: 0x00FF00})}, {}},
 		},
 		ColumnWidths: []int64{100, 200},
 		Merges:       []CellRange{{Top: 1, Left: 1, Bottom: 1, Right: 2}},
+		Style:        "Table Grid", Look: TableLook{HeaderRow: true}, HeaderRows: 1,
 	}
 }
 
@@ -105,7 +106,7 @@ func TestTableClone(t *testing.T) {
 	}
 	c.Cells[0][0].Paragraphs[0].Runs[0].Text = "changed"
 	c.Cells[0][1].Fill = Some(Color(0x0000FF))
-	c.Cells[1][0].Top.Style = 2
+	c.Cells[1][0].Top.Value.Style = 2
 	c.Cells[1] = append(c.Cells[1], TableCell{})
 	c.Cells = append(c.Cells, []TableCell{{}})
 	c.ColumnWidths[0] = 999

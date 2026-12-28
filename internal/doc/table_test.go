@@ -54,17 +54,17 @@ func TestReadTable(t *testing.T) {
 	if want := []int64{1701 * model.Twip, 2267 * model.Twip, 2836 * model.Twip}; !reflect.DeepEqual(tb.ColumnWidths, want) {
 		t.Errorf("widths %v, want %v", tb.ColumnWidths, want)
 	}
-	red := model.Border{Style: model.BorderDouble, Color: 0xFF0000}
+	red := model.Some(model.Border{Style: model.BorderDouble, Color: 0xFF0000})
 	a2 := tb.Cells[1][0]
 	if a2.Fill != model.Some(model.Color(0xFFFF00)) || a2.Top != red || a2.Bottom != red || a2.Left != red || a2.Right != red {
 		t.Errorf("A2 %+v", a2)
 	}
-	thin := model.Border{Style: model.BorderThin}
+	thin := model.Some(model.Border{Style: model.BorderThin})
 	if c := tb.Cells[2][1]; c.Fill.Set || c.Top != thin || c.Bottom != thin {
 		t.Errorf("B3 %+v", c)
 	}
 	// The cells merged with the one above have no border between them.
-	if c := tb.Cells[1][2]; c.Bottom != (model.Border{}) {
+	if c := tb.Cells[1][2]; c.Bottom.Set {
 		t.Errorf("C2 of bottom %+v", c.Bottom)
 	}
 }
@@ -168,9 +168,9 @@ func TestReadTap(t *testing.T) {
 	for _, x := range []int16{0, 1000, 2000, 3000} {
 		defTable = le.AppendUint16(defTable, uint16(x))
 	}
-	defTable = append(defTable, tc80(0x41, thickRed)...) // vertRestart, firstMerged
-	defTable = append(defTable, tc80(0x22)...)           // vertMerge, merged
-	defTable = append(defTable, 1, 2, 3)                 // a cut TC80
+	defTable = append(defTable, tc80(0x41, thickRed, thickRed)...) // vertRestart, firstMerged
+	defTable = append(defTable, tc80(0x22)...)                     // vertMerge, merged
+	defTable = append(defTable, 1, 2, 3)                           // a cut TC80
 	brc := func(cv uint32, width, typ byte) []byte {
 		return append(le.AppendUint32(nil, cv), width, typ, 0, 0)
 	}
@@ -182,8 +182,12 @@ func TestReadTap(t *testing.T) {
 		sprm(sprmTDefTable, append(le.AppendUint16(nil, uint16(len(defTable)+1)), defTable...)...),
 		sprm(sprmTDxaGapHalf, 100, 0), sprm(sprmTDxaLeft, 0, 0),
 		sprm(sprmTTableBorders, append([]byte{48}, borders...)...),
-		sprm(sprmTSetBrc, append([]byte{11, 1, 3, 0x02}, brc(0xFF0000, 12, 3)...)...),   // cells 1 and 2: left, double
-		sprm(sprmTSetBrc80, append([]byte{7, 0, 1, 0x01}, 0xFF, 0xFF, 0xFF, 0xFF)...),   // none: left as it is
+		sprm(sprmTBrcTopCv+1, 8, 0x12, 0x34, 0x56, 0, 1, 2, 3, 0),                     // left sides: the second cell has none to color
+		sprm(sprmTSetBrc, append([]byte{11, 1, 3, 0x02}, brc(0xFF0000, 12, 3)...)...), // cells 1 and 2: left, double
+		sprm(sprmTSetBrc80, append([]byte{7, 0, 1, 0x01}, 0xFF, 0xFF, 0xFF, 0xFF)...), // the top of cell 0: no line, whatever the table has
+		sprm(sprmTSetBrc80, 7, 0, 1, 0x02, 0, 0, 0, 0),                                // its left: none set, left as it is
+		sprm(sprmTTableHeader, 1), sprm(sprmPTableProps, 0x10, 0, 0, 0),
+		sprm(sprmTIstd, 13, 0), sprm(sprmTTlp, 0, 0, 0x20, 0x04),
 		sprm(sprmTDefTableShd80, 4, 0x06, 0x04, 0x02, 0x04),                             // solid red, then solid blue
 		sprm(sprmTDefTableShd2nd, append([]byte{10}, make([]byte, 10)...)...),           // the 23rd cell, out of the table
 		sprm(sprmTSetShd, append([]byte{12, 2, 3}, 0, 0, 0, 0, 0, 0xFF, 0, 0, 0, 0)...), // cell 2: clear green
@@ -193,17 +197,18 @@ func TestReadTap(t *testing.T) {
 	if want := []int{-100, 1000, 2000, 3000}; !reflect.DeepEqual(tp.centers, want) { // the gap moves the first edge
 		t.Errorf("edges %v, want %v", tp.centers, want)
 	}
-	blue := model.Border{Style: model.BorderDotted, Color: 0x0000FF}
-	for i, b := range tp.borders {
+	blue := model.Some(model.Border{Style: model.BorderDotted, Color: 0x0000FF})
+	for i, b := range tp.lines {
 		if b != blue {
 			t.Errorf("border %d of the table %+v", i, b)
 		}
 	}
 	c0, c1, c2 := tp.tcs[0], tp.tcs[1], tp.tcs[2]
-	if !c0.vertRestart || !c0.firstMerged || !c0.hasBorder[0] || c0.borders[0] != (model.Border{Style: model.BorderThick, Color: 0xFF0000}) {
+	if !c0.vertRestart || !c0.firstMerged || c0.sides[0] != model.Some(model.Border{}) ||
+		c0.sides[1] != model.Some(model.Border{Style: model.BorderThick, Color: 0x123456}) || c0.sides[2].Set {
 		t.Errorf("first cell %+v", c0)
 	}
-	if !c1.vertMerge || !c1.vertRestart || !c1.merged || c1.borders[1] != (model.Border{Style: model.BorderDouble, Color: 0x0000FF}) || !c2.hasBorder[1] {
+	if !c1.vertMerge || !c1.vertRestart || !c1.merged || c1.sides[1] != model.Some(model.Border{Style: model.BorderDouble, Color: 0x0000FF}) || !c2.sides[1].Set {
 		t.Errorf("second cell %+v", c1)
 	}
 	if c0.fill != model.Some(model.Color(0xFF0000)) || c1.fill != model.Some(model.Color(0x0000FF)) || c2.fill != model.Some(model.Color(0x00FF00)) {
@@ -212,9 +217,12 @@ func TestReadTap(t *testing.T) {
 	if len(tp.tcs) > 23 {
 		t.Errorf("%d cells, past those of the table", len(tp.tcs))
 	}
+	if !tp.header || tp.istd != 13 || tp.look != (model.TableLook{HeaderRow: true, BandedRows: true}) || tp.props != 0x10 {
+		t.Errorf("repeats %v, style %d, look %+v, its own sprms at %d", tp.header, tp.istd, tp.look, tp.props)
+	}
 	tp = readTap(sprm(sprmTTableBorders80, append([]byte{24}, repeat(6, []byte{8, 7, 2, 0})...)...))
-	if tp.borders[5] != (model.Border{Style: model.BorderDashed, Color: 0x0000FF}) {
-		t.Errorf("Brc80 border %+v", tp.borders[5])
+	if b := tp.lines[model.ColumnLine]; b != model.Some(model.Border{Style: model.BorderDashed, Color: 0x0000FF}) {
+		t.Errorf("Brc80 border %+v", b)
 	}
 }
 
@@ -242,14 +250,19 @@ func TestBorderStyle(t *testing.T) {
 			t.Errorf("brcType %d of width %d read as %v, want %v", tt.typ, tt.width, got, tt.want)
 		}
 	}
-	if _, ok := brc80([]byte{1, 2}); ok {
+	if brc80([]byte{1, 2}).Set {
 		t.Errorf("a cut Brc80 sets a border")
 	}
-	if _, ok := brc(make([]byte, 8)); ok {
+	if brc(make([]byte, 8)).Set {
 		t.Errorf("a Brc of zeros sets a border")
 	}
-	if b, ok := brc([]byte{0, 0, 0, 0xFF, 8, 1, 0, 0}); !ok || b != (model.Border{Style: model.BorderThin}) {
-		t.Errorf("a Brc of the automatic color %+v, %v", b, ok)
+	if b := brc([]byte{0, 0, 0, 0xFF, 8, 1, 0, 0}); b != model.Some(model.Border{Style: model.BorderThin}) {
+		t.Errorf("a Brc of the automatic color %+v", b)
+	}
+	// Those of all ones say that there is no line, over those of the table.
+	none, nil80 := model.Some(model.Border{}), repeat(8, []byte{0xFF})
+	if a, b := brc80(nil80), brc(nil80); a != none || b != none {
+		t.Errorf("borders of all ones read as %+v, %+v", a, b)
 	}
 }
 

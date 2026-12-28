@@ -242,7 +242,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (tableCell, error
 			})
 		case an("tcPr"):
 			return x.Children(func(se xml.StartElement) error {
-				var b *model.Border
+				var b *model.Opt[model.Border]
 				switch se.Name {
 				case an("lnL"):
 					b = &c.cell.Left
@@ -272,7 +272,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (tableCell, error
 // readBorder reads a:lnL, a:lnR, a:lnT or a:lnB, se, into b: its style,
 // from its width, compound and dashes, as the writer writes them, and its
 // color. A line without fill is none.
-func (r *reader) readBorder(x *xmlx.Reader, se xml.StartElement, b *model.Border) error {
+func (r *reader) readBorder(x *xmlx.Reader, se xml.StartElement, b *model.Opt[model.Border]) error {
 	w, _ := number(se, "w")
 	style := model.BorderThick
 	switch {
@@ -302,7 +302,7 @@ func (r *reader) readBorder(x *xmlx.Reader, se xml.StartElement, b *model.Border
 		return nil
 	})
 	if fills {
-		*b = model.Border{Style: style, Color: c}
+		*b = model.Some(model.Border{Style: style, Color: c})
 	}
 	return err
 }

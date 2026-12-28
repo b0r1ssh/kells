@@ -27,6 +27,8 @@ type reader struct {
 	styles   []style
 	// index finds the styles of the document, those of the text of shapes.
 	index model.StyleIndex
+	// tableStyles gives the tables of the document the looks of their styles.
+	tableStyles model.TableIndex
 	// papx and chpx are the formats of the paragraphs and of the
 	// characters, by where the WordDocument stream stores them.
 	papx, chpx []fkpRange
@@ -129,7 +131,7 @@ func (rd *reader) read() {
 	rd.styles, fonts = readStyles(f.get(rd.tbl, fcStshf))
 	rd.d.DefaultRun, rd.d.DefaultParagraph = rd.defaults(fonts)
 	rd.buildStyles()
-	rd.index = rd.d.IndexStyles()
+	rd.index, rd.tableStyles = rd.d.IndexStyles(), rd.d.TableStyles.Index()
 	rd.text = readText(f.get(rd.tbl, fcClx), rd.doc)
 	rd.papx = readFKPs(rd.doc, f.get(rd.tbl, fcPlcfBtePapx), true)
 	rd.chpx = readFKPs(rd.doc, f.get(rd.tbl, fcPlcfBteChpx), false)

@@ -194,20 +194,30 @@ func (d *Document) AddCharacterStyle(name StyleName) (*CharacterStyle, error) {
 }
 
 func (d *Document) addStyle(name string, kind model.StyleKind) (*model.Style, error) {
-	if strings.TrimSpace(name) == "" {
-		return nil, fmt.Errorf("kells: style without a name")
-	}
-	for _, r := range name {
-		if r < 0x20 || r == 0x7F {
-			return nil, fmt.Errorf("kells: style name %q holds a control character", name)
-		}
-	}
-	if d.model.Style(name, model.ParagraphStyle) != nil || d.model.Style(name, model.CharacterStyle) != nil {
-		return nil, fmt.Errorf("kells: the document has a style %q", name)
+	if err := checkNewStyle(d.model, name); err != nil {
+		return nil, err
 	}
 	s := &model.Style{Name: name, Kind: kind}
 	d.model.Styles = append(d.model.Styles, s)
 	return s, nil
+}
+
+// checkNewStyle tells why doc cannot take a style called name, nil when it
+// can: Word has one style of a name, whatever its kind.
+func checkNewStyle(doc *model.Document, name string) error {
+	if strings.TrimSpace(name) == "" {
+		return fmt.Errorf("kells: style without a name")
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7F {
+			return fmt.Errorf("kells: style name %q holds a control character", name)
+		}
+	}
+	if doc.Style(name, model.ParagraphStyle) != nil || doc.Style(name, model.CharacterStyle) != nil ||
+		doc.TableStyles.Index().Style(name) != nil {
+		return fmt.Errorf("kells: the document has a style %q", name)
+	}
+	return nil
 }
 
 // ParagraphStyle returns the paragraph style called name, whatever the

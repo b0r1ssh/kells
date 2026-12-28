@@ -60,8 +60,8 @@ func lookOf(t *model.Table, r, c int) (cellLook, bool) {
 		return cellLook{}, false
 	}
 	return cellLook{fill: t.Cells[r][c].Fill, borders: [4]model.Border{
-		t.Cells[m.Top][m.Left].Top, t.Cells[m.Top][m.Left].Left,
-		t.Cells[m.Bottom][m.Left].Bottom, t.Cells[m.Top][m.Right].Right,
+		t.Cells[m.Top][m.Left].Top.Value, t.Cells[m.Top][m.Left].Left.Value,
+		t.Cells[m.Bottom][m.Left].Bottom.Value, t.Cells[m.Top][m.Right].Right.Value,
 	}}, true
 }
 
@@ -146,9 +146,9 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 	}
 }
 
-// writeTable writes t: its columns, then its rows, a merged range as its
-// first cell spanning the others, which ODF then covers. cell writes the
-// paragraphs of a cell.
+// writeTable writes t: its columns, then its rows, those that repeat on each
+// page first, a merged range as its first cell spanning the others, which
+// ODF then covers. cell writes the paragraphs of a cell.
 func (ts *tableStyles) writeTable(x *xmlx.Writer, t *model.Table, cell func(ps []*model.Paragraph)) {
 	name := ts.names[t]
 	x.Start("table:table")
@@ -167,6 +167,9 @@ func (ts *tableStyles) writeTable(x *xmlx.Writer, t *model.Table, cell func(ps [
 			x.Attr("table:style-name", columnName(name, i))
 			x.End()
 		}
+	}
+	if t.HeaderRows > 0 {
+		x.Start("table:table-header-rows")
 	}
 	for r := range t.Cells {
 		x.Start("table:table-row")
@@ -191,6 +194,9 @@ func (ts *tableStyles) writeTable(x *xmlx.Writer, t *model.Table, cell func(ps [
 			x.End()
 		}
 		x.End()
+		if r+1 == t.HeaderRows {
+			x.End()
+		}
 	}
 	x.End()
 }

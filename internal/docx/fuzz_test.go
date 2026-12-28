@@ -37,7 +37,7 @@ func seedDocument() *model.Document {
 			{Name: "customXml/itemProps1.xml", MediaType: "application/vnd.openxmlformats-officedocument.customXmlProperties+xml", Data: []byte("<props/>")},
 		}}},
 		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
-		Lists:  []*model.List{l},
+		Lists:  []*model.List{l}, TableStyles: seedTableStyles(),
 		Body: []model.Block{
 			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "Heading"}}},
 			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []model.Run{
@@ -45,7 +45,7 @@ func seedDocument() *model.Document {
 				{Text: "link", Link: "https://example.com"},
 			}},
 			&model.Paragraph{List: l, ListLevel: 1, Restart: 3, Runs: []model.Run{{Text: "item"}}},
-			seedTable(),
+			seedTable(), styledTable(),
 			&model.Paragraph{Runs: []model.Run{
 				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{Width: 190500, Height: 95250}, Picture: seedPicture(), Alt: "alt"}},
 				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{X: 360000, Y: 180000, Width: 720000, Height: 360000},
@@ -59,7 +59,7 @@ func seedDocument() *model.Document {
 // seedTable returns a table of three by two cells, two merged, with
 // borders and a fill.
 func seedTable() *model.Table {
-	thin := model.Border{Style: model.BorderThin}
+	thin := model.Some(model.Border{Style: model.BorderThin})
 	t := &model.Table{Cells: make([][]model.TableCell, 2), Merges: []model.CellRange{{Top: 0, Left: 0, Bottom: 0, Right: 1}}}
 	for r := range t.Cells {
 		t.Cells[r] = make([]model.TableCell, 3)
@@ -69,8 +69,26 @@ func seedTable() *model.Table {
 		}
 	}
 	t.Cells[1][2].Fill = model.Some(model.Color(0xDDEBF7))
-	t.Cells[1][2].Bottom = model.Border{Style: model.BorderDouble, Color: 0xC00000}
+	t.Cells[1][2].Bottom = model.Some(model.Border{Style: model.BorderDouble, Color: 0xC00000})
 	return t
+}
+
+// styledTable returns the table of seedTable in a style, with a header row
+// that repeats and a cell that takes off what the style gives it.
+func styledTable() *model.Table {
+	t := seedTable()
+	t.Style, t.Look, t.HeaderRows = "Seed", model.TableLookOf(0x1E0), 1
+	t.Cells[0][2], t.Cells[1][0] = model.TableCell{}, model.TableCell{NoFill: true, Top: model.Some(model.Border{})}
+	return t
+}
+
+// seedTableStyles returns the style of styledTable, and the one it is based
+// on.
+func seedTableStyles() model.TableStyles {
+	s := &model.TableStyle{Name: "Seed", BasedOn: "Grid Table 4"}
+	s.Parts[model.OddRows].Band = 2
+	s.Parts[model.TopLeftCell].NoFill = true
+	return model.TableStyles{s, model.BuiltinTableStyle("Grid Table 4")}
 }
 
 // seedPicture returns a picture of 2 by 2 pixels.

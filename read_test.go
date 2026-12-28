@@ -628,6 +628,46 @@ func TestReadRunBreaks(t *testing.T) {
 	}
 }
 
+// TestReadShadedText checks that the shading of text reads as its highlight
+// when it has none, a pattern as the color it looks from afar.
+func TestReadShadedText(t *testing.T) {
+	t.Parallel()
+
+	body := `<w:p>`
+	wants := []struct {
+		rPr  string
+		want string // "" for none
+	}{
+		{`<w:shd w:val="clear" w:color="auto" w:fill="123456"/>`, "123456"},
+		{`<w:shd w:val="clear" w:color="auto" w:fill="auto"/>`, ""},
+		{`<w:shd w:val="nil"/>`, ""},
+		{`<w:shd w:val="pct25" w:color="auto" w:fill="auto"/>`, "BFBFBF"},
+		{`<w:shd w:val="pct20" w:color="FF0000" w:fill="0000FF"/>`, "3300CC"},
+		{`<w:shd w:val="diagStripe" w:color="000000" w:fill="FFFFFF"/>`, "808080"},
+		{`<w:highlight w:val="yellow"/><w:shd w:val="solid" w:color="FF0000"/>`, "FFFF00"},
+		{`<w:shd w:val="solid" w:color="FF0000"/><w:highlight w:val="yellow"/>`, "FFFF00"},
+	}
+	for _, w := range wants {
+		body += `<w:r><w:rPr>` + w.rPr + `</w:rPr><w:t>x</w:t></w:r><w:r><w:t>-</w:t></w:r>`
+	}
+	src := minimalDocx(t, body+`</w:p>`, "", "")
+	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
+	check(t, err)
+	runs := read.Paragraphs()[0].Runs()
+	if len(runs) != 2*len(wants) {
+		t.Fatalf("%d runs, want %d", len(runs), 2*len(wants))
+	}
+	for i, w := range wants {
+		got := ""
+		if c, ok := runs[2*i].Highlight(); ok {
+			got = c.Hex()
+		}
+		if got != w.want {
+			t.Errorf("%s: %q, want %q", w.rPr, got, w.want)
+		}
+	}
+}
+
 // minimalDocx returns a docx file of body, the styles and the numbering
 // given, each left out when empty.
 func minimalDocx(t *testing.T, body, styles, numbering string) []byte {

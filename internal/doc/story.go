@@ -144,7 +144,12 @@ func (rd *reader) hugePapx(grpprl []byte) []byte {
 	if len(grpprl) < 6 || le.Uint16(grpprl) != sprmPHugePapx {
 		return grpprl
 	}
-	at := int(binx.U32(grpprl, 2))
+	return rd.prcData(int(binx.U32(grpprl, 2)))
+}
+
+// prcData returns the sprms of the PrcData at at of the Data stream, after
+// their size.
+func (rd *reader) prcData(at int) []byte {
 	return binx.Bytes(rd.data, at+2, int(binx.U16(rd.data, at)))
 }
 

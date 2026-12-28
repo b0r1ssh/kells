@@ -47,6 +47,34 @@ func (f RunFormat) Overlay(top RunFormat) RunFormat {
 	return f
 }
 
+// Minus returns f without what base sets alike.
+func (f RunFormat) Minus(base RunFormat) RunFormat {
+	str := func(s *string, base string) {
+		if *s == base {
+			*s = ""
+		}
+	}
+	str(&f.Font, base.Font)
+	str(&f.EastAsianFont, base.EastAsianFont)
+	str(&f.ComplexFont, base.ComplexFont)
+	str(&f.Language, base.Language)
+	f.Size = minus(f.Size, base.Size)
+	f.Bold = minus(f.Bold, base.Bold)
+	f.Italic = minus(f.Italic, base.Italic)
+	f.Strike = minus(f.Strike, base.Strike)
+	f.Caps = minus(f.Caps, base.Caps)
+	f.SmallCaps = minus(f.SmallCaps, base.SmallCaps)
+	f.Underline = minus(f.Underline, base.Underline)
+	f.Color = minus(f.Color, base.Color)
+	f.Highlight = minus(f.Highlight, base.Highlight)
+	f.VertAlign = minus(f.VertAlign, base.VertAlign)
+	f.LetterSpacing = minus(f.LetterSpacing, base.LetterSpacing)
+	return f
+}
+
+// Under returns what shows of f under top: what top does not set.
+func (f RunFormat) Under(top RunFormat) RunFormat { return f.Overlay(top).Minus(top) }
+
 // Underline is the kind of line under text.
 type Underline int
 
@@ -106,6 +134,27 @@ func (f ParagraphFormat) Overlay(top ParagraphFormat) ParagraphFormat {
 	return f
 }
 
+// Minus returns f without what base sets alike.
+func (f ParagraphFormat) Minus(base ParagraphFormat) ParagraphFormat {
+	f.Align = minus(f.Align, base.Align)
+	f.IndentLeft = minus(f.IndentLeft, base.IndentLeft)
+	f.IndentRight = minus(f.IndentRight, base.IndentRight)
+	f.FirstLine = minus(f.FirstLine, base.FirstLine)
+	f.SpaceBefore = minus(f.SpaceBefore, base.SpaceBefore)
+	f.SpaceAfter = minus(f.SpaceAfter, base.SpaceAfter)
+	f.LineSpacing = minus(f.LineSpacing, base.LineSpacing)
+	f.BreakBefore = minus(f.BreakBefore, base.BreakBefore)
+	f.RightToLeft = minus(f.RightToLeft, base.RightToLeft)
+	f.KeepWithNext = minus(f.KeepWithNext, base.KeepWithNext)
+	f.KeepTogether = minus(f.KeepTogether, base.KeepTogether)
+	return f
+}
+
+// Under returns what shows of f under top: what top does not set.
+func (f ParagraphFormat) Under(top ParagraphFormat) ParagraphFormat {
+	return f.Overlay(top).Minus(top)
+}
+
 // Align is the alignment of the lines of a paragraph.
 type Align int
 
@@ -163,26 +212,5 @@ func (f RunFormat) Unlike(def RunFormat) RunFormat {
 	if !f.Color.Set && def.Color.Value != 0 {
 		f.Color = Some[Color](0)
 	}
-	if f.Font == def.Font {
-		f.Font = ""
-	}
-	if f.Size == def.Size {
-		f.Size = Opt[int64]{}
-	}
-	if f.Bold == def.Bold {
-		f.Bold = Opt[bool]{}
-	}
-	if f.Italic == def.Italic {
-		f.Italic = Opt[bool]{}
-	}
-	if f.Strike == def.Strike {
-		f.Strike = Opt[bool]{}
-	}
-	if f.Underline == def.Underline {
-		f.Underline = Opt[Underline]{}
-	}
-	if f.Color == def.Color {
-		f.Color = Opt[Color]{}
-	}
-	return f
+	return f.Minus(def)
 }

@@ -17,3 +17,11 @@ func over[T comparable](base, top Opt[T]) Opt[T] {
 	}
 	return base
 }
+
+// minus returns o, not set when it is base.
+func minus[T comparable](o, base Opt[T]) Opt[T] {
+	if o == base {
+		return Opt[T]{}
+	}
+	return o
+}

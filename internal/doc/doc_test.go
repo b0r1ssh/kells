@@ -309,6 +309,7 @@ func FuzzRead(f *testing.F) {
 		f.Add(b)
 	}
 	f.Add(compound(f, "WordDocument", fibOf(nFibWord97, 0)))
+	f.Add(styledFile(f))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		c, err := cfb.Open(bytes.NewReader(b), int64(len(b)))
 		if err != nil {

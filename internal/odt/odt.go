@@ -18,8 +18,11 @@ const formatName = "odt"
 type Codec struct{}
 
 // Write writes d to w as an odt file, with the files d keeps of the odt
-// file it was read from.
+// file it was read from. Its tables of a style are drawn: Writer shows the
+// template of a table only once it applies it, which it then does to all of
+// its cells, over what they set.
 func (Codec) Write(w io.Writer, d *model.Document, _ codec.Options) error {
+	d = d.Drawn()
 	sh := newShared(d)
 	body := newText(d, d.Body, false, sh)
 	heads := newText(d, headerBlocks(d), true, sh)

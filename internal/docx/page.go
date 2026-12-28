@@ -98,7 +98,7 @@ func (h *headersFooters) rels() []opc.Rel {
 
 // parts returns the header and footer parts with their relationships, and
 // the settings.
-func (h *headersFooters) parts(d *model.Document, ids map[string]string, num *numbering) []opc.Part {
+func (h *headersFooters) parts(d *model.Document, ids styleIDs, num *numbering) []opc.Part {
 	parts := make([]opc.Part, 0, 2*len(h.list)+1)
 	for i, e := range h.list {
 		typ := typeHeader
@@ -200,7 +200,7 @@ func writeWriteProtection(x *xmlx.Writer, h *model.PasswordHash) {
 // write writes the header or footer: its blocks, the watermark, numbered n,
 // in its first paragraph, and a paragraph when it has none, which Word
 // wants.
-func (e *headerFooter) write(x *xmlx.Writer, d *model.Document, ids map[string]string, num *numbering, n int) {
+func (e *headerFooter) write(x *xmlx.Writer, d *model.Document, ids styleIDs, num *numbering, n int) {
 	if e.footer {
 		x.Start("w:ftr")
 	} else {
@@ -218,7 +218,7 @@ func (e *headerFooter) write(x *xmlx.Writer, d *model.Document, ids map[string]s
 	if e.watermark {
 		lead = func() { writeWatermark(x, d, n) }
 	}
-	writeBlocks(x, e.blocks, func(p *model.Paragraph) {
+	writeBlocks(x, e.blocks, ids.tables, func(p *model.Paragraph) {
 		writeParagraph(x, p, e.links, ids, numPr{id: num.items[p], level: p.ListLevel}, lead)
 		lead = nil
 	})

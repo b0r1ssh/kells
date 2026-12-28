@@ -174,10 +174,10 @@ func borders(t *model.Table, rules []rule, xs, ys []int32) {
 					continue
 				}
 				if i < rows {
-					t.Cells[i][k].Top = r.border
+					t.Cells[i][k].Top = model.Some(r.border)
 				}
 				if i > 0 {
-					t.Cells[i-1][k].Bottom = r.border
+					t.Cells[i-1][k].Bottom = model.Some(r.border)
 				}
 			}
 		case near(x0, x1, tolX): // down: the right of the cells left of it, the left of those right of it
@@ -190,10 +190,10 @@ func borders(t *model.Table, rules []rule, xs, ys []int32) {
 					continue
 				}
 				if k < cols {
-					t.Cells[i][k].Left = r.border
+					t.Cells[i][k].Left = model.Some(r.border)
 				}
 				if k > 0 {
-					t.Cells[i][k-1].Right = r.border
+					t.Cells[i][k-1].Right = model.Some(r.border)
 				}
 			}
 		}

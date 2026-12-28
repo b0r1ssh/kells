@@ -43,7 +43,9 @@ func (rd *reader) fontName(i int) string {
 const (
 	istdNormal             = 0
 	istdDefaultParagraphFt = 10 // Default Paragraph Font, which sets nothing
+	istdTableNormal        = 11 // the table style that sets the margins of cells
 	istdNone               = 0xFFF
+	maxStyles              = 0xFFE // past the last istd
 )
 
 // The sti of the built-in styles kells names as its own.
@@ -54,16 +56,20 @@ const (
 	// stiDefaultFont is Default Paragraph Font, the character style that
 	// sets nothing, which kells leaves out.
 	stiDefaultFont = 65
+	stiTableGrid   = 154
 )
 
 // style is a style of the stylesheet, as its file holds it, then as read.
 type style struct {
 	ok         bool
 	sti        int
-	kind       model.StyleKind // 0 for the styles of tables and lists, which kells has not
-	base, next int             // istd, istdNone for none
+	kind       model.StyleKind // 0 for the styles of tables, and of lists, which kells has not
+	table      bool
+	base, next int // istd, istdNone for none
 	name       string
-	papx, chpx []byte // the sprms of its paragraph and character formats
+	// papx, chpx and tapx are the sprms of its paragraph, character and
+	// table formats.
+	papx, chpx, tapx []byte
 	// The style read: its formats, its heading level and its list, and
 	// chain, the character format it gives with the styles it is based on.
 	resolved bool
@@ -79,7 +85,7 @@ type style struct {
 func readStyles(b []byte) ([]style, [4]int) {
 	cbStshi := int(binx.U16(b, 0))
 	stshi := binx.Bytes(b, 2, cbStshi)
-	cstd, cbBase := int(binx.U16(stshi, 0)), int(binx.U16(stshi, 2))
+	cstd, cbBase := min(int(binx.U16(stshi, 0)), maxStyles), int(binx.U16(stshi, 2))
 	if cbBase == 0 {
 		cbBase = 10
 	}
@@ -123,14 +129,17 @@ func readSTD(std []byte, cbBase int) style {
 		}
 		return nil
 	}
+	papx := func(i int) []byte { // after its istd
+		b := get(i)
+		return b[min(2, len(b)):]
+	}
 	switch stk {
-	case 1: // paragraph: its istd, then its sprms; then those of characters
-		if p := get(0); len(p) >= 2 {
-			s.papx = p[2:]
-		}
-		s.kind, s.chpx = model.ParagraphStyle, get(1)
+	case 1:
+		s.kind, s.papx, s.chpx = model.ParagraphStyle, papx(0), get(1)
 	case 2:
 		s.kind, s.chpx = model.CharacterStyle, get(0)
+	case 3:
+		s.table, s.tapx, s.papx, s.chpx = true, get(0), papx(1), get(2)
 	}
 	return s
 }
@@ -144,7 +153,8 @@ func (rd *reader) style(istd int) *style {
 }
 
 // buildStyles names the styles, reads what they set and adds the styles of
-// paragraphs and characters to the document, but Default Paragraph Font.
+// paragraphs, characters and tables to the document, but Default Paragraph
+// Font and Table Normal.
 func (rd *reader) buildStyles() {
 	for i := range rd.styles {
 		s := &rd.styles[i]
@@ -162,6 +172,8 @@ func (rd *reader) buildStyles() {
 			s.name = model.TitleStyle
 		case s.sti == stiSubtitle:
 			s.name = model.SubtitleStyle
+		case s.sti == stiTableGrid && s.table:
+			s.name = model.TableGridStyle
 		case s.name == "":
 			s.name = "Style " + strconv.Itoa(i)
 		}
@@ -189,6 +201,13 @@ func (rd *reader) buildStyles() {
 		}
 		rd.d.Styles = append(rd.d.Styles, ms)
 	}
+	var tables []*model.WordTableStyle
+	for i := range rd.styles {
+		if s := rd.tableStyle(i); s != nil {
+			tables = append(tables, rd.readTableStyle(s))
+		}
+	}
+	rd.d.TableStyles = model.TableStylesOf(tables)
 }
 
 // defaultFont reports whether the style istd is Default Paragraph Font,

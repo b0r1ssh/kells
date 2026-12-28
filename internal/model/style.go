@@ -60,10 +60,14 @@ func (d *Document) IndexStyles() StyleIndex {
 	return index
 }
 
+// maxBasedOn is how many styles a style takes formats from through BasedOn,
+// more than Word lets: a loop of them ends there.
+const maxBasedOn = 50
+
 // inherited returns what get finds in the style of index called name and of
 // kind kind, or in the first of those it is based on that sets it.
 func inherited[T comparable](index StyleIndex, kind StyleKind, name string, get func(s *Style) Opt[T]) Opt[T] {
-	for range 50 { // more than Word takes: a loop of BasedOn ends here
+	for range maxBasedOn {
 		s := index[StyleKey{kind, name}]
 		if s == nil {
 			break

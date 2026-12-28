@@ -142,7 +142,7 @@ func (r *reader) readTable(x *xmlx.Reader, width int64) (*model.Table, error) {
 						}
 						if l := r.cells[attr(se, odf.NSTable, "style-name")]; l != nil {
 							c.c.Fill = l.fill
-							c.c.Top, c.c.Left, c.c.Bottom, c.c.Right = l.borders[0], l.borders[1], l.borders[2], l.borders[3]
+							c.c.Top, c.c.Left, c.c.Bottom, c.c.Right = l.borders[0].Opt(), l.borders[1].Opt(), l.borders[2].Opt(), l.borders[3].Opt()
 						}
 						err := r.readParagraphs(x, &c.c.Paragraphs)
 						row = append(row, c)

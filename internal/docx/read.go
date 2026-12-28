@@ -25,6 +25,10 @@ type reader struct {
 	// ID of the default paragraph style.
 	styles map[string]string
 	normal string
+	// tableNames gives the name of each table style by its w:styleId, and
+	// tableStyles the tables their looks.
+	tableNames  map[string]string
+	tableStyles model.TableIndex
 	// index finds the styles of the document, those of the text of shapes.
 	index model.StyleIndex
 	// lists gives the list each w:num numbers, and restarts the level and
@@ -42,6 +46,7 @@ type reader struct {
 	titlePage, evenPages bool
 	field                field // the complex field of the paragraph read
 	watermarked          bool  // the paragraph read holds the watermark
+	autoColor            bool  // the run format read last has the automatic color
 	// theme gives the colors of the theme, which shapes take, and its
 	// fonts, which w:rFonts names.
 	theme *dml.Theme
@@ -73,7 +78,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	}
 	r := &reader{
 		zr: zr, d: &model.Document{}, theme: dml.NewTheme(),
-		styles: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
+		styles: map[string]string{}, tableNames: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
 		started: map[int]bool{}, rels: map[string]opc.Rel{},
 		styleLists: map[string]numPr{}, basedOn: map[string]string{},
 	}
@@ -114,7 +119,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 			return nil, err
 		}
 	}
-	r.index = r.d.IndexStyles()
+	r.index, r.tableStyles = r.d.IndexStyles(), r.d.TableStyles.Index()
 	if err := opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("background") {
@@ -209,9 +214,10 @@ func on(se xml.StartElement) bool {
 const singleLine = 240
 
 // readStyles reads styles.xml: the defaults of the document, then its
-// paragraph and character styles, but the default character style, which
-// sets nothing; styles name each other by their IDs, turned into names
-// once all are read.
+// paragraph, character and table styles, but the default character style,
+// which sets nothing, and the default table style, which sets the margins
+// of cells; styles name each other by their IDs, turned into names once all
+// are read.
 func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 	r.keptStyles = opc.NewFragments(root, ownNamespaces)
 	type raw struct {
@@ -221,6 +227,7 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 		character     bool
 	}
 	var all []raw
+	var tables []*tableStyle
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case w("latentStyles"):
@@ -243,13 +250,18 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 			})
 		case w("style"):
 			typ := attr(se, "type")
-			if typ != "paragraph" && typ != "character" {
-				return nil
-			}
 			s := raw{style: &model.Style{Kind: model.ParagraphStyle}}
 			switch attr(se, "default") {
 			case "1", "true", "on":
 				s.defaultStyle = true
+			}
+			if typ == "table" && !s.defaultStyle && len(tables) < maxTableStyles {
+				ts, err := r.readTableStyle(x, se)
+				tables = append(tables, ts)
+				return err
+			}
+			if typ != "paragraph" && typ != "character" {
+				return nil
 			}
 			if typ == "character" {
 				s.style.Kind, s.character = model.CharacterStyle, true
@@ -306,6 +318,7 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 		}
 		r.d.Styles = append(r.d.Styles, s.style)
 	}
+	r.nameTableStyles(tables)
 	return err
 }
 
@@ -644,6 +657,7 @@ var vertAlignKinds = map[string]model.VertAlign{"baseline": model.Baseline, "sup
 func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) {
 	var f model.RunFormat
 	style := ""
+	r.autoColor = false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case w("rStyle"):
@@ -671,6 +685,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 			if c, ok := model.ParseHex(attr(se, "val")); ok {
 				f.Color = model.Some(c)
 			}
+			r.autoColor = !f.Color.Set
 		case w("spacing"):
 			if v, ok := number(se, "val"); ok {
 				f.LetterSpacing = model.Some(v * model.Twip)
@@ -688,8 +703,8 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 				f.Underline = model.Some(u)
 			}
 		case w("shd"):
-			if c, ok := model.ParseHex(attr(se, "fill")); ok && !f.Highlight.Set {
-				f.Highlight = model.Some(c)
+			if c, _ := readShade(se); !f.Highlight.Set {
+				f.Highlight = c
 			}
 		case w("vertAlign"):
 			if v, ok := vertAlignKinds[attr(se, "val")]; ok {

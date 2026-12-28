@@ -99,6 +99,7 @@ const (
 	sprmPDxaLeft1         = 0x8460
 	sprmPJc               = 0x2461
 	sprmPHugePapx         = 0x6646
+	sprmPTableProps       = 0x646B
 
 	// Of characters.
 	sprmCFRMarkDel   = 0x0800
@@ -134,6 +135,9 @@ const (
 	sprmCShd         = 0xCA71
 
 	// Of tables.
+	sprmTTableHeader    = 0x3404
+	sprmTIstd           = 0x563A
+	sprmTTlp            = 0x740A
 	sprmTDxaLeft        = 0x9601
 	sprmTDxaGapHalf     = 0x9602
 	sprmTTableBorders80 = 0xD605
@@ -144,8 +148,26 @@ const (
 	sprmTDefTableShd    = 0xD612
 	sprmTTableBorders   = 0xD613
 	sprmTDefTableShd2nd = 0xD616
+	sprmTBrcTopCv       = 0xD61A // then those of the left, bottom and right sides
+	sprmTBrcRightCv     = 0xD61D
 	sprmTSetBrc80       = 0xD620
 	sprmTVertMerge      = 0xD62B
 	sprmTSetShd         = 0xD62D
 	sprmTSetBrc         = 0xD62F
+	sprmTSetShdTable    = 0xD660
+
+	// Of table styles, the last ones of the sides of a part and of the
+	// lines inside it.
+	sprmTCHorzBands          = 0x3488
+	sprmTCVertBands          = 0x3489
+	sprmPCnf                 = 0xC666
+	sprmCCnf                 = 0xCA85
+	sprmTCnf                 = 0xD66A
+	sprmTCellShdStyle        = 0xD687
+	sprmTCellBrcTopStyle     = 0xD47F
+	sprmTCellBrcBottomStyle  = 0xD680
+	sprmTCellBrcLeftStyle    = 0xD681
+	sprmTCellBrcRightStyle   = 0xD682
+	sprmTCellBrcInsideHStyle = 0xD683
+	sprmTCellBrcInsideVStyle = 0xD684
 )

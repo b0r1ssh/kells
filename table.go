@@ -52,7 +52,7 @@ func newTable(rows, columns int) (*model.Table, error) {
 		return nil, fmt.Errorf("kells: table of %d by %d cells, out of 1 to %d rows and 1 to %d columns", rows, columns, maxTableRows, maxTableColumns)
 	}
 	t := &model.Table{Cells: make([][]model.TableCell, rows)}
-	grid := model.Border{Style: model.BorderThin}
+	grid := model.Some(model.Border{Style: model.BorderThin})
 	for r := range t.Cells {
 		t.Cells[r] = make([]model.TableCell, columns)
 		for c := range t.Cells[r] {
@@ -167,33 +167,43 @@ func (t *Table) ColumnWidths() []Length {
 }
 
 // SetBorder draws the sides of the cells of the table in style and color
-// c: those of each cell, or with BorderOutline the outer sides of the
-// table. Style BorderNone removes them.
+// c: those of each cell, with BorderOutline the outer sides of the table, or
+// with BorderInsideHorizontal and BorderInsideVertical the lines inside it.
+// Style BorderNone removes them.
 func (t *Table) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
 	b, err := borderOf(sides, style, c)
 	if err != nil {
 		return err
 	}
-	outline := sides&BorderOutline != 0
-	last, lastCol := t.Rows()-1, t.Columns()-1
+	line := cellBorder(b, t.model)
 	for r := range t.model.Cells {
 		for col := range t.model.Cells[r] {
-			cell := &t.model.Cells[r][col]
-			if sides&BorderTop != 0 || outline && r == 0 {
-				cell.Top = b
-			}
-			if sides&BorderBottom != 0 || outline && r == last {
-				cell.Bottom = b
-			}
-			if sides&BorderLeft != 0 || outline && col == 0 {
-				cell.Left = b
-			}
-			if sides&BorderRight != 0 || outline && col == lastCol {
-				cell.Right = b
-			}
+			setSides(&t.model.Cells[r][col], sides.on(edgesOf(r, col, t.Rows(), t.Columns())), line)
 		}
 	}
 	return nil
+}
+
+// cellBorder returns b as a cell of t sets it: without a line, it takes off
+// that of the style of t.
+func cellBorder(b model.Border, t *model.Table) model.Opt[model.Border] {
+	return model.Opt[model.Border]{Value: b, Set: b.Style != model.NoBorder || t.Style != ""}
+}
+
+// setSides gives the sides of c the border line.
+func setSides(c *model.TableCell, sides BorderSides, line model.Opt[model.Border]) {
+	if sides&BorderTop != 0 {
+		c.Top = line
+	}
+	if sides&BorderBottom != 0 {
+		c.Bottom = line
+	}
+	if sides&BorderLeft != 0 {
+		c.Left = line
+	}
+	if sides&BorderRight != 0 {
+		c.Right = line
+	}
 }
 
 // MergeCells merges the cells of rows by columns from the cell at row and
@@ -289,74 +299,71 @@ func (c *TableCell) Text() string {
 	return strings.Join(lines, "\n")
 }
 
-// SetFillColor fills the cell with color c, behind its text.
-func (c *TableCell) SetFillColor(col Color) { c.model.Fill = model.Some(model.Color(col.rgb())) }
+// SetFillColor fills the cell with color c, behind its text, whatever the
+// style of the table says.
+func (c *TableCell) SetFillColor(col Color) {
+	c.model.Fill, c.model.NoFill = model.Some(model.Color(col.rgb())), false
+}
 
-// RemoveFill leaves the cell without fill.
-func (c *TableCell) RemoveFill() { c.model.Fill = model.Opt[model.Color]{} }
+// RemoveFill leaves the cell without fill, whatever the style of the table
+// says.
+func (c *TableCell) RemoveFill() {
+	c.model.Fill, c.model.NoFill = model.Opt[model.Color]{}, c.table.Style != ""
+}
 
-// FillColor returns the color the cell is filled with, and false when it
-// has no fill.
-func (c *TableCell) FillColor() (Color, bool) { return color(c.model.Fill) }
+// look returns how the cell shows: what it sets, over what the style of its
+// table gives it.
+func (c *TableCell) look() model.CellLook {
+	var styled model.CellLook
+	if c.table.Style != "" && c.doc != nil {
+		styled = c.doc.TableStyles.Index().Looks(c.table).Cell(c.row, c.col)
+	}
+	return c.model.Show(styled)
+}
 
-// SetBorder draws sides of the cell in style and color col; BorderAll and
-// BorderOutline draw its four sides, and style BorderNone removes them. A
-// side the cell shares with another is one line, which office suites draw
-// from both cells: SetBorder sets the side of the other cell too.
+// FillColor returns the color the cell is filled with, by itself or by the
+// style of its table, and false when it has no fill.
+func (c *TableCell) FillColor() (Color, bool) { return color(c.look().Fill) }
+
+// SetBorder draws sides of the cell in style and color col, whatever the
+// style of the table says; BorderAll and BorderOutline draw its four sides,
+// and style BorderNone removes them. A side the cell shares with another is
+// one line, which office suites draw from both cells: SetBorder sets the
+// side of the other cell too.
 func (c *TableCell) SetBorder(sides BorderSides, style BorderStyle, col Color) error {
 	b, err := borderOf(sides, style, col)
 	if err != nil {
 		return err
 	}
-	if sides&BorderOutline != 0 {
-		sides |= BorderAll
-	}
-	cells := c.table.Cells
-	for _, s := range []struct {
-		side   BorderSides
-		b      *model.Border
-		dr, dc int // the cell across the side
-	}{{BorderTop, &c.model.Top, -1, 0}, {BorderBottom, &c.model.Bottom, 1, 0}, {BorderLeft, &c.model.Left, 0, -1}, {BorderRight, &c.model.Right, 0, 1}} {
-		if sides&s.side == 0 {
-			continue
-		}
-		*s.b = b
+	line, cells := cellBorder(b, c.table), c.table.Cells
+	sides = sides.on(onTop | onBottom | onLeft | onRight)
+	setSides(c.model, sides, line)
+	for _, s := range [...]struct {
+		side, other BorderSides
+		dr, dc      int // the cell across the side
+	}{{BorderTop, BorderBottom, -1, 0}, {BorderBottom, BorderTop, 1, 0}, {BorderLeft, BorderRight, 0, -1}, {BorderRight, BorderLeft, 0, 1}} {
 		r, k := c.row+s.dr, c.col+s.dc
-		if r < 0 || r >= len(cells) || k < 0 || k >= len(cells[r]) {
-			continue
-		}
-		other := &cells[r][k]
-		switch s.side {
-		case BorderTop:
-			other.Bottom = b
-		case BorderBottom:
-			other.Top = b
-		case BorderLeft:
-			other.Right = b
-		case BorderRight:
-			other.Left = b
+		if sides&s.side != 0 && r >= 0 && r < len(cells) && k >= 0 && k < len(cells[r]) {
+			setSides(&cells[r][k], s.other, line)
 		}
 	}
 	return nil
 }
 
-// Border returns the style and the color of side of the cell: BorderTop,
-// BorderBottom, BorderLeft or BorderRight; BorderNone for none.
+// Border returns the style and the color of side of the cell, BorderTop,
+// BorderBottom, BorderLeft or BorderRight, which it has by itself or by the
+// style of its table: BorderNone for none.
 func (c *TableCell) Border(side BorderSides) (BorderStyle, Color) {
-	var b model.Border
+	look := c.look()
 	switch side {
 	case BorderTop:
-		b = c.model.Top
+		return borderStyle(look.Sides[model.TopLine])
 	case BorderBottom:
-		b = c.model.Bottom
+		return borderStyle(look.Sides[model.BottomLine])
 	case BorderLeft:
-		b = c.model.Left
+		return borderStyle(look.Sides[model.LeftLine])
 	case BorderRight:
-		b = c.model.Right
+		return borderStyle(look.Sides[model.RightLine])
 	}
-	col, _ := color(model.Opt[model.Color]{Value: b.Color, Set: true})
-	if b.Style == model.NoBorder {
-		col = Color{}
-	}
-	return BorderStyle(b.Style), col
+	return BorderNone, Color{}
 }

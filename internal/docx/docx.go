@@ -33,7 +33,7 @@ func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	dr := newDrawings(dir, d)
 	body := linksOf(d.Body, dr)
 	hfs := headersFootersOf(d, dr)
-	ids := styleIDs(d)
+	ids := idsOf(d)
 	num := numberingOf(d)
 	numParts := num.parts()
 	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: opc.RelStyles, Target: "styles.xml"}}, body.rels...)
@@ -107,7 +107,7 @@ func writeNamespaces(x *xmlx.Writer, l links) {
 	}
 }
 
-func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]string, num *numbering, hfs *headersFooters) {
+func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids styleIDs, num *numbering, hfs *headersFooters) {
 	x.Start("w:document")
 	writeNamespaces(x, l)
 	if vmlBackground(&d.Background) {
@@ -116,7 +116,7 @@ func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]st
 	}
 	writeBackground(x, &d.Background)
 	x.Start("w:body")
-	writeBlocks(x, d.Body, func(p *model.Paragraph) {
+	writeBlocks(x, d.Body, ids.tables, func(p *model.Paragraph) {
 		writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel}, nil)
 	})
 	writeSection(x, d, hfs)
@@ -124,15 +124,16 @@ func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids map[string]st
 	x.End()
 }
 
-// writeBlocks writes blocks, the text of a part, each paragraph, those of
-// the cells of its tables included, with para.
-func writeBlocks(x *xmlx.Writer, blocks []model.Block, para func(p *model.Paragraph)) {
+// writeBlocks writes blocks, the text of a part, its tables of the styles of
+// IDs styles, and each paragraph, those of the cells of its tables included,
+// with para.
+func writeBlocks(x *xmlx.Writer, blocks []model.Block, styles map[string]string, para func(p *model.Paragraph)) {
 	for i, b := range blocks {
 		switch b := b.(type) {
 		case *model.Paragraph:
 			para(b)
 		case *model.Table:
-			writeTable(x, b, para)
+			writeTable(x, b, styles[strings.ToLower(b.Style)], para)
 			// Word joins tables that follow each other, and ends a body,
 			// a header or a footer with a paragraph: an empty one keeps
 			// them apart.
@@ -152,9 +153,9 @@ var fieldCodes = [...]string{model.PageNumber: " PAGE ", model.PageCount: " NUMP
 // target in one w:hyperlink, its fields as simple fields showing 1 until
 // Word fills them in. lead, when not nil, writes runs before the others;
 // a column break before p goes there too.
-func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]string, num numPr, lead func()) {
+func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids styleIDs, num numPr, lead func()) {
 	x.Start("w:p")
-	writeParagraphFormat(x, ids[strings.ToLower(p.Style)], p.Format, 0, num)
+	writeParagraphFormat(x, ids.text[strings.ToLower(p.Style)], p.Format, 0, num)
 	if lead != nil {
 		lead()
 	}
@@ -175,7 +176,7 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]
 			x.Start("w:fldSimple")
 			x.Attr("w:instr", fieldCodes[r.Field])
 			x.Start("w:r")
-			writeRunFormat(x, ids[strings.ToLower(r.Style)], r.Format)
+			writeRunFormat(x, ids.text[strings.ToLower(r.Style)], r.Format)
 			writeT(x, "1")
 			x.End()
 			x.End()
@@ -195,7 +196,7 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids map[string]
 			link = r.Link
 		}
 		x.Start("w:r")
-		writeRunFormat(x, ids[strings.ToLower(r.Style)], r.Format)
+		writeRunFormat(x, ids.text[strings.ToLower(r.Style)], r.Format)
 		writeText(x, r.Text)
 		x.End()
 	}

@@ -41,34 +41,22 @@ func readBorder(se xml.StartElement) model.Border {
 	return b
 }
 
-// readBorders reads the borders of a w:tcBorders or a w:tblBorders: top,
-// left, bottom, right, and those inside, between rows and columns.
-func readBorders(x *xmlx.Reader) (sides [4]model.Border, inside [2]model.Border, set [6]bool, err error) {
-	err = x.Children(func(se xml.StartElement) error {
-		i := map[string]int{"top": 0, "left": 1, "start": 1, "bottom": 2, "right": 3, "end": 3, "insideH": 4, "insideV": 5}
-		n, ok := i[se.Name.Local]
-		if !ok || se.Name.Space != nsW {
-			return nil
-		}
-		set[n] = true
-		if n < 4 {
-			sides[n] = readBorder(se)
-		} else {
-			inside[n-4] = readBorder(se)
-		}
-		return nil
-	})
-	return sides, inside, set, err
+// tableRow is a w:tr read: its cells, and whether it repeats at the top of
+// each page its table goes on to.
+type tableRow struct {
+	cells  []tableCell
+	header bool
 }
 
 // tableCell is a w:tc read: where it starts, how many columns it spans,
-// how it merges with the cells above, its borders, fill and paragraphs.
+// how it merges with the cells above, the borders and the fill it sets, and
+// its paragraphs.
 type tableCell struct {
 	col, span  int
 	vMerge     string // "restart", "continue" or "" for none
-	borders    [4]model.Border
-	set        [4]bool
+	lines      [model.PartLines]model.Opt[model.Border]
 	fill       model.Opt[model.Color]
+	noFill     bool
 	paragraphs []*model.Paragraph
 }
 
@@ -79,10 +67,9 @@ type tableCell struct {
 func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 	var grid []int64
 	fixed := false
-	var tblSides [4]model.Border
-	var tblInside [2]model.Border
-	var tblSet [6]bool
-	var rows [][]tableCell
+	style, look := "", model.TableLookOf(defaultLook)
+	var own model.PartFormat // the borders and the fill the table sets for all its cells
+	var rows []tableRow
 	// readRows reads a w:tr, or the rows of a content control or custom
 	// XML around rows.
 	var readRows func(se xml.StartElement) error
@@ -109,10 +96,14 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 					fixed = fixed || attr(se, "type") == "fixed"
 				case w("tblW"):
 					fixed = fixed || attr(se, "type") == "dxa"
+				case w("tblStyle"):
+					style = r.tableNames[attr(se, "val")]
+				case w("tblLook"):
+					look = readLook(se)
 				case w("tblBorders"):
-					var err error
-					tblSides, tblInside, tblSet, err = readBorders(x)
-					return err
+					return readLines(x, &own.Lines)
+				case w("shd"):
+					own.Fill, own.NoFill = readShade(se)
 				}
 				return nil
 			})
@@ -134,17 +125,20 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 	}
 	cols := len(grid)
 	for _, row := range rows {
-		if n := len(row); n > 0 {
-			cols = max(cols, row[n-1].col+row[n-1].span)
+		if n := len(row.cells); n > 0 {
+			cols = max(cols, row.cells[n-1].col+row.cells[n-1].span)
 		}
 	}
 	if cols == 0 {
 		return nil, nil
 	}
 	cols = min(cols, maxColumns)
-	t := &model.Table{Cells: make([][]model.TableCell, len(rows))}
-	for i := range t.Cells {
+	t := &model.Table{Cells: make([][]model.TableCell, len(rows)), Style: style, Look: look}
+	for i, row := range rows {
 		t.Cells[i] = make([]model.TableCell, cols)
+		if row.header && t.HeaderRows == i {
+			t.HeaderRows++
+		}
 	}
 	if fixed && len(grid) == cols {
 		t.ColumnWidths = make([]int64, cols)
@@ -152,27 +146,9 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 			t.ColumnWidths[i] = g * model.Twip
 		}
 	}
-	// The borders of the table, for the cells that set none.
-	edge := func(r, c, side int) model.Border {
-		switch {
-		case side == 0 && r == 0, side == 2 && r == len(rows)-1, side == 1 && c == 0, side == 3 && c == cols-1:
-			if tblSet[side] {
-				return tblSides[side]
-			}
-		case side == 0 || side == 2:
-			if tblSet[4] {
-				return tblInside[0]
-			}
-		default:
-			if tblSet[5] {
-				return tblInside[1]
-			}
-		}
-		return model.Border{}
-	}
 	open := map[int]int{} // the merged range open in each column: its index in t.Merges
 	for ri, row := range rows {
-		for _, tc := range row {
+		for _, tc := range row.cells {
 			if tc.col >= cols {
 				continue
 			}
@@ -181,14 +157,14 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 				if mi, ok := open[tc.col]; ok {
 					m := &t.Merges[mi]
 					m.Bottom = ri
-					r.cellBorders(t, ri, tc, right, edge, false)
+					t.SetSides(ri, tc.col, right, [4]model.Opt[model.Border](tc.lines[:4]), false)
 					continue
 				}
 			}
 			delete(open, tc.col)
 			cell := &t.Cells[ri][tc.col]
-			cell.Paragraphs, cell.Fill = tc.paragraphs, tc.fill
-			r.cellBorders(t, ri, tc, right, edge, true)
+			cell.Paragraphs, cell.Fill, cell.NoFill = tc.paragraphs, tc.fill, tc.noFill
+			t.SetSides(ri, tc.col, right, [4]model.Opt[model.Border](tc.lines[:4]), true)
 			if right > tc.col || tc.vMerge == "restart" {
 				t.Merges = append(t.Merges, model.CellRange{Top: ri, Left: tc.col, Bottom: ri, Right: right})
 				if tc.vMerge == "restart" {
@@ -208,52 +184,29 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 	if len(t.Merges) == 0 {
 		t.Merges = nil
 	}
+	r.tableStyles.Settle(t, own)
 	return t, nil
 }
 
 // maxColumns is the most columns a table read keeps, as Word allows.
 const maxColumns = 63
 
-// cellBorders gives the cells of row ri that tc covers its borders: the
-// left of its first column, the right of its last, and the top and bottom
-// of its row in each; a cell that sets none of a side takes that of the
-// table. top tells the first row of a merged range, which has a top.
-func (r *reader) cellBorders(t *model.Table, ri int, tc tableCell, right int, edge func(r, c, side int) model.Border, top bool) {
-	side := func(i, c int) model.Border {
-		if tc.set[i] {
-			return tc.borders[i]
-		}
-		return edge(ri, c, i)
-	}
-	first, last := &t.Cells[ri][tc.col], &t.Cells[ri][right]
-	first.Left, last.Right = side(1, tc.col), side(3, right)
-	for c := tc.col; c <= right; c++ {
-		if top {
-			t.Cells[ri][c].Top = side(0, c)
-		}
-		t.Cells[ri][c].Bottom = side(2, c)
-	}
-	if !top && ri > 0 {
-		// The row above, of the same range, has no bottom inside it.
-		for c := tc.col; c <= right; c++ {
-			t.Cells[ri-1][c].Bottom = model.Border{}
-		}
-	}
-}
-
 // readRow reads a w:tr: its cells, in the columns of the grid they start
-// at, after those the row skips.
-func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
-	var row []tableCell
+// at, after those the row skips, and whether it repeats.
+func (r *reader) readRow(x *xmlx.Reader) (tableRow, error) {
+	var row tableRow
 	col := 0
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case w("trPr"):
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name == w("gridBefore") {
+				switch se.Name {
+				case w("gridBefore"):
 					if v, ok := number(se, "val"); ok && v > 0 && v < maxColumns {
 						col += int(v)
 					}
+				case w("tblHeader"):
+					row.header = on(se)
 				}
 				return nil
 			})
@@ -264,14 +217,14 @@ func (r *reader) readRow(x *xmlx.Reader) ([]tableCell, error) {
 			}
 			tc.col, tc.span = col, min(tc.span, maxColumns)
 			col += tc.span
-			row = append(row, tc)
+			row.cells = append(row.cells, tc)
 			return err
 		case w("sdt"), w("sdtContent"), w("customXml"):
-			cells, err := r.readRow(x)
-			for _, c := range cells {
+			held, err := r.readRow(x)
+			for _, c := range held.cells {
 				c.col = col
 				col += c.span
-				row = append(row, c)
+				row.cells = append(row.cells, c)
 			}
 			return err
 		}
@@ -300,14 +253,9 @@ func (r *reader) readCell(x *xmlx.Reader) (tableCell, error) {
 						tc.vMerge = "restart"
 					}
 				case w("tcBorders"):
-					sides, _, set, err := readBorders(x)
-					tc.borders = sides
-					copy(tc.set[:], set[:4])
-					return err
+					return readLines(x, &tc.lines)
 				case w("shd"):
-					if c, ok := model.ParseHex(attr(se, "fill")); ok {
-						tc.fill = model.Some(c)
-					}
+					tc.fill, tc.noFill = readShade(se)
 				}
 				return nil
 			})

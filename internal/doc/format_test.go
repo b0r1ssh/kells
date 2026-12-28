@@ -142,17 +142,21 @@ func TestShading(t *testing.T) {
 		want model.Opt[model.Color]
 	}{
 		{0xFFFF, model.Opt[model.Color]{}},
-		{6 << 5, model.Some(model.Color(0xFF0000))},        // clear: the color behind
-		{1<<10 | 2, model.Some(model.Color(0x0000FF))},     // solid: the color in front
-		{12<<10 | 2 | 6<<5, model.Opt[model.Color]{}},      // a pattern kells does not read
-		{0, model.Opt[model.Color]{}},                      // clear of the automatic color
-		{1<<10 | 17, model.Opt[model.Color]{}},             // an ico out of range
-		{1<<10 | 16, model.Some(model.Color(0xC0C0C0))},    // the last ico
-		{1<<10 | 1, model.Some(model.Color(0x000000))},     // the first one
-		{1 << 10, model.Opt[model.Color]{}},                // solid of the automatic color
-		{6<<5 | 63<<10, model.Opt[model.Color]{}},          // the largest pattern
-		{0x1F | 0x1F<<5, model.Opt[model.Color]{}},         // icos out of range, clear
-		{16<<5 | 0<<10, model.Some(model.Color(0xC0C0C0))}, // clear, the last ico behind
+		{6 << 5, model.Some(model.Color(0xFF0000))},            // clear: the color behind
+		{1<<10 | 2, model.Some(model.Color(0x0000FF))},         // solid: the color in front
+		{12<<10 | 2 | 6<<5, model.Some(model.Color(0x3300CC))}, // 80 % of blue over red
+		{3 << 10, model.Some(model.Color(0xE6E6E6))},           // 10 % of the automatic colors: black over white
+		{24<<10 | 8<<5 | 1, model.Some(model.Color(0x8F8F8F))}, // thin lines that cross, black over white
+		{30<<10 | 6<<5 | 2, model.Some(model.Color(0xFF0000))}, // a pattern that is none: the color behind
+		{0, model.Opt[model.Color]{}},                          // clear of the automatic color
+		{1<<10 | 17, model.Some(model.Color(0))},               // solid of an ico out of range, automatic
+		{1<<10 | 16, model.Some(model.Color(0xC0C0C0))},        // the last ico
+		{1<<10 | 1, model.Some(model.Color(0x000000))},         // the first one
+		{1 << 10, model.Some(model.Color(0))},                  // solid of the automatic color
+		{62<<10 | 6<<5 | 2, model.Some(model.Color(0x0800F7))}, // the last pattern, 97 %
+		{63<<10 | 6<<5 | 2, model.Some(model.Color(0xFF0000))}, // past it
+		{0x1F | 0x1F<<5, model.Opt[model.Color]{}},             // icos out of range, clear
+		{16<<5 | 0<<10, model.Some(model.Color(0xC0C0C0))},     // clear, the last ico behind
 	} {
 		if got := shd80(tt.v); got != tt.want {
 			t.Errorf("Shd80 %#04x read as %+v, want %+v", tt.v, got, tt.want)
@@ -164,7 +168,8 @@ func TestShading(t *testing.T) {
 	}{
 		{[]byte{10, 1, 2, 3, 0, 4, 5, 6, 0, 0, 0}, model.Some(model.Color(0x040506))}, // clear, after its size
 		{[]byte{1, 2, 3, 0, 4, 5, 6, 0, 1, 0}, model.Some(model.Color(0x010203))},     // solid
-		{[]byte{1, 2, 3, 0, 4, 5, 6, 0, 5, 0}, model.Opt[model.Color]{}},              // a pattern
+		{[]byte{1, 2, 3, 0, 4, 5, 6, 0, 5, 0}, model.Some(model.Color(0x030405))},     // 25 %
+		{[]byte{0, 0, 0, 0xFF, 0, 0, 0, 0xFF, 0, 0}, model.Opt[model.Color]{}},        // automatic, clear
 		{[]byte{1, 2, 3}, model.Opt[model.Color]{}},                                   // cut
 	} {
 		if got := shd(tt.arg); got != tt.want {

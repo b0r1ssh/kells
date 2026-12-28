@@ -290,7 +290,8 @@ func (r *Run) SetText(text string) {
 // InsertRow inserts a row of empty cells before row, from 1, or after the
 // last row when row is Rows()+1. Its cells take the fill and the borders
 // of the row above it, of the first row for a row inserted first, as Word
-// inserts rows; merged cells it goes through span it too. Cells taken
+// inserts rows; merged cells it goes through span it too, and among the
+// header rows that repeat, it repeats too. Cells taken
 // before with Cell no longer hold: take them again. It fails for a row out
 // of 1 to Rows()+1, and past 32767 rows.
 func (t *Table) InsertRow(row int) error {
@@ -305,9 +306,13 @@ func (t *Table) InsertRow(row int) error {
 	like := t.model.Cells[max(r-1, 0)]
 	cells := make([]model.TableCell, len(like))
 	for c := range like {
-		cells[c] = model.TableCell{Fill: like[c].Fill, Top: like[c].Top, Bottom: like[c].Bottom, Left: like[c].Left, Right: like[c].Right}
+		cells[c] = like[c]
+		cells[c].Paragraphs = nil
 	}
 	t.model.Cells = slices.Insert(t.model.Cells, r, cells)
+	if r < t.model.HeaderRows {
+		t.model.HeaderRows++
+	}
 	for i := range t.model.Merges {
 		m := &t.model.Merges[i]
 		switch {
@@ -354,6 +359,9 @@ func (t *Table) RemoveRow(row int) error {
 	}
 	t.model.Merges = merges
 	t.model.Cells = slices.Delete(t.model.Cells, r, r+1)
+	if r < t.model.HeaderRows {
+		t.model.HeaderRows--
+	}
 	return nil
 }
 
@@ -387,7 +395,8 @@ func (t *Table) InsertColumn(column int) error {
 	}
 	for r := range t.model.Cells {
 		l := t.model.Cells[r][like]
-		t.model.Cells[r] = slices.Insert(t.model.Cells[r], c, model.TableCell{Fill: l.Fill, Top: l.Top, Bottom: l.Bottom, Left: l.Left, Right: l.Right})
+		l.Paragraphs = nil
+		t.model.Cells[r] = slices.Insert(t.model.Cells[r], c, l)
 	}
 	for i := range t.model.Merges {
 		m := &t.model.Merges[i]

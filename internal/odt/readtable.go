@@ -67,6 +67,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 	var columns []string
 	var rows [][]tableCell
 	repeats := 0 // the rows added by those repeated
+	header := 0  // the first rows, which repeat on each page
 	var read func() error
 	read = func() error {
 		return x.Children(func(se xml.StartElement) error {
@@ -80,9 +81,15 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 						columns = append(columns, attr(se, odf.NSTable, "style-name"))
 					}
 				}
-			case "table-columns", "table-header-columns", "table-column-group",
-				"table-rows", "table-header-rows", "table-row-group":
+			case "table-columns", "table-header-columns", "table-column-group", "table-rows", "table-row-group":
 				return read()
+			case "table-header-rows":
+				first := len(rows)
+				err := read()
+				if first == header {
+					header = len(rows)
+				}
+				return err
 			case "table-row":
 				row, err := r.readRow(x)
 				rows = append(rows, row)
@@ -108,7 +115,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 	if cols == 0 {
 		return nil, nil
 	}
-	t := &model.Table{Cells: make([][]model.TableCell, len(rows))}
+	t := &model.Table{Cells: make([][]model.TableCell, len(rows)), HeaderRows: header}
 	for i := range t.Cells {
 		t.Cells[i] = make([]model.TableCell, cols)
 	}
@@ -132,9 +139,9 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 			first.Paragraphs = tc.paragraphs
 			if c := r.cells[tc.style]; c != nil {
 				first.Fill = c.fill
-				first.Top, first.Left = c.borders[0], c.borders[1]
-				t.Cells[m.Bottom][m.Left].Bottom = c.borders[2]
-				t.Cells[m.Top][m.Right].Right = c.borders[3]
+				first.Top, first.Left = c.borders[0].Opt(), c.borders[1].Opt()
+				t.Cells[m.Bottom][m.Left].Bottom = c.borders[2].Opt()
+				t.Cells[m.Top][m.Right].Right = c.borders[3].Opt()
 			}
 			if m.Bottom > m.Top || m.Right > m.Left {
 				t.Merges = append(t.Merges, m)

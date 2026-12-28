@@ -22,10 +22,11 @@ var borderLines = [...]struct {
 	model.BorderDashed: {"dashed", 4}, model.BorderDotted: {"dotted", 4}, model.BorderDouble: {"double", 4},
 }
 
-// writeTable writes t: its width, its grid, then its rows, a merged range
-// as its first cell spanning the columns of the range, and continued in
-// the rows under it. para writes a paragraph.
-func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
+// writeTable writes t: its style, of ID style, "" for none, its width, its
+// grid, then its rows, a merged range as its first cell spanning the
+// columns of the range, and continued in the rows under it. para writes a
+// paragraph.
+func writeTable(x *xmlx.Writer, t *model.Table, style string, para func(p *model.Paragraph)) {
 	cols := t.Columns()
 	grid := make([]int64, cols) // in twips
 	for i := range grid {
@@ -37,6 +38,9 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 	}
 	x.Start("w:tbl")
 	x.Start("w:tblPr")
+	if style != "" {
+		val(x, "w:tblStyle", style)
+	}
 	x.Start("w:tblW")
 	if t.ColumnWidths != nil {
 		var total int64
@@ -54,8 +58,12 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 		x.Raw(`<w:tblLayout w:type="fixed"/>`)
 	}
 	// The margins of the cells, which Word takes from the table style
-	// Normal Table, which the document lacks: 0.075 inch on either side.
+	// Normal Table, which a document without styled tables lacks: 0.075
+	// inch on either side.
 	x.Raw(`<w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>`)
+	if style != "" {
+		writeLook(x, t.Look)
+	}
 	x.End()
 	x.Start("w:tblGrid")
 	for _, w := range grid {
@@ -66,6 +74,9 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 	x.End()
 	for r := range t.Cells {
 		x.Start("w:tr")
+		if r < t.HeaderRows {
+			x.Raw(`<w:trPr><w:tblHeader/></w:trPr>`)
+		}
 		for c := range cols {
 			m, merged := t.Merge(r, c)
 			if !merged {
@@ -81,15 +92,15 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 			first := &t.Cells[m.Top][m.Left]
 			// The borders of the range in this row: those of its first cell,
 			// the right one of its last, none between rows of the range.
-			b := [4]model.Border{
+			b := [4]model.Opt[model.Border]{
 				t.Cells[r][m.Left].Top, t.Cells[r][m.Left].Left,
 				t.Cells[r][m.Left].Bottom, t.Cells[r][m.Right].Right,
 			}
 			if r > m.Top {
-				b[0] = model.Border{}
+				b[model.TopLine] = model.Opt[model.Border]{}
 			}
 			if r < m.Bottom {
-				b[2] = model.Border{}
+				b[model.BottomLine] = model.Opt[model.Border]{}
 			}
 			x.Start("w:tc")
 			x.Start("w:tcPr")
@@ -107,14 +118,8 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 					x.Raw(`<w:vMerge/>`)
 				}
 			}
-			writeCellBorders(x, b)
-			if first.Fill.Set {
-				x.Start("w:shd")
-				x.Attr("w:val", "clear")
-				x.Attr("w:color", "auto")
-				x.Attr("w:fill", first.Fill.Value.Hex())
-				x.End()
-			}
+			writeLines(x, "w:tcBorders", b[:])
+			writeShade(x, first.Fill, first.NoFill)
 			x.End()
 			if r == m.Top && len(first.Paragraphs) > 0 {
 				for _, p := range first.Paragraphs {
@@ -125,28 +130,6 @@ func writeTable(x *xmlx.Writer, t *model.Table, para func(p *model.Paragraph)) {
 			}
 			x.End()
 		}
-		x.End()
-	}
-	x.End()
-}
-
-// writeCellBorders writes the borders of a cell, top, left, bottom and
-// right, those it has.
-func writeCellBorders(x *xmlx.Writer, b [4]model.Border) {
-	if b == [4]model.Border{} {
-		return
-	}
-	x.Start("w:tcBorders")
-	for i, name := range []string{"w:top", "w:left", "w:bottom", "w:right"} {
-		if b[i].Style == model.NoBorder {
-			continue
-		}
-		line := borderLines[b[i].Style]
-		x.Start(name)
-		x.Attr("w:val", line.val)
-		x.AttrInt("w:sz", int64(line.sz))
-		x.Attr("w:space", "0")
-		x.Attr("w:color", b[i].Color.Hex())
 		x.End()
 	}
 	x.End()
