@@ -57,8 +57,8 @@ func TestTableRefs(t *testing.T) {
 	}
 	// What is no reference to a table of the workbook stays.
 	for _, f := range []string{
-		`"T[Qty]"&'T'!A1`, "[1]!T[Qty]", "[1]Sheet1!T[Qty]", "'[1]My sheet'!T[Qty]", "Sheet1!T[Qty]", "SUM(A1:B2,C:C,1:2)", "T(1)", "#REF!",
-		"T[", "T[[a],[b],[c]]", "T[[a]b]", "1.5E+3+#N/A",
+		`"T[Qty]"&'T'!A1`, "[1]!T[Qty]", "[1]Sheet1!T[Qty]", "'[1]My sheet'!T[Qty]", "Sheet1!T[Qty]", "SUM(A1:B2,C:C,1:2)", "SUM(A:B)", "T(1)", "#REF!",
+		"T[", "T[[a],[b],[c]]", "T[[a]b]", "T[[a],b]", "1.5E+3+#N/A",
 	} {
 		if got := MapTables(f, func(TableRef) (string, bool) { return "?", true }); got != f {
 			t.Errorf("%s became %s", f, got)

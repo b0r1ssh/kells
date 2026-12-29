@@ -219,6 +219,11 @@ func TestAddTableFails(t *testing.T) {
 			check(t, table.SetRef("B2:D3"))
 			return table.SetTotalRow(true)
 		}(),
+		"a header row of formulas": func() error {
+			check(t, table.SetHeaderRow(false))
+			check(t, s.SetCellFormula("B2", "A1"))
+			return table.SetHeaderRow(true)
+		}(),
 	} {
 		if err == nil {
 			t.Errorf("a table takes %s", what)

@@ -33,6 +33,7 @@ func TestColumnNames(t *testing.T) {
 		{[]string{" ", " "}, []string{" ", " 2"}},
 		{[]string{long, long}, []string{long[:2*255], long[:2*254] + "2"}},
 		{[]string{strings.Repeat("a", 254) + "😀"}, []string{strings.Repeat("a", 254)}},
+		{[]string{long[:2*255]}, []string{long[:2*255]}},
 	} {
 		sh, table := titled(tt.titles...)
 		if got := sh.ColumnNames(table); !slices.Equal(got, tt.want) {

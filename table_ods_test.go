@@ -42,6 +42,11 @@ func TestOdsTables(t *testing.T) {
 			t.Errorf("%s shows as %v, bold %v, line %v, want %+v", tt.ref, fill, bold, line, tt)
 		}
 	}
+	// Without header row, whose cells are values like the others.
+	check(t, table.SetHeaderRow(false))
+	wantIn(t, written(t, read), "content.xml", `<table:database-range table:name="Sales" table:target-range-address="Data.B2:Data.D6" table:contains-header="false" table:display-filter-buttons="true"`)
+	check(t, table.SetHeaderRow(true))
+
 	// Its look is that of its cells only once.
 	if again := written(t, read); strings.Count(string(again["content.xml"]), "<style:style ") != strings.Count(string(got["content.xml"]), "<style:style ") {
 		t.Errorf("the formats of the cells change once saved again:\n%s\nwas\n%s", again["content.xml"], got["content.xml"])
