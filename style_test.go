@@ -2,6 +2,7 @@ package kells
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,49 @@ func TestHeadings(t *testing.T) {
 	}
 	if err := p.SetStyle(""); err != nil || p.Style() != "" {
 		t.Errorf("SetStyle(\"\") = %v, style %q", err, p.Style())
+	}
+}
+
+// TestHeadingsOfOtherStyles adds headings to documents read that lack their styles, as
+// templates do, or whose styles have no level, as those of old ones.
+func TestHeadingsOfOtherStyles(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Docx, Odt} {
+		doc, _ := NewDocument(format)
+		doc.model.Styles = slices.DeleteFunc(doc.model.Styles, func(s *model.Style) bool { return s.Name == "Heading 1" })
+		h2, _ := doc.ParagraphStyle(StyleHeading2)
+		h2.model.Outline = 0
+		h2.SetColor(RGB(255, 0, 0))
+		h3, _ := doc.ParagraphStyle(StyleHeading3)
+		h3.model.Name, h3.model.Outline = "HEADING 3", 4
+		doc = reread(t, doc)
+		if _, ok := doc.ParagraphStyle(StyleHeading1); ok || doc.model.OutlineLevel("Heading 2") != 0 {
+			t.Fatalf("%v: the document has the styles of headings", format)
+		}
+		styles := len(doc.ParagraphStyles())
+		for _, level := range []int{1, 1, 2, 3} {
+			doc.AddHeading("heading", level)
+		}
+		if n := len(doc.ParagraphStyles()); n != styles+1 {
+			t.Errorf("%v: %d styles, want one more than %d", format, n, styles)
+		}
+		doc = reread(t, doc)
+		var levels []int
+		for _, p := range doc.Paragraphs() {
+			levels = append(levels, p.HeadingLevel())
+		}
+		if want := []int{1, 1, 2, 4}; !slices.Equal(levels, want) { // the level a file gives stays
+			t.Errorf("%v: headings of levels %v, want %v", format, levels, want)
+		}
+		h1, _ := doc.ParagraphStyle(StyleHeading1)
+		h2, _ = doc.ParagraphStyle(StyleHeading2)
+		if size, _ := h1.Size(); size != Pt(16) {
+			t.Errorf("%v: a Heading 1 of %v, want that of a new document", format, size)
+		}
+		if color, _ := h2.Color(); color != RGB(255, 0, 0) {
+			t.Errorf("%v: a Heading 2 of color %v, want that of the file", format, color)
+		}
 	}
 }
 
