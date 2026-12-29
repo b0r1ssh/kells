@@ -174,8 +174,10 @@ func TestXlsxTableStyles(t *testing.T) {
 	}
 	whole, _ := style.Part(TableWhole)
 	odd, _ := style.Part(TableOddRows)
-	if c, _ := whole.Color(); c != RGB(0x10, 0x48, 0x61) {
+	if c, _ := whole.Color(); c.Hex() != "104861" {
 		t.Errorf("the text is of color %v", c)
+	} else if to, linked := c.Theme(); !linked || to != Accent1 {
+		t.Errorf("the text is linked to %v, %v", to, linked)
 	}
 	if line, c, set := whole.Border(BorderTop); line != BorderThin || c != RGB(255, 0, 0) || !set {
 		t.Errorf("its top line: %v %v %v", line, c, set)
@@ -214,7 +216,7 @@ func TestXlsxTableStyles(t *testing.T) {
 	check(t, wb.Sheets()[0].Tables()[0].SetStyle(StyleTableMedium2))
 	got = written(t, wb)
 	const (
-		wholeDxf = `<dxf><font><b/><sz val="20"/><color rgb="FF104861"/><name val="Arial"/><family val="2"/></font><fill><patternFill patternType="none"/></fill><alignment horizontal="center"/>` +
+		wholeDxf = `<dxf><font><b/><sz val="20"/><color theme="4" tint="-0.249977111117893"/><name val="Arial"/><family val="2"/></font><fill><patternFill patternType="none"/></fill><alignment horizontal="center"/>` +
 			`<border><top style="thin"><color rgb="FFFF0000"/></top><bottom/><horizontal style="thin"><color rgb="FF000000"/></horizontal></border></dxf>`
 		headerDxf = `<dxf><font><b/><name val="Arial"/><family val="2"/></font><fill><patternFill patternType="none"/></fill><border><bottom style="thick"><color rgb="FF010203"/></bottom><vertical/></border></dxf>`
 		oddDxf    = `<dxf><fill><patternFill patternType="solid"><fgColor rgb="FF0000FF"/><bgColor rgb="FF0000FF"/></patternFill></fill></dxf>`
@@ -265,7 +267,7 @@ func TestXlsxOwnTableStyles(t *testing.T) {
 		check(t, err)
 		return f
 	}
-	if c, ok := part(read, TableHeaderRow).FillColor(); !ok || c != RGB(0x15, 0x60, 0x82) {
+	if c, ok := part(read, TableHeaderRow).FillColor(); !ok || c != wb.ThemeColor(Accent1) || c.Hex() != "156082" {
 		t.Errorf("the header row is filled with %v", c)
 	}
 	got := written(t, wb)
@@ -402,27 +404,30 @@ func TestXlsxTotalRow(t *testing.T) {
 
 // The ready-made styles take the colors of the theme of the workbook, which its
 // file has: that of kells, or the one of the file it was read from, an xls file
-// for instance. An xlsx file without a theme stays so, in the colors of Excel.
+// for instance. An xlsx file without a theme has that of Excel, and gets it once
+// saved.
 func TestXlsxTheme(t *testing.T) {
 	t.Parallel()
 
 	wb, _, _ := salesBook(t, Xlsx)
 	wantIn(t, written(t, wb), "xl/theme/theme1.xml", `name="Kells"`, `<a:accent1><a:srgbClr val="4472C4"/></a:accent1>`)
-	if th := resaved(t, wb).model.Theme; th == nil || *th != model.DefaultTheme {
-		t.Errorf("the theme of kells is read %06X", th)
+	if th := resaved(t, wb).model.Theme; th != nil {
+		t.Errorf("the theme of kells is read %+v", th)
 	}
 
+	for c, to := range map[ThemeColor]Color{Accent1: RGB(0x5B, 0x9B, 0xD5), FollowedHyperlink: RGB(0x80, 0, 0x80)} {
+		check(t, wb.SetThemeColor(c, to))
+	}
 	theme := model.DefaultTheme
-	theme[4], theme[11] = 0x5B9BD5, 0x800080
-	wb.model.Theme = &theme
+	theme.Colors[model.Accent1], theme.Colors[model.FollowedHyperlinkColor] = 0x5B9BD5, 0x800080
 	got := written(t, wb)
-	wantIn(t, got, "xl/theme/theme1.xml", `<a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>`, `<a:accent1><a:srgbClr val="5B9BD5"/></a:accent1>`,
+	wantIn(t, got, "xl/theme/theme1.xml", `<a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>`, `<a:accent1><a:srgbClr val="5B9BD5"/></a:accent1>`,
 		`<a:folHlink><a:srgbClr val="800080"/></a:folHlink>`)
 	wantIn(t, got, "xl/_rels/workbook.xml.rels", `Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"`)
 	wantIn(t, got, "[Content_Types].xml", `<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>`)
 	back := resaved(t, wb)
 	if th := back.model.Theme; th == nil || *th != theme {
-		t.Errorf("the theme read again is %06X, want %06X", th, theme)
+		t.Errorf("the theme read again is %+v, want %+v", th, theme)
 	}
 	again := written(t, back)
 	if !bytes.Equal(again["xl/theme/theme1.xml"], got["xl/theme/theme1.xml"]) {
@@ -433,13 +438,12 @@ func TestXlsxTheme(t *testing.T) {
 		`<tableColumn id="1" name="Item"/><tableColumn id="2" name="Qty"/><tableColumn id="3" name="Price"/></tableColumns><tableStyleInfo name="TableStyleMedium2"/></table>`, "",
 		`<fills count="1"><fill><patternFill patternType="solid"><fgColor theme="5"/></patternFill></fill></fills><cellXfs count="1"><xf fillId="0"/></cellXfs>`))
 	s, _ := none.Sheet("Data")
-	if f := none.model.Format(s.model.Cell(1, 0).Format); f.Fill != model.Some(model.Color(0xE97132)) {
+	if f := none.model.Format(s.model.Cell(1, 0).Format); f.Fill != model.Some(none.ThemeColor(Accent2).model()) || none.ThemeColor(Accent2).Hex() != "E97132" {
 		t.Errorf("without a theme, accent 2 is %+v", f.Fill)
 	}
-	if style := none.model.TableStyles.Index().Style("TableStyleMedium2"); style == nil || style.Parts[model.HeaderRow].Fill != model.FillOf(model.Some(model.Color(0x156082))) {
+	if style := none.model.TableStyles.Index().Style("TableStyleMedium2"); style == nil ||
+		style.Parts[model.HeaderRow].Fill != model.FillOf(model.Some(none.ThemeColor(Accent1).model())) || none.ThemeColor(Accent1).Hex() != "156082" {
 		t.Errorf("without a theme, TableStyleMedium2 is %+v", style)
 	}
-	if got := written(t, none); got["xl/theme/theme1.xml"] != nil {
-		t.Error("a file without a theme was given one")
-	}
+	wantIn(t, written(t, none), "xl/theme/theme1.xml", `<a:accent1><a:srgbClr val="156082"/></a:accent1><a:accent2><a:srgbClr val="E97132"/></a:accent2>`)
 }

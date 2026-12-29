@@ -30,10 +30,9 @@ func tableTheme(t *testing.T, accent1 string) *Theme {
 		t.Fatal(err)
 	}
 	th := NewTheme()
-	if err := th.Read(x); err != nil {
+	if err := th.Read(x, DefaultColorMap); err != nil {
 		t.Fatal(err)
 	}
-	th.MapColors(DefaultColorMap)
 	return th
 }
 
@@ -109,18 +108,20 @@ func TestTableStyle(t *testing.T) {
 		`<a:firstRow><a:tcTxStyle b="on" i="off"><a:fontRef idx="major"/></a:tcTxStyle><a:tcStyle><a:tcBdr/></a:tcStyle></a:firstRow>`+
 		`<a:nwCell><a:tcTxStyle i="on"><a:font><a:latin typeface="Arial"/><a:ea typeface="+mj-ea"/><a:cs typeface=""/></a:font></a:tcTxStyle></a:nwCell>`+
 		`</a:tblStyle>`)).Find("{1}")
+	var office *model.Theme // of the same colors
+	accent1 := office.At(model.Accent1)
 	want := &model.TableStyle{Name: "All"}
 	whole := &want.Parts[model.WholeTable]
-	whole.Run.Color = model.Some[model.Color](0)
-	whole.Fill = model.FillOf(model.Some[model.Color](0xED7D31)) // the background, behind the cells
-	whole.Lines[model.LeftLine] = model.Some(model.Border{Style: model.BorderThick, Color: 0x4472C4})
+	whole.Run.Color = model.Some(office.At(model.Text1))
+	whole.Fill = model.FillOf(model.Some(office.At(model.Accent2))) // the background, behind the cells
+	whole.Lines[model.LeftLine] = model.Some(model.Border{Style: model.BorderThick, Color: accent1})
 	whole.Lines[model.TopLine] = whole.Lines[model.LeftLine]
 	whole.Lines[model.ColumnLine] = model.Some(UnsetLine)                            // which the definition does not name
 	want.Parts[model.OddRows].Fill = model.FillOf(model.Some[model.Color](0x773F19)) // half a black over it
 	want.Parts[model.EvenRows].Fill, want.Parts[model.EvenColumns].Fill = whole.Fill, whole.Fill
-	want.Parts[model.OddColumns].Fill = model.FillOf(model.Some[model.Color](0x4472C4))
-	want.Parts[model.HeaderRow].Run = model.RunFormat{Bold: model.Some(true), Italic: model.Some(false), Font: "Head", EastAsianFont: "HeadEA"}
-	want.Parts[model.TopLeftCell].Run = model.RunFormat{Italic: model.Some(true), Font: "Arial", EastAsianFont: "HeadEA"}
+	want.Parts[model.OddColumns].Fill = model.FillOf(model.Some(accent1))
+	want.Parts[model.HeaderRow].Run = model.RunFormat{Bold: model.Some(true), Italic: model.Some(false), Font: "+mj-lt", EastAsianFont: "+mj-ea", ComplexFont: "+mj-cs"}
+	want.Parts[model.TopLeftCell].Run = model.RunFormat{Italic: model.Some(true), Font: "Arial", EastAsianFont: "+mj-ea"}
 	blue := tableTheme(t, "4472C4")
 	got := d.Style(blue)
 	for i := range want.Parts {
@@ -135,11 +136,16 @@ func TestTableStyle(t *testing.T) {
 	// Another theme shows it in other colors; the file has it as the first
 	// slide that uses it shows it.
 	red := tableTheme(t, "C00000")
-	if f := d.Style(red).Parts[model.OddColumns].Fill; f != model.FillOf(model.Some[model.Color](0xC00000)) {
+	if f := d.Style(red).Parts[model.OddColumns].Fill; f != model.FillOf(model.Some(red.own.At(model.Accent1))) {
 		t.Errorf("another theme fills its columns with %+v", f)
 	}
 	if d.First(red) != red || d.First(blue) != red {
 		t.Error("the style is not of the theme of the first slide that uses it")
+	}
+	// In a presentation of the other theme, it has no color of its own.
+	shown := (&TableStyles{Styles: []*TableStyle{d}}).Shown(blue)[0]
+	if f := shown.Parts[model.OddColumns].Fill; f != model.FillOf(model.Some[model.Color](0xC00000)) || shown.Parts[model.WholeTable].Fill != whole.Fill {
+		t.Errorf("a presentation of another theme fills its columns with %+v, its cells with %+v", f, shown.Parts[model.WholeTable].Fill)
 	}
 }
 
@@ -187,8 +193,9 @@ func TestTableStyleEnds(t *testing.T) {
 }
 
 // The definitions a writer writes for the styles of a presentation: those of
-// its file and of PowerPoint, in the colors of the theme, as long as they show
-// the styles as they are, otherwise others in colors of their own.
+// its file and of PowerPoint as long as they show the styles as they are,
+// otherwise others, in the colors of the theme where all their slides have
+// them.
 func TestDefineTableStyles(t *testing.T) {
 	t.Parallel()
 
@@ -206,6 +213,7 @@ func TestDefineTableStyles(t *testing.T) {
 		set(s)
 		return s
 	}
+	file := blue.Model()
 	asRead := old.Find(house).Style(blue)
 	const medium2 = "Medium Style 2 - Accent 1"
 	for _, tt := range []struct {
@@ -213,7 +221,7 @@ func TestDefineTableStyles(t *testing.T) {
 		style  *model.TableStyle
 		themes []*Theme
 		id     string // "" for one of its own
-		scheme bool   // whether it has colors of the theme
+		accent bool   // whether it has the first accent of the theme
 	}{
 		{"as read", asRead, []*Theme{blue}, house, true},
 		{"on slides of two themes", asRead, []*Theme{red, blue}, house, true},
@@ -224,24 +232,25 @@ func TestDefineTableStyles(t *testing.T) {
 			s.Parts[model.TotalRow].Lines[model.TopLine] = model.Some(model.Border{Style: model.BorderDouble, Color: 8})
 			s.Parts[model.BottomLeftCell].Lines[model.LeftLine] = model.Some(model.Border{})
 		}), []*Theme{blue}, house, false},
-		{"of PowerPoint", model.BuiltinTableStyle(medium2, nil), []*Theme{blue}, newTableStyle, true},
-		{"of PowerPoint, on a slide of another theme", model.BuiltinTableStyle(medium2, nil), []*Theme{red}, "", false},
-		{"of Word", model.BuiltinTableStyle("Grid Table 4 Accent 1", nil), []*Theme{blue}, "", false},
+		{"of PowerPoint", model.BuiltinTableStyle(medium2, &file), []*Theme{blue}, newTableStyle, true},
+		{"of PowerPoint, on a slide of another theme", model.BuiltinTableStyle(medium2, &file), []*Theme{red}, "", false},
+		{"of Word", model.BuiltinTableStyle("Grid Table 4 Accent 1", &file), []*Theme{blue}, "", true},
+		{"of Word, on slides of two themes", model.BuiltinTableStyle("Grid Table 4 Accent 1", &file), []*Theme{blue, red}, "", false},
 		{"based on another", styleOf("New", medium2, func(s *model.TableStyle) {
 			s.Parts[model.TopLeftCell].Fill = model.Some(model.CellFill{})
 			s.Parts[model.OddRows] = model.PartFormat{Band: 2, Paragraph: model.ParagraphFormat{Align: model.Some(model.AlignRight)}}
-		}), []*Theme{blue}, "", false},
+		}), []*Theme{blue}, "", true},
 	} {
-		styles := model.TableStyles{tt.style, model.BuiltinTableStyle(medium2, nil)}
-		out := old.Define(styles, func(string) []*Theme { return tt.themes })
+		styles := model.TableStyles{tt.style, model.BuiltinTableStyle(medium2, &file)}
+		out := old.Define(styles, &file, func(string) []*Theme { return tt.themes })
 		d := out.Styles[0]
 		if tt.id != "" && d.ID != tt.id || tt.id == "" && !own.MatchString(d.ID) || d.Name != tt.style.Name {
 			t.Errorf("%s: a definition %s called %q, of ID %q wanted", tt.name, d.ID, d.Name, tt.id)
 		}
-		if strings.Contains(d.xml, "schemeClr") != tt.scheme {
-			t.Errorf("%s: colors of the theme wanted %v, in %s", tt.name, tt.scheme, d.xml)
+		if strings.Contains(d.xml, `<a:schemeClr val="accent1"`) != tt.accent {
+			t.Errorf("%s: the accent of the theme wanted %v, in %s", tt.name, tt.accent, d.xml)
 		}
-		if again := old.Define(styles, func(string) []*Theme { return tt.themes }); again.Styles[0].ID != d.ID || again.Styles[0].xml != d.xml {
+		if again := old.Define(styles, &file, func(string) []*Theme { return tt.themes }); again.Styles[0].ID != d.ID || again.Styles[0].xml != d.xml {
 			t.Errorf("%s: defined in another way the second time", tt.name)
 		}
 
@@ -259,7 +268,9 @@ func TestDefineTableStyles(t *testing.T) {
 		if len(read.Styles) != len(out.Styles) || read.New != newTables {
 			t.Fatalf("%s: %d styles read again, %s for new tables", tt.name, len(read.Styles), read.New)
 		}
-		got, want := read.Find(d.ID).Style(tt.themes[len(tt.themes)-1]), *styles.Index().Parts(tt.style)
+		last := tt.themes[len(tt.themes)-1]
+		got, want := read.Find(d.ID).Style(last), *styles.Index().Parts(tt.style)
+		want = last.own.OwnStyle(&model.TableStyle{Parts: want}, &file).Parts
 		for i := range want {
 			want[i].Paragraph, want[i].Band = model.ParagraphFormat{}, 0
 			if got.Parts[i] != want[i] {
@@ -275,7 +286,7 @@ func TestDefineTableStyles(t *testing.T) {
 	// new tables have another of its styles, which need no definition, keeps it.
 	const grid = "{5940675A-B579-460E-94D1-54222C63F5DA}" // No Style, Table Grid
 	for id, want := range map[string]string{"": newTableStyle, grid: grid, house: newTableStyle} {
-		if none := (&TableStyles{New: id}).Define(nil, nil); none.New != want || len(none.Styles) != 0 {
+		if none := (&TableStyles{New: id}).Define(nil, nil, nil); none.New != want || len(none.Styles) != 0 {
 			t.Errorf("no style is defined as %+v", none)
 		}
 	}
@@ -351,7 +362,7 @@ func TestTableBorders(t *testing.T) {
 		`<a:lnL w="38100">` + fill + `<a:prstDash val="dot"/></a:lnL>`:           model.BorderDotted,
 		`<a:lnL w="9525" cmpd="dbl">` + fill + `<a:prstDash val="dot"/></a:lnL>`: model.BorderDouble,
 	} {
-		if got := read(s); got != model.Some(model.Border{Style: want, Color: 0x4472C4}) {
+		if got := read(s); got != model.Some(model.Border{Style: want, Color: th.own.At(model.Accent1)}) {
 			t.Errorf("%s is %+v, want style %v", s, got, want)
 		}
 	}
@@ -368,7 +379,7 @@ func TestReadTableProperties(t *testing.T) {
 	for s, want := range map[string]TableProperties{
 		`<a:tblPr/>`: {},
 		`<a:tblPr firstRow="1" lastRow="true" firstCol="0" lastCol="1" bandRow="1" bandCol="false"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill>` +
-			`<a:tableStyleId> {A} </a:tableStyleId></a:tblPr>`: {Style: "{A}", Background: model.CellFill{Filled: true, Color: 0x4472C4},
+			`<a:tableStyleId> {A} </a:tableStyleId></a:tblPr>`: {Style: "{A}", Background: model.CellFill{Filled: true, Color: th.own.At(model.Accent1)},
 			Look: model.TableLook{HeaderRow: true, TotalRow: true, LastColumn: true, BandedRows: true}},
 		`<a:tblPr firstCol="1" bandCol="1"><a:noFill/></a:tblPr>`: {Look: model.TableLook{FirstColumn: true, BandedColumns: true}},
 	} {

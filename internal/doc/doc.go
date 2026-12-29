@@ -123,7 +123,8 @@ func stream(c *cfb.Reader, name string) ([]byte, error) {
 
 // read reads the document from its streams: its fonts, styles and lists,
 // its pictures, its page setup, the paragraphs and tables of its main
-// text, then its headers and footers.
+// text, then its headers and footers. The format holds no theme: the document
+// gets the colors of the default one, and the fonts of its text and headings.
 func (rd *reader) read() {
 	f := rd.fib
 	rd.fonts = readFonts(f.get(rd.tbl, fcSttbfFfn))
@@ -149,6 +150,9 @@ func (rd *reader) read() {
 	for i, dg := range rd.dgs {
 		msbin.Connect(dg, rd.spids[i])
 	}
+	th := model.DefaultTheme
+	rd.d.LinkFonts(&th)
+	rd.d.SetTheme(th)
 }
 
 // defaults returns the formats paragraphs and runs start from, as Word

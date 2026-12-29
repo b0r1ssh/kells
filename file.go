@@ -17,7 +17,7 @@ type fileModel interface {
 // anyModel is the model of a file of any kind: it gives what they all hold,
 // tells the names its styles take, and removes the styles of its tables.
 type anyModel interface {
-	Shared() *model.File
+	model.Colored
 	HasStyle(name string) bool
 	RemoveTableStyle(s *model.TableStyle)
 }

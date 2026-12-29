@@ -159,7 +159,8 @@ func TestLayoutsWritten(t *testing.T) {
 				`<style:style style:name="Default-outline2" style:family="presentation" style:parent-style-name="Default-outline1">`,
 				`<style:presentation-page-layout style:name="AL1T0"><presentation:placeholder presentation:object="title" svg:x="4.2333cm" svg:y="3.1177cm" svg:width="25.4cm" svg:height="6.6322cm"/>`,
 				`<style:presentation-page-layout style:name="AL2T1">`,
-				`<style:master-page style:name="Default" style:page-layout-name="PM1"><draw:frame presentation:style-name="Default-title"`,
+				`<style:master-page style:name="Default" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `,
+				`</loext:theme><draw:frame presentation:style-name="Default-title"`,
 				`presentation:class="outline" presentation:placeholder="true"><draw:text-box/></draw:frame>`,
 			},
 			"content.xml": {

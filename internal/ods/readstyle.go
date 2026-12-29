@@ -111,10 +111,12 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 
 // readStyleList reads the styles of an office:styles or an
 // office:automatic-styles: those of cells, the default one included, of
-// data, and of tables, columns and rows.
+// data, of tables, columns and rows, and of the drawings and their text.
 func (r *reader) readStyleList(x *xmlx.Reader) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch {
+		case se.Name == name(odf.NSLoext, "theme"):
+			return odf.ReadTheme(x, &r.theme)
 		case se.Name.Space == nsNumber && len(se.Name.Local) > len("-style") && se.Name.Local[len(se.Name.Local)-len("-style"):] == "-style":
 			n, err := readNode(x, se, 1)
 			if err == nil {
@@ -127,7 +129,7 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 			return err
 		case se.Name == name(odf.NSStyle, "default-style") && attr(se, odf.NSStyle, "family") == "graphic":
 			r.graphics.Default = &odf.GraphicStyle{}
-			return odf.ReadGraphicStyle(x, r.graphics.Default)
+			return odf.ReadGraphicStyle(x, r.styles.fonts, r.graphics.Default)
 		case se.Name == name(odf.NSDraw, "stroke-dash"):
 			r.graphics.AddDash(se)
 			return nil
@@ -150,7 +152,9 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 		case "graphic":
 			g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 			r.graphics.Add(n, g)
-			return odf.ReadGraphicStyle(x, g)
+			return odf.ReadGraphicStyle(x, r.styles.fonts, g)
+		case "paragraph", "text":
+			return r.text.Read(x, se, r.styles.fonts)
 		case "table-cell":
 			p, err := r.readCellProps(x)
 			p.data = attr(se, odf.NSStyle, "data-style-name")
@@ -207,14 +211,16 @@ func (r *reader) readCellProps(x *xmlx.Reader) (props, error) {
 				p.f.VAlign = model.Some(v)
 			}
 			byType = attr(se, odf.NSStyle, "text-align-source") == "value-type"
+			return odf.ReadCellLinks(x, &p.f.Fill, [4]*model.Border{&p.f.Top, &p.f.Left, &p.f.Bottom, &p.f.Right})
 		case name(odf.NSStyle, "paragraph-properties"):
 			if a, ok := cellAligns[attr(se, odf.NSFO, "text-align")]; ok {
 				align = model.Some(a)
 			}
 		case name(odf.NSStyle, "text-properties"):
 			var run model.RunFormat
-			odf.ReadTextProperties(se, r.styles.fonts, &run)
+			err := odf.ReadTextProperties(x, se, r.styles.fonts, &run)
 			p.f.SetRun(run)
+			return err
 		}
 		return nil
 	})

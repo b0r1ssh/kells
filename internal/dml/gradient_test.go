@@ -28,10 +28,9 @@ func TestStyleFills(t *testing.T) {
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.Read(x); err != nil {
+	if err := th.Read(x, DefaultColorMap); err != nil {
 		t.Fatal(err)
 	}
-	th.MapColors(DefaultColorMap)
 	read := func(props, style string) *model.Shape {
 		t.Helper()
 		sh := &model.Shape{Kind: model.DrawnShape}
@@ -59,21 +58,23 @@ func TestStyleFills(t *testing.T) {
 			`"><a:schemeClr val="accent1"/></a:fillRef></p:style>`
 	}
 	const none = `<p:spPr ` + ns + `/>`
-	gradient := &model.Gradient{Angle: model.FullTurn / 4, Stops: []model.GradientStop{{Position: 0, Color: 0xC0C9E4}, {Position: 1, Color: 0x4472C4}}}
-	if sh := read(none, style("2")); !sh.HasFill || !reflect.DeepEqual(sh.Gradient, gradient) || sh.Fill != 0xC0C9E4 {
+	accent := th.own.At(model.Accent1)
+	light := accent.Changed(model.Tinted, 50000)
+	gradient := &model.Gradient{Angle: model.FullTurn / 4, Stops: []model.GradientStop{{Position: 0, Color: light}, {Position: 1, Color: accent}}}
+	if sh := read(none, style("2")); !sh.HasFill || !reflect.DeepEqual(sh.Gradient, gradient) || sh.Fill != light || light.RGB() != 0xC0C9E4 {
 		t.Errorf("style gradient %+v, fill %06X", sh.Gradient, sh.Fill)
 	}
 	bare := `<p:spPr ` + ns + `><a:gradFill><a:lin ang="2700000"/></a:gradFill></p:spPr>`
 	if sh := read(bare, style("2")); sh.Gradient == nil || sh.Gradient.Angle != 45*60000 || len(sh.Gradient.Stops) != 2 {
 		t.Errorf("bare gradient %+v", sh.Gradient)
 	}
-	if sh := read(none, style("1")); !sh.HasFill || sh.Gradient != nil || sh.Fill != 0x203864 {
+	if sh := read(none, style("1")); !sh.HasFill || sh.Gradient != nil || sh.Fill != accent.Vary(-0.5) || sh.Fill.RGB() != 0x203864 {
 		t.Errorf("style color %06X, gradient %+v", sh.Fill, sh.Gradient)
 	}
 	if sh := read(none, style("3")); sh.HasFill {
 		t.Error("a fill of none fills")
 	}
-	if sh := read(none, style("9")); !sh.HasFill || sh.Fill != 0x4472C4 {
+	if sh := read(none, style("9")); !sh.HasFill || sh.Fill != accent {
 		t.Errorf("a style past the theme fills with %06X", sh.Fill)
 	}
 	if sh := read(bare, style("0")); sh.HasFill {

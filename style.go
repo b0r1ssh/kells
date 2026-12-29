@@ -54,14 +54,14 @@ type CharacterStyle struct {
 func wrapParagraphStyle(s *model.Style, doc *model.Document) *ParagraphStyle {
 	return &ParagraphStyle{
 		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &s.Paragraph }},
-		runFormatting:       runFormatting{format: func() *model.RunFormat { return &s.Run }},
+		runFormatting:       runFormatting{themed: themed{file: &doc.File}, format: func() *model.RunFormat { return &s.Run }},
 		doc:                 doc, model: s,
 	}
 }
 
 func wrapCharacterStyle(s *model.Style, doc *model.Document) *CharacterStyle {
 	return &CharacterStyle{
-		runFormatting: runFormatting{format: func() *model.RunFormat { return &s.Run }},
+		runFormatting: runFormatting{themed: themed{file: &doc.File}, format: func() *model.RunFormat { return &s.Run }},
 		doc:           doc, model: s,
 	}
 }

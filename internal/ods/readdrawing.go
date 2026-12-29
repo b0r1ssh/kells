@@ -15,9 +15,9 @@ import (
 // readDrawing reads a drawing of a sheet, se: a picture in a frame, held
 // or linked, or a text box, a rectangle, an ellipse or a line, with the
 // outline, the fill and the arrowheads of its graphic style and its
-// paragraphs, plain; nil for another element, or a frame of something else,
-// such as a chart. Its frame is where se places it, from the top left of
-// its cell or of the sheet.
+// paragraphs; nil for another element, or a frame of something else, such as
+// a chart. Its frame is where se places it, from the top left of its cell or
+// of the sheet.
 func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement) (*model.Shape, error) {
 	return r.readShape(x, se, 0)
 }
@@ -74,7 +74,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	}
 	look := r.graphics.Look(attr(se, odf.NSDraw, "style-name"))
 	s, textBox, err := odf.ReadShape(x, se, kind,
-		func(sh *model.Shape, se xml.StartElement) error { return readShapeText(x, sh, se) },
+		func(sh *model.Shape, se xml.StartElement) error { return r.text.ShapeText(x, sh, se) },
 		func(sh *model.Shape, se xml.StartElement) error { return odf.ReadImage(r.zr, sh, se) })
 	if err != nil {
 		return nil, err
@@ -95,6 +95,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 		model.SettleText(s)
 		align, color := look.Text(s, model.Filling{})
 		for _, p := range s.Paragraphs {
+			p.ListLevel = 0 // the level of content of slides only
 			model.SettleParagraph(s, p, align, color)
 		}
 		if s.Kind == model.LineShape {
@@ -102,27 +103,6 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 		}
 	}
 	return s, nil
-}
-
-// readShapeText reads the paragraphs of the shape sh that se holds, plain:
-// those of a text box or a list, or one paragraph.
-func readShapeText(x *xmlx.Reader, sh *model.Shape, se xml.StartElement) error {
-	if se.Name == name(odf.NSText, "p") || se.Name == name(odf.NSText, "h") {
-		line, link, err := readLine(x)
-		p := &model.Paragraph{}
-		if line != "" {
-			p.Runs = []model.Run{{Text: line, Link: link}}
-		}
-		sh.Paragraphs = append(sh.Paragraphs, p)
-		return err
-	}
-	return x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case name(odf.NSText, "p"), name(odf.NSText, "h"), name(odf.NSText, "list"), name(odf.NSText, "list-item"):
-			return readShapeText(x, sh, se)
-		}
-		return nil
-	})
 }
 
 // order keeps the draw:z-index of the drawing s, read from se, which

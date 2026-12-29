@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/xml"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -47,9 +48,11 @@ type reader struct {
 	field                field // the complex field of the paragraph read
 	watermarked          bool  // the paragraph read holds the watermark
 	autoColor            bool  // the run format read last has the automatic color
-	// theme gives the colors of the theme, which shapes take, and its
-	// fonts, which w:rFonts names.
-	theme *dml.Theme
+	// theme gives the colors of the theme, which text and shapes take by the
+	// names colorMap gives them; hasTheme tells whether the file has one.
+	theme    *dml.Theme
+	colorMap dml.ColorMap
+	hasTheme bool
 	// breaks are the page and column breaks of the runs of the paragraph
 	// read, which breaker splits it at.
 	breaks  []model.RunBreak
@@ -79,7 +82,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		return nil, err
 	}
 	r := &reader{
-		zr: zr, d: &model.Document{}, theme: dml.NewTheme(),
+		zr: zr, d: &model.Document{}, theme: dml.NewTheme(), colorMap: dml.DefaultColorMap,
 		styles: map[string]string{}, tableNames: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
 		started: map[int]bool{}, rels: map[string]opc.Rel{},
 		styleLists: map[string]numPr{}, basedOn: map[string]string{}, settingStyles: map[string]string{},
@@ -92,32 +95,18 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		return nil, err
 	}
 	r.setRels(main, rels)
-	// The theme first, whose fonts the styles name.
-	for _, rel := range rels {
-		if name := opc.Resolve(main, rel.Target); rel.Type == opc.RelTheme && !rel.External && zr.File(name) != nil {
-			if err := r.readTheme(name); err != nil {
-				return nil, err
-			}
-			break
-		}
-	}
-	for _, rel := range rels {
-		if rel.External {
+	// The settings map the colors of the theme, which the styles name.
+	for _, part := range []struct {
+		rel  string
+		read func(name string) error
+	}{{relSettings, r.readSettings}, {opc.RelTheme, r.readTheme}, {opc.RelStyles, r.readStyles}, {relNumbering, r.readNumbering}} {
+		i := slices.IndexFunc(rels, func(rel opc.Rel) bool {
+			return rel.Type == part.rel && !rel.External && zr.File(opc.Resolve(main, rel.Target)) != nil
+		})
+		if i < 0 {
 			continue
 		}
-		name := opc.Resolve(main, rel.Target)
-		if zr.File(name) == nil {
-			continue
-		}
-		switch rel.Type {
-		case opc.RelStyles:
-			err = opc.ReadRaw(zr, name, r.readStyles)
-		case relNumbering:
-			err = r.readNumbering(name)
-		case relSettings:
-			err = r.readSettings(name)
-		}
-		if err != nil {
+		if err := part.read(opc.Resolve(main, rels[i].Target)); err != nil {
 			return nil, err
 		}
 	}
@@ -125,7 +114,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	if err := opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("background") {
-				return readBackground(x, se, &r.d.Background, dml.Pictures{Zip: r.zr, Rels: r.rels})
+				return r.readBackground(x, se)
 			}
 			if se.Name == w("body") {
 				err := r.readBlocks(x, &r.d.Body)
@@ -153,7 +142,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	fragments := map[string][]byte{}
 	addFragments(fragments, r.keptSettings, settingsPrefix)
 	addFragments(fragments, r.keptStyles, stylesPrefix)
-	r.d.Original = keep(zr, main, rels, fragments)
+	r.d.Original = keep(zr, main, rels, fragments, r.colorMap)
 	return r.d, nil
 }
 
@@ -224,13 +213,19 @@ func on(se xml.StartElement) bool {
 // in proportion.
 const singleLine = 240
 
-// readStyles reads styles.xml: the defaults of the document, then its
-// paragraph, character and table styles, but the default character style,
-// which sets nothing, and the default table style, which sets the margins
-// of cells; styles name each other by their IDs, turned into names once all
-// are read.
-func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
-	r.keptStyles = opc.NewFragments(root, ownNamespaces)
+// readStyles reads styles.xml, the part called name: the defaults of the
+// document, then its paragraph, character and table styles, but the default
+// character style, which sets nothing, and the default table style, which sets
+// the margins of cells; styles name each other by their IDs, turned into names
+// once all are read.
+func (r *reader) readStyles(name string) error {
+	return opc.ReadRaw(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
+		r.keptStyles = opc.NewFragments(root, ownNamespaces)
+		return r.readStyleElements(x)
+	})
+}
+
+func (r *reader) readStyleElements(x *xmlx.Reader) error {
 	type raw struct {
 		style         *model.Style
 		basedOn, next string
@@ -674,12 +669,8 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 		case w("rStyle"):
 			style = attr(se, "val")
 		case w("rFonts"):
-			if v := r.themed(se, "asciiTheme", "ascii"); v != "" {
-				f.Font = v
-			} else {
-				f.Font = r.themed(se, "hAnsiTheme", "hAnsi")
-			}
-			f.EastAsianFont, f.ComplexFont = r.themed(se, "eastAsiaTheme", "eastAsia"), r.themed(se, "cstheme", "cs")
+			f.Font = cmp.Or(r.font(se, "asciiTheme", "ascii"), r.font(se, "hAnsiTheme", "hAnsi"))
+			f.EastAsianFont, f.ComplexFont = r.font(se, "eastAsiaTheme", "eastAsia"), r.font(se, "cstheme", "cs")
 		case w("b"):
 			f.Bold = model.Some(on(se))
 		case w("i"):
@@ -693,7 +684,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 				f.Strike = model.Some(on(se))
 			}
 		case w("color"):
-			if c, ok := model.ParseHex(attr(se, "val")); ok {
+			if c, ok := r.color(se, "val", linkOfColor); ok {
 				f.Color = model.Some(c)
 			}
 			r.autoColor = !f.Color.Set
@@ -714,7 +705,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 				f.Underline = model.Some(u)
 			}
 		case w("shd"):
-			if fill := readShade(se).Value; fill.Filled && !f.Highlight.Set {
+			if fill := r.readShade(se).Value; fill.Filled && !f.Highlight.Set {
 				f.Highlight = model.Some(fill.Color)
 			}
 		case w("vertAlign"):

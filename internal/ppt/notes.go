@@ -45,7 +45,7 @@ func (rd *reader) notes(slideID, notesID uint32, sc *scope) []*model.Paragraph {
 	ns := &scope{rd: rd, number: sc.number, scheme: sc.scheme, texts: e.texts, hf: sc.hf, used: map[int]bool{}}
 	if c, ok := childInstance(rec, rtColorSchemeAtom, 1); ok {
 		if s := schemeOf(c); s != nil {
-			ns.scheme = s
+			ns.scheme = rd.link(s)
 		}
 	}
 	dr, ok := rec.Child(rtDrawing)

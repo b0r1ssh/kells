@@ -157,7 +157,7 @@ func insertParagraph(ps *[]*model.Paragraph, at *Paragraph, text string, after i
 	p := newParagraph(text)
 	p.ListLevel = at.model.ListLevel
 	*ps = slices.Insert(*ps, i+after, p)
-	return wrapParagraph(p, nil), nil
+	return at.paragraph(p, nil), nil
 }
 
 // removeParagraph removes p from ps.

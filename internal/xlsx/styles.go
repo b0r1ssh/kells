@@ -26,7 +26,6 @@ type styleTable struct {
 	xfList     []model.CellFormat
 
 	book  *model.Workbook
-	theme model.Theme // that of the file
 	cells map[cellKey]int
 	kept  map[string][]byte // the elements of styles.xml kept
 	names map[string]string // see nameStyles
@@ -44,13 +43,10 @@ type cellKey struct {
 // formats of k, whose ids the parts kept refer to; k is nil for none.
 func newStyleTable(book *model.Workbook, k *kept) *styleTable {
 	t := &styleTable{
-		book: book, theme: model.DefaultTheme, cells: map[cellKey]int{}, next: 164, // the first id of custom formats
+		book: book, cells: map[cellKey]int{}, next: 164, // the first id of custom formats
 		numFmts: map[string]int{}, fonts: map[model.RunFormat]int{{}: 0},
 		fontList: []model.RunFormat{{}}, fills: map[model.Color]int{}, borders: map[[4]model.Border]int{{}: 0},
 		borderList: [][4]model.Border{{}}, xfs: map[model.CellFormat]int{{}: 0}, xfList: []model.CellFormat{{}},
-	}
-	if book.Theme != nil {
-		t.theme = *book.Theme
 	}
 	if k != nil {
 		t.kept = k.book
@@ -133,7 +129,18 @@ func borders(f model.CellFormat) [4]model.Border {
 	return [4]model.Border{f.Left, f.Right, f.Top, f.Bottom}
 }
 
-func argb(c model.Color) string { return "FF" + c.Hex() }
+// writeColor writes the element name of the color c: that of the theme it is
+// linked to, with its tint, or the one it shows.
+func writeColor(x *xmlx.Writer, name string, c model.Color) {
+	x.Start(name)
+	l, linked := c.Link()
+	if tint, ok := l.Tint(); !linked || !ok {
+		x.Attr("rgb", "FF"+c.Hex())
+	} else if x.AttrInt("theme", int64(l.To)); tint != 0 {
+		x.Attr("tint", strconv.FormatFloat(tint, 'g', -1, 64))
+	}
+	x.End()
+}
 
 var borderStyles = [...]string{
 	model.NoBorder: "", model.BorderThin: "thin", model.BorderMedium: "medium", model.BorderThick: "thick",
@@ -167,14 +174,19 @@ func (t *styleTable) write(x *xmlx.Writer) {
 	x.Start("fonts")
 	x.AttrInt("count", int64(len(t.fontList)))
 	for _, f := range t.fontList {
-		writeFont(x, t.book.CellText(f))
+		if f = t.book.CellText(f); !f.Color.Set {
+			f.Color = model.Some(t.book.Theme.At(model.Text1))
+		}
+		t.writeFont(x, f)
 	}
 	x.End()
 	x.Start("fills")
 	x.AttrInt("count", int64(2+len(t.fillList)))
 	x.Raw(`<fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>`)
 	for _, c := range t.fillList {
-		x.Raw(`<fill><patternFill patternType="solid"><fgColor rgb="` + argb(c) + `"/><bgColor indexed="64"/></patternFill></fill>`)
+		x.Raw(`<fill><patternFill patternType="solid">`)
+		writeColor(x, "fgColor", c)
+		x.Raw(`<bgColor indexed="64"/></patternFill></fill>`)
 	}
 	x.End()
 	x.Start("borders")
@@ -207,15 +219,13 @@ func writeSide(x *xmlx.Writer, side string, b model.Border) {
 	x.Start(side)
 	if b.Style != model.NoBorder {
 		x.Attr("style", borderStyles[b.Style])
-		x.Start("color")
-		x.Attr("rgb", argb(b.Color))
-		x.End()
+		writeColor(x, "color", b.Color)
 	}
 	x.End()
 }
 
 // writeFont writes a font of the table, or that of a dxf: what f sets.
-func writeFont(x *xmlx.Writer, f model.RunFormat) {
+func (t *styleTable) writeFont(x *xmlx.Writer, f model.RunFormat) {
 	x.Start("font")
 	for _, o := range []struct {
 		o    model.Opt[bool]
@@ -245,15 +255,19 @@ func writeFont(x *xmlx.Writer, f model.RunFormat) {
 		x.End()
 	}
 	if f.Color.Set {
-		x.Start("color")
-		x.Attr("rgb", argb(f.Color.Value))
-		x.End()
+		writeColor(x, "color", f.Color.Value)
 	}
-	if f.Font != "" {
+	if name := t.book.Theme.Font(f.Font); name != "" {
 		x.Start("name")
-		x.Attr("val", f.Font)
+		x.Attr("val", name)
 		x.End()
 		x.Raw(`<family val="2"/>`)
+		switch f.Font {
+		case model.HeadingFont.Name():
+			x.Raw(`<scheme val="major"/>`)
+		case model.BodyFont.Name():
+			x.Raw(`<scheme val="minor"/>`)
+		}
 	}
 	x.End()
 }

@@ -186,17 +186,15 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 			return nil, nil, false, err
 		}
 	}
-	theme := officeTheme
-	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{Theme: &theme}, formats: map[int]string{}, comments: map[string]string{},
+	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{}, formats: map[int]string{}, comments: map[string]string{},
 		budget: maxShared, columns: maxColumns}
 	end := rd.globals()
 	end += 4 + int(binx.U16(b, end+2)) // past the EOF record of the globals
-	// The first font is that of the cells of no other, as in xlsx.
-	rd.defaultFont = rd.font(0)
-	rd.wb.SetFont(rd.defaultFont)
+	rd.wb.SetTheme(officeTheme)
 	if rd.packedTheme != nil {
 		rd.readTheme()
 	}
+	rd.readDefaultFont()
 	rd.readTableStyles()
 	// The sheets, where their BOUNDSHEET records say they start, or one
 	// after the other after the globals when they say none.

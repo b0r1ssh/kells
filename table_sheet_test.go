@@ -308,10 +308,10 @@ func TestRemoveSheetTable(t *testing.T) {
 	}
 	header, _ := s.Range("B2")
 	band, _ := s.Range("D3")
-	if c, ok := header.FillColor(); !ok || c != RGB(0x44, 0x72, 0xC4) {
+	if c, ok := header.FillColor(); !ok || c != accent {
 		t.Errorf("the header row is filled with %v", c)
 	}
-	if c, ok := band.FillColor(); !ok || c != RGB(0xD9, 0xE1, 0xF2) {
+	if c, ok := band.FillColor(); !ok || c.Hex() != "D9E1F2" {
 		t.Errorf("the first row is filled with %v", c)
 	}
 	got := written(t, wb)

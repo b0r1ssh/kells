@@ -24,7 +24,7 @@ func TestRuns(t *testing.T) {
 	if len(runs) != 4 || runs[1].Text() != "12%\n" || runs[2].Link() != "https://example.com/q3" || runs[3].Link() != "" {
 		t.Fatalf("runs %v", runs)
 	}
-	want := model.RunFormat{Color: model.Some(model.Color(0x0563C1)), Underline: model.Some(model.UnderlineSingle)}
+	want := model.RunFormat{Color: model.Some(model.DefaultTheme.At(model.HyperlinkColor)), Underline: model.Some(model.UnderlineSingle)}
 	if got := link.model().Format; got != want {
 		t.Errorf("link format %+v", got)
 	}
@@ -217,7 +217,7 @@ func TestFormattingWritten(t *testing.T) {
 			"word/document.xml": {
 				`<w:p><w:pPr><w:spacing w:before="120" w:after="240" w:line="360" w:lineRule="auto"/><w:ind w:left="567" w:right="283" w:hanging="283"/><w:jc w:val="both"/></w:pPr>`,
 				`<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:bCs/><w:color w:val="C00000"/><w:sz w:val="28"/><w:szCs w:val="28"/><w:u w:val="double"/><w:lang w:val="fr-FR"/></w:rPr><w:t>12%</w:t></w:r>`,
-				`<w:hyperlink r:id="rId1"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>the details</w:t></w:r><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve"> here</w:t></w:r></w:hyperlink>`,
+				`<w:hyperlink r:id="rId1"><w:r><w:rPr><w:color w:val="0563C1" w:themeColor="hyperlink"/><w:u w:val="single"/></w:rPr><w:t>the details</w:t></w:r><w:r><w:rPr><w:color w:val="0563C1" w:themeColor="hyperlink"/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve"> here</w:t></w:r></w:hyperlink>`,
 				`<w:pPr><w:bidi/><w:spacing w:line="280" w:lineRule="atLeast"/><w:jc w:val="center"/></w:pPr>`,
 				`<w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>H</w:t>`,
 				`<w:rPr><w:shd w:val="clear" w:color="auto" w:fill="123456"/><w:vertAlign w:val="subscript"/></w:rPr>`,
@@ -231,7 +231,7 @@ func TestFormattingWritten(t *testing.T) {
 				`<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="justify" fo:margin-left="1cm" fo:margin-right="0.5cm" fo:text-indent="-0.5cm" fo:margin-top="0.2117cm" fo:margin-bottom="0.4233cm" fo:line-height="150%"/></style:style>`,
 				`<style:style style:name="P2" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="center" style:line-height-at-least="0.4939cm" style:writing-mode="rl-tb"/></style:style>`,
 				`<style:style style:name="T1" style:family="text"><style:text-properties style:font-name="Times New Roman" fo:font-size="14pt" style:font-size-asian="14pt" style:font-size-complex="14pt" fo:font-weight="bold" style:font-weight-asian="bold" style:font-weight-complex="bold" style:text-underline-style="solid" style:text-underline-type="double" style:text-underline-width="auto" style:text-underline-color="font-color" fo:color="#C00000" fo:language="fr" fo:country="FR"/></style:style>`,
-				`<style:text-properties style:text-underline-style="solid" style:text-underline-type="single" style:text-underline-width="auto" style:text-underline-color="font-color" fo:color="#0563C1"/>`,
+				`<style:text-properties style:text-underline-style="solid" style:text-underline-type="single" style:text-underline-width="auto" style:text-underline-color="font-color" fo:color="#0563C1">` + odfLink("char", "hyperlink") + `</style:text-properties>`,
 				`<style:text-properties fo:background-color="#123456" style:text-position="sub 58%"/>`,
 				`<style:text-properties style:font-name-asian="MS Mincho" style:font-name-complex="Arial" fo:font-style="normal" style:font-style-asian="normal" style:font-style-complex="normal" style:text-line-through-style="solid" fo:font-variant="small-caps" fo:text-transform="uppercase" style:text-underline-style="none" style:text-position="super 58%" fo:letter-spacing="0.0529cm"/>`,
 				// A space that ends a run is written as text:s: what the next run

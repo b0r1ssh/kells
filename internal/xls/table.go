@@ -192,6 +192,7 @@ const (
 	propItalic    = 0x1C
 	propStrike    = 0x1D
 	propSize      = 0x24
+	propScheme    = 0x25
 )
 
 // partLines are the lines of a part of a table, by the types of their properties.
@@ -204,7 +205,7 @@ func (rd *reader) partFormat(d []byte) model.PartFormat {
 	var f model.PartFormat
 	var fore, back model.Opt[model.Color]
 	var stops []model.Color
-	pattern := -1
+	pattern, scheme := -1, 0
 	c := bytesCursor(d, frtHeader+4)
 	for range c.u16() {
 		kind, size := c.u16(), c.u16()
@@ -217,15 +218,15 @@ func (rd *reader) partFormat(d []byte) model.PartFormat {
 		case propPattern:
 			pattern = int(binx.U8(v, 0))
 		case propFore:
-			fore = propColor(v)
+			fore = rd.propColor(v)
 		case propBack:
-			back = propColor(v)
+			back = rd.propColor(v)
 		case propStop:
-			if color := propColor(v[min(10, len(v)):]); color.Set {
+			if color := rd.propColor(v[min(10, len(v)):]); color.Set {
 				stops = append(stops, color.Value)
 			}
 		case propText:
-			f.Run.Color = propColor(v)
+			f.Run.Color = rd.propColor(v)
 		case propAlign:
 			if a := int(binx.U8(v, 0)); a < len(horizontals) {
 				f.Paragraph.Align = horizontals[a]
@@ -233,6 +234,8 @@ func (rd *reader) partFormat(d []byte) model.PartFormat {
 		case propFont:
 			name := bytesCursor(v, 0)
 			f.Run.Font = name.chars(name.u16(), true)
+		case propScheme:
+			scheme = int(binx.U8(v, 0))
 		case propSize:
 			if size := int64(binx.U32(v, 0)); size > 0 {
 				f.Run.Size = model.Some(size * model.Twip)
@@ -250,12 +253,13 @@ func (rd *reader) partFormat(d []byte) model.PartFormat {
 			if s := int(binx.U16(v, 8)); ok && s < len(borderStyles) {
 				b := model.Border{Style: borderStyles[s]}
 				if s > 0 {
-					b.Color = propColor(v).Value
+					b.Color = rd.propColor(v).Value
 				}
 				f.Lines[line] = model.Some(b)
 			}
 		}
 	}
+	f.Run.Font = rd.schemeFont(f.Run.Font, scheme)
 	switch {
 	case len(stops) > 0:
 		f.Fill = model.FillOf(model.Some(model.Average(stops)))
@@ -276,10 +280,19 @@ func (rd *reader) partFormat(d []byte) model.PartFormat {
 }
 
 // propColor returns the color of the property v (XFPropColor), which Excel works
-// out whatever says it: unset for an automatic one.
-func propColor(v []byte) model.Opt[model.Color] {
-	if kind := binx.U8(v, 0); kind&1 == 0 || kind>>1 == 0 || kind>>1 > 3 || len(v) < 7 {
+// out whatever says it, linked to the theme when it is one of its colors: unset
+// for an automatic one.
+func (rd *reader) propColor(v []byte) model.Opt[model.Color] {
+	kind := binx.U8(v, 0) >> 1
+	if binx.U8(v, 0)&1 == 0 || kind == 0 || kind > 3 || len(v) < 7 {
 		return model.Opt[model.Color]{}
 	}
-	return model.Some(model.Color(v[4])<<16 | model.Color(v[5])<<8 | model.Color(v[6]))
+	c := model.Color(v[4])<<16 | model.Color(v[5])<<8 | model.Color(v[6])
+	if kind == 3 {
+		themed, _ := rd.themeColor(uint32(v[1]), float64(int16(binx.U16(v, 2)))/maxTint)
+		if link, ok := themed.Link(); ok {
+			c = rd.wb.Theme.Own(c.Linked(link))
+		}
+	}
+	return model.Some(c)
 }

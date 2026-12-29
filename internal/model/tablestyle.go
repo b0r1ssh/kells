@@ -3,6 +3,7 @@ package model
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -617,59 +618,49 @@ func (sf styleFormats) under(p *Paragraph, look CellLook) {
 	}
 }
 
-// gridTables are the styles Grid Table 4 of Word, with the colors it writes
-// for them, in black and in the accent colors of the theme of Office 2013 to
-// 2022, which kells gives its presentations.
-var gridTables = [...]struct {
-	name                 string
-	header, lines, bands Color
-}{
-	{"Grid Table 4", 0x000000, 0x666666, 0xCCCCCC},
-	{"Grid Table 4 Accent 1", 0x4472C4, 0x8EAADB, 0xD9E2F3},
-	{"Grid Table 4 Accent 2", 0xED7D31, 0xF4B083, 0xFBE4D5},
-	{"Grid Table 4 Accent 3", 0xA5A5A5, 0xC9C9C9, 0xEDEDED},
-	{"Grid Table 4 Accent 4", 0xFFC000, 0xFFD966, 0xFFF2CC},
-	{"Grid Table 4 Accent 5", 0x5B9BD5, 0x9CC2E5, 0xDEEAF6},
-	{"Grid Table 4 Accent 6", 0x70AD47, 0xA8D08D, 0xE2EFD9},
-}
+// The names of the ready-made table styles in the colors of the theme: in
+// black, then in its accent colors, their number, from 1, after accent.
+const (
+	gridTable4         = "Grid Table 4"
+	gridTable4Accent   = gridTable4 + " Accent "
+	mediumStyle2       = "Medium Style 2"
+	mediumStyle2Accent = mediumStyle2 + " - Accent "
+	accents            = 6
+)
 
-// mediumTables are the styles Medium Style 2 of PowerPoint, with the colors
-// it shows for them, in black and in the accent colors of the same theme.
-var mediumTables = [...]struct {
-	name                 string
-	header, cells, bands Color
-}{
-	{"Medium Style 2", 0x000000, 0xE7E7E7, 0xCBCBCB},
-	{"Medium Style 2 - Accent 1", 0x4472C4, 0xE9EBF5, 0xCFD5EA},
-	{"Medium Style 2 - Accent 2", 0xED7D31, 0xFCECE8, 0xF8D7CD},
-	{"Medium Style 2 - Accent 3", 0xA5A5A5, 0xF0F0F0, 0xE1E1E1},
-	{"Medium Style 2 - Accent 4", 0xFFC000, 0xFFF4E7, 0xFFE8CB},
-	{"Medium Style 2 - Accent 5", 0x5B9BD5, 0xEAEFF7, 0xD2DEEF},
-	{"Medium Style 2 - Accent 6", 0x70AD47, 0xEBF1E9, 0xD5E3CF},
+// styleColor returns the color of the ready-made table style called name,
+// whatever the case, when it is one of those called black, or accent and a
+// number, and the name it has.
+func styleColor(name, black, accent string) (c ThemeColor, exact string, ok bool) {
+	if strings.EqualFold(name, black) {
+		return Text1, black, true
+	}
+	for i := range accents {
+		if exact = accent + strconv.Itoa(i+1); strings.EqualFold(name, exact) {
+			return Accent1 + ThemeColor(i), exact, true
+		}
+	}
+	return 0, "", false
 }
 
 // TableGridStyle is the name of the ready-made table style of a plain grid.
 const TableGridStyle = "Table Grid"
 
 // BuiltinTableStyle returns the ready-made table style called name, whatever
-// the case, nil when there is none: as Word formats it, Table Grid, thin
-// black lines around the cells, or a Grid Table 4, its header row filled and
-// its bands of a lighter color; as PowerPoint does, a Medium Style 2, all its
-// cells filled, between white lines; or one of Excel, in the colors of th: see
+// the case, in the colors of th; nil when there is none: as Word formats it,
+// Table Grid, thin black lines around the cells, or a Grid Table 4, its header
+// row filled and its bands of a lighter color; as PowerPoint does, a Medium
+// Style 2, all its cells filled, between white lines; or one of Excel: see
 // ExcelTableStyle.
 func BuiltinTableStyle(name string, th *Theme) *TableStyle {
 	if strings.EqualFold(name, TableGridStyle) {
 		return gridStyle(TableGridStyle, 0)
 	}
-	for _, g := range gridTables {
-		if strings.EqualFold(name, g.name) {
-			return gridTableStyle(g.name, g.header, g.lines, g.bands)
-		}
+	if c, name, ok := styleColor(name, gridTable4, gridTable4Accent); ok {
+		return gridTableStyle(name, c, th)
 	}
-	for _, m := range mediumTables {
-		if strings.EqualFold(name, m.name) {
-			return mediumTableStyle(m.name, m.header, m.cells, m.bands)
-		}
+	if c, name, ok := styleColor(name, mediumStyle2, mediumStyle2Accent); ok {
+		return mediumTableStyle(name, c, th)
 	}
 	return ExcelTableStyle(name, th)
 }
@@ -687,12 +678,15 @@ func gridStyle(name string, c Color) *TableStyle {
 	return s
 }
 
-// gridTableStyle returns a Grid Table 4 called name: white text on color c in
-// its header row, and a double line of c over its total row.
-func gridTableStyle(name string, c, lines, bands Color) *TableStyle {
-	s := gridStyle(name, lines)
+// gridTableStyle returns a Grid Table 4 called name, of the color of th to:
+// white text on it in its header row, and a double line of it over its total
+// row.
+func gridTableStyle(name string, to ThemeColor, th *Theme) *TableStyle {
+	c := th.At(to)
+	bands := c.Vary(0.8)
+	s := gridStyle(name, c.Vary(0.4))
 	header, total := &s.Parts[HeaderRow], &s.Parts[TotalRow]
-	header.Fill, header.Run.Color = FillOf(Some(c)), Some(Color(0xFFFFFF))
+	header.Fill, header.Run.Color = FillOf(Some(c)), Some(th.At(Background1))
 	for i := range 4 { // its sides, without lines between its cells
 		header.Lines[i] = Some(Border{Style: BorderThin, Color: c})
 	}
@@ -705,20 +699,32 @@ func gridTableStyle(name string, c, lines, bands Color) *TableStyle {
 	return s
 }
 
-// mediumTableStyle returns a Medium Style 2 called name: white text on color
-// c in its first and last rows and columns, black text on the color cells, or
-// bands, in the others.
-func mediumTableStyle(name string, c, cells, bands Color) *TableStyle {
-	const white = Color(0xFFFFFF)
+// mediumTableStyle returns a Medium Style 2 called name, of the color of th to:
+// white text on it in its first and last rows and columns, black text on a tint
+// of it, of another in the bands, in the others. This black, which is also the
+// color of the style that has none, and this white are the dark and the light
+// one of the first two colors of th, whichever is that of the background.
+func mediumTableStyle(name string, to ThemeColor, th *Theme) *TableStyle {
+	white, black := th.At(Background1), th.At(Text1)
+	if th.Dark(Background1) {
+		white, black = black, white
+		if to == Text1 {
+			to = Background1
+		}
+	}
+	tint := func(amount int) Opt[CellFill] {
+		return FillOf(Some(th.Color(ColorLink{To: to, Change: Tinted, Amount: amount})))
+	}
 	s := &TableStyle{Name: name}
 	whole := &s.Parts[WholeTable]
-	whole.Fill, whole.Run.Color = FillOf(Some(cells)), Some(Color(0))
+	whole.Fill, whole.Run.Color = tint(20*Whole/100), Some(black)
 	for i := range whole.Lines {
 		whole.Lines[i] = Some(Border{Style: BorderThin, Color: white})
 	}
-	s.Parts[OddRows].Fill, s.Parts[OddColumns].Fill = FillOf(Some(bands)), FillOf(Some(bands))
+	bands := tint(40 * Whole / 100)
+	s.Parts[OddRows].Fill, s.Parts[OddColumns].Fill = bands, bands
 	for _, part := range []TablePart{HeaderRow, TotalRow, FirstColumn, LastColumn} {
-		s.Parts[part] = PartFormat{Fill: FillOf(Some(c)), Run: RunFormat{Bold: Some(true), Color: Some(white)}}
+		s.Parts[part] = PartFormat{Fill: FillOf(Some(th.At(to))), Run: RunFormat{Bold: Some(true), Color: Some(white)}}
 	}
 	thick := Some(Border{Style: BorderThick, Color: white})
 	s.Parts[HeaderRow].Lines[BottomLine], s.Parts[TotalRow].Lines[TopLine] = thick, thick

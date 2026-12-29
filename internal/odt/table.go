@@ -143,6 +143,7 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 				x.Attr("style:border-line-width-"+side, "0.5pt 0.5pt 0.5pt")
 			}
 		}
+		odf.WriteCellLinks(x, model.Opt[model.Color]{Value: l.fill.Color, Set: l.fill.Filled}, l.borders)
 		x.End()
 		x.End()
 	}

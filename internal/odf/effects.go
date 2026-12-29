@@ -23,12 +23,6 @@ func EffectsOf(sh *model.Shape) model.Effects {
 	return e
 }
 
-// Extended reports whether e needs the extensions of LibreOffice: the blur
-// of a shadow, a glow or soft edges.
-func Extended(e model.Effects) bool {
-	return e.Shadow.Blur > 0 || e.Glow.Radius > 0 || e.SoftEdges > 0
-}
-
 // WriteEffects writes the effects e that ODF draws: the offset across and
 // down of the shadow, its color and its opacity, and the blur of the
 // shadow, the glow and the soft edges of LibreOffice.

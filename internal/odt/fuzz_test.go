@@ -20,12 +20,16 @@ func seedDocument() *model.Document {
 		l.Levels[i] = model.ListLevel{Style: model.NumBullet, Text: "•", Start: 1, Indent: 457200, Hanging: 228600}
 	}
 	footer := &model.HeaderFooter{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "page "}, {Field: model.PageNumber}, {Text: " of "}, {Field: model.PageCount}}}}}
+	theme := model.Theme{Fonts: [...]string{model.HeadingFont: "Aptos Display", model.BodyFont: "Aptos", model.BodyComplexFont: "Arial"}, Colors: model.DefaultTheme.Colors}
+	theme.Colors[model.Accent1] = 0x156082
 	return &model.Document{
-		Page:      model.PageSetup{Width: 7560000, Height: 10692000, Columns: 2, ColumnGap: model.Some[int64](360000)},
-		Headers:   [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
-		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
-		Watermark: "DRAFT",
-		File: model.File{TableStyles: seedTableStyles(), Original: &model.Original{Format: formatName, Parts: []model.OriginalPart{
+		Background: model.Filling{HasFill: true, Fill: theme.At(model.Background2)},
+		DefaultRun: model.RunFormat{Font: model.BodyFont.Name(), EastAsianFont: "SimSun", ComplexFont: model.BodyComplexFont.Name()},
+		Page:       model.PageSetup{Width: 7560000, Height: 10692000, Columns: 2, ColumnGap: model.Some[int64](360000)},
+		Headers:    [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
+		Footers:    [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
+		Watermark:  "DRAFT",
+		File: model.File{Theme: &theme, TableStyles: seedTableStyles(), Original: &model.Original{Format: formatName, Parts: []model.OriginalPart{
 			{Name: "settings.xml", MediaType: "text/xml", Data: []byte(`<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`)},
 			{Name: "Configurations2/accelerator/current.xml", Data: []byte{}},
 			{Name: "Configurations2/", MediaType: "application/vnd.sun.xml.ui.configuration"},
@@ -35,7 +39,8 @@ func seedDocument() *model.Document {
 		Body: []model.Block{
 			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "Heading"}}},
 			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []model.Run{
-				{Text: "  plain\ttab\n"}, {Text: "bold", Style: "Strong", Format: model.RunFormat{Size: model.Some[int64](152400)}},
+				{Text: "  plain\ttab\n"}, {Text: "of the theme", Format: model.RunFormat{Font: model.HeadingFont.Name(),
+					Color: model.Some(theme.At(model.Accent1).Vary(-0.25)), Highlight: model.Some(theme.At(model.Accent2).Vary(0.8))}}, {Text: "bold", Style: "Strong", Format: model.RunFormat{Size: model.Some[int64](152400)}},
 				{Text: "link", Link: "https://example.com"},
 			}},
 			&model.Paragraph{List: l, ListLevel: 1, Restart: 3, Runs: []model.Run{{Text: "item"}}},
@@ -64,6 +69,8 @@ func seedTable() *model.Table {
 	}
 	t.Cells[1][2].Fill = model.FillOf(model.Some(model.Color(0xDDEBF7)))
 	t.Cells[1][2].Bottom = model.Some(model.Border{Style: model.BorderDouble, Color: 0xC00000})
+	t.Cells[1][1].Fill = model.FillOf(model.Some((*model.Theme)(nil).At(model.Accent6)))
+	t.Cells[1][1].Bottom = model.Some(model.Border{Style: model.BorderThin, Color: (*model.Theme)(nil).At(model.Text2).Vary(0.6)})
 	return t
 }
 

@@ -264,7 +264,6 @@ func TestShownLines(t *testing.T) {
 func TestFitSlideTable(t *testing.T) {
 	t.Parallel()
 
-	p := &Presentation{BodyFont: "Verdana"}
 	thin, thick := line(1), Border{Style: BorderThick, Color: 2}
 	red := RunFormat{Color: Some(Color(3))}
 	text := &Paragraph{Format: ParagraphFormat{SpaceAfter: Some(int64(9))}, Runs: []Run{{Text: "a"}, {Text: "b", Format: red}}}
@@ -277,13 +276,13 @@ func TestFitSlideTable(t *testing.T) {
 	}
 	have := []CellLook{
 		{Fill: fill(1).Value, Sides: [4]Border{BottomLine: thin}, Run: RunFormat{Italic: Some(true), Size: Some(int64(5))}},
-		{Sides: [4]Border{TopLine: thin}, Run: RunFormat{Font: "Verdana"}},
+		{Sides: [4]Border{TopLine: thin}, Run: RunFormat{Font: BodyFont.Name()}},
 		{Sides: [4]Border{TopLine: thin}},
 	}
 	of := func(looks []CellLook) func(row, col int) CellLook {
 		return func(row, _ int) CellLook { return looks[row] }
 	}
-	got := p.Fit(tb, of(want), of(have))
+	got := FitSlideTable(tb, nil, of(want), of(have))
 	// Both cells set the thick line, though the second is to have none there,
 	// and neither the thin one, which shows all the same. The text loses what
 	// it should not have, for what it has without a style.
@@ -302,7 +301,7 @@ func TestFitSlideTable(t *testing.T) {
 	if got.Style != "S" || tb.Cells[0][0].Bottom.Set || text.Runs[0].Format != (RunFormat{}) {
 		t.Error("fitting the table changed it")
 	}
-	if same := p.Fit(tb, of(want), of(want)); !reflect.DeepEqual(same, tb) {
+	if same := FitSlideTable(tb, nil, of(want), of(want)); !reflect.DeepEqual(same, tb) {
 		t.Errorf("a table that shows as it should sets\n%+v", same.Cells)
 	}
 
@@ -317,7 +316,7 @@ func TestFitSlideTable(t *testing.T) {
 	set := own(look.Paragraph, red.Overlay(bold), TableCell{Fill: fill(4), Right: Some(thin)})
 	tb = grid(2, 1)
 	tb.Cells[0][0], tb.Cells[1][0] = set, set
-	got = p.Fit(tb, of([]CellLook{{}, look}), of([]CellLook{look, look}))
+	got = FitSlideTable(tb, nil, of([]CellLook{{}, look}), of([]CellLook{look, look}))
 	if fitted := [][]TableCell{{own(ParagraphFormat{}, bold, TableCell{})}, {set}}; !reflect.DeepEqual(got.Cells, fitted) {
 		t.Errorf("cells\n%+v\nwant\n%+v", got.Cells, fitted)
 	}
@@ -328,7 +327,7 @@ func TestFitSlideTable(t *testing.T) {
 	tb.Merges = []CellRange{{0, 0, 0, 1}, {0, 2, 0, 3}, {1, 1, 1, 2}}
 	tb.Cells[1][0].Top = Some(thin)
 	none := func(int, int) CellLook { return CellLook{} }
-	got = p.Fit(tb, none, none)
+	got = FitSlideTable(tb, nil, none, none)
 	fitted = grid(3, 4).Cells
 	for c := range 4 {
 		fitted[0][c].Bottom, fitted[1][c].Top = Some(Border{}), Some(Border{})

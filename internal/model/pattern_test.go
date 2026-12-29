@@ -9,9 +9,9 @@ func TestPatternTiles(t *testing.T) {
 	t.Parallel()
 
 	// Every pattern comes back from its tile, its colors told apart by the
-	// foreground written with it, or else the darker one.
+	// foreground written with it, which keeps its link, or else the darker one.
 	for p := range Patterns {
-		f := PatternFill{Pattern: Pattern(p), Foreground: 0xFFC000, Background: 0x002060}
+		f := PatternFill{Pattern: Pattern(p), Foreground: DefaultTheme.At(Accent4), Background: 0x002060}
 		got, ok := PatternTile(f.Tile(), Some(f.Foreground))
 		if !ok || *got != f {
 			t.Errorf("%v: %+v %v", f.Pattern, got, ok)

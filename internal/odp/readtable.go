@@ -51,9 +51,9 @@ func (r *reader) readCellStyle(x *xmlx.Reader, s *cellStyle) error {
 	return x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSLoext, "graphic-properties"), name(odf.NSStyle, "graphic-properties"):
-			s.fill.ReadProperties(se)
+			return s.fill.ReadProperties(x, se, nil)
 		case name(odf.NSStyle, "text-properties"):
-			odf.ReadTextProperties(se, r.fonts, &s.run)
+			return odf.ReadTextProperties(x, se, r.fonts, &s.run)
 		case name(odf.NSStyle, "paragraph-properties"), name(odf.NSStyle, "table-cell-properties"):
 			odf.ReadParagraphProperties(se, &s.paragraph)
 			if v := attr(se, odf.NSFO, "border"); v != "" {
@@ -65,6 +65,7 @@ func (r *reader) readCellStyle(x *xmlx.Reader, s *cellStyle) error {
 					s.lined, s.sides[i] = true, cellBorder(v)
 				}
 			}
+			return odf.ReadCellLinks(x, &model.Opt[model.Color]{}, [4]*model.Border{&s.sides[0], &s.sides[1], &s.sides[2], &s.sides[3]})
 		}
 		return nil
 	})
@@ -151,7 +152,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement, width int64) (*m
 						if v, err := strconv.Atoi(attr(se, odf.NSTable, "number-rows-spanned")); err == nil {
 							c.rows = min(max(v, 1), maxRows)
 						}
-						err := r.readParagraphs(x, &c.c.Paragraphs)
+						err := r.text.Paragraphs(x, &c.c.Paragraphs)
 						row = append(row, c)
 						return err
 					}
@@ -208,12 +209,12 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement, width int64) (*m
 		t.Style, t.Look = "", model.TableLook{}
 	}
 	looks := r.tables.Looks(t)
-	return r.p.Fit(t, func(row, col int) model.CellLook {
+	return model.FitSlideTable(t, r.p.Theme, func(row, col int) model.CellLook {
 		m := looks.Span(row, col)
 		own := ""
 		if m.Left < len(rows[m.Top]) {
 			own = rows[m.Top][m.Left].style
 		}
-		return r.cellLook(tt.styles[partOf(t, m.Top, m.Left, &tt.has)], own, r.slide.Background).In(m, row, col)
+		return r.cellLook(tt.styles[partOf(t, m.Top, m.Left, &tt.has)], own, r.behind).In(m, row, col)
 	}, looks.Cell), nil
 }

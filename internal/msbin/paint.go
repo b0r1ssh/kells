@@ -214,6 +214,9 @@ func sysColor(v uint32, props map[uint16]Prop, scheme []model.Color, depth int) 
 	case 0x0F, 0x16: // button face, 3D light
 		c = 0xC0C0C0
 	}
+	if v&0xFF00 != 0 {
+		c = c.RGB() // changed, it is linked to no color of the theme
+	}
 	p := int((v >> 16) & 0xFF)
 	ch := func(f func(x int) int) {
 		r, g, b := int(c>>16), int(c>>8&0xFF), int(c&0xFF)

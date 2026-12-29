@@ -36,9 +36,11 @@ const (
 type reader struct {
 	zr       *zipx.Reader
 	wb       *model.Workbook
+	theme    model.Theme
 	looks    looks // the styles of tables, columns and rows
 	styles   *styles
 	graphics *odf.GraphicStyles // of the drawings
+	text     odf.TextStyles     // of their text
 	conns    odf.Connections    // joins the connectors of the sheet read to their shapes
 	// columns is how many more columns the sheets may hold, over the
 	// workbook.
@@ -73,7 +75,8 @@ func attr(se xml.StartElement, space, local string) string {
 // the sheet shown first.
 func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	zr := src.Zip
-	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr), columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{}, theme: model.DefaultTheme, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr),
+		text: odf.TextStyles{}, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {
@@ -90,8 +93,13 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 		return nil, err
 	}
 	formula.SettleTables(r.wb)
-	base := r.styles.resolve("Default", 0)
-	r.wb.SetFont(base.f.Run())
+	// The font of the cells is that of the body of the theme: ODF has none for
+	// themes.
+	text := r.styles.resolve("Default", 0).f.Run()
+	r.theme.Fonts[model.BodyFont], text.Font = text.Font, model.BodyFont.Name()
+	r.wb.SetTheme(r.theme)
+	r.wb.SetFont(text)
+	odf.SettleLinks(r.wb)
 	r.keep()
 	r.wb.ModifyPassword = odf.ReadModifyPassword(zr)
 	if zr.File("settings.xml") != nil {

@@ -4,7 +4,7 @@ import "github.com/b0r1ssh/kells/internal/model"
 
 // SetBackgroundColor fills every page of the document with c, behind the
 // text, in place of the background it has.
-func (d *Document) SetBackgroundColor(c Color) { setFillColor(&d.model.Background, c) }
+func (d *Document) SetBackgroundColor(c Color) { d.themed().setFillColor(&d.model.Background, c) }
 
 // BackgroundColor returns the color of the background of the pages, the
 // first of a gradient, the foreground of a pattern, and false when they
@@ -15,7 +15,7 @@ func (d *Document) BackgroundColor() (Color, bool) { return fillColorOf(&d.model
 // the text, in place of the background it has. It fails as
 // Shape.SetGradient does.
 func (d *Document) SetBackgroundGradient(g Gradient) error {
-	return setGradient(&d.model.Background, g)
+	return d.themed().setGradient(&d.model.Background, g)
 }
 
 // BackgroundGradient returns the gradient of the background of the pages,
@@ -26,7 +26,7 @@ func (d *Document) BackgroundGradient() (Gradient, bool) { return gradientOf(&d.
 // p, its pixels in foreground over background, behind the text, in place
 // of the background it has. It fails for a pattern kells does not know.
 func (d *Document) SetBackgroundPattern(p Pattern, foreground, background Color) error {
-	return setPattern(&d.model.Background, p, foreground, background)
+	return d.themed().setPattern(&d.model.Background, p, foreground, background)
 }
 
 // BackgroundPattern returns the pattern of the background of the pages,

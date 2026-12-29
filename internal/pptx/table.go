@@ -27,12 +27,25 @@ func shapeParagraphs(sh *model.Shape) []*model.Paragraph {
 	return ps
 }
 
-// tableStyles gives the tables of a slide their styles.
+// tableStyles gives the tables of the slides of a theme their styles.
 type tableStyles struct {
-	p     *model.Presentation
-	index model.TableIndex // of the styles of p
-	file  *dml.TableStyles // their definitions
-	theme *dml.Theme       // that of the slide
+	file  *dml.TableStyles // the definitions of the styles of the presentation
+	theme *dml.Theme
+	own   model.Theme
+	index model.TableIndex // of those styles, in the colors of the theme
+}
+
+// tableStylesOf returns the table styles of p, whose definitions are file, for
+// its slides of theme t.
+func tableStylesOf(p *model.Presentation, file *dml.TableStyles, t *dml.Theme) tableStyles {
+	own, styles := t.Model(), slices.Clone(p.TableStyles)
+	for i, s := range styles {
+		styles[i] = own.OwnStyle(s, p.Theme)
+		if d := file.Named(s.Name); d != nil && *p.Theme.OwnStyle(d.Style(t), &own) == *s {
+			styles[i] = d.Style(t) // linked to this theme, not to that of p
+		}
+	}
+	return tableStyles{file: file, theme: t, own: own, index: styles.SlideIndex()}
 }
 
 // defineTables returns the definitions of the table styles of p for a file
@@ -51,7 +64,7 @@ func defineTables(p *model.Presentation, old *dml.TableStyles, themes func(slide
 			}
 		}
 	}
-	return old.Define(p.TableStyles, func(name string) []*dml.Theme {
+	return old.Define(p.TableStyles, p.Theme, func(name string) []*dml.Theme {
 		if ts := used[strings.ToLower(name)]; ts != nil {
 			return ts
 		}
@@ -68,7 +81,7 @@ func (ts tableStyles) fit(t *model.Table) (*model.Table, string) {
 	if d := ts.file.Named(t.Style); d != nil {
 		defined, id = d.Index(ts.theme), d.ID
 	}
-	return ts.p.Fit(t, ts.index.Looks(t).Cell, defined.Looks(t).Cell), id
+	return model.FitSlideTable(t, &ts.own, ts.index.Looks(t).Cell, defined.Looks(t).Cell), id
 }
 
 // writeTable writes the table sh, of shape ID id, in a graphic frame: its

@@ -20,6 +20,7 @@ type reader struct {
 	main   string // the part of the presentation
 	p      *model.Presentation
 	themes map[string]*dml.Theme // by the name of the master
+	first  *dml.Theme            // that of the presentation, of its first master
 	// masters gives the master of each layout, frames the placeholders of
 	// each layout and master, and layoutTypes the type of each layout.
 	masters     map[string]string
@@ -103,7 +104,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	first := r.readThemeFonts(main, rels)
+	r.readTheme(rels)
 	if err := r.readTableStyles(rels); err != nil {
 		return nil, err
 	}
@@ -132,29 +133,9 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 			sh.Action = model.Action{Kind: model.SlideAction, Slide: s}
 		}
 	}
-	r.p.TableStyles = r.tables.Shown(first)
+	r.p.TableStyles = r.tables.Shown(r.first)
 	r.p.Original = r.keep(main, rels, masterIDs, kept.M)
 	return r.p, nil
-}
-
-// readThemeFonts reads the fonts of the theme of the presentation, of the
-// headings and of the body: those of its first master, none when they are
-// those of PowerPoint. It returns that theme.
-func (r *reader) readThemeFonts(main string, rels []opc.Rel) *dml.Theme {
-	for _, rel := range rels {
-		if rel.Type != relSlideMaster || rel.External {
-			continue
-		}
-		t := r.themeOf(opc.Resolve(main, rel.Target))
-		if f := t.Font("+mj-lt"); f != model.DefaultHeadingFont {
-			r.p.HeadingFont = f
-		}
-		if f := t.Font("+mn-lt"); f != model.DefaultBodyFont {
-			r.p.BodyFont = f
-		}
-		return t
-	}
-	return r.themeOf("")
 }
 
 // readTableStyles reads the definitions of the table styles, those before the
@@ -189,7 +170,7 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 	layout, master := r.layoutOf(r.rels)
 	r.theme = r.themeOf(master)
 	r.placeholders = map[*model.Shape]phRef{}
-	s := &model.Slide{}
+	s := &model.Slide{Theme: r.ownTheme(r.theme)}
 	if f := r.zr.File(layout); f != nil {
 		s.Original = &model.Original{Format: formatName, Links: []model.OriginalLink{{Kind: relSlideLayout, Target: strings.TrimPrefix(f.Name, "/")}}}
 	}

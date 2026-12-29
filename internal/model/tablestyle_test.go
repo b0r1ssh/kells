@@ -483,19 +483,39 @@ func TestDrawn(t *testing.T) {
 	}
 }
 
-// The ready-made styles have the colors Word writes for them.
+// near reports whether a and b are the same variant of a color of a theme,
+// each part of it a unit apart at most: Word rounds them otherwise.
+func near(a, b Color) bool {
+	for shift := 0; shift <= 16; shift += 8 {
+		if d := int(a>>shift&0xFF) - int(b>>shift&0xFF); d < -1 || d > 1 {
+			return false
+		}
+	}
+	return a-a.RGB() == b-b.RGB()
+}
+
+// The ready-made styles have the colors Word writes for them, linked to the
+// theme.
 func TestBuiltinTableStyles(t *testing.T) {
 	t.Parallel()
 
+	at := func(rgb Color, to ThemeColor) Color { return rgb.Linked(ColorLink{To: to}) }
+	lighter := func(rgb Color, to ThemeColor, percent int) Color {
+		return rgb.Linked(ColorLink{To: to, Change: Lighter, Amount: percent * 1000})
+	}
 	for _, tt := range []struct {
 		name              string
 		grid, header, odd Color
 		noHeader          bool
 	}{
 		{name: "Table Grid", noHeader: true},
-		{name: "Grid Table 4", grid: 0x666666, header: 0x000000, odd: 0xCCCCCC},
-		{name: "Grid Table 4 Accent 1", grid: 0x8EAADB, header: 0x4472C4, odd: 0xD9E2F3},
-		{name: "Grid Table 4 Accent 6", grid: 0xA8D08D, header: 0x70AD47, odd: 0xE2EFD9},
+		{name: "Grid Table 4", grid: lighter(0x666666, Text1, 40), header: at(0, Text1), odd: lighter(0xCCCCCC, Text1, 80)},
+		{name: "Grid Table 4 Accent 1", grid: lighter(0x8EAADB, Accent1, 40), header: at(0x4472C4, Accent1), odd: lighter(0xD9E2F3, Accent1, 80)},
+		{name: "Grid Table 4 Accent 2", grid: lighter(0xF4B083, Accent2, 40), header: at(0xED7D31, Accent2), odd: lighter(0xFBE4D5, Accent2, 80)},
+		{name: "Grid Table 4 Accent 3", grid: lighter(0xC9C9C9, Accent3, 40), header: at(0xA5A5A5, Accent3), odd: lighter(0xEDEDED, Accent3, 80)},
+		{name: "Grid Table 4 Accent 4", grid: lighter(0xFFD966, Accent4, 40), header: at(0xFFC000, Accent4), odd: lighter(0xFFF2CC, Accent4, 80)},
+		{name: "Grid Table 4 Accent 5", grid: lighter(0x9CC2E5, Accent5, 40), header: at(0x5B9BD5, Accent5), odd: lighter(0xDEEAF6, Accent5, 80)},
+		{name: "Grid Table 4 Accent 6", grid: lighter(0xA8D08D, Accent6, 40), header: at(0x70AD47, Accent6), odd: lighter(0xE2EFD9, Accent6, 80)},
 	} {
 		s := BuiltinTableStyle(strings.ToUpper(tt.name), nil)
 		if s == nil || s.Name != tt.name {
@@ -503,7 +523,7 @@ func TestBuiltinTableStyles(t *testing.T) {
 			continue
 		}
 		for i, l := range s.Parts[WholeTable].Lines {
-			if l != Some(line(tt.grid)) {
+			if l != Some(line(l.Value.Color)) || !near(l.Value.Color, tt.grid) {
 				t.Errorf("%s: line %d is %+v", tt.name, i, l)
 			}
 		}
@@ -513,19 +533,26 @@ func TestBuiltinTableStyles(t *testing.T) {
 			}
 			continue
 		}
-		if h, o := s.Parts[HeaderRow].Fill, s.Parts[OddRows].Fill; h != fill(tt.header) || o != fill(tt.odd) || s.Parts[OddColumns].Fill != o {
+		if h, o := s.Parts[HeaderRow].Fill, s.Parts[OddRows].Fill; h != fill(tt.header) || o != fill(o.Value.Color) || !near(o.Value.Color, tt.odd) || s.Parts[OddColumns].Fill != o {
 			t.Errorf("%s: header row %+v, odd rows %+v", tt.name, h, o)
 		}
 	}
 	// Those of PowerPoint, all their cells filled.
-	white := Some(Color(0xFFFFFF))
+	white := Some(at(0xFFFFFF, Background1))
+	tint := func(rgb Color, to ThemeColor, percent int) Color {
+		return rgb.Linked(ColorLink{To: to, Change: Tinted, Amount: percent * 1000})
+	}
 	for _, tt := range []struct {
 		name               string
 		header, cells, odd Color
 	}{
-		{"Medium Style 2", 0x000000, 0xE7E7E7, 0xCBCBCB},
-		{"Medium Style 2 - Accent 1", 0x4472C4, 0xE9EBF5, 0xCFD5EA},
-		{"Medium Style 2 - Accent 6", 0x70AD47, 0xEBF1E9, 0xD5E3CF},
+		{"Medium Style 2", at(0, Text1), tint(0xE7E7E7, Text1, 20), tint(0xCBCBCB, Text1, 40)},
+		{"Medium Style 2 - Accent 1", at(0x4472C4, Accent1), tint(0xE9EBF5, Accent1, 20), tint(0xCFD5EA, Accent1, 40)},
+		{"Medium Style 2 - Accent 2", at(0xED7D31, Accent2), tint(0xFCECE8, Accent2, 20), tint(0xF8D7CD, Accent2, 40)},
+		{"Medium Style 2 - Accent 3", at(0xA5A5A5, Accent3), tint(0xF0F0F0, Accent3, 20), tint(0xE1E1E1, Accent3, 40)},
+		{"Medium Style 2 - Accent 4", at(0xFFC000, Accent4), tint(0xFFF4E7, Accent4, 20), tint(0xFFE8CB, Accent4, 40)},
+		{"Medium Style 2 - Accent 5", at(0x5B9BD5, Accent5), tint(0xEAEFF7, Accent5, 20), tint(0xD2DEEF, Accent5, 40)},
+		{"Medium Style 2 - Accent 6", at(0x70AD47, Accent6), tint(0xEBF1E9, Accent6, 20), tint(0xD5E3CF, Accent6, 40)},
 	} {
 		s := BuiltinTableStyle(strings.ToUpper(tt.name), nil)
 		if s == nil || s.Name != tt.name {
@@ -542,6 +569,20 @@ func TestBuiltinTableStyles(t *testing.T) {
 		}
 		if h, o := s.Parts[HeaderRow].Lines[BottomLine], s.Parts[TotalRow].Lines[TopLine]; h != Some(Border{Style: BorderThick, Color: white.Value}) || o != h {
 			t.Errorf("%s: lines %+v under the header, %+v over the total", tt.name, h, o)
+		}
+	}
+	// On a dark background, whose color is then the dark one of the theme, the
+	// text of the cells keeps that one, as the style that has no color.
+	dark := DefaultTheme
+	dark.Colors[Background1], dark.Colors[Text1] = 0x1F2937, 0xF9FAFB
+	for name, color := range map[string]ThemeColor{"Medium Style 2": Background1, "Medium Style 2 - Accent 1": Accent1} {
+		s := BuiltinTableStyle(name, &dark)
+		whole, header, light := s.Parts[WholeTable], s.Parts[HeaderRow], Some(dark.At(Text1))
+		if whole.Run.Color != Some(dark.At(Background1)) || whole.Fill != fill(dark.Color(ColorLink{To: color, Change: Tinted, Amount: 20000})) || Some(whole.Lines[TopLine].Value.Color) != light {
+			t.Errorf("%s: the cells are %+v in a dark theme", name, whole)
+		}
+		if header.Fill != fill(dark.At(color)) || header.Run.Color != light {
+			t.Errorf("%s: the header row is %+v in a dark theme", name, header)
 		}
 	}
 	for _, name := range []string{"", "Grid Table 4 Accent 7", "Grid Table 5", "Medium Style 2 - Accent 7", "Medium Style 3"} {

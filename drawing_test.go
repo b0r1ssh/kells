@@ -335,21 +335,18 @@ func TestWordShapes(t *testing.T) {
 	var b bytes.Buffer
 	check(t, doc.Write(&b))
 	parts, names := readZip(t, b.Bytes())
-	const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 	edit(t, parts, "word/document.xml", "<w:document ", `<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" `)
 	edit(t, parts, "word/document.xml", "<w:r><w:drawing>", `<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>`)
 	edit(t, parts, "word/document.xml", "</w:drawing></w:r>", `</w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent></w:r>`)
-	parts["word/document.xml"] = regexp.MustCompile(`<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill><a:ln .*?</a:ln></wps:spPr>`).ReplaceAll(parts["word/document.xml"],
+	parts["word/document.xml"] = regexp.MustCompile(`<a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln .*?</a:ln></wps:spPr>`).ReplaceAll(parts["word/document.xml"],
 		[]byte(`</wps:spPr><wps:style><a:lnRef idx="2"><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:lnRef>`+
 			`<a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef>`+
 			`<a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></wps:style>`))
-	edit(t, parts, "word/_rels/document.xml.rels", "</Relationships>", `<Relationship Id="rT" Type="`+rel+`theme" Target="theme/theme1.xml"/></Relationships>`)
-	edit(t, parts, "[Content_Types].xml", "</Types>",
-		`<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>`)
-	src := rebuild(t, parts, names, "word/theme/theme1.xml", `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements>`+
-		`<a:clrScheme name="C"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="4472C4"/></a:accent1></a:clrScheme>`+
-		`<a:fontScheme name="F"><a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/></a:minorFont></a:fontScheme>`+
+	parts["word/theme/theme1.xml"] = []byte(`<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements>` +
+		`<a:clrScheme name="C"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="C00000"/></a:accent1></a:clrScheme>` +
+		`<a:fontScheme name="F"><a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/></a:minorFont></a:fontScheme>` +
 		`<a:fmtScheme name="S"><a:fillStyleLst/><a:lnStyleLst><a:ln w="6350"/><a:ln w="12700"/><a:ln w="19050"/></a:lnStyleLst></a:fmtScheme></a:themeElements></a:theme>`)
+	src := rebuild(t, parts, names)
 
 	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
@@ -359,7 +356,7 @@ func TestWordShapes(t *testing.T) {
 	}
 	fill, _ := shapes[0].FillColor()
 	line, width, _ := shapes[0].Outline()
-	if fill != RGB(0x44, 0x72, 0xC4) || line != RGB(0x2F, 0x52, 0x8F) || width != Pt(1) {
+	if to, linked := line.Theme(); fill != read.ThemeColor(Accent1) || fill.Hex() != "C00000" || !linked || to != Accent1 || line.Hex() != "8C0000" || width != Pt(1) {
 		t.Errorf("fill %v, outline %v %v; want the accent of the theme, and shaded by half in 1 pt, as Office draws it", fill, line, width)
 	}
 }

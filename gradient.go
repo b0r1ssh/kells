@@ -50,12 +50,12 @@ func (sh *Shape) SetGradient(g Gradient) error {
 	if err := sh.filled("a gradient"); err != nil {
 		return err
 	}
-	return setGradient(&sh.model.Filling, g)
+	return sh.setGradient(&sh.model.Filling, g)
 }
 
 // setGradient fills f with g, in place of another fill, as SetGradient
 // does.
-func setGradient(f *model.Filling, g Gradient) error {
+func (t themed) setGradient(f *model.Filling, g Gradient) error {
 	if g.Kind < LinearGradient || g.Kind > PathGradient {
 		return fmt.Errorf("kells: unknown gradient kind %d", g.Kind)
 	}
@@ -75,7 +75,7 @@ func setGradient(f *model.Filling, g Gradient) error {
 		if !unit(s.Position) || !unit(s.Transparency) {
 			return fmt.Errorf("kells: gradient stop at %g of transparency %g, out of the range 0 to 1", s.Position, s.Transparency)
 		}
-		m.Stops = append(m.Stops, model.GradientStop{Position: s.Position, Color: model.Color(s.Color.rgb()), Transparency: s.Transparency})
+		m.Stops = append(m.Stops, model.GradientStop{Position: s.Position, Color: t.own(s.Color), Transparency: s.Transparency})
 	}
 	model.SettleGradient(m)
 	*f = model.Filling{HasFill: true, Fill: m.Stops[0].Color, Gradient: m}
@@ -95,8 +95,7 @@ func gradientOf(f *model.Filling) (Gradient, bool) {
 	g := Gradient{Kind: GradientKind(m.Kind), Angle: float64(m.Angle) / 60000, FocusX: m.FocusX, FocusY: m.FocusY,
 		Stops: make([]GradientStop, len(m.Stops))}
 	for i, s := range m.Stops {
-		c, _ := color(model.Some(s.Color))
-		g.Stops[i] = GradientStop{Position: s.Position, Color: c, Transparency: s.Transparency}
+		g.Stops[i] = GradientStop{Position: s.Position, Color: colorOf(s.Color), Transparency: s.Transparency}
 	}
 	return g, true
 }

@@ -86,7 +86,7 @@ func AutoColor(fills ...Filling) Color {
 		if !f.HasFill {
 			continue
 		}
-		if f.luminance() <= 0.345 && (f.Fill != 0x729FCF || f.FillPicture != nil) {
+		if f.luminance() <= 0.345 && (f.Fill.RGB() != 0x729FCF || f.FillPicture != nil) {
 			return 0xFFFFFF
 		}
 		break
@@ -94,10 +94,9 @@ func AutoColor(fills ...Filling) Color {
 	return 0
 }
 
-// White reports whether f fills with plain opaque white, as the masters of
-// kells do.
-func (f Filling) White() bool {
-	return f.HasFill && f.Fill == 0xFFFFFF && f.FillTransparency == 0 && f.Gradient == nil && f.Pattern == nil && f.FillPicture == nil
+// Plain reports whether f fills with the color c alone, opaque.
+func (f Filling) Plain(c Color) bool {
+	return f.HasFill && f.Fill.RGB() == c.RGB() && f.FillTransparency == 0 && f.Gradient == nil && f.Pattern == nil && f.FillPicture == nil
 }
 
 // MaxGradientStops bounds the colors of a gradient readers keep.

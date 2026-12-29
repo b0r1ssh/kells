@@ -91,8 +91,7 @@ type reader struct {
 	// notesByID gives the notes of the slides, by the id of their notes,
 	// and notesBySlide by the id of the slide they state.
 	notesByID, notesBySlide map[uint32]listEntry
-	// firstMaster is the master of the first slide, whose text styles give
-	// the fonts of the theme.
+	// firstMaster is the master of the first slide, which gives the theme.
 	firstMaster uint32
 	// tables are the definitions of the table styles, themes the themes of
 	// the masters, by their slide ids, and unpacked how many bytes the
@@ -360,31 +359,11 @@ func (rd *reader) readDocument(d record) {
 	}
 	rd.resolveJumps(slides)
 	if first := rd.theme(rd.firstMaster); first != nil {
+		kept := first.Model()
 		rd.p.TableStyles = rd.tables.Shown(first)
-	}
-}
-
-// readThemeFonts reads the fonts of the theme: those the text styles of
-// the master of the first slide give the first level of titles and of
-// bodies, none when they are those of PowerPoint.
-func (rd *reader) readThemeFonts() {
-	m, ok := rd.mainMaster(rd.firstMaster)
-	if !ok {
-		return
-	}
-	font := func(typ uint16) (font string) {
-		masterStyle(m, typ, func(level int, _ pfRun, cf cfRun) {
-			if level == 0 && cf.mask&cfTypeface != 0 && int(cf.font) < len(rd.fonts) {
-				font = rd.fonts[cf.font]
-			}
-		})
-		return font
-	}
-	if f := font(txTitle); f != model.DefaultHeadingFont {
-		rd.p.HeadingFont = f
-	}
-	if f := font(txBody); f != model.DefaultBodyFont {
-		rd.p.BodyFont = f
+		for i, s := range rd.p.TableStyles {
+			rd.p.TableStyles[i] = rd.p.Theme.OwnStyle(s, &kept)
+		}
 	}
 }
 

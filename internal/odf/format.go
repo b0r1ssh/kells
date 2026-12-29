@@ -26,6 +26,7 @@ type Styles struct {
 	pOrder     []paragraphKey
 	tOrder     []textKey
 	normal     string // the parent of the paragraphs without a style
+	theme      *model.Theme
 	fonts      Fonts
 	prefix     string // of the names of the styles
 	fields     bool   // the runs may be fields
@@ -42,14 +43,16 @@ type textKey struct {
 	format model.RunFormat
 }
 
-// NewStyles returns an empty Styles. normal is the named style the
-// paragraphs without a style inherit from, "" in a presentation, which
-// has none.
-func NewStyles(normal string) *Styles {
+// NewStyles returns an empty Styles, of a file of theme t. normal is the
+// named style the paragraphs without a style inherit from, "" in a
+// presentation, which has none.
+func NewStyles(t *model.Theme, normal string) *Styles {
 	return &Styles{
 		paragraphs: map[paragraphKey]string{},
 		texts:      map[textKey]string{},
 		normal:     normal,
+		theme:      t,
+		fonts:      Fonts{Theme: t},
 	}
 }
 
@@ -124,8 +127,10 @@ func (s *Styles) Add(p *model.Paragraph) {
 	}
 }
 
-// Fonts lists the fonts that styles name, each once, in order.
+// Fonts lists the fonts that the styles of a file of theme Theme name, each
+// once, in order.
 type Fonts struct {
+	Theme *model.Theme
 	names []string
 	seen  map[string]bool
 }
@@ -136,7 +141,7 @@ func (fs *Fonts) Add(f model.RunFormat) {
 		fs.seen = map[string]bool{}
 	}
 	for _, name := range []string{f.Font, f.EastAsianFont, f.ComplexFont} {
-		if name != "" && !fs.seen[name] {
+		if name = fs.Theme.Font(name); name != "" && !fs.seen[name] {
 			fs.seen[name] = true
 			fs.names = append(fs.names, name)
 		}
@@ -190,7 +195,7 @@ func (s *Styles) WriteStyles(x *xmlx.Writer) {
 		if k.parent != "" {
 			x.Attr("style:parent-style-name", k.parent)
 		}
-		WriteTextProperties(x, k.format)
+		WriteTextProperties(x, s.theme, k.format)
 		x.End()
 	}
 }
@@ -295,18 +300,18 @@ func onOff(x *xmlx.Writer, o model.Opt[bool], on, off string, names ...string) {
 	}
 }
 
-// WriteTextProperties writes style:text-properties of f, with attrs, the
-// names and values of other attributes.
-func WriteTextProperties(x *xmlx.Writer, f model.RunFormat, attrs ...string) {
+// WriteTextProperties writes style:text-properties of f, in a file of theme t,
+// with attrs, the names and values of other attributes.
+func WriteTextProperties(x *xmlx.Writer, t *model.Theme, f model.RunFormat, attrs ...string) {
 	x.Start("style:text-properties")
-	if f.Font != "" {
-		x.Attr("style:font-name", f.Font)
+	if font := t.Font(f.Font); font != "" {
+		x.Attr("style:font-name", font)
 	}
-	if f.EastAsianFont != "" {
-		x.Attr("style:font-name-asian", f.EastAsianFont)
+	if font := t.Font(f.EastAsianFont); font != "" {
+		x.Attr("style:font-name-asian", font)
 	}
-	if f.ComplexFont != "" {
-		x.Attr("style:font-name-complex", f.ComplexFont)
+	if font := t.Font(f.ComplexFont); font != "" {
+		x.Attr("style:font-name-complex", font)
 	}
 	if f.Size.Set {
 		size := points(f.Size.Value)
@@ -377,6 +382,12 @@ func WriteTextProperties(x *xmlx.Writer, f model.RunFormat, attrs ...string) {
 	for i := 0; i+1 < len(attrs); i += 2 {
 		x.Attr(attrs[i], attrs[i+1])
 	}
+	if f.Color.Set {
+		WriteLink(x, "char", f.Color.Value)
+	}
+	if f.Highlight.Set {
+		WriteLink(x, "background", f.Highlight.Value)
+	}
 	x.End()
 }
 
@@ -407,9 +418,15 @@ func isLetters(s string) bool {
 
 var textAligns = [...]string{model.AlignLeft: "left", model.AlignCenter: "center", model.AlignRight: "right", model.AlignJustify: "justify"}
 
-// WriteParagraphProperties writes style:paragraph-properties of f, with
-// attrs, the names and values of other attributes.
-func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat, attrs ...string) {
+// WriteParagraphProperties writes style:paragraph-properties of f.
+func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
+	StartParagraphProperties(x, f)
+	x.End()
+}
+
+// StartParagraphProperties starts style:paragraph-properties of f, with attrs,
+// the names and values of other attributes.
+func StartParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat, attrs ...string) {
 	x.Start("style:paragraph-properties")
 	if f.Align.Set {
 		x.Attr("fo:text-align", textAligns[f.Align.Value])
@@ -446,7 +463,6 @@ func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat, attrs ...
 	for i := 0; i+1 < len(attrs); i += 2 {
 		x.Attr(attrs[i], attrs[i+1])
 	}
-	x.End()
 }
 
 var breaks = [...]string{model.NoBreak: "auto", model.PageBreak: "page", model.ColumnBreak: "column"}

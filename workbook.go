@@ -84,7 +84,8 @@ func (wb *Workbook) SetDate1904(on bool) error {
 func (wb *Workbook) Date1904() bool { return wb.model.Date1904 }
 
 // SetDefaultFont sets the font of the cells whose formats set none, and its
-// size, from 1 to 409 points: Calibri of 11 points in a new workbook.
+// size, from 1 to 409 points: in a new workbook, that of the body of its
+// theme, Calibri, of 11 points.
 func (wb *Workbook) SetDefaultFont(name string, size Length) error {
 	if name == "" {
 		return fmt.Errorf("kells: a default font without name")
@@ -92,7 +93,7 @@ func (wb *Workbook) SetDefaultFont(name string, size Length) error {
 	if size < Pt(1) || size > Pt(409) {
 		return fmt.Errorf("kells: font size %v out of the range of 1 to 409 points", size)
 	}
-	f := wb.model.Font
+	f := wb.model.CellText(model.RunFormat{})
 	f.Font, f.Size = name, model.Some(int64(size))
 	wb.model.SetFont(f)
 	return nil
@@ -102,5 +103,5 @@ func (wb *Workbook) SetDefaultFont(name string, size Length) error {
 // size.
 func (wb *Workbook) DefaultFont() (name string, size Length) {
 	f := wb.model.CellText(model.RunFormat{})
-	return f.Font, Length(f.Size.Value)
+	return wb.model.Theme.Font(f.Font), Length(f.Size.Value)
 }

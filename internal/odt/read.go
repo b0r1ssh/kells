@@ -29,6 +29,7 @@ type autoStyle struct {
 type reader struct {
 	zr    *zipx.Reader
 	d     *model.Document
+	theme model.Theme
 	fonts map[string]string // the family of each font face, by its name
 	auto  map[string]*autoStyle
 	// listStyles gives the levels of each list style; lists the list of
@@ -71,7 +72,7 @@ type cellStyle struct {
 func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	zr := src.Zip
 	r := &reader{
-		zr: zr, d: &model.Document{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
+		zr: zr, d: &model.Document{}, theme: model.DefaultTheme, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},
 		outline: map[int]string{}, tables: map[string]tableStyle{}, rowFills: map[string]model.Opt[model.Color]{},
 		columns: map[string]int64{}, cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(zr),
@@ -92,6 +93,9 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
+	r.d.LinkFonts(&r.theme)
+	r.d.SetTheme(r.theme)
+	odf.SettleLinks(r.d)
 	r.d.Original = odf.Keep(zr, formatName)
 	r.d.ModifyPassword = odf.ReadModifyPassword(zr)
 	return r.d, nil
@@ -133,13 +137,15 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 	names := map[string]string{}
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case name(odf.NSLoext, "theme"):
+			return odf.ReadTheme(x, &r.theme)
 		case name(odf.NSStyle, "default-style"):
 			switch attr(se, odf.NSStyle, "family") {
 			case "paragraph":
 				return r.readProperties(x, &r.d.DefaultParagraph, &r.d.DefaultRun)
 			case "graphic":
 				r.graphics.Default = &odf.GraphicStyle{}
-				return odf.ReadGraphicStyle(x, r.graphics.Default)
+				return odf.ReadGraphicStyle(x, r.fonts, r.graphics.Default)
 			}
 			return nil
 		case name(odf.NSDraw, "stroke-dash"):
@@ -163,7 +169,7 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 			case "graphic":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(attr(se, odf.NSStyle, "name"), g)
-				return odf.ReadGraphicStyle(x, g)
+				return odf.ReadGraphicStyle(x, r.fonts, g)
 			default:
 				return nil
 			}
@@ -212,7 +218,7 @@ func (r *reader) readProperties(x *xmlx.Reader, para *model.ParagraphFormat, tex
 		case name(odf.NSStyle, "paragraph-properties"):
 			odf.ReadParagraphProperties(se, para)
 		case name(odf.NSStyle, "text-properties"):
-			odf.ReadTextProperties(se, r.fonts, text)
+			return odf.ReadTextProperties(x, se, r.fonts, text)
 		}
 		return nil
 	})
@@ -257,7 +263,7 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 			case "graphic":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(n, g)
-				return odf.ReadGraphicStyle(x, g)
+				return odf.ReadGraphicStyle(x, r.fonts, g)
 			case "table", "table-row", "table-column", "table-cell":
 				return r.readObjectStyle(x, n)
 			}
@@ -298,6 +304,7 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 				}
 			}
 			r.cells[n] = c
+			return odf.ReadCellLinks(x, &c.fill, [4]*model.Border{&c.borders[0], &c.borders[1], &c.borders[2], &c.borders[3]})
 		}
 		return nil
 	})
@@ -343,8 +350,9 @@ func (r *reader) readListStyle(x *xmlx.Reader, se xml.StartElement) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == name(odf.NSStyle, "text-properties") {
 				var f model.RunFormat
-				odf.ReadTextProperties(se, r.fonts, &f)
+				err := odf.ReadTextProperties(x, se, r.fonts, &f)
 				lv.Font = f.Font
+				return err
 			}
 			if se.Name != name(odf.NSStyle, "list-level-properties") {
 				return nil

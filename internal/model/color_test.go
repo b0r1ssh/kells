@@ -68,6 +68,28 @@ func TestTint(t *testing.T) {
 	}
 }
 
+// Two colors are near as long as the red, the green and the blue of each are
+// no further apart than Excel rounds them.
+func TestNear(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		c, to Color
+		want  bool
+	}{
+		{0x4472C4, 0x4472C4, true},
+		{0x4A6CCA, 0x4472C4, true},
+		{0x4B72C4, 0x4472C4, false},
+		{0x446BC4, 0x4472C4, false},
+		{0x4472CB, 0x4472C4, false},
+		{DefaultTheme.At(Accent1), 0x4472C4, true}, // whatever they are linked to
+	} {
+		if got := tt.c.Near(tt.to); got != tt.want {
+			t.Errorf("%s is near %s: %t", tt.c.Hex(), tt.to.Hex(), got)
+		}
+	}
+}
+
 func TestAverage(t *testing.T) {
 	t.Parallel()
 

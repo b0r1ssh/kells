@@ -3,7 +3,6 @@ package xls
 import (
 	"bytes"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/dml"
@@ -168,6 +167,8 @@ func TestReadTableStyles(t *testing.T) {
 
 	red, automatic := []byte{2<<1 | 1, 0xFF, 0, 0, 0xFF, 0, 0, 0xFF}, []byte{1, 64, 0, 0, 0, 0, 0, 0}
 	themed := []byte{3<<1 | 1, 4, 0x65, 0x66, 0xDC, 0xE6, 0xF1, 0xFF} // as Excel writes accent 1, lighter 80%
+	lighter := model.Color(0xDCE6F1).Linked(model.ColorLink{To: model.Accent1, Change: model.Lighter, Amount: 80000})
+	other := []byte{3<<1 | 1, 5, 0, 0, 0x11, 0x22, 0x33, 0xFF} // accent 2 of another theme
 	wb, err := readStream(tablesBook([][]byte{
 		dxfRec(property(propText, red), property(propBold, le16(700)), property(propItalic, []byte{1}), property(propStrike, []byte{0}),
 			property(propUnderline, le16(0x21)), property(propFont, le16(6), utf16le("a font")), property(propSize, le32(400)), property(propAlign, []byte{2})),
@@ -175,7 +176,7 @@ func TestReadTableStyles(t *testing.T) {
 		dxfRec(property(propPattern, []byte{2}), property(propFore, red), property(propText, automatic)),
 		dxfRec(property(propPattern, []byte{1}), property(propFore, red)),
 		dxfRec(property(0x03, make([]byte, 44)), property(propStop, make([]byte, 10), red), property(propStop, make([]byte, 10), themed)),
-		dxfRec(property(propPattern, []byte{0}), property(propBack, red)),
+		dxfRec(property(propPattern, []byte{0}), property(propBack, red), property(propText, other), property(propScheme, []byte{2}), property(propFont, le16(7), utf16le("Calibri"))),
 		rec(recDXF, frt(recDXF), le16(3, 0, 9), property(propBold, le16(400)), le16(propText, 500)),
 		rec(recDXF, frt(recDXF), le16(3, 0, 2), le16(propPattern, 0), property(propBold, le16(700))),
 		styleRec(4, "Mine"), elementRec(0, 1, 0), elementRec(5, 3, 1), elementRec(8, 200, 2), elementRec(1, 0, 3), elementRec(2, 0, 4), elementRec(12, 0, 5),
@@ -195,15 +196,15 @@ func TestReadTableStyles(t *testing.T) {
 	mine.Parts[model.WholeTable].Run = model.RunFormat{Font: "a font", Size: model.Some[int64](20 * model.Point), Bold: model.Some(true), Italic: model.Some(true),
 		Strike: model.Some(false), Underline: model.Some(model.UnderlineSingle), Color: model.Some(model.Color(0xFF0000))}
 	mine.Parts[model.WholeTable].Paragraph.Align = model.Some(model.AlignCenter)
-	mine.Parts[model.OddRows] = model.PartFormat{Band: 3, Fill: fill(0xDCE6F1), Lines: [model.PartLines]model.Opt[model.Border]{
-		model.TopLine: line(model.BorderThick, 0xFF0000), model.BottomLine: line(model.BorderThin, 0), model.RowLine: line(model.BorderDotted, 0xDCE6F1),
+	mine.Parts[model.OddRows] = model.PartFormat{Band: 3, Fill: fill(lighter), Lines: [model.PartLines]model.Opt[model.Border]{
+		model.TopLine: line(model.BorderThick, 0xFF0000), model.BottomLine: line(model.BorderThin, 0), model.RowLine: line(model.BorderDotted, lighter),
 		model.ColumnLine: line(model.NoBorder, 0)}}
 	mine.Parts[model.EvenColumns] = model.PartFormat{Band: 9, Fill: fill(0xFF8080)}
 	mine.Parts[model.HeaderRow].Fill = fill(0xFF0000)
 	mine.Parts[model.TotalRow].Fill = fill(0xEE7379)
 	mine.Parts[model.FirstColumn].Run.Bold = model.Some(false)
 	mine.Parts[model.LastColumn] = model.PartFormat{Fill: none, Run: model.RunFormat{Bold: model.Some(true)}}
-	mine.Parts[model.BottomRightCell].Fill = none
+	mine.Parts[model.BottomRightCell] = model.PartFormat{Fill: none, Run: model.RunFormat{Font: "+mn-lt", Color: model.Some(model.Color(0x112233))}}
 	both := model.TableStyle{Name: "Both"}
 	both.Parts[model.WholeTable].Fill = fill(0xFF0000)
 	if len(wb.TableStyles) != 2 {
@@ -225,16 +226,77 @@ func TestReadTableStyles(t *testing.T) {
 	}
 }
 
+// xfTheme returns an XFEXT record of the XF i, as Excel writes them: its text
+// of the color color of the theme, its font that of the scheme scheme.
+func xfTheme(i, color, scheme int) []byte {
+	return rec(recXFExt, make([]byte, 12), le16(0, i, 0, 2, extText, 20, 3, 0), le32(uint32(color)), make([]byte, 8), le16(extScheme, 5), []byte{byte(scheme)})
+}
+
+// The fonts and the text that Excel 2007 says are those of the theme are, the
+// default ones of the workbook included.
+func TestReadThemeFonts(t *testing.T) {
+	t.Parallel()
+
+	globals := [][]byte{
+		fontRec("Calibri", 220, false, false, 0x7FFF), fontRec("Cambria", 220, false, false, 0x7FFF), fontRec("Arial", 220, false, false, 0x7FFF), fontRec("Calibri", 220, true, false, 0x7FFF),
+		xf8(0, 0x20, 0, 0, 0), xf8(1, 0x20, 0, 0, 0), xf8(2, 0x20, 0, 0, 0), xf8(3, 0x20, 0, 0, 0), xf8(0, 0x20, 0, 0, 0),
+		xfTheme(0, 1, 2), xfTheme(1, 3, 1), xfTheme(2, 1, 2), xfTheme(3, 1, 0),
+		rec(recXFExt, make([]byte, 12), le16(0, 4, 0, 1, extScheme, 4)), // which says nothing
+	}
+	cells := make([][]byte, 0, 7)
+	cells = append(cells, bof(8, 0x0010))
+	for i := range 5 {
+		cells = append(cells, rec(recNumber, cell(i, 0, i), float(1)))
+	}
+	b := workbook(8, globals, func(pos []uint32) [][]byte {
+		return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "Fonts")}
+	}, bytes.Join(append(cells, eof()), nil))
+	wb, err := readStream(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wb.Font != (model.RunFormat{}) || *wb.Theme != officeTheme {
+		t.Errorf("the default font is %+v, the theme %+v", wb.Font, wb.Theme)
+	}
+	for i, want := range []model.CellFormat{
+		{}, {Font: "+mj-lt", Color: model.Some(officeTheme.At(model.Text2))}, {Font: "Arial"}, {Font: "Calibri", Bold: model.Some(true)}, {Font: "Calibri"},
+	} {
+		if got := wb.Format(wb.Sheets[0].FormatAt(i, 0)); got != want {
+			t.Errorf("format of XF %d: %+v\nwant %+v", i, got, want)
+		}
+	}
+}
+
+// The first font is the default one, whatever that of the first XF.
+func TestFirstFont(t *testing.T) {
+	t.Parallel()
+
+	b := workbook(8, [][]byte{fontRec("Calibri", 220, false, false, 0x7FFF), fontRec("Cambria", 220, false, false, 0x7FFF), xf8(1, 0x20, 0, 0, 0), xfTheme(0, 1, 1)}, func(pos []uint32) [][]byte {
+		return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "Fonts")}
+	}, bytes.Join([][]byte{bof(8, 0x0010), rec(recNumber, cell(0, 0, 0), float(1)), eof()}, nil))
+	wb, err := readStream(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wb.Font != (model.RunFormat{Font: "Calibri"}) {
+		t.Errorf("the default font is %+v", wb.Font)
+	}
+	if f := wb.Format(wb.Sheets[0].FormatAt(0, 0)); f.Font != "+mj-lt" {
+		t.Errorf("the cell is of the format %+v", f)
+	}
+}
+
 // A workbook of another theme than the one of Office 2007 has its colors, those
 // of cells and of the table styles of Excel.
 func TestReadTheme(t *testing.T) {
 	t.Parallel()
 
 	th := officeTheme
-	th[0], th[3], th[4] = 0xFFFFEE, 0x44546A, 0x5B9BD5
+	th.Colors[model.Background1], th.Colors[model.Text2], th.Colors[model.Accent1] = 0xFFFFEE, 0x44546A, 0x5B9BD5
+	th.Fonts[model.HeadingFont], th.Fonts[model.BodyFont] = "Georgia", "Arial"
 	var pkg bytes.Buffer
 	w := zipx.NewWriter(&pkg)
-	if err := w.Stored("theme/theme/theme1.xml", []byte(dml.ThemeXML(&th, "Arial", "Arial"))); err != nil {
+	if err := w.Stored("theme/theme/theme1.xml", []byte(dml.ThemeXML(&th, dml.DefaultColorMap))); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -258,17 +320,14 @@ func TestReadTheme(t *testing.T) {
 			t.Fatal(err)
 		}
 		if wb.Theme == nil || *wb.Theme != tt.want {
-			t.Errorf("%s: theme %06X", name, wb.Theme)
+			t.Errorf("%s: theme %+v, want %+v", name, wb.Theme, tt.want)
 		}
-		accent := tt.want[4]
+		accent := tt.want.At(model.Accent1)
 		if f := wb.Format(wb.Sheets[0].FormatAt(9, 0)); f.Fill != model.Some(accent) {
 			t.Errorf("%s: the cell is filled with %+v", name, f.Fill)
 		}
 		if s := wb.TableStyles.Index().Style("TableStyleMedium2"); s == nil || s.Parts[model.HeaderRow].Fill != model.FillOf(model.Some(accent)) {
 			t.Errorf("%s: the style of the table is %+v", name, s)
 		}
-	}
-	if s := strings.Count(dml.ThemeXML(&th, "A&B", "C"), `<a:latin typeface="A&amp;B"/>`); s != 1 {
-		t.Error("the font of the headings is not in the theme")
 	}
 }

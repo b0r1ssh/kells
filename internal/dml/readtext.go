@@ -298,11 +298,11 @@ func (t TextReader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.Ru
 				return nil
 			})
 		case an("latin"):
-			f.Font = t.Theme.Font(attr(se, "typeface"))
+			f.Font = attr(se, "typeface")
 		case an("ea"):
-			f.EastAsianFont = t.Theme.Font(attr(se, "typeface"))
+			f.EastAsianFont = attr(se, "typeface")
 		case an("cs"):
-			f.ComplexFont = t.Theme.Font(attr(se, "typeface"))
+			f.ComplexFont = attr(se, "typeface")
 		case an("hlinkClick"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && t.Link != nil {
 				link = t.Link(strings.TrimSpace(id))

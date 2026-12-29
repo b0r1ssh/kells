@@ -22,7 +22,7 @@ func cellLook(c interface {
 	for _, side := range []BorderSides{BorderTop, BorderRight, BorderBottom, BorderLeft} {
 		style, col := c.Border(side)
 		look += string(rune('0' + style))
-		if col != (Color{}) {
+		if col.Hex() != "000000" {
 			look += "(" + col.Hex() + ")"
 		}
 	}
@@ -71,9 +71,9 @@ func TestSetTableStyle(t *testing.T) {
 	if tb.Style() != StyleGridTable4Accent1 || c.Text() != "kept" || !tb.HeaderRow() || !tb.BandedRows() || tb.TotalRow() || tb.FirstColumn() {
 		t.Errorf("style %q, header row %v, banded rows %v", tb.Style(), tb.HeaderRow(), tb.BandedRows())
 	}
-	const line, blue = "1(8EAADB)", "1(4472C4)"
+	const line, blue = "1(8FAADC)", "1(4472C4)"
 	header, whole := "4472C4:"+blue+"0"+blue+blue+" 4472C4:"+blue+blue+blue+"0", ":"+line+line+line+line
-	wantLooks(t, "a header row and banded rows", tb, header, "D9E2F3"+whole+" D9E2F3"+whole, "-"+whole+" -"+whole)
+	wantLooks(t, "a header row and banded rows", tb, header, "DAE3F3"+whole+" DAE3F3"+whole, "-"+whole+" -"+whole)
 
 	// The parts that show change, not what they look like.
 	tb.SetHeaderRow(false)
@@ -82,8 +82,8 @@ func TestSetTableStyle(t *testing.T) {
 	tb.SetLastColumn(true)
 	tb.SetTotalRow(true)
 	wantLooks(t, "banded columns, a last column and a total row", tb,
-		"D9E2F3"+whole+" -"+whole, "D9E2F3"+whole+" -"+whole,
-		"D9E2F3:6(4472C4)"+line+line+line+" -:6(4472C4)"+line+line+line)
+		"DAE3F3"+whole+" -"+whole, "DAE3F3"+whole+" -"+whole,
+		"DAE3F3:6(4472C4)"+line+line+line+" -:6(4472C4)"+line+line+line)
 	if !tb.BandedColumns() || !tb.LastColumn() || !tb.TotalRow() || tb.HeaderRow() || tb.BandedRows() {
 		t.Error("the getters of the parts that show do not follow the setters")
 	}
@@ -530,16 +530,16 @@ func TestTableStylesWritten(t *testing.T) {
 		`<w:style w:type="table" w:default="1" w:styleId="TableNormal">`,
 		`<w:style w:type="table" w:styleId="GridTable4Accent2"><w:name w:val="Grid Table 4 Accent 2"/><w:basedOn w:val="TableNormal"/>`+
 			`<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>`+
-			`<w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblStyleColBandSize w:val="1"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="F4B083"/>`,
-		`<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/><w:color w:val="FFFFFF"/></w:rPr><w:tblPr/><w:tcPr><w:tcBorders><w:top `,
-		`<w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="ED7D31"/></w:tcPr></w:tblStylePr>`)
+			`<w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblStyleColBandSize w:val="1"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="F4B183" w:themeColor="accent2" w:themeTint="99"/>`,
+		`<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/><w:color w:val="FFFFFF" w:themeColor="background1"/></w:rPr><w:tblPr/><w:tcPr><w:tcBorders><w:top `,
+		`<w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="ED7D31" w:themeFill="accent2"/></w:tcPr></w:tblStylePr>`)
 
 	// In odt, the cells have the look of the style, and its text too.
 	c, _ := tb.Cell(1, 1)
 	c.AddParagraph("Header")
 	doc.format = Odt
 	parts = written(t, doc)
-	wantIn(t, parts, "content.xml", `fo:font-weight="bold"`, `fo:background-color="#ED7D31"`, `fo:background-color="#FBE4D5"`,
+	wantIn(t, parts, "content.xml", `fo:font-weight="bold"`, `fo:background-color="#ED7D31"`, `fo:background-color="#FBE5D6"`,
 		`<table:table-header-rows><table:table-row>`, `</table:table-row></table:table-header-rows><table:table-row>`)
 	wantNone(t, parts, "content.xml", "template")
 	read := reread(t, doc)
@@ -551,7 +551,7 @@ func TestTableStylesWritten(t *testing.T) {
 	if bold, _ := r.Bold(); !bold {
 		t.Error("the header row is not bold in odt")
 	}
-	if col, _ := r.Color(); col != RGB(0xFF, 0xFF, 0xFF) {
+	if col, _ := r.Color(); col != read.ThemeColor(Background1) {
 		t.Errorf("the text of the header row is %v in odt", col)
 	}
 	if doc.Tables()[0].Style() != StyleGridTable4Accent2 || len(c.Paragraphs()) != 1 {

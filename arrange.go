@@ -94,7 +94,7 @@ func (d *Document) FloatingShapes() []*Shape {
 	stack := d.model.Floating()
 	shapes := make([]*Shape, len(stack))
 	for i, sh := range stack {
-		shapes[i] = &Shape{model: sh, doc: d.model}
+		shapes[i] = drawingOf(sh, d.model)
 	}
 	return shapes
 }

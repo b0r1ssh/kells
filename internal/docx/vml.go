@@ -81,20 +81,63 @@ var vmlColors = map[string]model.Color{
 	"window": 0xFFFFFF, "windowText": 0x000000,
 }
 
+// vmlThemeColors are the names of the colors of the theme, by the number VML
+// gives them.
+var vmlThemeColors = [...]string{"dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
+	"hlink", "folHlink", "bg1", "tx1", "bg2", "tx2"}
+
 // vmlColor returns the color s, "#RRGGBB", "#RGB", a name, or one of those
-// followed by its index in brackets.
-func vmlColor(s string) (model.Color, bool) {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), " ")
-	if c, ok := vmlColors[s]; ok {
-		return c, true
-	}
-	if h, ok := strings.CutPrefix(s, "#"); ok {
+// followed by an index in brackets, which links it to the theme when this one
+// gives it so.
+func (r *reader) vmlColor(s string) (model.Color, bool) {
+	s, index, _ := strings.Cut(strings.TrimSpace(s), " ")
+	c, ok := vmlColors[s]
+	if h, hex := strings.CutPrefix(s, "#"); hex {
 		if len(h) == 3 {
 			h = string([]byte{h[0], h[0], h[1], h[1], h[2], h[2]})
 		}
-		return model.ParseHex(h)
+		c, ok = model.ParseHex(h)
 	}
-	return 0, false
+	if l, linked := r.vmlLink(index); ok && linked && r.d.Theme.Gives(c.Linked(l)) {
+		c = c.Linked(l)
+	}
+	return c, ok
+}
+
+// vmlLink returns the link to the theme of the index s, such as "[1940]", as
+// Word writes it: its four low bits number the color of the theme, and those
+// above say what a variant keeps of it, in half percents, an odd number for a
+// lighter one. The smaller indexes are those of a palette.
+func (r *reader) vmlLink(s string) (model.ColorLink, bool) {
+	v, err := strconv.ParseUint(strings.Trim(s, "[]"), 10, 16)
+	kept := int(v >> 4)
+	if err != nil || kept == 0 || kept > 200 {
+		return model.ColorLink{}, false
+	}
+	change := model.Darker
+	if kept%2 != 0 {
+		change = model.Lighter
+	}
+	c, _ := r.theme.Named(vmlThemeColors[v&15])
+	return c.Changed(change, model.Whole-kept/2*(model.Whole/100)).Link()
+}
+
+// vmlHex returns c as VML has it, with the index that vmlLink reads when it is
+// linked to the theme, but for a variant Word has not.
+func vmlHex(c model.Color) string {
+	l, linked := c.Link()
+	if !linked || l.Change > model.Darker {
+		return "#" + c.Hex()
+	}
+	number := int(l.To)
+	if l.To < model.Accent1 { // bg1 and the three others, after the rest
+		number += 12
+	}
+	kept := 2 * int(math.Round(float64(model.Whole-l.Amount)/(model.Whole/100)))
+	if l.Change == model.Lighter {
+		kept++
+	}
+	return "#" + c.Hex() + " [" + strconv.Itoa(kept<<4|number) + "]"
 }
 
 // vmlFraction returns the VML fraction s: a number, of 65536ths with f,
@@ -123,13 +166,14 @@ func vmlFraction(s string, def float64) float64 {
 // angle VML counts counterclockwise from the bottom, and at the focus of
 // one from a focus, but where a focus of 100% or -100%, or a negative
 // angle, swaps the colors; a focus of 50% or -50% makes it axial. The
-// positions of colors run from color to color2.
-func vmlGradient(se xml.StartElement, fill model.Color) *model.Gradient {
+// positions of colors run from color to color2, which alone link those of the
+// ends to the theme.
+func (r *reader) vmlGradient(se xml.StartElement, fill model.Color) *model.Gradient {
 	typ := strings.ToLower(attrNS(se, "type"))
 	if typ != "gradient" && typ != "gradientradial" {
 		return nil
 	}
-	c2, ok := vmlColor(attrNS(se, "color2"))
+	c2, ok := r.vmlColor(attrNS(se, "color2"))
 	if !ok {
 		c2 = 0xFFFFFF
 	}
@@ -155,11 +199,16 @@ func vmlGradient(se xml.StartElement, fill model.Color) *model.Gradient {
 		var parsed []model.GradientStop
 		for part := range strings.SplitSeq(colors, ";") {
 			at, c, _ := strings.Cut(strings.TrimSpace(part), " ")
-			if col, ok := vmlColor(c); ok && len(parsed) < model.MaxGradientStops/2 {
+			if col, ok := r.vmlColor(c); ok && len(parsed) < model.MaxGradientStops/2 {
 				parsed = append(parsed, model.GradientStop{Position: number(at), Color: col})
 			}
 		}
 		if len(parsed) >= 2 {
+			for i, c := range []model.Color{fill, c2} {
+				if end := &parsed[i*(len(parsed)-1)]; end.Color == c.RGB() {
+					end.Color = c
+				}
+			}
 			stops = parsed
 		}
 	}
@@ -211,17 +260,16 @@ func vmlGradient(se xml.StartElement, fill model.Color) *model.Gradient {
 	return g
 }
 
-// vmlPictureFill returns the fill of the picture of the v:fill se, from
-// pics, of the color fill: a pattern, by its title or its pixels, of the
-// color fill over color2, or a picture, stretched or tiled; neither for
-// another fill.
-func vmlPictureFill(se xml.StartElement, fill model.Color, pics dml.Pictures) (*model.PatternFill, *model.PictureFill) {
+// vmlPictureFill returns the fill of the picture of the v:fill se, of the
+// color fill: a pattern, by its title or its pixels, of the color fill over
+// color2, or a picture, stretched or tiled; neither for another fill.
+func (r *reader) vmlPictureFill(se xml.StartElement, fill model.Color) (*model.PatternFill, *model.PictureFill) {
 	typ := strings.ToLower(attrNS(se, "type"))
 	if typ != "pattern" && typ != "frame" && typ != "tile" {
 		return nil, nil
 	}
 	id, _ := xmlx.Attr(se, opc.NSRelationship, "id")
-	pic := pics.Picture(id)
+	pic := dml.Pictures{Zip: r.zr, Rels: r.rels}.Picture(id)
 	if typ != "pattern" {
 		if pic == nil {
 			return nil, nil
@@ -238,7 +286,7 @@ func vmlPictureFill(se xml.StartElement, fill model.Color, pics dml.Pictures) (*
 	if !ok {
 		return nil, nil
 	}
-	back, set := vmlColor(attrNS(se, "color2"))
+	back, set := r.vmlColor(attrNS(se, "color2"))
 	if !set {
 		back = 0xFFFFFF
 	}
@@ -249,13 +297,13 @@ func vmlPictureFill(se xml.StartElement, fill model.Color, pics dml.Pictures) (*
 // or one cast at its offset, 2 points across and down by default, gray
 // unless of a color, without the perspective of some kinds. It is on
 // unless it says otherwise, as LibreOffice reads it.
-func vmlShadow(se xml.StartElement) model.Shadow {
+func (r *reader) vmlShadow(se xml.StartElement) model.Shadow {
 	if !vmlOn(attrNS(se, "on"), true) {
 		return model.Shadow{}
 	}
 	s := model.Shadow{Kind: model.OuterShadow, Color: 0x808080, ScaleX: 1, ScaleY: 1,
 		Transparency: model.Transparency(1 - vmlFraction(attrNS(se, "opacity"), 1))}
-	if c, ok := vmlColor(attrNS(se, "color")); ok {
+	if c, ok := r.vmlColor(attrNS(se, "color")); ok {
 		s.Color = c
 	}
 	offset := [2]int64{2 * model.Point, 2 * model.Point}
@@ -394,11 +442,11 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 	// Its fill and outline, which v:fill and v:stroke may change: white
 	// and black of three quarters of a point where it says nothing.
 	sh.HasFill, sh.Fill = vmlOn(attrNS(se, "filled"), true), 0xFFFFFF
-	if c, ok := vmlColor(attrNS(se, "fillcolor")); ok {
+	if c, ok := r.vmlColor(attrNS(se, "fillcolor")); ok {
 		sh.Fill = c
 	}
 	sh.HasLine, sh.Line, sh.LineWidth = vmlOn(attrNS(se, "stroked"), true), 0, model.Point*3/4
-	if c, ok := vmlColor(attrNS(se, "strokecolor")); ok {
+	if c, ok := r.vmlColor(attrNS(se, "strokecolor")); ok {
 		sh.Line = c
 	}
 	if w, ok := vmlLength(attrNS(se, "strokeweight")); ok {
@@ -416,11 +464,11 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 		switch {
 		case se.Name == v("fill"):
 			sh.HasFill = vmlOn(attrNS(se, "on"), sh.HasFill)
-			if c, ok := vmlColor(attrNS(se, "color")); ok {
+			if c, ok := r.vmlColor(attrNS(se, "color")); ok {
 				sh.Fill = c
 			}
 			sh.FillTransparency = model.Transparency(1 - vmlFraction(attrNS(se, "opacity"), 1))
-			if sh.Gradient = vmlGradient(se, sh.Fill); sh.Gradient != nil {
+			if sh.Gradient = r.vmlGradient(se, sh.Fill); sh.Gradient != nil {
 				sh.Fill = sh.Gradient.Stops[0].Color
 				// The stops run from the opacity of color to that of color2.
 				end, _ := xmlx.Attr(se, nsO, "opacity2")
@@ -430,10 +478,10 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 				}
 				sh.FillTransparency = 0
 			}
-			sh.Pattern, sh.FillPicture = vmlPictureFill(se, sh.Fill, dml.Pictures{Zip: r.zr, Rels: r.rels})
+			sh.Pattern, sh.FillPicture = r.vmlPictureFill(se, sh.Fill)
 		case se.Name == v("stroke"):
 			sh.HasLine = vmlOn(attrNS(se, "on"), sh.HasLine)
-			if c, ok := vmlColor(attrNS(se, "color")); ok {
+			if c, ok := r.vmlColor(attrNS(se, "color")); ok {
 				sh.Line = c
 			}
 			sh.LineTransparency = model.Transparency(1 - vmlFraction(attrNS(se, "opacity"), 1))
@@ -445,7 +493,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 			sh.TailSize = model.ArrowSize{Width: vmlExtents[attrNS(se, "endarrowwidth")], Length: vmlExtents[attrNS(se, "endarrowlength")]}
 			sh.Dash, sh.Join, sh.Cap = vmlDashes[attrNS(se, "dashstyle")], vmlJoins[attrNS(se, "joinstyle")], vmlCaps[attrNS(se, "endcap")]
 		case se.Name == v("shadow"):
-			sh.Shadow = vmlShadow(se)
+			sh.Shadow = r.vmlShadow(se)
 		case se.Name == v("imagedata"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && r.setPicture(sh, id) {
 				picture = true

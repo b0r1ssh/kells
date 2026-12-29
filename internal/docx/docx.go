@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/codec"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -44,8 +45,13 @@ func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	if pic := backgroundPicture(&d.Background); pic != nil {
 		docRels = append(docRels, opc.Rel{ID: backgroundRel, Type: opc.RelImage, Target: dr.media(pic)})
 	}
-	setRels, setParts := settings(d, ids, hfs.even, d.Background.HasFill)
+	original, themed := dml.WithTheme(d.Original.Of(formatName), d.Theme)
+	setRels, setParts := settings(d, ids, hfs.even, !themed)
 	docRels = append(docRels, setRels...)
+	if !themed {
+		docRels = append(docRels, opc.Rel{ID: "rIdTheme", Type: opc.RelTheme, Target: "theme/theme1.xml"})
+		setParts = append(setParts, opc.Part{Name: themeName, ContentType: opc.TypeTheme, Write: opc.Static(dml.ThemeXML(d.Theme, dml.DefaultColorMap))})
+	}
 	parts := make([]opc.Part, 0, 4+len(numParts)+len(props))
 	parts = append(parts,
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
@@ -58,7 +64,7 @@ func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	parts = append(parts, setParts...)
 	parts = append(parts, dr.parts...)
 	parts = append(parts, props...)
-	kept, keptRels, _ := opc.Kept(d.Original, formatName, documentName, parts)
+	kept, keptRels, _ := opc.Kept(original, formatName, documentName, parts)
 	parts[2] = opc.RelsPart(documentName, append(docRels, keptRels...))
 	return opc.Write(w, append(parts, kept...))
 }

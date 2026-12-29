@@ -1,7 +1,8 @@
 package model
 
 // RunFormat is the direct character formatting of a run. An empty string
-// or an Opt not set is inherited.
+// or an Opt not set is inherited. A font is a name, or stands for one of the
+// theme of the file: see ThemeFont.Name.
 type RunFormat struct {
 	Font          string // Latin, Greek and Cyrillic text
 	EastAsianFont string // Chinese, Japanese and Korean text
@@ -211,7 +212,7 @@ func (f RunFormat) Unlike(def RunFormat) RunFormat {
 	if !f.Underline.Set && def.Underline.Value != UnderlineNone {
 		f.Underline = Some(UnderlineNone)
 	}
-	if !f.Color.Set && def.Color.Value != 0 {
+	if !f.Color.Set && def.Color.Value.RGB() != 0 {
 		f.Color = Some[Color](0)
 	}
 	return f.Minus(def)

@@ -32,12 +32,10 @@ func borderKind(val string, sz int64) model.BorderStyle {
 
 // readBorder reads a border of a cell or a table: none for an automatic
 // color but black.
-func readBorder(se xml.StartElement) model.Border {
+func (r *reader) readBorder(se xml.StartElement) model.Border {
 	sz, _ := number(se, "sz")
 	b := model.Border{Style: borderKind(attr(se, "val"), sz)}
-	if c, ok := model.ParseHex(attr(se, "color")); ok {
-		b.Color = c
-	}
+	b.Color, _ = r.color(se, "color", linkOfColor)
 	return b
 }
 
@@ -100,9 +98,9 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 				case w("tblLook"):
 					look = readLook(se)
 				case w("tblBorders"):
-					return readLines(x, &own.Lines)
+					return r.readLines(x, &own.Lines)
 				case w("shd"):
-					own.Fill = readShade(se)
+					own.Fill = r.readShade(se)
 				}
 				return nil
 			})
@@ -252,9 +250,9 @@ func (r *reader) readCell(x *xmlx.Reader) (tableCell, error) {
 						tc.vMerge = "restart"
 					}
 				case w("tcBorders"):
-					return readLines(x, &tc.lines)
+					return r.readLines(x, &tc.lines)
 				case w("shd"):
-					tc.fill = readShade(se)
+					tc.fill = r.readShade(se)
 				}
 				return nil
 			})

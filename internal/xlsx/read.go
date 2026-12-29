@@ -90,8 +90,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	theme := excelTheme
-	r := &reader{zr: zr, wb: &model.Workbook{Theme: &theme}, colors: colors{theme: theme}, theme: dml.NewTheme(), shared: maxShared, columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{}, shared: maxShared, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -160,20 +159,14 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 			parts[rel.Type] = target
 		}
 	}
-	// The theme first, whose colors the styles take.
+	r.readTheme(parts[opc.RelTheme]) // the styles name its colors
 	for _, p := range []struct {
 		rel  string
 		read func(x *xmlx.Reader, root xml.StartElement) error
 	}{
-		{opc.RelTheme, nil}, {opc.RelStyles, r.readStyles}, {relSharedStrings, r.readSharedStrings},
+		{opc.RelStyles, r.readStyles}, {relSharedStrings, r.readSharedStrings},
 	} {
-		target, ok := parts[p.rel]
-		switch {
-		case !ok:
-		case p.read == nil:
-			// The colors a theme damaged does not give are those of kells.
-			_ = r.colors.readTheme(r, target)
-		default:
+		if target, ok := parts[p.rel]; ok {
 			if err := opc.ReadRaw(zr, target, p.read); err != nil {
 				return nil, err
 			}

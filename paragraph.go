@@ -13,15 +13,22 @@ import (
 // style, then the defaults of the document.
 type Paragraph struct {
 	paragraphFormatting
+	themed
 	model *model.Paragraph
 	doc   *model.Document // nil for a paragraph of a text box
 }
 
-// wrapParagraph returns paragraph p of document doc, nil for a text box.
+// wrapParagraph returns paragraph p of the text of doc.
 func wrapParagraph(p *model.Paragraph, doc *model.Document) *Paragraph {
+	return themed{file: &doc.File}.paragraph(p, doc)
+}
+
+// paragraph returns paragraph p of what is there: of the text of doc, or, for
+// nil, of a text box.
+func (t themed) paragraph(p *model.Paragraph, doc *model.Document) *Paragraph {
 	return &Paragraph{
 		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &p.Format }},
-		model:               p, doc: doc,
+		themed:              t, model: p, doc: doc,
 	}
 }
 
@@ -34,7 +41,7 @@ func (p *Paragraph) Text() string { return p.model.Text() }
 // line break.
 func (p *Paragraph) AddText(text string) *Run {
 	p.model.Runs = append(p.model.Runs, model.Run{Text: normalizeNewlines(text)})
-	return newRun(p.model, len(p.model.Runs)-1, p.doc)
+	return p.runAt(len(p.model.Runs) - 1)
 }
 
 // AddPageNumber adds the number of the page at the end of the paragraph,
@@ -49,22 +56,20 @@ func (p *Paragraph) AddPageCount() *Run { return p.addField(model.PageCount) }
 
 func (p *Paragraph) addField(f model.Field) *Run {
 	p.model.Runs = append(p.model.Runs, model.Run{Field: f})
-	return newRun(p.model, len(p.model.Runs)-1, p.doc)
+	return p.runAt(len(p.model.Runs) - 1)
 }
-
-// linkColor is the color Word and LibreOffice give hyperlinks.
-var linkColor = RGB(0x05, 0x63, 0xC1)
 
 // AddLink adds a run of text at the end of the paragraph that is a
 // hyperlink to target, a URL or a path relative to the file. It is shown
-// as office suites show links, blue and underlined, which the setters of
-// the run change. An empty target adds text without a hyperlink.
+// as office suites show links, underlined and in the color of the theme for
+// them, blue at first, which the setters of the run change. An empty target
+// adds text without a hyperlink.
 func (p *Paragraph) AddLink(text, target string) *Run {
 	r := p.AddText(text)
 	if target != "" {
 		r.SetLink(target)
-		r.SetColor(linkColor)
-		r.format().Underline = model.Some(model.UnderlineSingle)
+		f := r.format()
+		f.Color, f.Underline = model.Some(p.theme().At(model.HyperlinkColor)), model.Some(model.UnderlineSingle)
 	}
 	return r
 }
@@ -73,7 +78,7 @@ func (p *Paragraph) AddLink(text, target string) *Run {
 func (p *Paragraph) Runs() []*Run {
 	runs := make([]*Run, len(p.model.Runs))
 	for i := range p.model.Runs {
-		runs[i] = newRun(p.model, i, p.doc)
+		runs[i] = p.runAt(i)
 	}
 	return runs
 }

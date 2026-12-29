@@ -7,42 +7,6 @@ type Presentation struct {
 	// SlideWidth and SlideHeight are the size of the slides, in EMU; 0
 	// stands for 16:9, 12192000 by 6858000, as PowerPoint makes them.
 	SlideWidth, SlideHeight int64
-	// HeadingFont and BodyFont are the fonts of the theme, of the titles
-	// and of the other text; "" for those of PowerPoint.
-	HeadingFont, BodyFont string
-}
-
-// The fonts of the theme of a presentation that sets none, those of the
-// Office theme of PowerPoint.
-const (
-	DefaultHeadingFont = "Calibri Light"
-	DefaultBodyFont    = "Calibri"
-)
-
-// ThemeFonts returns the fonts of the theme of p, its defaults in place of
-// those it does not set.
-func (p *Presentation) ThemeFonts() (heading, body string) {
-	heading, body = p.HeadingFont, p.BodyFont
-	if heading == "" {
-		heading = DefaultHeadingFont
-	}
-	if body == "" {
-		body = DefaultBodyFont
-	}
-	return heading, body
-}
-
-// TableText returns the formats of the text of a table of p that sets none.
-func (p *Presentation) TableText() CellLook {
-	_, body := p.ThemeFonts()
-	return CellLook{
-		Paragraph: ParagraphFormat{
-			Align: Some(AlignLeft), SpaceBefore: Some(int64(0)), SpaceAfter: Some(int64(0)),
-			IndentLeft: Some(int64(0)), IndentRight: Some(int64(0)), FirstLine: Some(int64(0)),
-			LineSpacing: Some(LineSpacing{Rule: LineMultiple, Multiple: 1}), RightToLeft: Some(false),
-		},
-		Run: RunFormat{Font: body, Size: Some(int64(18 * Point))},
-	}
 }
 
 // The size of the slides a presentation gets when it states none.
@@ -96,8 +60,11 @@ type Slide struct {
 	// shapes.
 	Layout Layout
 	Shapes []*Shape
+	// Theme is that of the master of the slide, which its shapes and its
+	// background take, nil when it is that of the presentation.
+	Theme *Theme
 	// Notes are the notes of the speaker, shown with the slide to the one
-	// who presents, not on screen.
+	// who presents, not on screen: of the theme of the presentation.
 	Notes []*Paragraph
 	// Hidden slides are skipped by the slide show.
 	Hidden bool

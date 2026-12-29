@@ -10,6 +10,7 @@ import (
 // bullets, Pictures/image1.png..., and the counts of the frames and of the
 // pieces of lists, which name them.
 type shared struct {
+	theme             *model.Theme
 	drawings, bullets odf.Pictures
 	frames, lists     int
 	// stack is the place of each floating drawing among those of the
@@ -18,7 +19,7 @@ type shared struct {
 }
 
 func newShared(d *model.Document) *shared {
-	sh := &shared{drawings: odf.Pictures{Base: "picture"}, bullets: odf.Pictures{Base: "image"}, stack: map[*model.Shape]int{}}
+	sh := &shared{theme: d.Theme, drawings: odf.Pictures{Base: "picture"}, bullets: odf.Pictures{Base: "image"}, stack: map[*model.Shape]int{}}
 	for i, s := range d.Floating() {
 		sh.stack[s] = i
 	}

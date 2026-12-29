@@ -35,6 +35,7 @@ const (
 	workbookName      = "xl/workbook.xml"
 	stylesName        = "xl/styles.xml"
 	sharedStringsName = "xl/sharedStrings.xml"
+	themeName         = "xl/theme/theme1.xml"
 )
 
 // Codec reads and writes xlsx files: see [codec.Codec].
@@ -61,12 +62,16 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 			written = append(written, opc.Part{Name: tableName(tables)}, opc.Part{Name: opc.RelsName(tableName(tables))})
 		}
 	}
+	original, themed := dml.WithTheme(wb.Original.Of(formatName), wb.Theme)
+	if !themed {
+		written = append(written, opc.Part{Name: themeName})
+	}
 	media := &mediaSet{}
 	drawings := make([]*sheetDrawing, len(sheets))
 	for i, sh := range sheets {
 		drawings[i] = drawingOf(wb, sh, i, media, &written)
 	}
-	b := &bookWriter{wb: wb, kept: keptOf(wb, sheets, written)}
+	b := &bookWriter{wb: wb, kept: keptOf(original, sheets, written)}
 	b.known = formula.Known{Names: map[string]bool{}, Tables: formula.TablesOf(sheets), Self: true, Scoped: true}
 	var names map[string]string
 	if b.kept != nil {
@@ -74,7 +79,7 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	}
 	for _, d := range drawings {
 		if d != nil {
-			d.settle(wb.Original.Of(formatName), b.kept)
+			d.settle(original, b.kept)
 		}
 	}
 	for _, n := range wb.Names {
@@ -118,8 +123,9 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	}
 	if b.kept != nil {
 		bookRels = append(bookRels, b.kept.rels...)
-	} else {
-		add(opc.RelTheme, "theme/theme1.xml")
+	}
+	if !themed {
+		add(opc.RelTheme, themeName[len("xl/"):])
 	}
 
 	parts := []opc.Part{
@@ -164,8 +170,9 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	}
 	if b.kept != nil {
 		parts = append(parts, b.kept.parts...)
-	} else {
-		parts = append(parts, opc.Part{Name: "xl/theme/theme1.xml", ContentType: opc.TypeTheme, Write: opc.Static(dml.ThemeXML(wb.Theme, model.DefaultHeadingFont, model.DefaultBodyFont))})
+	}
+	if !themed {
+		parts = append(parts, opc.Part{Name: themeName, ContentType: opc.TypeTheme, Write: opc.Static(dml.ThemeXML(wb.Theme, dml.DefaultColorMap))})
 	}
 	return opc.Write(w, append(parts, props...))
 }
@@ -372,9 +379,7 @@ func (b *bookWriter) writeSheet(x *xmlx.Writer, i int, sst *sharedStrings, style
 		x.Start("sheetPr")
 		x.RawAttrs(attrs)
 		if sh.TabColor.Set {
-			x.Start("tabColor")
-			x.Attr("rgb", argb(sh.TabColor.Value))
-			x.End()
+			writeColor(x, "tabColor", sh.TabColor.Value)
 		}
 		x.Raw(inside)
 		x.End()

@@ -58,7 +58,7 @@ func (f Filling) OfCell() CellFill {
 
 // Over returns what f shows over back, the fill behind it.
 func (f CellFill) Over(back CellFill) CellFill {
-	if !back.Filled {
+	if !back.Filled || f.Filled && f.Transparency == 0 {
 		return f
 	}
 	if !f.Filled {

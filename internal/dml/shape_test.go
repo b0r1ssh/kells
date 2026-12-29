@@ -24,10 +24,9 @@ func TestStyleFontColor(t *testing.T) {
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.Read(x); err != nil {
+	if err := th.Read(x, DefaultColorMap); err != nil {
 		t.Fatal(err)
 	}
-	th.MapColors(DefaultColorMap)
 	x = xmlx.NewReader(strings.NewReader(style))
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
@@ -43,13 +42,13 @@ func TestStyleFontColor(t *testing.T) {
 	}}
 	look.Apply(sh, th)
 	runs := sh.Paragraphs[0].Runs
-	if runs[0].Format.Color != model.Some[model.Color](0) || runs[1].Format.Color != red || runs[2].Format.Color.Set {
+	if runs[0].Format.Color != model.Some(th.own.At(model.Text1)) || runs[1].Format.Color != red || runs[2].Format.Color.Set {
 		t.Errorf("colors %v %v %v", runs[0].Format.Color, runs[1].Format.Color, runs[2].Format.Color)
 	}
 	if c := sh.Paragraphs[1].Runs[0].Format.Color; c.Set {
 		t.Errorf("color of a paragraph of a style %v", c)
 	}
-	if !sh.HasFill || sh.Fill != 0x4472C4 {
+	if !sh.HasFill || sh.Fill != th.own.At(model.Accent1) {
 		t.Errorf("fill %v %06X", sh.HasFill, uint32(sh.Fill))
 	}
 }

@@ -41,7 +41,7 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	}
 	wb = stated.Drawn()
 	sheets := wb.Sheets
-	d := drawingsOf(sheets)
+	d := drawingsOf(wb.Theme, sheets)
 	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, original, sheets, d) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, wb, d) })},
@@ -244,35 +244,34 @@ func writeStyles(x *xmlx.Writer, wb *model.Workbook, d *drawings) {
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:draw", odf.NSDraw) // for the markers of arrowheads, the dashes of outlines and gradients
-	if odf.Gradiented(d.graphics) {
-		x.Attr("xmlns:loext", odf.NSLoext)
-	}
+	x.Attr("xmlns:loext", odf.NSLoext)
 	if odf.FillImaged(d.graphics) {
 		x.Attr("xmlns:xlink", odf.NSXLink)
 	}
 	x.Attr("office:version", odf.Version)
 	f := wb.CellText(model.RunFormat{})
 	f.EastAsianFont, f.ComplexFont = f.Font, f.Font
-	var fonts odf.Fonts
+	fonts := odf.Fonts{Theme: wb.Theme}
 	fonts.Add(f)
 	fonts.Write(x)
 	x.Start("office:styles")
+	odf.WriteTheme(x, wb.Theme)
 	odf.WriteDrawStyles(x, d.graphics)
 	if d.count > 0 {
 		// The text of shapes in the font of the cells, as in xlsx.
 		x.Start("style:default-style")
 		x.Attr("style:family", "graphic")
-		odf.WriteTextProperties(x, model.RunFormat{Font: f.Font, Size: f.Size})
+		odf.WriteTextProperties(x, wb.Theme, model.RunFormat{Font: f.Font, Size: f.Size})
 		x.End()
 	}
 	x.Start("style:default-style")
 	x.Attr("style:family", "table-cell")
-	odf.WriteTextProperties(x, f)
+	odf.WriteTextProperties(x, wb.Theme, f)
 	x.End()
 	x.Start("style:style")
 	x.Attr("style:name", "Default")
 	x.Attr("style:family", "table-cell")
-	odf.WriteTextProperties(x, f)
+	odf.WriteTextProperties(x, wb.Theme, f)
 	x.End()
 	x.End()
 	x.End()

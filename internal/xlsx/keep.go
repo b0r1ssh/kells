@@ -185,12 +185,11 @@ type kept struct {
 	names   map[string]string
 }
 
-// keptOf returns what the writer copies of the workbook wb, whose sheets
-// are sheets, besides parts, the parts it writes; nil for a workbook not
+// keptOf returns what the writer copies of o, what a workbook of the sheets
+// sheets keeps, besides parts, the parts it writes; nil for a workbook not
 // read from an xlsx file. Parts that only sheets or tables removed pointed to
 // are left out.
-func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
-	o := wb.Original.Of(formatName)
+func keptOf(o *model.Original, sheets []*model.Sheet, parts []opc.Part) *kept {
 	if o == nil {
 		return nil
 	}

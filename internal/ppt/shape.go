@@ -442,6 +442,9 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	}
 	msbin.Paint(sh, s.props, sc.scheme, sc.rd.picture, filled, lined)
 	sh.Paragraphs = paras
+	if sh.Kind != model.DrawnShape {
+		sc.ownColor(paras, typ)
+	}
 	for _, p := range paras {
 		style := sc.textStyle(typ)[min(p.ListLevel, 4)]
 		model.SettleParagraph(sh, p, style.align, style.color)

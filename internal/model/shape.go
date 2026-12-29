@@ -354,7 +354,7 @@ func SettleParagraph(sh *Shape, p *Paragraph, align Align, color Color) {
 		p.Format.Align = Some(align)
 	}
 	for i := range p.Runs {
-		if f := &p.Runs[i].Format; !f.Color.Set && color != 0xFFFFFF {
+		if f := &p.Runs[i].Format; !f.Color.Set && color.RGB() != 0xFFFFFF {
 			f.Color = Some(color)
 		}
 	}
