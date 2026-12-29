@@ -325,9 +325,12 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		g.ApplyPicture(sh)
 	}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
-		warp := sh.Text.Warp // of the geometry of Fontwork
+		own := sh.Text // the warp of the geometry of Fontwork, and a frame that grows
 		sh.Text = g.textFrame()
-		sh.Text.Warp = warp
+		sh.Text.Warp = own.Warp
+		if sh.Text.AutoFit == model.NoAutoFit {
+			sh.Text.AutoFit = own.AutoFit
+		}
 	}
 	if g.stroke.Set && g.stroke.Value != "none" {
 		sh.HasLine, sh.Line, sh.LineWidth = true, g.strokeColor.Value, g.strokeWidth.Value
@@ -550,6 +553,11 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 			return err
 		case xml.Name{Space: NSDraw, Local: "text-box"}:
 			textBox = true
+			// The frames of Writer that grow to fit their text state the least
+			// they take there.
+			if h, ok := ParseLength(attr(se, NSFO, "min-height")); ok && sh.Frame.Height == 0 {
+				sh.Frame.Height, sh.Text.AutoFit = max(h, 0), model.GrowShape
+			}
 			return text(sh, se)
 		case xml.Name{Space: NSDraw, Local: "enhanced-geometry"}:
 			sh.FlipH = attr(se, NSDraw, "mirror-horizontal") == "true"

@@ -173,7 +173,7 @@ func (r *reader) readRow(x *xmlx.Reader, fill model.Opt[model.Color]) ([]tableCe
 				span: count(se, "number-columns-spanned", maxColumns), rows: count(se, "number-rows-spanned", math.MaxInt),
 			}
 			var blocks []model.Block
-			if err := r.readBlocks(x, &blocks, nil, 0, 0); err != nil {
+			if err := r.readBlocks(x, &blocks, item{}); err != nil {
 				return err
 			}
 			tc.paragraphs = model.FlatParagraphs(blocks)
@@ -278,8 +278,8 @@ func (r *reader) readFloating(x *xmlx.Reader, se xml.StartElement, depth int) (*
 			linked, err = r.readFloating(x, se, depth)
 			return err
 		})
-		if linked != nil && linked.Action.Kind == model.NoAction && href != "" {
-			linked.Action = model.Action{Kind: model.LinkAction, Target: href}
+		if linked != nil {
+			linked.LinkTo(href)
 		}
 		return linked, err
 	}
@@ -332,9 +332,9 @@ func (r *reader) readShapeText(x *xmlx.Reader, sh *model.Shape, se xml.StartElem
 		p, err = r.readParagraph(x, se)
 		blocks = append(blocks, p)
 	case name(odf.NSText, "list"):
-		err = r.readList(x, se, &blocks, nil, 0)
+		err = r.readList(x, se, &blocks, item{})
 	default:
-		err = r.readBlocks(x, &blocks, nil, 0, 0)
+		err = r.readBlocks(x, &blocks, item{})
 	}
 	sh.Paragraphs = append(sh.Paragraphs, model.FlatParagraphs(blocks)...)
 	return err
