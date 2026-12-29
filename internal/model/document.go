@@ -48,6 +48,19 @@ func (d *Document) HasHeaders(kind HeaderKind) bool {
 	return d.Headers[kind] != nil || d.Footers[kind] != nil
 }
 
+// OwnHeaders gives the pages of kind headers and footers of their own when d
+// holds none for them: an empty header in place of that of all pages, or an
+// empty footer when all pages have no header.
+func (d *Document) OwnHeaders(kind HeaderKind) {
+	switch {
+	case d.HasHeaders(kind):
+	case d.Headers[AllPages] != nil:
+		d.Headers[kind] = &HeaderFooter{}
+	case d.Footers[AllPages] != nil:
+		d.Footers[kind] = &HeaderFooter{}
+	}
+}
+
 // Paragraphs calls fn on each paragraph of d, in order: those of the body,
 // then those of the headers and footers, each with those of the cells of
 // its tables, row by row.

@@ -86,6 +86,21 @@ func inherited[T comparable](index StyleIndex, kind StyleKind, name string, get 
 	return Opt[T]{}
 }
 
+// Formats returns the formats that the style of index called name and of kind
+// kind sets, with what those it is based on do.
+func (index StyleIndex) Formats(kind StyleKind, name string) (ParagraphFormat, RunFormat) {
+	var paragraph ParagraphFormat
+	var run RunFormat
+	for range maxBasedOn {
+		s := index[StyleKey{kind, name}]
+		if s == nil {
+			break
+		}
+		paragraph, run, name = s.Paragraph.Overlay(paragraph), s.Run.Overlay(run), s.BasedOn
+	}
+	return paragraph, run
+}
+
 // OutlineLevel returns the heading level of the paragraph style called
 // name, that of the style it is based on when it sets none, 0 when it is
 // no heading.

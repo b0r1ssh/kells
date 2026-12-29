@@ -339,9 +339,7 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, shapes *[]*mod
 		href := odf.Unhref(strings.TrimSpace(attr(se, odf.NSXLink, "href")))
 		err := x.Children(func(se xml.StartElement) error { return r.readElement(x, se, &linked, depth) })
 		for _, sh := range linked {
-			if sh.Action.Kind == model.NoAction && href != "" {
-				sh.Action = model.Action{Kind: model.LinkAction, Target: href}
-			}
+			sh.LinkTo(href)
 		}
 		*shapes = append(*shapes, linked...)
 		return err

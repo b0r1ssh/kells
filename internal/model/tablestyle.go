@@ -591,14 +591,7 @@ func (sf styleFormats) of(kind StyleKind, name string) styleFormat {
 	key := StyleKey{kind, name}
 	f, ok := sf.formats[key]
 	if !ok {
-		for range maxBasedOn {
-			s := sf.index[StyleKey{kind, name}]
-			if s == nil {
-				break
-			}
-			f.paragraph, f.run = s.Paragraph.Overlay(f.paragraph), s.Run.Overlay(f.run)
-			name = s.BasedOn
-		}
+		f.paragraph, f.run = sf.index.Formats(kind, name)
 		sf.formats[key] = f
 	}
 	return f

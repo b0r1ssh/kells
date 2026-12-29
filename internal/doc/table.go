@@ -36,6 +36,9 @@ func (rd *reader) build(paras []*rawPara) []model.Block {
 func (rd *reader) add(blocks *[]model.Block, rp *rawPara) {
 	if !rp.x.ttp && !rp.x.innerTtp && !rp.skip {
 		rd.breaker.Add(blocks, rp.p, rp.breaks)
+		if rp.next != model.NoBreak {
+			rd.breaker.Break(blocks, rp.next)
+		}
 	}
 }
 

@@ -60,3 +60,61 @@ func TestBreaker(t *testing.T) {
 		t.Errorf("a break out of its blocks: %q", got)
 	}
 }
+
+// TestSectionBreaks checks what a section starts on: the block it starts
+// with, or an empty paragraph before a table.
+func TestSectionBreaks(t *testing.T) {
+	t.Parallel()
+
+	var b Breaker
+	var blocks []Block
+	b.Add(&blocks, runs("one"), nil)
+	b.Break(&blocks, PageBreak)
+	b.Add(&blocks, runs("two"), nil)
+	b.Break(&blocks, ColumnBreak)
+	b.End(&blocks) // before a table
+	if got := texts(blocks); !reflect.DeepEqual(got, []string{"one", "page|two", "column|"}) {
+		t.Errorf("sections as %q", got)
+	}
+
+	blocks = []Block{runs("one"), runs("two"), &Table{}, runs("three")}
+	StartAt(&blocks, 4, PageBreak) // no block
+	StartAt(&blocks, 3, ColumnBreak)
+	StartAt(&blocks, 2, PageBreak)
+	StartAt(&blocks, 1, PageBreak)
+	StartAt(&blocks, 1, ColumnBreak) // on a new page already
+	if len(blocks) != 5 {
+		t.Fatalf("%d blocks, want 5", len(blocks))
+	}
+	if _, ok := blocks[3].(*Table); !ok {
+		t.Fatalf("block 3 is a %T, want the table", blocks[3])
+	}
+	if got := texts(append(blocks[:3:3], blocks[4])); !reflect.DeepEqual(got, []string{"one", "page|two", "page|", "column|three"}) {
+		t.Errorf("blocks start as %q", got)
+	}
+}
+
+// TestOwnHeaders checks that the pages of a kind get empty headers of their
+// own, unless they have some, or the document has none.
+func TestOwnHeaders(t *testing.T) {
+	t.Parallel()
+
+	d := &Document{}
+	d.OwnHeaders(FirstPage)
+	if d.HasHeaders(FirstPage) {
+		t.Error("a first page of its own in a document without headers")
+	}
+	d.Footers[AllPages] = &HeaderFooter{}
+	own := &HeaderFooter{}
+	d.Footers[EvenPages] = own
+	d.OwnHeaders(FirstPage)
+	d.OwnHeaders(EvenPages)
+	if d.Headers != [HeaderKinds]*HeaderFooter{} || d.Footers[FirstPage] == nil || d.Footers[EvenPages] != own {
+		t.Errorf("headers %v, footers %v", d.Headers, d.Footers)
+	}
+	d = &Document{Headers: [HeaderKinds]*HeaderFooter{own}, Footers: [HeaderKinds]*HeaderFooter{own}}
+	d.OwnHeaders(FirstPage)
+	if h := d.Headers[FirstPage]; h == nil || h == own || d.HasHeaders(EvenPages) {
+		t.Errorf("under a header: headers %v, footers %v", d.Headers, d.Footers)
+	}
+}

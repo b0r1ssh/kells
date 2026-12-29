@@ -2,7 +2,9 @@ package doc
 
 import (
 	"reflect"
+	"slices"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -85,8 +87,13 @@ func TestReadSection(t *testing.T) {
 
 	// The defaults of [MS-DOC]: a Letter page.
 	s := readSection(nil)
-	if s.page.Width != 12240*model.Twip || s.page.Margins.Value.Left != 1800*model.Twip || s.page.Columns != 1 || s.titlePage {
+	if s.page.Width != 12240*model.Twip || s.page.Margins.Value.Left != 1800*model.Twip || s.page.Columns != 1 || s.titlePage || s.start != model.PageBreak {
 		t.Errorf("defaults %+v", s)
+	}
+	for bkc, want := range []model.Break{model.NoBreak, model.ColumnBreak, model.PageBreak, model.PageBreak, model.PageBreak} {
+		if got := readSection(sprm(sprmSBkc, byte(bkc))).start; got != want {
+			t.Errorf("a section of bkc %d starts on %d, want %d", bkc, got, want)
+		}
 	}
 	s = readSection(grpprl(
 		sprm(sprmSDyaTop, 0x10, 0xFF), // negative: none
@@ -95,5 +102,65 @@ func TestReadSection(t *testing.T) {
 	))
 	if s.page.Margins.Value.Top != 0 || s.page.Columns != 45 || !s.titlePage {
 		t.Errorf("section %+v", s)
+	}
+}
+
+// textOf returns a text of the characters of s, of no format.
+func textOf(s string) *text { return &text{chars: utf16.Encode([]rune(s))} }
+
+// TestSectionBreaks checks what the paragraph after the mark of a section
+// starts on.
+func TestSectionBreaks(t *testing.T) {
+	t.Parallel()
+
+	const chars = "one\ftwo\fthree\ffour\r"
+	rd := &reader{d: &model.Document{}, text: textOf(chars), secEnds: map[int]model.Break{4: model.PageBreak, 8: model.NoBreak, 14: model.ColumnBreak}}
+	got := make([]model.Break, 0, 4)
+	texts := ""
+	for _, p := range blockParagraphs((&story{rd: rd}).blocks(0, len(chars))...) {
+		got = append(got, p.Format.BreakBefore.Value)
+		texts += p.Text() + "|"
+	}
+	if want := []model.Break{model.NoBreak, model.PageBreak, model.NoBreak, model.ColumnBreak}; texts != "one|two|three|four|" || !slices.Equal(got, want) {
+		t.Errorf("%s start on %v, want %v", texts, got, want)
+	}
+}
+
+// TestOwnHeaders checks that the first page and the even pages of their own
+// have empty headers when no section has any for them.
+func TestOwnHeaders(t *testing.T) {
+	t.Parallel()
+
+	// The stories of the headers: six of separators, then those of the
+	// section, of which the second alone, the header of all pages, has text.
+	const header = "header\r\r"
+	var plc []byte
+	for i := range 14 {
+		end := 0
+		if i > 7 {
+			end = len(header)
+		}
+		plc = le.AppendUint32(plc, uint32(end))
+	}
+	fib := &fib{fcLcb: make([][2]uint32, fcDop+1)}
+	fib.fcLcb[fcPlcfHdd] = [2]uint32{1, uint32(len(plc))}
+	fib.fcLcb[fcDop] = [2]uint32{0, 1}
+	for _, tt := range []struct {
+		titlePage, facing bool
+	}{{false, false}, {true, false}, {false, true}, {true, true}} {
+		dop := byte(0)
+		if tt.facing {
+			dop = 1
+		}
+		rd := &reader{d: &model.Document{}, text: textOf(header), fib: fib, tbl: append([]byte{dop}, plc...)}
+		rd.readHeaders([]section{{titlePage: tt.titlePage}}, 0)
+		if hf := rd.d.Headers[model.AllPages]; hf == nil || len(hf.Body) != 1 || hf.Body[0].(*model.Paragraph).Text() != "header" {
+			t.Errorf("%+v: header %+v", tt, hf)
+		}
+		for kind, want := range map[model.HeaderKind]bool{model.FirstPage: tt.titlePage, model.EvenPages: tt.facing} {
+			if hf := rd.d.Headers[kind]; (hf != nil) != want || hf != nil && len(hf.Body) != 0 {
+				t.Errorf("%+v: header %d %+v", tt, kind, hf)
+			}
+		}
 	}
 }

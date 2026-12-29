@@ -7,6 +7,7 @@ import (
 
 // The sprms of sections read.
 const (
+	sprmSBkc          = 0x3009
 	sprmSFTitlePage   = 0x300A
 	sprmSCcolumns     = 0x500B
 	sprmSDxaColumns   = 0x900C
@@ -20,13 +21,19 @@ const (
 	sprmSDyaBottom    = 0x9024
 )
 
-// section is a section of the main text: where its characters end, its
-// page setup, and whether its first page has its own header and footer.
+// section is a section of the main text: what it starts on and where its
+// characters end, its page setup, and whether its first page has its own
+// header and footer.
 type section struct {
+	start     model.Break
 	end       int
 	page      model.PageSetup
 	titlePage bool
 }
+
+// sectionBreaks are what a section starts on of the values of bkc: a new
+// page, even or odd, for the others.
+var sectionBreaks = map[byte]model.Break{0: model.NoBreak, 1: model.ColumnBreak}
 
 // readSections reads the sections of the main text, the PlcfSed, each of
 // the sprms of its SEPX in the WordDocument stream ([MS-DOC] 2.8.26); a
@@ -53,12 +60,12 @@ func (rd *reader) readSections() []section {
 // readSection reads the page setup of a section of the sprms of its SEPX,
 // from the defaults of [MS-DOC]: a Letter page, margins of 1 inch at the
 // top and the bottom, 1.25 inches on the sides, the header and the footer
-// at half an inch from the edges, one column.
+// at half an inch from the edges, one column, on a new page.
 func readSection(sepx []byte) section {
 	width, height := 12240, 15840
 	top, bottom, left, right := 1440, 1440, 1800, 1800
 	header, footer, columns, gap := 720, 720, 1, 720
-	var s section
+	s := section{start: model.PageBreak}
 	eachSprm(sepx, func(op uint16, arg []byte) {
 		v := int(binx.U16(arg, 0))
 		switch op {
@@ -84,6 +91,10 @@ func readSection(sepx []byte) section {
 			gap = v
 		case sprmSFTitlePage:
 			s.titlePage = binx.U8(arg, 0) != 0
+		case sprmSBkc:
+			if b, ok := sectionBreaks[binx.U8(arg, 0)]; ok {
+				s.start = b
+			}
 		}
 	})
 	tw := func(v int) int64 { return int64(v) * model.Twip }
@@ -113,7 +124,8 @@ var storyKinds = [6]struct {
 // headers from base, after six stories of the separators of notes, six
 // stories for each section, of which those of no characters are those of
 // the section before ([MS-DOC] 2.8.11). The first page has its own when
-// the section says so, the even pages when the document has facing pages.
+// the section says so, the even pages when the document has facing pages,
+// empty when no section has any.
 func (rd *reader) readHeaders(sections []section, base int) {
 	p := newPLC(rd.fib.get(rd.tbl, fcPlcfHdd), 0)
 	var stories [6][2]int // the characters of the stories of the section, from base
@@ -149,6 +161,12 @@ func (rd *reader) readHeaders(sections []section, base int) {
 		} else {
 			rd.d.Headers[sk.kind] = hf
 		}
+	}
+	if last.titlePage {
+		rd.d.OwnHeaders(model.FirstPage)
+	}
+	if facing {
+		rd.d.OwnHeaders(model.EvenPages)
 	}
 }
 

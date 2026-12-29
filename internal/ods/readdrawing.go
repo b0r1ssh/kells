@@ -38,8 +38,8 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 			linked, err = r.readShape(x, se, depth)
 			return err
 		})
-		if linked != nil && linked.Action.Kind == model.NoAction && href != "" {
-			linked.Action = model.Action{Kind: model.LinkAction, Target: href}
+		if linked != nil {
+			linked.LinkTo(href)
 		}
 		return linked, err
 	}

@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 // RunBreak is a page or column break among the runs of a paragraph read,
 // before its run At.
 type RunBreak struct {
@@ -63,6 +65,10 @@ func (b *Breaker) Add(blocks *[]Block, p *Paragraph, breaks []RunBreak) {
 	}
 }
 
+// Break makes what blocks take next, a paragraph or a table, start on a new
+// page or column, as a section does.
+func (b *Breaker) Break(blocks *[]Block, kind Break) { b.pending, b.pendingIn = kind, blocks }
+
 // End adds the break that ended the last paragraph of blocks, the text of
 // a body, header, footer or cell read, or that before a table, as an empty
 // paragraph that starts on a new page or column.
@@ -71,4 +77,20 @@ func (b *Breaker) End(blocks *[]Block) {
 		*blocks = append(*blocks, &Paragraph{Format: ParagraphFormat{BreakBefore: Some(b.pending)}})
 	}
 	b.pending, b.pendingIn = NoBreak, nil
+}
+
+// StartAt makes block i of blocks, if there is one, start on a new page or
+// column: a paragraph does it itself, and an empty one before a table.
+func StartAt(blocks *[]Block, i int, kind Break) {
+	if i >= len(*blocks) {
+		return
+	}
+	p, ok := (*blocks)[i].(*Paragraph)
+	if !ok {
+		p = &Paragraph{}
+		*blocks = slices.Insert(*blocks, i, Block(p))
+	}
+	if p.Format.BreakBefore.Value != PageBreak {
+		p.Format.BreakBefore = Some(kind)
+	}
 }

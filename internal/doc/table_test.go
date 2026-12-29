@@ -287,21 +287,6 @@ func TestBorderStyle(t *testing.T) {
 	}
 }
 
-func TestPictureLinks(t *testing.T) {
-	t.Parallel()
-
-	for instr, want := range map[string]string{
-		` INCLUDEPICTURE "C:\\pics\\a b.png" \* MERGEFORMAT \d `: `C:\pics\a b.png`,
-		`INCLUDEPICTURE \c "PNG" "x.png"`:                        "x.png",
-		`INCLUDEPICTURE \d`:                                      "",
-		` HYPERLINK "x" `:                                        "",
-	} {
-		if got := fieldPicture(instr); got != want {
-			t.Errorf("%q links to %q, want %q", instr, got, want)
-		}
-	}
-}
-
 func TestHugePapx(t *testing.T) {
 	t.Parallel()
 

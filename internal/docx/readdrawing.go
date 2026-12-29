@@ -265,12 +265,12 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 // readTextBox reads a w:txbxContent, inside a run of the paragraph read,
 // into the paragraphs of sh, saving the state of that paragraph meanwhile.
 func (r *reader) readTextBox(x *xmlx.Reader, sh *model.Shape) error {
-	field, breaks, watermarked, breaker := r.field, slices.Clone(r.breaks), r.watermarked, r.breaker
+	fields, breaks, watermarked, breaker, ends := r.fields, slices.Clone(r.breaks), r.watermarked, r.breaker, r.sectionEnds
 	r.breaks, r.breaker = nil, model.Breaker{}
 	var blocks []model.Block
 	err := r.readBlocks(x, &blocks)
 	r.breaker.End(&blocks)
-	r.field, r.breaks, r.watermarked, r.breaker = field, breaks, watermarked, breaker
+	r.fields, r.breaks, r.watermarked, r.breaker, r.sectionEnds = fields, breaks, watermarked, breaker, ends
 	sh.Paragraphs = append(sh.Paragraphs, model.FlatParagraphs(blocks)...)
 	if len(sh.Paragraphs) == 1 && isEmpty(sh.Paragraphs[0]) {
 		sh.Paragraphs = nil // the paragraph a text box holds at least

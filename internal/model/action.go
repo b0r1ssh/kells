@@ -28,3 +28,11 @@ type Action struct {
 	// action with it.
 	Slide *Slide
 }
+
+// LinkTo makes a click on s open target, "" for none, unless it does something
+// already.
+func (s *Shape) LinkTo(target string) {
+	if target != "" && s.Action.Kind == NoAction {
+		s.Action = Action{Kind: LinkAction, Target: target}
+	}
+}
