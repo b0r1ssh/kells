@@ -225,9 +225,30 @@ func (sr *sheetReader) record(r *record) {
 		sr.addShared(r.typ, d, 14, int(binx.U16(d, 12)))
 	case recTable:
 		sr.addShared(r.typ, d, len(d), 0)
+	case recIteration, recCalcCount, recDelta:
+		sr.calculation(r)
 	case recHLink:
 		if target, ok := sr.parseLink(r); ok {
 			sr.links = append(sr.links, link{at{int(binx.U16(d, 0)), int(binx.U16(d, 4))}, target})
+		}
+	}
+}
+
+// calculation reads a record of how formulas are computed, which every sheet
+// of the workbook repeats.
+func (sr *sheetReader) calculation(r *record) {
+	c := &sr.wb.Calculation
+	switch r.typ {
+	case recIteration:
+		c.Iterate = binx.U16(r.data, 0) != 0
+	case recCalcCount:
+		// Excel writes the usual count and change too, 100 and 0.001.
+		if n := int(binx.U16(r.data, 0)); n > 0 && n != 100 {
+			c.MaxIterations = model.Some(n)
+		}
+	case recDelta:
+		if v := binx.F64(r.data, 0); len(r.data) >= 8 && v >= 0 && v != 0.001 && !math.IsInf(v, 1) {
+			c.MaxChange = model.Some(v)
 		}
 	}
 }

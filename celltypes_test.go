@@ -137,7 +137,7 @@ func TestCellTypesWritten(t *testing.T) {
 		Ods: {"content.xml": {
 			`<office:automatic-styles><number:date-style style:name="N1">`,
 			`<style:style style:name="ce1" style:family="table-cell" style:data-style-name="N1"/>`,
-			`<office:spreadsheet><table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`,
+			asExcel + `><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`,
 			`<table:table-cell office:value-type="boolean" office:boolean-value="true"><text:p>TRUE</text:p></table:table-cell>`,
 			`<table:table-cell office:value-type="boolean" office:boolean-value="false"><text:p>FALSE</text:p></table:table-cell>`,
 			`<table:table-cell table:style-name="ce1" office:value-type="date" office:date-value="2026-12-17"><text:p>2026-12-17</text:p></table:table-cell>`,

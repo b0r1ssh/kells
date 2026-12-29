@@ -198,6 +198,7 @@ func TestReadRecords(t *testing.T) {
 	special := func(typ, v byte) []byte { return []byte{typ, 0, v, 0, 0, 0, 0xFF, 0xFF} }
 	sheet := bytes.Join([][]byte{
 		bof(8, 0x0010),
+		rec(recCalcCount, le16(50)), rec(recIteration, le16(1)), rec(recDelta, float(0.25)),
 		rec(recMulRK, cell(0, 1, 0), le32(2<<2|2), le16(0), le32(12345<<2|3), le16(2)),
 		rec(recRK, cell(0, 0, 0), le32(uint32(math.Float64bits(1.5)>>32))),
 		rec(recBoolErr, cell(1, 0, 0), []byte{0x2A, 1}),
@@ -220,7 +221,7 @@ func TestReadRecords(t *testing.T) {
 	}, nil)
 	chart := bytes.Join([][]byte{bof(8, 0x0020), rec(recNumber, cell(0, 0, 0), float(1)), eof()}, nil)
 	sst := rec(recSST, le32(2, 2), xlstr("zero"), xlstr("one"))
-	b := workbook(8, [][]byte{sst, rec(recDateMode, le16(1))}, func(pos []uint32) [][]byte {
+	b := workbook(8, [][]byte{sst, rec(recDateMode, le16(1)), rec(recPrecision, le16(0))}, func(pos []uint32) [][]byte {
 		return [][]byte{
 			boundSheetRec(pos[0], 0, sheetWorksheet, "Cells"),
 			boundSheetRec(pos[0], 0, sheetWorksheet, "Again"),  // the same substream, read once
@@ -239,6 +240,9 @@ func TestReadRecords(t *testing.T) {
 	}
 	if !wb.Date1904 || !reflect.DeepEqual(names, []string{"Cells", "Again", "Very hidden"}) || !wb.Sheets[2].Hidden {
 		t.Fatalf("sheets %q, date1904 %v", names, wb.Date1904)
+	}
+	if want := (model.Calculation{Iterate: true, MaxIterations: model.Some(50), MaxChange: model.Some(0.25), AsDisplayed: true}); wb.Calculation != want {
+		t.Errorf("formulas computed %+v, want %+v", wb.Calculation, want)
 	}
 	want := []value{
 		{0, 0, model.NumberCell, 1.5}, {0, 1, model.NumberCell, 2.0}, {0, 2, model.NumberCell, 123.45},

@@ -230,7 +230,7 @@ func TestReadWorkbookCells(t *testing.T) {
 	check(t, err)
 	rows := read.model.Sheets[0].Rows
 	if len(rows) != 3 || len(rows[0].Cells) != 4 || rows[0].Cells[2].Col != 2 || rows[0].Cells[3].Col != 5 ||
-		!rows[0].Cells[3].Time.Equal(time.Date(1899, 12, 30, 13, 30, 0, 0, time.UTC)) {
+		!rows[0].Cells[3].Time.Equal(time.Date(1899, 12, 31, 13, 30, 0, 0, time.UTC)) { // the day 0 of Excel, as from xlsx
 		t.Fatalf("ods rows %+v", rows)
 	}
 	if r := rows[1]; r.Index != 1048571 || r.Cells[0].Text != "a link\nsecond" || r.Cells[0].Link != "https://example.com" || r.Cells[1].Text != "#N/A" {

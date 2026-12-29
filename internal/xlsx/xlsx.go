@@ -270,7 +270,7 @@ func (b *bookWriter) writeWorkbook(x *xmlx.Writer) {
 	x.End()
 	raw("functionGroups", "externalReferences")
 	b.writeNames(x)
-	if formulas := model.HasFormulas(sheets); formulas || calc != "" {
+	if formulas := model.HasFormulas(sheets); formulas || calc != "" || wb.Calculation != (model.Calculation{}) {
 		x.Start("calcPr")
 		if formulas {
 			// The formulas hold no values: Excel computes them all on open.
@@ -278,10 +278,28 @@ func (b *bookWriter) writeWorkbook(x *xmlx.Writer) {
 			x.Attr("fullCalcOnLoad", "1")
 		}
 		x.RawAttrs(calc)
+		writeCalculation(x, wb.Calculation)
 		x.End()
 	}
 	raw("pivotCaches", "extLst")
 	x.End()
+}
+
+// writeCalculation writes the attributes of calcPr that say how formulas
+// are computed.
+func writeCalculation(x *xmlx.Writer, c model.Calculation) {
+	if c.Iterate {
+		x.Attr("iterate", "1")
+	}
+	if c.MaxIterations.Set {
+		x.AttrInt("iterateCount", int64(c.MaxIterations.Value))
+	}
+	if c.MaxChange.Set {
+		x.Attr("iterateDelta", strconv.FormatFloat(c.MaxChange.Value, 'g', -1, 64))
+	}
+	if c.AsDisplayed {
+		x.Attr("fullPrecision", "0")
+	}
 }
 
 // states reports whether the file may state the name n: any of an xlsx file

@@ -239,6 +239,8 @@ func (rd *reader) globals() int {
 			rd.codepage = codePage(int(binx.U16(d, 0)))
 		case recDateMode:
 			rd.wb.Date1904 = int(binx.U16(d, 0)) != 0
+		case recPrecision:
+			rd.wb.Calculation.AsDisplayed = len(d) >= 2 && binx.U16(d, 0) == 0
 		case recWindow1:
 			rd.active = int(binx.U16(d, 10))
 		case recBoundSht:

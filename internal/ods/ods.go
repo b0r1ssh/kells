@@ -2,7 +2,9 @@
 package ods
 
 import (
+	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -48,10 +50,10 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	return odf.Write(w, odf.MediaSpreadsheet, odf.WithModifyPassword(parts, model.ODFHash(wb.ModifyPassword)))
 }
 
-// writeContent writes content.xml: the styles of the dates, the date the
-// workbook counts dates from when it is not the usual one, then the
-// sheets, as the file states them, and the names, those of each sheet of
-// original with it.
+// writeContent writes content.xml: the styles of the cells, how formulas are
+// computed and the date the workbook counts dates from, then the sheets, as
+// the file states them, and the names, those of each sheet of original with
+// it.
 func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.Sheet, d *drawings) {
 	styles := newCellStyles(wb)
 	d.addFonts(sheets, &styles.fonts)
@@ -106,9 +108,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	}
 	x.Start("office:body")
 	x.Start("office:spreadsheet")
-	if wb.Date1904 {
-		x.Raw(`<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`)
-	}
+	writeCalculation(x, wb)
 	for i, sh := range sheets {
 		writeSheet(x, sh, styles, layout, wb.Date1904, d, func() { writeNames(x, wb.Names, original[i], sh.Name) })
 	}
@@ -145,9 +145,10 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		x.AttrInt("table:number-rows-spanned", int64(m.Bottom-m.Top+1))
 	}
 	var f model.CellFormat
+	typ := "float"
 	switch {
 	case style > 0:
-		f = styles.order[style-1]
+		f, typ = styles.order[style-1], styles.types[style-1]
 		x.Attr("table:style-name", styles.names[style-1])
 	case style == reset:
 		x.Attr("table:style-name", "Default")
@@ -173,11 +174,10 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		if f.NumFmt != "" {
 			text = numfmt.Format(c.Number, f.NumFmt, date1904)
 		}
-		if valueType(f.NumFmt) == "percentage" {
-			x.Attr("office:value-type", "percentage")
-		} else {
-			x.Attr("office:value-type", "float")
+		if typ != "percentage" {
+			typ = "float"
 		}
+		x.Attr("office:value-type", typ)
 		x.Attr("office:value", value)
 	case model.BoolCell:
 		text = "FALSE"
@@ -187,13 +187,25 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		x.Attr("office:value-type", "boolean")
 		x.Attr("office:boolean-value", strconv.FormatBool(c.Bool))
 	case model.DateCell:
-		x.Attr("office:value-type", "date")
-		if c.Time.Equal(c.Time.Truncate(24 * time.Hour)) {
-			x.Attr("office:date-value", c.Time.Format(time.DateOnly))
-		} else {
-			x.Attr("office:date-value", c.Time.Format("2006-01-02T15:04:05.999999999"))
+		days := numfmt.Serial(c.Time, date1904)
+		text = numfmt.Format(days, f.NumFmt, date1904)
+		if typ == "time" && days < 61 {
+			// A time of day or a duration, such as 36:00:00: before March
+			// 1900, LibreOffice counts dates from another day than Excel.
+			x.Attr("office:value-type", "time")
+			x.Attr("office:time-value", formatDuration(days))
+			break
 		}
-		text = numfmt.Format(numfmt.Serial(c.Time, date1904), f.NumFmt, date1904)
+		t := c.Time
+		if !date1904 && days >= 0 && days < 1 {
+			t = t.AddDate(0, 0, -1) // to day0
+		}
+		x.Attr("office:value-type", "date")
+		if t.Equal(t.Truncate(24 * time.Hour)) {
+			x.Attr("office:date-value", t.Format(time.DateOnly))
+		} else {
+			x.Attr("office:date-value", t.Format("2006-01-02T15:04:05.999999999"))
+		}
 	}
 	for line := range strings.SplitSeq(text, "\n") {
 		x.Start("text:p")
@@ -208,6 +220,25 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		}
 		x.End()
 	}
+}
+
+// day0 is the date LibreOffice gives a time of day alone. That of Excel,
+// whose 1900 has a 29 February, is the next day.
+var day0 = time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+
+// formatDuration returns days as the value of an office:time-value, to the
+// millisecond: PT36H00M00S for 1.5.
+func formatDuration(days float64) string {
+	ms := int64(math.Round(days * 86400000))
+	sign := ""
+	if ms < 0 {
+		sign, ms = "-", -ms
+	}
+	s := fmt.Sprintf("%sPT%02dH%02dM%02d", sign, ms/3600000, ms/60000%60, ms/1000%60)
+	if ms%1000 != 0 {
+		s += fmt.Sprintf(".%03d", ms%1000)
+	}
+	return s + "S"
 }
 
 const (

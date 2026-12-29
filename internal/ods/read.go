@@ -11,6 +11,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 	"github.com/b0r1ssh/kells/internal/zipx"
@@ -42,6 +43,7 @@ type reader struct {
 	// columns is how many more columns the sheets may hold, over the
 	// workbook.
 	columns int
+	kept    map[string][]byte // what the writer needs of the file, by key
 }
 
 // table is what the reader knows of the table it reads: its columns, and
@@ -72,7 +74,7 @@ func attr(se xml.StartElement, space, local string) string {
 // the sheet shown first.
 func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	zr := src.Zip
-	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr), columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr), columns: maxColumnsOfBook, kept: map[string][]byte{}}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {
@@ -116,12 +118,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 				return x.Children(func(se xml.StartElement) error {
 					switch se.Name {
 					case name(odf.NSTable, "calculation-settings"):
-						return x.Children(func(se xml.StartElement) error {
-							if se.Name == name(odf.NSTable, "null-date") {
-								r.wb.Date1904 = attr(se, odf.NSTable, "date-value") == "1904-01-01"
-							}
-							return nil
-						})
+						return r.readCalculation(x, se)
 					case name(odf.NSTable, "named-expressions"):
 						return r.readNames(x, nil)
 					case name(odf.NSTable, "table"):
@@ -401,11 +398,16 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, other func(se xml
 		c.Type, c.Bool = model.BoolCell, attr(se, odf.NSOffice, "boolean-value") == "true"
 	case "date":
 		if t, ok := xmlx.ParseDate(attr(se, odf.NSOffice, "date-value")); ok {
+			if !r.wb.Date1904 && t.Truncate(24*time.Hour).Equal(day0) {
+				t = t.AddDate(0, 0, 1)
+			}
 			c.Type, c.Time = model.DateCell, t
 		}
 	case "time":
-		if d, ok := parseDuration(attr(se, odf.NSOffice, "time-value")); ok {
-			c.Type, c.Time = model.DateCell, time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).Add(d)
+		if days, ok := parseDuration(attr(se, odf.NSOffice, "time-value")); ok {
+			if t, ok := numfmt.Time(days, r.wb.Date1904); ok {
+				c.Type, c.Time = model.DateCell, t
+			}
 		}
 	case "error":
 		c.Type, c.Text = model.TextCell, text
@@ -487,38 +489,42 @@ func readLine(x *xmlx.Reader) (line, link string, err error) {
 	}
 }
 
-// parseDuration returns the duration of an ISO 8601 value such as
-// PT12H30M15S, which ODF gives times as.
-func parseDuration(v string) (time.Duration, bool) {
-	neg := strings.HasPrefix(v, "-")
-	v = strings.TrimPrefix(v, "-")
-	if !strings.HasPrefix(v, "P") {
-		return 0, false
-	}
-	var d time.Duration
-	inTime := false
-	num := ""
-	for _, ch := range v[1:] {
-		switch {
-		case ch == 'T':
-			inTime = true
-		case ch >= '0' && ch <= '9' || ch == '.':
-			num += string(ch)
-		default:
-			f, err := strconv.ParseFloat(num, 64)
-			if err != nil || f > 1e6 {
-				return 0, false
-			}
-			num = ""
-			unit := map[rune]time.Duration{'D': 24 * time.Hour, 'H': time.Hour, 'M': time.Minute, 'S': time.Second}[ch]
-			if ch == 'M' && !inTime || unit == 0 {
-				return 0, false // months and years, which no time holds
-			}
-			d += time.Duration(f * float64(unit))
+// parseDuration returns in days the duration of an ISO 8601 value such as
+// PT12H30M15S, which ODF gives times as. Those of a date and a time count
+// all its days in hours, more than a time.Duration holds.
+func parseDuration(v string) (days float64, ok bool) {
+	v, neg := strings.CutPrefix(v, "-")
+	v, ok = strings.CutPrefix(v, "P")
+	inTime, seconds := false, 0.0
+	for ok && v != "" {
+		if v[0] == 'T' {
+			inTime, v = true, v[1:]
+			continue
 		}
+		end := strings.IndexFunc(v, func(r rune) bool { return r != '.' && (r < '0' || r > '9') })
+		if end < 0 {
+			return 0, false
+		}
+		n, err := strconv.ParseFloat(v[:end], 64)
+		if err != nil {
+			return 0, false
+		}
+		switch unit := v[end]; {
+		case unit == 'D':
+			n *= 86400
+		case unit == 'H':
+			n *= 3600
+		case unit == 'M' && inTime:
+			n *= 60
+		case unit == 'S':
+		default:
+			return 0, false // months and years, which no time holds
+		}
+		seconds += n
+		v = v[end+1:]
 	}
 	if neg {
-		d = -d
+		seconds = -seconds
 	}
-	return d.Round(time.Millisecond), true
+	return seconds / 86400, ok
 }

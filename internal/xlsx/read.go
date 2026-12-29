@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -113,6 +114,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 				return r.readNames(x)
 			case name("calcPr"):
 				book.Attrs(se, calcPrKey, calcAttrs)
+				r.wb.Calculation = readCalculation(se)
 			case name("workbookPr"):
 				r.wb.Date1904 = on(attr(se, "date1904"))
 			case name("bookViews"):
@@ -221,6 +223,20 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 
 // on reports whether the boolean attribute value v is true.
 func on(v string) bool { return v == "1" || v == "true" || v == "on" }
+
+// readCalculation returns how calcPr, se, says that formulas are computed.
+func readCalculation(se xml.StartElement) model.Calculation {
+	c := model.Calculation{Iterate: on(attr(se, "iterate"))}
+	if n, err := strconv.Atoi(attr(se, "iterateCount")); err == nil && n > 0 {
+		c.MaxIterations = model.Some(n)
+	}
+	if v, err := strconv.ParseFloat(attr(se, "iterateDelta"), 64); err == nil && v >= 0 && !math.IsInf(v, 1) {
+		c.MaxChange = model.Some(v)
+	}
+	full, ok := xmlx.Attr(se, "", "fullPrecision")
+	c.AsDisplayed = ok && !on(full)
+	return c
+}
 
 // readSharedStrings reads sharedStrings.xml: the text of each item, that
 // of its runs of rich text, their phonetic reading left out.
