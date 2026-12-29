@@ -1,5 +1,10 @@
 package model
 
+import (
+	"strings"
+	"unicode/utf8"
+)
+
 // NumberStyle is how a level of a list labels its items.
 type NumberStyle uint8
 
@@ -11,6 +16,7 @@ const (
 	NumUpperLetter             // A, B, C
 	NumLowerRoman              // i, ii, iii
 	NumUpperRoman              // I, II, III
+	NoLabel                    // none
 )
 
 // ListLevels is how many levels a list has, as in Word.
@@ -29,11 +35,51 @@ type ListLevel struct {
 	Font string
 	// Picture is a picture bullet, shown in place of the bullet of Text.
 	Picture *Picture
+	// Color is the color of the label, and Size its size in percent of that of
+	// the text, 0 for the same; both are those of the text when unset.
+	Color Opt[Color]
+	Size  int
 	// Start is the number of the first item.
 	Start int
 	// Indent is where the text of an item starts, Hanging how far before
 	// it its label starts; in EMU.
 	Indent, Hanging int64
+}
+
+// Unnumbered makes lv, a level of numbers of no format, show what Word and
+// LibreOffice show of it: its text without the numbers, as a bullet, or no label.
+func (lv *ListLevel) Unnumbered() {
+	var b strings.Builder
+	for i := 0; i < len(lv.Text); i++ {
+		if lv.Text[i] == '%' && i+1 < len(lv.Text) && lv.Text[i+1] >= '1' && lv.Text[i+1] <= '9' {
+			i++
+			continue
+		}
+		b.WriteByte(lv.Text[i])
+	}
+	lv.Style, lv.Text = NumBullet, b.String()
+	if strings.TrimSpace(lv.Text) == "" {
+		lv.Style, lv.Text = NoLabel, ""
+	}
+}
+
+// SymbolFont reports whether name is that of a font of symbols, whose characters are
+// those of private use from U+F020 to U+F0FF.
+func SymbolFont(name string) bool {
+	switch strings.ToLower(name) {
+	case "symbol", "wingdings", "wingdings 2", "wingdings 3", "webdings", "monotype sorts", "zapfdingbats":
+		return true
+	}
+	return false
+}
+
+// SymbolChar returns char, a bullet in a font of symbols, as the character of private use
+// that it stands for when it is given by its code in the font.
+func SymbolChar(char string) string {
+	if r, size := utf8.DecodeRuneInString(char); size == len(char) && r >= ' ' && r <= 0xFF {
+		return string(0xF000 + r)
+	}
+	return char
 }
 
 // List is the numbering of the items of a list, on each of its levels.

@@ -310,97 +310,24 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 	})
 }
 
-// numberFormats are the number styles of the values of style:num-format.
-var numberFormats = map[string]model.NumberStyle{
-	"1": model.NumDecimal, "a": model.NumLowerLetter, "A": model.NumUpperLetter, "i": model.NumLowerRoman, "I": model.NumUpperRoman,
-}
-
-// readListStyle reads a text:list-style, se, into the levels of a list.
+// readListStyle reads a text:list-style, se. The height of a picture bullet is not
+// kept: LibreOffice gives the same one to all those of Word.
 func (r *reader) readListStyle(x *xmlx.Reader, se xml.StartElement) error {
-	l := &model.List{}
-	r.listStyles[attr(se, odf.NSStyle, "name")] = l
-	return x.Children(func(se xml.StartElement) error {
-		level, _ := strconv.Atoi(attr(se, odf.NSText, "level")) // 0 when it is none
-		if level < 1 || level > model.ListLevels {
+	l, err := odf.ReadListStyle(x, r.fonts, func(href string) *model.Picture {
+		data, err := r.zr.ReadFile(odf.Unhref(href))
+		if err != nil {
 			return nil
 		}
-		lv := &l.Levels[level-1]
-		lv.Start = 1
-		switch se.Name.Local {
-		case "list-level-style-bullet":
-			lv.Style, lv.Text = model.NumBullet, attr(se, odf.NSText, "bullet-char")
-		case "list-level-style-image":
-			lv.Style, lv.Text = model.NumBullet, "•" // the bullet of kells, which ODF does not keep
-			if data, err := r.zr.ReadFile(odf.Unhref(attr(se, odf.NSXLink, "href"))); err == nil {
-				lv.Picture, _ = model.DecodePicture(data)
-			}
-		case "list-level-style-number":
-			style, ok := numberFormats[attr(se, odf.NSStyle, "num-format")]
-			if !ok {
-				style = model.NumDecimal
-			}
-			lv.Style = style
-			if v, err := strconv.Atoi(attr(se, odf.NSText, "start-value")); err == nil {
-				lv.Start = v
-			}
-			lv.Text = numberText(se, level)
-		default:
-			return nil
-		}
-		return x.Children(func(se xml.StartElement) error {
-			if se.Name == name(odf.NSStyle, "text-properties") {
-				var f model.RunFormat
-				err := odf.ReadTextProperties(x, se, r.fonts, &f)
-				lv.Font = f.Font
-				return err
-			}
-			if se.Name != name(odf.NSStyle, "list-level-properties") {
-				return nil
-			}
-			spaceBefore, _ := odf.ParseLength(attr(se, odf.NSText, "space-before"))
-			labelWidth, _ := odf.ParseLength(attr(se, odf.NSText, "min-label-width"))
-			lv.Indent, lv.Hanging = spaceBefore+labelWidth, labelWidth
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name == name(odf.NSStyle, "list-level-label-alignment") {
-					margin, _ := odf.ParseLength(attr(se, odf.NSFO, "margin-left"))
-					indent, _ := odf.ParseLength(attr(se, odf.NSFO, "text-indent"))
-					lv.Indent, lv.Hanging = margin, -indent
-				}
-				return nil
-			})
-		})
+		pic, _ := model.DecodePicture(data)
+		return pic
 	})
-}
-
-// numberText returns the template of the number of a level of a list, as
-// "%1.%2.": that LibreOffice writes, or one made of its prefix, the
-// numbers of the levels it displays and its suffix.
-func numberText(se xml.StartElement, level int) string {
-	if f := attr(se, "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0", "num-list-format"); f != "" {
-		var b strings.Builder
-		for i := 0; i < len(f); i++ {
-			b.WriteByte(f[i])
-			if f[i] == '%' && i+2 < len(f) && f[i+1] >= '1' && f[i+1] <= '9' && f[i+2] == '%' {
-				b.WriteByte(f[i+1])
-				i += 2
-			}
+	for i := range l.Levels {
+		if l.Levels[i].Picture != nil {
+			l.Levels[i].Size = 0
 		}
-		return b.String()
 	}
-	shown := 1
-	if v, err := strconv.Atoi(attr(se, odf.NSText, "display-levels")); err == nil && v > 1 {
-		shown = min(v, level)
-	}
-	var b strings.Builder
-	b.WriteString(attr(se, odf.NSStyle, "num-prefix"))
-	for l := level - shown + 1; l <= level; l++ {
-		if l > level-shown+1 {
-			b.WriteByte('.')
-		}
-		b.WriteString("%" + strconv.Itoa(l))
-	}
-	b.WriteString(attr(se, odf.NSStyle, "num-suffix"))
-	return b.String()
+	r.listStyles[attr(se, odf.NSStyle, "name")] = l
+	return err
 }
 
 // readBlocks reads the paragraphs and tables of a body or a list item into

@@ -472,6 +472,8 @@ func TestEachColor(t *testing.T) {
 		reflect.TypeFor[Original](), reflect.TypeFor[Meta](), reflect.TypeFor[Picture](), reflect.TypeFor[Path](), reflect.TypeFor[Theme](),
 		reflect.TypeFor[Action](), reflect.TypeFor[Connection](), reflect.TypeFor[Name](),
 	}
+	// The fields that do so to a list.
+	links := []reflect.Type{reflect.TypeFor[*List]()}
 	var filled func(v reflect.Value, depth int)
 	filled = func(v reflect.Value, depth int) {
 		if v.Type() == reflect.TypeFor[Color]() {
@@ -515,7 +517,7 @@ func TestEachColor(t *testing.T) {
 			}
 		case reflect.Struct:
 			for i := range v.NumField() {
-				if v.Type().Field(i).IsExported() {
+				if f := v.Type().Field(i); f.IsExported() && !slices.Contains(links, f.Type) {
 					filled(v.Field(i), depth+1)
 				}
 			}

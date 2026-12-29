@@ -6,6 +6,11 @@ func (d *Document) EachColor(fn func(c *Color)) {
 	for _, s := range d.Styles {
 		s.Run.eachColor(fn)
 	}
+	for _, l := range d.Lists {
+		for i := range l.Levels {
+			eachOpt(&l.Levels[i].Color, fn)
+		}
+	}
 	d.TableStyles.eachColor(fn)
 	d.Background.eachColor(fn)
 	for _, blocks := range d.Texts() {

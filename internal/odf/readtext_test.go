@@ -13,7 +13,8 @@ import (
 // readIn calls read on each of the elements of s, of the namespaces of ODF.
 func readIn(t *testing.T, s string, read func(x *xmlx.Reader, se xml.StartElement) error) {
 	t.Helper()
-	x := xmlx.NewReader(strings.NewReader(`<r xmlns:loext="` + NSLoext + `" xmlns:style="` + NSStyle + `" xmlns:draw="` + NSDraw + `" xmlns:svg="` + NSSVG + `" xmlns:fo="` + NSFO + `">` + s + `</r>`))
+	x := xmlx.NewReader(strings.NewReader(`<r xmlns:loext="` + NSLoext + `" xmlns:style="` + NSStyle + `" xmlns:draw="` + NSDraw + `" xmlns:svg="` + NSSVG + `" xmlns:fo="` + NSFO + `" xmlns:text="` + NSText +
+		`" xmlns:xlink="` + NSXLink + `" xmlns:office="` + NSOffice + `" xmlns:presentation="` + NSPresentation + `">` + s + `</r>`))
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
 	}

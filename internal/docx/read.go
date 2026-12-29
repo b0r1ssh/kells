@@ -413,14 +413,15 @@ func (r *reader) readNumbering(name string) error {
 var numFormats = map[string]model.NumberStyle{
 	"bullet": model.NumBullet, "decimal": model.NumDecimal, "lowerLetter": model.NumLowerLetter,
 	"upperLetter": model.NumUpperLetter, "lowerRoman": model.NumLowerRoman, "upperRoman": model.NumUpperRoman,
+	"none": model.NoLabel,
 }
 
 // readLevel reads the w:lvl of a level of a list into lv: its first number,
-// its number style, its label, the font of that label, and indents; a
-// number style kells has not, or none, is read as decimal.
+// its number style, its label, the font and the color of that label, and
+// indents; a number style kells has not is read as decimal.
 func (r *reader) readLevel(x *xmlx.Reader, lv *model.ListLevel, pictures map[string]*model.Picture) error {
 	lv.Start, lv.Style = 1, model.NumDecimal
-	return x.Children(func(se xml.StartElement) error {
+	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case w("start"):
 			if v, ok := number(se, "val"); ok {
@@ -438,7 +439,7 @@ func (r *reader) readLevel(x *xmlx.Reader, lv *model.ListLevel, pictures map[str
 			lv.Picture = pictures[attr(se, "val")]
 		case w("rPr"):
 			f, _, err := r.readRunFormat(x)
-			lv.Font = f.Font
+			lv.Font, lv.Color = f.Font, f.Color
 			return err
 		case w("pPr"):
 			return x.Children(func(se xml.StartElement) error {
@@ -455,6 +456,10 @@ func (r *reader) readLevel(x *xmlx.Reader, lv *model.ListLevel, pictures map[str
 		}
 		return nil
 	})
+	if lv.Style == model.NoLabel {
+		lv.Unnumbered()
+	}
+	return err
 }
 
 // numberOf returns the first of the attributes names of se that is an

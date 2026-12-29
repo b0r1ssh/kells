@@ -20,7 +20,7 @@ type lfo struct {
 // them.
 var numberStyles = map[byte]model.NumberStyle{
 	0: model.NumDecimal, 1: model.NumUpperRoman, 2: model.NumLowerRoman,
-	3: model.NumUpperLetter, 4: model.NumLowerLetter, 23: model.NumBullet,
+	3: model.NumUpperLetter, 4: model.NumLowerLetter, 23: model.NumBullet, 255: model.NoLabel,
 }
 
 // readLevel reads the LVL at off of b, and returns it with where it ends
@@ -53,7 +53,7 @@ func (rd *reader) readLevel(b []byte, off int) (model.ListLevel, int) {
 			picture = binx.U16(arg, 0)&1 != 0 // fPicBullet
 		}
 	})
-	lv.Font = cf.Font
+	lv.Font, lv.Color = cf.Font, cf.Color
 	if picture && lv.Style == model.NumBullet && pic >= 0 && pic < len(rd.bullets) {
 		lv.Picture = rd.bullets[pic]
 	}
@@ -69,6 +69,9 @@ func (rd *reader) readLevel(b []byte, off int) (model.ListLevel, int) {
 		}
 	}
 	lv.Text = label.String()
+	if lv.Style == model.NoLabel {
+		lv.Unnumbered()
+	}
 	return lv, off + 2 + 2*n
 }
 
