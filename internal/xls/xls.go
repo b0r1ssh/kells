@@ -183,6 +183,9 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 		budget: maxShared, columns: maxColumns}
 	end := rd.globals()
 	end += 4 + int(binx.U16(b, end+2)) // past the EOF record of the globals
+	if end > len(b) {
+		return nil, nil, false, fmt.Errorf("%w: the workbook is cut short", errs.ErrCorrupt)
+	}
 	// The first font is that of the cells of no other, as in xlsx.
 	rd.defaultFont = rd.font(0)
 	rd.wb.SetFont(rd.defaultFont)
@@ -200,16 +203,19 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 		if pos <= 0 || int(binx.U16(b, pos)) != recBOF {
 			pos = next
 		}
+		// A substream is that of one sheet.
+		if int(binx.U16(b, pos)) != recBOF || read[pos] {
+			return nil, nil, false, fmt.Errorf("%w: the sheet %q is missing", errs.ErrCorrupt, bs.name)
+		}
+		read[pos] = true
 		sh := &model.Sheet{Name: bs.name, Hidden: bs.hidden}
-		// A substream is read once, whatever the sheets that say they
-		// start there.
-		if int(binx.U16(b, pos)) == recBOF && !read[pos] {
-			read[pos] = true
-			var chart bool
-			next, chart = rd.readSheet(sh, i, pos)
-			if chart {
-				continue // a chart sheet its BOUNDSHEET record calls a worksheet
-			}
+		var chart bool
+		next, chart = rd.readSheet(sh, i, pos)
+		if next > len(b) {
+			return nil, nil, false, fmt.Errorf("%w: the sheet %q is cut short", errs.ErrCorrupt, bs.name)
+		}
+		if chart {
+			continue // a chart sheet its BOUNDSHEET record calls a worksheet
 		}
 		if i == active {
 			rd.wb.Active = len(rd.wb.Sheets)

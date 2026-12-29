@@ -224,7 +224,6 @@ func TestReadRecords(t *testing.T) {
 	b := workbook(8, [][]byte{sst, rec(recDateMode, le16(1)), rec(recPrecision, le16(0))}, func(pos []uint32) [][]byte {
 		return [][]byte{
 			boundSheetRec(pos[0], 0, sheetWorksheet, "Cells"),
-			boundSheetRec(pos[0], 0, sheetWorksheet, "Again"),  // the same substream, read once
 			boundSheetRec(pos[1], 0, sheetWorksheet, "Chart"),  // a chart it calls a worksheet
 			boundSheetRec(pos[1], 0, sheetMacro, "Macros"),     // left out
 			boundSheetRec(0, 2, sheetWorksheet, "Very hidden"), // no place: after the last read
@@ -238,7 +237,7 @@ func TestReadRecords(t *testing.T) {
 	for _, sh := range wb.Sheets {
 		names = append(names, sh.Name)
 	}
-	if !wb.Date1904 || !reflect.DeepEqual(names, []string{"Cells", "Again", "Very hidden"}) || !wb.Sheets[2].Hidden {
+	if !wb.Date1904 || !reflect.DeepEqual(names, []string{"Cells", "Very hidden"}) || !wb.Sheets[1].Hidden {
 		t.Fatalf("sheets %q, date1904 %v", names, wb.Date1904)
 	}
 	if want := (model.Calculation{Iterate: true, MaxIterations: model.Some(50), MaxChange: model.Some(0.25), AsDisplayed: true}); wb.Calculation != want {
@@ -254,10 +253,7 @@ func TestReadRecords(t *testing.T) {
 	if got := values(wb.Sheets[0]); !reflect.DeepEqual(got, want) {
 		t.Errorf("cells\n%v\nwant\n%v", got, want)
 	}
-	if got := values(wb.Sheets[1]); len(got) != 0 {
-		t.Errorf("the substream read again %v", got)
-	}
-	if got := values(wb.Sheets[2]); !reflect.DeepEqual(got, []value{{0, 0, model.NumberCell, 3.0}}) {
+	if got := values(wb.Sheets[1]); !reflect.DeepEqual(got, []value{{0, 0, model.NumberCell, 3.0}}) {
 		t.Errorf("sheet after the last %v", got)
 	}
 }
@@ -402,6 +398,10 @@ func TestReadErrors(t *testing.T) {
 
 	sheets := func(pos []uint32) [][]byte { return nil }
 	encrypted := workbook(8, [][]byte{rec(recFilePass, le16(0, 0, 0))}, sheets)
+	one := func([]uint32) [][]byte { return [][]byte{boundSheetRec(0, 0, sheetWorksheet, "One")} }
+	two := func(pos []uint32) [][]byte {
+		return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "One"), boundSheetRec(pos[0], 0, sheetWorksheet, "Two")}
+	}
 	for _, tt := range []struct {
 		name    string
 		streams map[string][]byte
@@ -412,6 +412,10 @@ func TestReadErrors(t *testing.T) {
 		{"Excel 4", map[string][]byte{"Workbook": rec(recBOF4, le16(0, 0x10))}, errs.ErrUnsupported},
 		{"Excel 3 by its version", map[string][]byte{"Workbook": rec(recBOF, le16(0x0300, 5))}, errs.ErrUnsupported},
 		{"encrypted", map[string][]byte{"Workbook": encrypted}, errs.ErrPassword},
+		{"cut short in its globals", map[string][]byte{"Workbook": bof(8, 0x0005)}, errs.ErrCorrupt},
+		{"cut short before its sheet", map[string][]byte{"Workbook": workbook(8, nil, one)}, errs.ErrCorrupt},
+		{"cut short in its sheet", map[string][]byte{"Workbook": workbook(8, nil, one, bof(8, 0x0010))}, errs.ErrCorrupt},
+		{"two sheets in one place", map[string][]byte{"Workbook": workbook(8, nil, two, append(bof(8, 0x0010), eof()...))}, errs.ErrCorrupt},
 	} {
 		if _, _, err := readWith(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)

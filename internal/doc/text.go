@@ -95,6 +95,18 @@ func readText(clx, doc []byte) *text {
 	return t
 }
 
+// holds reports whether the pieces give each of the first n characters.
+func (t *text) holds(n int) bool {
+	end := 0
+	for _, pc := range t.pieces {
+		if pc.cp > end {
+			break
+		}
+		end = pc.cpEnd
+	}
+	return end >= n
+}
+
 // at returns the character at cp, 0 out of the text.
 func (t *text) at(cp int) uint16 {
 	if cp < 0 || cp >= len(t.chars) {

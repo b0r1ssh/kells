@@ -3,6 +3,7 @@ package odt
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -221,7 +222,8 @@ func (r *reader) readProperties(x *xmlx.Reader, para *model.ParagraphFormat, tex
 // readContent reads content.xml: its fonts, its automatic styles, then its
 // body.
 func (r *reader) readContent(x *xmlx.Reader) error {
-	return x.Children(func(se xml.StartElement) error {
+	found := false
+	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSOffice, "font-face-decls"):
 			return odf.ReadFontFaces(x, r.fonts)
@@ -230,6 +232,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 		case name(odf.NSOffice, "body"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == name(odf.NSOffice, "text") {
+					found = true
 					err := r.readBlocks(x, &r.d.Body, nil, 0, 0)
 					r.d.Body = dropSeparators(r.d.Body)
 					return err
@@ -239,6 +242,10 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 		}
 		return nil
 	})
+	if err == nil && !found {
+		return fmt.Errorf("%w: the text is missing", errs.ErrCorrupt)
+	}
+	return err
 }
 
 // readAutoStyles reads the automatic styles of paragraphs and text, of

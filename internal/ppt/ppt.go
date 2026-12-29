@@ -166,7 +166,9 @@ func read(doc, cu, pics []byte, password string) (*model.Presentation, *offcrypt
 	if !ok {
 		return nil, nil, false, fmt.Errorf("no document: %w", errs.ErrCorrupt)
 	}
-	rd.readDocument(d)
+	if err := rd.readDocument(d); err != nil {
+		return nil, nil, false, err
+	}
 	return rd.p, key, protected, nil
 }
 
@@ -296,7 +298,7 @@ func (rd *reader) object(ref uint32, typ uint16) (record, bool) {
 // readDocument reads the presentation of the document container d: the
 // size of its slides, its fonts, hyperlinks, headers and footers, then its
 // slides.
-func (rd *reader) readDocument(d record) {
+func (rd *reader) readDocument(d record) error {
 	var slides []listEntry
 	w, h := int64(5760), int64(4320) // 10 by 7.5 inches
 	for _, c := range d.Children() {
@@ -341,10 +343,15 @@ func (rd *reader) readDocument(d record) {
 		rd.p.SlideWidth, rd.p.SlideHeight = w, h
 	}
 	for i, e := range slides {
-		rd.p.Slides = append(rd.p.Slides, rd.slide(rd.firstNumber+i, e))
+		s := rd.slide(rd.firstNumber+i, e)
+		if s == nil {
+			return fmt.Errorf("%w: slide %d is missing", errs.ErrCorrupt, i+1)
+		}
+		rd.p.Slides = append(rd.p.Slides, s)
 	}
 	rd.resolveJumps(slides)
 	rd.readThemeFonts()
+	return nil
 }
 
 // readThemeFonts reads the fonts of the theme: those the text styles of

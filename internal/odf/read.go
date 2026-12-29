@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 	"github.com/b0r1ssh/kells/internal/zipx"
@@ -16,6 +17,9 @@ import (
 // ReadXML reads the XML file called name of zr with fn, inside its root
 // element.
 func ReadXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error {
+	if zr.File(name) == nil {
+		return fmt.Errorf("%w: %s is missing", errs.ErrCorrupt, name)
+	}
 	rc, err := zr.Open(name)
 	if err != nil {
 		return err

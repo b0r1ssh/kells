@@ -3,6 +3,7 @@ package ods
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,10 +102,11 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	return r.wb, nil
 }
 
-// readContent reads content.xml: its font faces and automatic styles,
-// then the date system and the sheets.
+// readContent reads content.xml: its font faces and automatic styles, then
+// how formulas are computed, the date system and the sheets.
 func (r *reader) readContent(x *xmlx.Reader) error {
-	return x.Children(func(se xml.StartElement) error {
+	found := false
+	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSOffice, "font-face-decls"):
 			return odf.ReadFontFaces(x, r.styles.fonts)
@@ -115,6 +117,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 				if se.Name != name(odf.NSOffice, "spreadsheet") {
 					return nil
 				}
+				found = true
 				return x.Children(func(se xml.StartElement) error {
 					switch se.Name {
 					case name(odf.NSTable, "calculation-settings"):
@@ -170,6 +173,10 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 		}
 		return nil
 	})
+	if err == nil && !found {
+		return fmt.Errorf("%w: the sheets are missing", errs.ErrCorrupt)
+	}
+	return err
 }
 
 // readRows reads the rows of a group of rows into sh, from row on.

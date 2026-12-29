@@ -3,6 +3,7 @@ package pptx
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/codec"
@@ -65,6 +66,9 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	masterIDs := map[string]string{} // the ID of each master, by its relationship
 	var kept *opc.Fragments          // of presentation.xml
 	err = opc.ReadRaw(zr, main, func(x *xmlx.Reader, root xml.StartElement) error {
+		if err := xmlx.CheckRoot(root, pn("presentation")); err != nil {
+			return err
+		}
 		kept = opc.NewFragments(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
 			switch se.Name {
@@ -105,14 +109,11 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	for _, rel := range rels {
 		byID[rel.ID] = rel
 	}
-	for _, id := range slides {
-		rel, ok := byID[id]
-		if !ok || rel.External || rel.Type != relSlide {
-			continue
-		}
+	for i, id := range slides {
+		rel := byID[id]
 		name := opc.Resolve(main, rel.Target)
-		if zr.File(name) == nil {
-			continue
+		if rel.External || rel.Type != relSlide || zr.File(name) == nil {
+			return nil, fmt.Errorf("%w: slide %d is missing", errs.ErrCorrupt, i+1)
 		}
 		s, err := r.readSlide(name)
 		if err != nil {
@@ -167,6 +168,9 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 		s.Original = &model.Original{Format: formatName, Links: []model.OriginalLink{{Kind: relSlideLayout, Target: strings.TrimPrefix(f.Name, "/")}}}
 	}
 	err = opc.ReadXMLRoot(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
+		if err := xmlx.CheckRoot(root, pn("sld")); err != nil {
+			return err
+		}
 		if v := attr(root, "show"); v != "" && !on(v) {
 			s.Hidden = true
 		}
@@ -196,10 +200,8 @@ func (r *reader) readSlide(name string) (*model.Slide, error) {
 	}
 	for _, rel := range rels {
 		if rel.Type == relNotesSlide && !rel.External {
-			if notes := opc.Resolve(name, rel.Target); r.zr.File(notes) != nil {
-				if s.Notes, err = r.readNotes(notes); err != nil {
-					return nil, err
-				}
+			if s.Notes, err = r.readNotes(opc.Resolve(name, rel.Target)); err != nil {
+				return nil, err
 			}
 			break
 		}

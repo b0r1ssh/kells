@@ -101,6 +101,9 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	var refs []sheetRef
 	var book *opc.Fragments
 	err = opc.ReadRaw(zr, main, func(x *xmlx.Reader, root xml.StartElement) error {
+		if err := xmlx.CheckRoot(root, name("workbook")); err != nil {
+			return err
+		}
 		book = opc.NewFragments(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name.Space == nsMain && keptOfBook[se.Name.Local] {
@@ -147,16 +150,12 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 			r.pivots = book.M["pivotCaches"] != nil
 		}
 	}
-	byID := map[string]string{}
+	byID := map[string]opc.Rel{}
 	parts := map[string]string{} // the target of each kind of part, the first
 	for _, rel := range rels {
+		byID[rel.ID] = rel
 		target := opc.Resolve(main, rel.Target)
-		if rel.External || zr.File(target) == nil {
-			continue
-		}
-		if rel.Type == relWorksheet {
-			byID[rel.ID] = target
-		} else if _, ok := parts[rel.Type]; !ok {
+		if _, ok := parts[rel.Type]; !ok && !rel.External && zr.File(target) != nil {
 			parts[rel.Type] = target
 		}
 	}
@@ -183,9 +182,15 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	r.wb.Active = 0
 	sheets := make([]*model.Sheet, len(refs)) // nil for one not read
 	for i, ref := range refs {
-		target, ok := byID[ref.rel]
-		if !ok || zr.File(target) == nil {
-			continue // a chart sheet or a sheet missing, which kells does not read
+		rel, ok := byID[ref.rel]
+		if ref.rel == "" || ok && rel.Type != relWorksheet {
+			// A sheet of a chart, a dialog, macros or, of no relationship,
+			// Visual Basic, which kells does not read.
+			continue
+		}
+		target := opc.Resolve(main, rel.Target)
+		if !ok || rel.External || zr.File(target) == nil {
+			return nil, fmt.Errorf("%w: the sheet %q is missing", errs.ErrCorrupt, ref.name)
 		}
 		sh := &model.Sheet{Name: ref.name, Hidden: ref.hidden}
 		if err := r.readSheet(target, sh); err != nil {
@@ -240,7 +245,10 @@ func readCalculation(se xml.StartElement) model.Calculation {
 
 // readSharedStrings reads sharedStrings.xml: the text of each item, that
 // of its runs of rich text, their phonetic reading left out.
-func (r *reader) readSharedStrings(x *xmlx.Reader, _ xml.StartElement) error {
+func (r *reader) readSharedStrings(x *xmlx.Reader, root xml.StartElement) error {
+	if err := xmlx.CheckRoot(root, name("sst")); err != nil {
+		return err
+	}
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != name("si") {
 			return nil
@@ -291,6 +299,9 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 	}
 	sr := &sheetReader{reader: r, sh: sh}
 	err = opc.ReadRaw(r.zr, part, func(x *xmlx.Reader, root xml.StartElement) error {
+		if err := xmlx.CheckRoot(root, name("worksheet")); err != nil {
+			return err
+		}
 		sr.kept = opc.NewFragments(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == name("sheetFormatPr") {
@@ -461,6 +472,9 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col, style int) 
 	}
 	switch typ {
 	case "s":
+		if len(r.strings) == 0 {
+			return c, f, fmt.Errorf("%w: the shared strings are missing", errs.ErrCorrupt)
+		}
 		if i, ok := parseInt(value); ok && i >= 0 && i < len(r.strings) {
 			c.Type, c.Text = model.TextCell, r.strings[i]
 		}

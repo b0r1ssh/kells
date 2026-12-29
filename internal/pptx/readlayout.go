@@ -245,7 +245,10 @@ func (r *reader) readNotes(name string) ([]*model.Paragraph, error) {
 	defer func() { r.rels, r.placeholders = slideRels, slidePlaceholders }()
 	r.rels, r.placeholders = resolveRels(name, rels), map[*model.Shape]phRef{}
 	var shapes []*model.Shape
-	err = opc.ReadXML(r.zr, name, func(x *xmlx.Reader) error {
+	err = opc.ReadXMLRoot(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
+		if err := xmlx.CheckRoot(root, pn("notes")); err != nil {
+			return err
+		}
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name != pn("cSld") {
 				return nil

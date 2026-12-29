@@ -31,6 +31,9 @@ func ReadRaw(zr *zipx.Reader, name string, fn func(x *xmlx.Reader, root xml.Star
 }
 
 func readXML(zr *zipx.Reader, name string, newReader func(io.Reader) *xmlx.Reader, fn func(x *xmlx.Reader, root xml.StartElement) error) error {
+	if zr.File(name) == nil {
+		return fmt.Errorf("%w: %s is missing", errs.ErrCorrupt, name)
+	}
 	rc, err := zr.Open(name)
 	if err != nil {
 		return err

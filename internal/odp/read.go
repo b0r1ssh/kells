@@ -3,6 +3,7 @@ package odp
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -271,7 +272,8 @@ func (r *reader) readGraphicProperties(x *xmlx.Reader, g *odf.GraphicStyle, n st
 // readContent reads content.xml: its fonts, its automatic styles, then its
 // slides.
 func (r *reader) readContent(x *xmlx.Reader) error {
-	return x.Children(func(se xml.StartElement) error {
+	found := false
+	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSOffice, "font-face-decls"):
 			return odf.ReadFontFaces(x, r.fonts)
@@ -282,6 +284,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 				if se.Name != name(odf.NSOffice, "presentation") {
 					return nil
 				}
+				found = true
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name != name(odf.NSDraw, "page") {
 						return nil
@@ -300,6 +303,10 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 		}
 		return nil
 	})
+	if err == nil && !found {
+		return fmt.Errorf("%w: the slides are missing", errs.ErrCorrupt)
+	}
+	return err
 }
 
 // readG reads a draw:g, at depth among groups, into a group of its shapes,
