@@ -125,7 +125,7 @@ func (h *HeaderFooter) AddTable(rows, columns int) (*Table, error) {
 		return nil, err
 	}
 	h.model.Body = append(h.model.Body, t)
-	return &Table{model: t, doc: h.doc}, nil
+	return wrapTable(t, h.doc), nil
 }
 
 // Tables returns the tables of the header or footer, in order.
@@ -133,7 +133,7 @@ func (h *HeaderFooter) Tables() []*Table {
 	var tables []*Table
 	for _, b := range h.model.Body {
 		if t, ok := b.(*model.Table); ok {
-			tables = append(tables, &Table{model: t, doc: h.doc})
+			tables = append(tables, wrapTable(t, h.doc))
 		}
 	}
 	return tables

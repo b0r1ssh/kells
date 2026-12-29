@@ -45,7 +45,7 @@ func blocksOf(body []model.Block, doc *model.Document) []Block {
 		case *model.Paragraph:
 			blocks = append(blocks, wrapParagraph(b, doc))
 		case *model.Table:
-			blocks = append(blocks, &Table{model: b, doc: doc})
+			blocks = append(blocks, wrapTable(b, doc))
 		}
 	}
 	return blocks
@@ -167,7 +167,7 @@ func (d *Document) insertTable(at Block, rows, columns, after int) (*Table, erro
 		return nil, err
 	}
 	*pl.blocks = slices.Insert(*pl.blocks, pl.index+after, model.Block(t))
-	return &Table{model: t, doc: d.model}, nil
+	return wrapTable(t, d.model), nil
 }
 
 // RemoveParagraph removes paragraph p from the document, wherever it is.

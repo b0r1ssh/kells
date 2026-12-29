@@ -32,6 +32,19 @@ func (p *Presentation) ThemeFonts() (heading, body string) {
 	return heading, body
 }
 
+// TableText returns the formats of the text of a table of p that sets none.
+func (p *Presentation) TableText() CellLook {
+	_, body := p.ThemeFonts()
+	return CellLook{
+		Paragraph: ParagraphFormat{
+			Align: Some(AlignLeft), SpaceBefore: Some(int64(0)), SpaceAfter: Some(int64(0)),
+			IndentLeft: Some(int64(0)), IndentRight: Some(int64(0)), FirstLine: Some(int64(0)),
+			LineSpacing: Some(LineSpacing{Rule: LineMultiple, Multiple: 1}), RightToLeft: Some(false),
+		},
+		Run: RunFormat{Font: body, Size: Some(int64(18 * Point))},
+	}
+}
+
 // The size of the slides a presentation gets when it states none.
 const (
 	DefaultSlideWidth  = 960 * Point

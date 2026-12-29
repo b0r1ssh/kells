@@ -98,8 +98,8 @@ func TestSetTableStyle(t *testing.T) {
 	}
 	pres, _ := NewPresentation(Pptx)
 	onSlide, _ := pres.AddSlide().AddTable(Rect{Width: Cm(3), Height: Cm(3)}, 1, 1)
-	if onSlide.SetStyle(StyleTableGrid) == nil || onSlide.SetRepeatedHeaderRows(1) == nil {
-		t.Error("the table of a slide takes a style of documents, or repeats rows")
+	if onSlide.SetRepeatedHeaderRows(1) == nil {
+		t.Error("the table of a slide repeats rows")
 	}
 }
 
@@ -151,7 +151,7 @@ func TestCellsOverTableStyle(t *testing.T) {
 	check(t, tb.SetStyle(""))
 	check(t, tb.SetBorder(BorderInsideVertical, BorderThin, Color{}))
 	first.RemoveFill()
-	if m := tb.model.Cells[0][0]; m.NoFill || m.Top.Set || m.Left.Set || !m.Right.Set {
+	if m := tb.model.Cells[0][0]; m.Fill.Set || m.Top.Set || m.Left.Set || !m.Right.Set {
 		t.Errorf("a cell without style sets %+v", m)
 	}
 }
@@ -206,7 +206,7 @@ func TestAddTableStyle(t *testing.T) {
 		if rows, columns := s.BandSizes(); rows != 2 || columns != 1 {
 			t.Errorf("%s: bands of %d rows, of %d columns", name, rows, columns)
 		}
-		if _, ok := part(s, TableLastColumn).FillColor(); ok || !s.model.Parts[model.LastColumn].NoFill {
+		if _, ok := part(s, TableLastColumn).FillColor(); ok || !s.model.Parts[model.LastColumn].Fill.Set {
 			t.Errorf("%s: the last column is filled", name)
 		}
 	}
@@ -366,7 +366,7 @@ func TestEditRepeatedRows(t *testing.T) {
 	c, _ = tb.Cell(last, 1)
 	c.RemoveFill()
 	check(t, tb.InsertRow(last+1))
-	if m := tb.model.Cells[last][0]; !m.NoFill {
+	if m := tb.model.Cells[last][0]; m.Fill != model.Some(model.CellFill{}) {
 		t.Errorf("the row inserted sets %+v", m)
 	}
 }
@@ -453,7 +453,7 @@ func TestReadTableStyles(t *testing.T) {
 		t.Errorf("odd columns %+v", b)
 	}
 	// Lines that cross, black over white, and a pattern that is none.
-	if a, b := m.Parts[model.BottomLeftCell].Fill, m.Parts[model.BottomRightCell].Fill; a != model.Some(model.Color(0x8F8F8F)) || b != model.Some(model.Color(0x0000FF)) {
+	if a, b := m.Parts[model.BottomLeftCell].Fill, m.Parts[model.BottomRightCell].Fill; a != model.FillOf(model.Some(model.Color(0x8F8F8F))) || b != model.FillOf(model.Some(model.Color(0x0000FF))) {
 		t.Errorf("corners filled with %+v and %+v", a, b)
 	}
 	grid, _ := doc.TableStyle("Table Grid")

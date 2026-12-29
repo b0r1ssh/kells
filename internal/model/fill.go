@@ -73,13 +73,14 @@ func (f Filling) luminance() float64 {
 		part := float64(drawn) / 64
 		return part*f.Pattern.Foreground.luminance() + (1-part)*f.Pattern.Background.luminance()
 	}
-	return f.Fill.luminance()
+	return Mix(f.Fill, 0xFFFFFF, 1-f.FillTransparency).luminance()
 }
 
 // AutoColor returns the color of a text that sets none, which office suites
 // choose to be read on what is behind it, the first of fills that fills:
 // white on a dark one, black on the others and on the blue LibreOffice
-// fills new shapes with, as LibreOffice chooses it.
+// fills new shapes with. It is what LibreOffice chooses, which takes a fill
+// of some transparency for one over white, whatever is behind it.
 func AutoColor(fills ...Filling) Color {
 	for _, f := range fills {
 		if !f.HasFill {

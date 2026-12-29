@@ -21,8 +21,18 @@ func opacityKey(g *model.Gradient) string {
 	return k.String()
 }
 
-// opacityAttr returns the percentage of the opacity of the transparency t.
-func opacityAttr(t float64) string { return number((1-t)*100) + "%" }
+// Opacity returns the percentage of the opacity of the transparency t.
+func Opacity(t float64) string { return number((1-t)*100) + "%" }
+
+// transparencyOf returns the transparency of a percentage of opacity: none
+// for one out of 0 to 100, which LibreOffice leaves out.
+func transparencyOf(opacity string) float64 {
+	p := percent(opacity, 1)
+	if p < 0 || p > 1 {
+		return 0
+	}
+	return model.Transparency(1 - p)
+}
 
 // PictureLook is how a frame shows its picture: its transparency, and the
 // edges it cuts off, in lengths of the natural size of the picture,
@@ -47,7 +57,7 @@ func PictureLookOf(sh *model.Shape) PictureLook {
 // Write writes the draw:image-opacity and the fo:clip of l.
 func (l PictureLook) Write(x *xmlx.Writer) {
 	if l.transparency > 0 {
-		x.Attr("draw:image-opacity", opacityAttr(l.transparency))
+		x.Attr("draw:image-opacity", Opacity(l.transparency))
 	}
 	if l.crop != (model.Crop{}) {
 		w, h := float64(l.width), float64(l.height)
@@ -69,7 +79,7 @@ func (gs *GraphicStyles) AddOpacity(x *xmlx.Reader, se xml.StartElement) {
 func (g GraphicStyle) ApplyPicture(sh *model.Shape) {
 	sh.Effects = g.effects.model()
 	if g.imageOpacity.Set {
-		sh.PictureTransparency = model.Transparency(1 - percent(g.imageOpacity.Value, 1))
+		sh.PictureTransparency = transparencyOf(g.imageOpacity.Value)
 	}
 	v, ok := strings.CutPrefix(strings.TrimSpace(g.clip.Value), "rect(")
 	v, closed := strings.CutSuffix(v, ")")

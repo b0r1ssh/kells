@@ -7,18 +7,27 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// The names of the ready-made table styles, those of Word, which SetStyle
-// adds to a file that has none of that name: a plain grid, and a grid with
-// a dark header row and banded rows, in black or in a color.
+// The names of the ready-made table styles, which SetStyle adds to a file
+// that has none of that name: those of Word, a plain grid and a grid with a
+// dark header row and banded rows, and those of PowerPoint, white lines
+// between filled cells, a dark header row and banded rows. Both come in
+// black or in a color, for documents and presentations alike.
 const (
-	StyleTableGrid         StyleName = model.TableGridStyle
-	StyleGridTable4        StyleName = "Grid Table 4"
-	StyleGridTable4Accent1 StyleName = "Grid Table 4 Accent 1" // blue
-	StyleGridTable4Accent2 StyleName = "Grid Table 4 Accent 2" // orange
-	StyleGridTable4Accent3 StyleName = "Grid Table 4 Accent 3" // gray
-	StyleGridTable4Accent4 StyleName = "Grid Table 4 Accent 4" // gold
-	StyleGridTable4Accent5 StyleName = "Grid Table 4 Accent 5" // light blue
-	StyleGridTable4Accent6 StyleName = "Grid Table 4 Accent 6" // green
+	StyleTableGrid           StyleName = model.TableGridStyle
+	StyleGridTable4          StyleName = "Grid Table 4"
+	StyleGridTable4Accent1   StyleName = "Grid Table 4 Accent 1" // blue
+	StyleGridTable4Accent2   StyleName = "Grid Table 4 Accent 2" // orange
+	StyleGridTable4Accent3   StyleName = "Grid Table 4 Accent 3" // gray
+	StyleGridTable4Accent4   StyleName = "Grid Table 4 Accent 4" // gold
+	StyleGridTable4Accent5   StyleName = "Grid Table 4 Accent 5" // light blue
+	StyleGridTable4Accent6   StyleName = "Grid Table 4 Accent 6" // green
+	StyleMediumStyle2        StyleName = "Medium Style 2"
+	StyleMediumStyle2Accent1 StyleName = "Medium Style 2 - Accent 1" // blue
+	StyleMediumStyle2Accent2 StyleName = "Medium Style 2 - Accent 2" // orange
+	StyleMediumStyle2Accent3 StyleName = "Medium Style 2 - Accent 3" // gray
+	StyleMediumStyle2Accent4 StyleName = "Medium Style 2 - Accent 4" // gold
+	StyleMediumStyle2Accent5 StyleName = "Medium Style 2 - Accent 5" // light blue
+	StyleMediumStyle2Accent6 StyleName = "Medium Style 2 - Accent 6" // green
 )
 
 // TablePart is a part of a table that a table style formats.
@@ -63,8 +72,8 @@ func (p TablePart) String() string {
 // Table.SetStyle gives it to a table, whose SetHeaderRow, SetBandedRows and
 // so on tell the parts that show.
 type TableStyle struct {
-	styles *model.TableStyles
-	model  *model.TableStyle
+	file  anyModel
+	model *model.TableStyle
 }
 
 // Name returns the name of the style.
@@ -82,12 +91,13 @@ func (s *TableStyle) SetBasedOn(name StyleName) error {
 		s.model.BasedOn = ""
 		return nil
 	}
-	index := s.styles.Index()
+	styles := s.file.Shared().TableStyles
+	index := styles.Index()
 	base := index.Style(string(name))
 	if base == nil {
 		return fmt.Errorf("kells: style %q: no table style %q to base it on", s.model.Name, name)
 	}
-	for b, n := base, 0; b != nil && n <= len(*s.styles); b, n = index.Style(b.BasedOn), n+1 {
+	for b, n := base, 0; b != nil && n <= len(styles); b, n = index.Style(b.BasedOn), n+1 {
 		if b == s.model {
 			return fmt.Errorf("kells: style %q: %q inherits from it", s.model.Name, name)
 		}
@@ -105,6 +115,7 @@ func (s *TableStyle) SetBasedOn(name StyleName) error {
 type TableStylePart struct {
 	paragraphFormatting
 	runFormatting
+	file  anyModel
 	model *model.PartFormat
 }
 
@@ -118,7 +129,7 @@ func (s *TableStyle) Part(part TablePart) (*TableStylePart, error) {
 	return &TableStylePart{
 		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &f.Paragraph }},
 		runFormatting:       runFormatting{format: func() *model.RunFormat { return &f.Run }},
-		model:               f,
+		file:                s.file, model: f,
 	}, nil
 }
 
@@ -144,17 +155,27 @@ func (s *TableStyle) BandSizes() (rows, columns int) {
 }
 
 // SetFillColor fills the cells of the part with color c.
-func (p *TableStylePart) SetFillColor(c Color) {
-	p.model.Fill, p.model.NoFill = model.Some(model.Color(c.rgb())), false
-}
+func (p *TableStylePart) SetFillColor(c Color) { setCellFill(&p.model.Fill, c) }
 
 // RemoveFill leaves the cells of the part without fill, even that of the
 // parts under it: banded rows, for a header row.
-func (p *TableStylePart) RemoveFill() { p.model.Fill, p.model.NoFill = model.Opt[model.Color]{}, true }
+func (p *TableStylePart) RemoveFill() { p.model.Fill = model.Some(model.CellFill{}) }
 
 // FillColor returns the color the part fills its cells with, and false when
 // it fills them with none.
-func (p *TableStylePart) FillColor() (Color, bool) { return color(p.model.Fill) }
+func (p *TableStylePart) FillColor() (Color, bool) { return cellFillColor(p.model.Fill.Value) }
+
+// SetFillTransparency makes the fill of the part show what is behind the
+// table, from 0, opaque, to 1, invisible. It fails out of that range, for a
+// part that fills its cells with none, and for the style of a document, whose
+// cells have opaque fills.
+func (p *TableStylePart) SetFillTransparency(t float64) error {
+	return setCellTransparency(&p.model.Fill, p.model.Fill.Value, t, p.file)
+}
+
+// FillTransparency returns the transparency of the fill of the part, 0 for an
+// opaque fill or none.
+func (p *TableStylePart) FillTransparency() float64 { return p.model.Fill.Value.Transparency }
 
 // partLines are the lines of a part of a table that the sides stand for.
 var partLines = [model.PartLines]BorderSides{
@@ -199,55 +220,75 @@ func (p *TableStylePart) Border(side BorderSides) (style BorderStyle, c Color, s
 // nothing yet. It fails when name is empty or holds a control character, or
 // when the document has a style of that name, whatever the case.
 func (d *Document) AddTableStyle(name StyleName) (*TableStyle, error) {
-	if err := checkNewStyle(d.model, string(name)); err != nil {
+	return addTableStyle(d.model, name)
+}
+
+// AddTableStyle adds a table style called name to the presentation, as to a
+// document.
+func (pres *Presentation) AddTableStyle(name StyleName) (*TableStyle, error) {
+	return addTableStyle(pres.model, name)
+}
+
+func addTableStyle(m anyModel, name StyleName) (*TableStyle, error) {
+	if err := checkNewStyle(m, string(name)); err != nil {
 		return nil, err
 	}
-	s := &model.TableStyle{Name: string(name)}
-	d.model.TableStyles = append(d.model.TableStyles, s)
-	return &TableStyle{styles: &d.model.TableStyles, model: s}, nil
+	s, f := &model.TableStyle{Name: string(name)}, m.Shared()
+	f.TableStyles = append(f.TableStyles, s)
+	return &TableStyle{file: m, model: s}, nil
 }
 
 // TableStyle returns the table style called name, whatever the case, and
 // whether the document has one: a ready-made one, such as StyleTableGrid,
 // once a table has it.
-func (d *Document) TableStyle(name StyleName) (*TableStyle, bool) {
-	s := d.model.TableStyles.Index().Style(string(name))
+func (d *Document) TableStyle(name StyleName) (*TableStyle, bool) { return tableStyle(d.model, name) }
+
+// TableStyle returns the table style called name of the presentation, as for
+// a document.
+func (pres *Presentation) TableStyle(name StyleName) (*TableStyle, bool) {
+	return tableStyle(pres.model, name)
+}
+
+func tableStyle(m anyModel, name StyleName) (*TableStyle, bool) {
+	s := m.Shared().TableStyles.Index().Style(string(name))
 	if s == nil {
 		return nil, false
 	}
-	return &TableStyle{styles: &d.model.TableStyles, model: s}, true
+	return &TableStyle{file: m, model: s}, true
 }
 
 // TableStyles returns the table styles of the document.
-func (d *Document) TableStyles() []*TableStyle {
-	styles := make([]*TableStyle, len(d.model.TableStyles))
-	for i, s := range d.model.TableStyles {
-		styles[i] = &TableStyle{styles: &d.model.TableStyles, model: s}
+func (d *Document) TableStyles() []*TableStyle { return tableStyles(d.model) }
+
+// TableStyles returns the table styles of the presentation.
+func (pres *Presentation) TableStyles() []*TableStyle { return tableStyles(pres.model) }
+
+func tableStyles(m anyModel) []*TableStyle {
+	styles := make([]*TableStyle, len(m.Shared().TableStyles))
+	for i, s := range m.Shared().TableStyles {
+		styles[i] = &TableStyle{file: m, model: s}
 	}
 	return styles
 }
 
 // SetStyle gives the table the look of the table style called name: one of
-// the document, or a ready-made one, such as StyleGridTable4Accent1, which
-// is added to it. The cells lose the fills and the borders they set, which
+// its file, or a ready-made one, such as StyleGridTable4Accent1, which is
+// added to it. The cells lose the fills and the borders they set, which
 // would hide those of the style. Without a style before, the table shows its
 // header row and its banded rows; SetHeaderRow, SetTotalRow and so on
-// change that. "" takes the style off. It fails when there is no such style,
-// and for the table of a slide.
+// change that. "" takes the style off. It fails when there is no such style.
 func (t *Table) SetStyle(name StyleName) error {
-	if t.doc == nil {
-		return fmt.Errorf("kells: the table of a slide takes no style")
-	}
 	if name != "" {
-		s := t.doc.TableStyles.Index().Style(string(name))
+		f := t.file.Shared()
+		s := f.TableStyles.Index().Style(string(name))
 		if s == nil {
 			if s = model.BuiltinTableStyle(string(name)); s == nil {
 				return fmt.Errorf("kells: no table style %q", name)
 			}
-			if err := checkNewStyle(t.doc, s.Name); err != nil {
+			if err := checkNewStyle(t.file, s.Name); err != nil {
 				return err
 			}
-			t.doc.TableStyles = append(t.doc.TableStyles, s)
+			f.TableStyles = append(f.TableStyles, s)
 		}
 		name = StyleName(s.Name)
 		if t.model.Style == "" {

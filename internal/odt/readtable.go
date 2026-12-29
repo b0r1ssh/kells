@@ -132,22 +132,26 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 		}
 		t.ColumnWidths = widths
 	}
+	left := len(rows) * cols // the cells merged ranges may still take, which do not overlap
 	for ri, row := range rows {
 		for _, tc := range row {
 			if tc.col >= cols {
 				continue
 			}
 			m := model.CellRange{Top: ri, Left: tc.col, Bottom: ri + min(tc.rows, len(rows)-ri) - 1, Right: min(tc.col+tc.span, cols) - 1}
-			first := &t.Cells[ri][tc.col]
-			first.Paragraphs, first.Fill = tc.paragraphs, cmp.Or(tc.rowFill, style.fill)
-			if c := r.cells[tc.style]; c != nil {
-				first.Fill = cmp.Or(c.fill, first.Fill)
-				first.Top, first.Left = c.borders[0].Opt(), c.borders[1].Opt()
-				t.Cells[m.Bottom][m.Left].Bottom = c.borders[2].Opt()
-				t.Cells[m.Top][m.Right].Right = c.borders[3].Opt()
-			}
-			if m.Bottom > m.Top || m.Right > m.Left {
+			if n := (m.Bottom - m.Top + 1) * (m.Right - m.Left + 1); n > left {
+				m.Bottom, m.Right = m.Top, m.Left
+			} else if n > 1 {
+				left -= n
 				t.Merges = append(t.Merges, m)
+			}
+			first := &t.Cells[ri][tc.col]
+			first.Paragraphs, first.Fill = tc.paragraphs, model.FillOf(cmp.Or(tc.rowFill, style.fill))
+			if c := r.cells[tc.style]; c != nil {
+				first.Fill = cmp.Or(model.FillOf(c.fill), first.Fill)
+				for side, b := range c.borders {
+					t.SetSide(m, side, b.Opt())
+				}
 			}
 		}
 	}

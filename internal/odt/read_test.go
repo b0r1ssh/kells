@@ -89,16 +89,17 @@ func TestFillsBehindCells(t *testing.T) {
 		`<table:table-row table:style-name="None">`+cells+`<table:table-row>`+cells+`</table:table>`+
 		`<text:p/><table:table><table:table-row>`+cells+`</table:table>`)
 
-	black, table, row, none := model.Some(model.Color(0)), model.Some(model.Color(0x010000)), model.Some(model.Color(0x020000)), model.Opt[model.Color]{}
-	var got [][3]model.Opt[model.Color]
+	fill := func(c model.Color) model.Opt[model.CellFill] { return model.FillOf(model.Some(c)) }
+	black, table, row, none := fill(0), fill(0x010000), fill(0x020000), model.Opt[model.CellFill]{}
+	var got [][3]model.Opt[model.CellFill]
 	for _, b := range d.Body {
 		if tb, ok := b.(*model.Table); ok {
 			for _, r := range tb.Cells {
-				got = append(got, [3]model.Opt[model.Color]{r[0].Fill, r[1].Fill, r[2].Fill})
+				got = append(got, [3]model.Opt[model.CellFill]{r[0].Fill, r[1].Fill, r[2].Fill})
 			}
 		}
 	}
-	want := [][3]model.Opt[model.Color]{{black, row, row}, {black, table, table}, {black, table, table}, {black, none, none}}
+	want := [][3]model.Opt[model.CellFill]{{black, row, row}, {black, table, table}, {black, table, table}, {black, none, none}}
 	if !slices.Equal(got, want) {
 		t.Errorf("fills\n%+v\nwant\n%+v", got, want)
 	}

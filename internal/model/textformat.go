@@ -196,7 +196,7 @@ const (
 
 // Unlike returns what f sets that def does not set alike, what def alone
 // sets turned off: the font of a cell beside the default font of its
-// workbook.
+// workbook, or the text of a cell beside that of its table style.
 func (f RunFormat) Unlike(def RunFormat) RunFormat {
 	off := func(o *Opt[bool], def Opt[bool]) {
 		if !o.Set && def.Value {
@@ -206,6 +206,8 @@ func (f RunFormat) Unlike(def RunFormat) RunFormat {
 	off(&f.Bold, def.Bold)
 	off(&f.Italic, def.Italic)
 	off(&f.Strike, def.Strike)
+	off(&f.Caps, def.Caps)
+	off(&f.SmallCaps, def.SmallCaps)
 	if !f.Underline.Set && def.Underline.Value != UnderlineNone {
 		f.Underline = Some(UnderlineNone)
 	}

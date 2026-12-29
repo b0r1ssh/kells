@@ -4,6 +4,7 @@ package pptx
 import (
 	_ "embed"
 	"encoding/base64"
+	"encoding/xml"
 	"io"
 	"strconv"
 
@@ -38,6 +39,7 @@ const (
 	masterName       = "ppt/slideMasters/slideMaster1.xml"
 	layoutName       = "ppt/slideLayouts/slideLayout1.xml"
 	themeName        = "ppt/theme/theme1.xml"
+	tableStylesName  = "ppt/tableStyles.xml"
 )
 
 // The parts of a presentation that do not change yet: a slide master with
@@ -51,9 +53,8 @@ const (
 		`<p:cSld name="Blank">` + emptyTree + `</p:cSld>` +
 		`<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
 		`</p:sldLayout>`
-	presPropsXML   = xmlx.Declaration + `<p:presentationPr` + namespaces + `/>`
-	viewPropsXML   = xmlx.Declaration + `<p:viewPr` + namespaces + `><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>`
-	tableStylesXML = xmlx.Declaration + `<a:tblStyleLst xmlns:a="` + opc.NSDrawing + `" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`
+	presPropsXML = xmlx.Declaration + `<p:presentationPr` + namespaces + `/>`
+	viewPropsXML = xmlx.Declaration + `<p:viewPr` + namespaces + `><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>`
 )
 
 //go:embed theme1.xml
@@ -107,6 +108,22 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 	written = append(written, m.parts()...)
 	written = append(written, props...)
 	k := keptOf(p, written)
+	tables := tableStyles{p: p, index: p.TableStyles.SlideIndex(), theme: dml.NewTheme()}
+	if k != nil {
+		tables.file = k.tables
+	} else {
+		if len(p.TableStyles) > 0 {
+			_ = readKept([]byte(theme(p)), func(x *xmlx.Reader, _ xml.StartElement) error { return tables.theme.Read(x) })
+			tables.theme.MapColors(dml.DefaultColorMap)
+		}
+		tables.file = defineTables(p, &dml.TableStyles{}, func(int) *dml.Theme { return tables.theme }, tables.theme)
+	}
+	for i := range srels {
+		srels[i].links.tables = tables
+		if k != nil && k.themes != nil {
+			srels[i].links.tables.theme = k.themes[i]
+		}
+	}
 
 	// The relationships of the presentation: the masters first, then the
 	// slides, whose IDs presentation.xml gives.
@@ -162,8 +179,8 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 		sr := srels[i]
 		layout := "../slideLayouts/" + layoutNames[s.Layout][len("ppt/slideLayouts/"):]
 		if k != nil {
-			if name := k.layoutFor(p, layoutOf(s), s.Layout); name != "" {
-				layout = opc.RelTarget(slideName(i), name)
+			if name := k.slides[i]; name != "" {
+				layout = opc.RelTarget(slideName(i), k.names[name])
 			}
 		}
 		rels := append([]opc.Rel{{ID: "rId1", Type: relSlideLayout, Target: layout}}, sr.rels...)
@@ -194,7 +211,7 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 			opc.RelsPart(contentLayoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
 			opc.Part{Name: themeName, ContentType: typeTheme, Write: opc.Static(theme(p))},
 			opc.Part{Name: "ppt/presProps.xml", ContentType: typePresProps, Write: opc.Static(presPropsXML)},
-			opc.Part{Name: "ppt/tableStyles.xml", ContentType: typeTableStyles, Write: opc.Static(tableStylesXML)},
+			opc.Part{Name: tableStylesName, ContentType: typeTableStyles, Write: opc.XML(tables.file.Write)},
 		)
 	}
 	parts = append(parts, opc.Part{Name: "ppt/viewProps.xml", ContentType: typeViewProps, Write: opc.Static(viewPropsXML)})

@@ -1,10 +1,11 @@
 package model
 
 // File is what a model of every kind holds besides its content: the
-// properties of its file, the password asked before it is changed, and
-// what its file keeps.
+// properties of its file, the styles of its tables, the password asked
+// before it is changed, and what its file keeps.
 type File struct {
-	Meta Meta
+	Meta        Meta
+	TableStyles TableStyles
 	// ModifyPassword holds the hashes of the password office suites ask
 	// before they let the file be changed, at most one per family of
 	// formats: none for a file anyone may change.
@@ -15,3 +16,6 @@ type File struct {
 
 // Shared returns f, for code that handles the models of every kind alike.
 func (f *File) Shared() *File { return f }
+
+// HasStyle reports whether f has a style called name, whatever the case.
+func (f *File) HasStyle(name string) bool { return f.TableStyles.Index().Style(name) != nil }

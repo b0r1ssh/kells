@@ -30,6 +30,8 @@ type reader struct {
 	rels         map[string]opc.Rel
 	theme        *dml.Theme
 	placeholders map[*model.Shape]phRef
+	// tables are the definitions of the table styles.
+	tables *dml.TableStyles
 	// jumps are the shapes a click on which goes to a slide, with the
 	// part of that slide, which slides gives once all are read.
 	jumps  map[*model.Shape]string
@@ -53,7 +55,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	}
 	r := &reader{zr: zr, main: main, p: &model.Presentation{}, themes: map[string]*dml.Theme{},
 		masters: map[string]string{}, frames: map[string][]phFrame{}, layoutTypes: map[string]string{},
-		jumps: map[*model.Shape]string{}, slides: map[string]*model.Slide{}}
+		tables: &dml.TableStyles{}, jumps: map[*model.Shape]string{}, slides: map[string]*model.Slide{}}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -101,6 +103,10 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
+	first := r.readThemeFonts(main, rels)
+	if err := r.readTableStyles(rels); err != nil {
+		return nil, err
+	}
 	byID := make(map[string]opc.Rel, len(rels))
 	for _, rel := range rels {
 		byID[rel.ID] = rel
@@ -126,15 +132,15 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 			sh.Action = model.Action{Kind: model.SlideAction, Slide: s}
 		}
 	}
-	r.readThemeFonts(main, rels)
+	r.p.TableStyles = r.tables.Shown(first)
 	r.p.Original = r.keep(main, rels, masterIDs, kept.M)
 	return r.p, nil
 }
 
 // readThemeFonts reads the fonts of the theme of the presentation, of the
 // headings and of the body: those of its first master, none when they are
-// those of PowerPoint.
-func (r *reader) readThemeFonts(main string, rels []opc.Rel) {
+// those of PowerPoint. It returns that theme.
+func (r *reader) readThemeFonts(main string, rels []opc.Rel) *dml.Theme {
 	for _, rel := range rels {
 		if rel.Type != relSlideMaster || rel.External {
 			continue
@@ -146,8 +152,29 @@ func (r *reader) readThemeFonts(main string, rels []opc.Rel) {
 		if f := t.Font("+mn-lt"); f != model.DefaultBodyFont {
 			r.p.BodyFont = f
 		}
-		return
+		return t
 	}
+	return r.themeOf("")
+}
+
+// readTableStyles reads the definitions of the table styles, those before the
+// damage of a part damaged.
+func (r *reader) readTableStyles(rels []opc.Rel) error {
+	for _, rel := range rels {
+		name := opc.Resolve(r.main, rel.Target)
+		if rel.Type != relTableStyles || rel.External || r.zr.File(name) == nil {
+			continue
+		}
+		err := opc.ReadRaw(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) (err error) {
+			r.tables, err = dml.ReadTableStyles(x, root)
+			return err
+		})
+		if errors.Is(err, errs.ErrCorrupt) {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // readSlide reads the slide part called name: whether the slide show

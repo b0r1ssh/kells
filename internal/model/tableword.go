@@ -68,4 +68,6 @@ func TableStylesOf(styles []*WordTableStyle) TableStyles {
 }
 
 // filling returns the fill of f as that of a shape.
-func (f *PartFormat) filling() Filling { return Filling{Fill: f.Fill.Value, HasFill: f.Fill.Set} }
+func (f *PartFormat) filling() Filling {
+	return Filling{Fill: f.Fill.Value.Color, HasFill: f.Fill.Value.Filled}
+}

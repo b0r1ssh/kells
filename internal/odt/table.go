@@ -21,7 +21,7 @@ type tableStyles struct {
 // cellLook is what the style of a cell sets: its fill and its borders, top,
 // left, bottom and right.
 type cellLook struct {
-	fill    model.Opt[model.Color]
+	fill    model.CellFill
 	borders [4]model.Border
 }
 
@@ -59,10 +59,12 @@ func lookOf(t *model.Table, r, c int) (cellLook, bool) {
 	if r != m.Top || c != m.Left {
 		return cellLook{}, false
 	}
-	return cellLook{fill: t.Cells[r][c].Fill, borders: [4]model.Border{
-		t.Cells[m.Top][m.Left].Top.Value, t.Cells[m.Top][m.Left].Left.Value,
-		t.Cells[m.Bottom][m.Left].Bottom.Value, t.Cells[m.Top][m.Right].Right.Value,
-	}}, true
+	l := cellLook{fill: t.Cells[r][c].Fill.Value}
+	for i := range l.borders {
+		b, _ := t.Side(m, i)
+		l.borders[i] = b.Value
+	}
+	return l, true
 }
 
 // borderLines are the widths and the lines of the border styles, those of
@@ -127,8 +129,8 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 		x.Attr("fo:padding-bottom", "0cm")
 		x.Attr("fo:padding-left", "0.1905cm")
 		x.Attr("fo:padding-right", "0.1905cm")
-		if l.fill.Set {
-			x.Attr("fo:background-color", odf.Color(l.fill.Value))
+		if l.fill.Filled {
+			x.Attr("fo:background-color", odf.Color(l.fill.Color))
 		}
 		for i, side := range []string{"top", "left", "bottom", "right"} {
 			b := l.borders[i]

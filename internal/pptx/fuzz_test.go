@@ -21,6 +21,7 @@ func seedPresentation() *model.Presentation {
 		return []*model.Paragraph{{Runs: runs, Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter), LineSpacing: model.Some(model.LineSpacing{Multiple: 1.5})}}}
 	}
 	return &model.Presentation{
+		File:       model.File{TableStyles: seedTableStyles()},
 		SlideWidth: 9144000, SlideHeight: 6858000, HeadingFont: "Georgia", BodyFont: "Verdana",
 		Slides: []*model.Slide{{Layout: model.TitleLayout, Notes: text(model.Run{Text: "notes", Link: "https://example.com/n"}),
 			Background: model.Filling{HasFill: true, FillPicture: &model.PictureFill{Picture: seedPicture()}}, Shapes: []*model.Shape{
@@ -42,6 +43,7 @@ func seedPresentation() *model.Presentation {
 				HasLine: true, Line: 0, LineWidth: 12700},
 			{Kind: model.PictureShape, Frame: model.Rect{X: 4320000, Y: 1080000, Width: 360000, Height: 360000}, PictureLink: "https://example.com/p.png"},
 			{Kind: model.TableShape, Frame: model.Rect{X: 360000, Y: 3600000, Width: 3600000, Height: 1080000}, Table: seedTable()},
+			{Kind: model.TableShape, Frame: model.Rect{X: 4320000, Y: 3600000, Width: 3600000, Height: 1080000}, Table: styledTable()},
 		}}},
 	}
 }
@@ -67,15 +69,35 @@ func seedTable() *model.Table {
 				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "cell"}}}}}
 		}
 	}
-	t.Cells[0][0].Fill = model.Some[model.Color](0x4472C4)
+	t.Cells[0][0].Fill = model.Some(model.CellFill{Filled: true, Color: 0x4472C4})
 	t.Cells[2][1].Bottom = model.Some(model.Border{Style: model.BorderDouble, Color: 0xC00000})
 	t.Cells[2][0].Right = model.Some(model.Border{Style: model.BorderDashed, Color: 0x00C000})
 	return t
 }
 
+// styledTable returns the table of seedTable in a style, with cells that set
+// nothing, or take off what the style gives them.
+func styledTable() *model.Table {
+	t := seedTable()
+	t.Style, t.Look = "Seed", model.TableLook{HeaderRow: true, FirstColumn: true, BandedRows: true}
+	t.Cells[0][2], t.Cells[1][0] = model.TableCell{}, model.TableCell{Fill: model.Some(model.CellFill{}), Top: model.Some(model.Border{})}
+	return t
+}
+
+// seedTableStyles returns the style of styledTable, and the one it is based
+// on.
+func seedTableStyles() model.TableStyles {
+	s := &model.TableStyle{Name: "Seed", BasedOn: "Medium Style 2"}
+	s.Parts[model.OddRows].Band = 2
+	s.Parts[model.TopLeftCell].Fill = model.Some(model.CellFill{Filled: true, Color: 0xC00000, Transparency: 0.5})
+	s.Parts[model.TotalRow].Run = model.RunFormat{Italic: model.Some(true), Font: "Georgia"}
+	return model.TableStyles{s, model.BuiltinTableStyle("Medium Style 2")}
+}
+
 // FuzzRead fuzzes the presentation, two of its slides, the master, a
-// layout, the theme and a notes page of a pptx file, in a package otherwise
-// sound: reading them, then writing what is read, may not panic or hang.
+// layout, the theme, a notes page and the table styles of a pptx file, in a
+// package otherwise sound: reading them, then writing what is read, may not
+// panic or hang.
 func FuzzRead(f *testing.F) {
 	var b bytes.Buffer
 	if err := (Codec{}).Write(&b, seedPresentation(), codec.Options{}); err != nil {
@@ -86,7 +108,7 @@ func FuzzRead(f *testing.F) {
 		f.Fatal(err)
 	}
 	names := []string{"ppt/presentation.xml", "ppt/slides/slide1.xml", "ppt/slides/slide3.xml", "ppt/slideMasters/slideMaster1.xml",
-		"ppt/slideLayouts/slideLayout2.xml", "ppt/theme/theme1.xml", "ppt/notesSlides/notesSlide1.xml"}
+		"ppt/slideLayouts/slideLayout2.xml", "ppt/theme/theme1.xml", "ppt/notesSlides/notesSlide1.xml", "ppt/tableStyles.xml"}
 	seeds := make([][]byte, 0, len(names))
 	for _, n := range names {
 		data, err := seed.ReadFile(n)
@@ -95,7 +117,7 @@ func FuzzRead(f *testing.F) {
 		}
 		seeds = append(seeds, data)
 	}
-	f.Add(seeds[0], seeds[1], seeds[2], seeds[3], seeds[4], seeds[5], seeds[6])
+	f.Add(seeds[0], seeds[1], seeds[2], seeds[3], seeds[4], seeds[5], seeds[6], seeds[7])
 	// The parts of the seed, read once: the runs only change some.
 	type part struct {
 		name string
@@ -109,9 +131,9 @@ func FuzzRead(f *testing.F) {
 		}
 		files = append(files, part{file.Name, data})
 	}
-	f.Fuzz(func(t *testing.T, presentation, slide, shapes, master, layout, themePart, notes []byte) {
+	f.Fuzz(func(t *testing.T, presentation, slide, shapes, master, layout, themePart, notes, styles []byte) {
 		fuzzed := map[string][]byte{}
-		for i, data := range [][]byte{presentation, slide, shapes, master, layout, themePart, notes} {
+		for i, data := range [][]byte{presentation, slide, shapes, master, layout, themePart, notes, styles} {
 			fuzzed[names[i]] = data
 		}
 		var pkg bytes.Buffer

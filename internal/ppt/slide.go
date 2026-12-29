@@ -148,6 +148,7 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 			geom, masterID, notesID, flags = binx.U32(c.Data, 0), binx.U32(c.Data, 12), binx.U32(c.Data, 16), binx.U16(c.Data, 20)
 			if rd.firstMaster == 0 {
 				rd.firstMaster = masterID
+				rd.readThemeFonts()
 			}
 		case rtSlideShowSlideInfoAtom:
 			s.Hidden = binx.U16(c.Data, 10)&fHidden != 0

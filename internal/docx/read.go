@@ -703,8 +703,8 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 				f.Underline = model.Some(u)
 			}
 		case w("shd"):
-			if c, _ := readShade(se); !f.Highlight.Set {
-				f.Highlight = c
+			if fill := readShade(se).Value; fill.Filled && !f.Highlight.Set {
+				f.Highlight = model.Some(fill.Color)
 			}
 		case w("vertAlign"):
 			if v, ok := vertAlignKinds[attr(se, "val")]; ok {

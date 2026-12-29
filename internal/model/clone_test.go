@@ -14,7 +14,7 @@ func para(text string, l *List) *Paragraph {
 func table() *Table {
 	return &Table{
 		Cells: [][]TableCell{
-			{{Paragraphs: []*Paragraph{para("a1", nil)}, Fill: Some(Color(0xFF0000))}, {Paragraphs: []*Paragraph{para("b1", nil)}}},
+			{{Paragraphs: []*Paragraph{para("a1", nil)}, Fill: fill(0xFF0000)}, {Paragraphs: []*Paragraph{para("b1", nil)}}},
 			{{Paragraphs: []*Paragraph{para("a2", nil)}, Top: Some(Border{Style: 1, Color: 0x00FF00})}, {}},
 		},
 		ColumnWidths: []int64{100, 200},
@@ -105,7 +105,7 @@ func TestTableClone(t *testing.T) {
 		t.Fatalf("the clone differs:\n%+v\n%+v", c, tb)
 	}
 	c.Cells[0][0].Paragraphs[0].Runs[0].Text = "changed"
-	c.Cells[0][1].Fill = Some(Color(0x0000FF))
+	c.Cells[0][1].Fill = fill(0x0000FF)
 	c.Cells[1][0].Top.Value.Style = 2
 	c.Cells[1] = append(c.Cells[1], TableCell{})
 	c.Cells = append(c.Cells, []TableCell{{}})
