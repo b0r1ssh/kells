@@ -89,6 +89,43 @@ func TestSheetDrawings(t *testing.T) {
 	}
 }
 
+// The text of the shapes of a sheet keeps its formats and its links.
+func TestSheetShapeText(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Xlsx, Ods} {
+		book, _ := NewWorkbook(format)
+		sh, _ := book.AddSheet("Sheet1")
+		rect, err := sh.AddShape(Rectangle, "B2:D6")
+		check(t, err)
+		p := rect.AddParagraph("plain ")
+		check(t, p.SetAlignment(AlignRight))
+		r := p.AddText("formatted")
+		r.SetFont("Georgia")
+		check(t, r.SetSize(Pt(20)))
+		r.SetBold(true)
+		r.SetColor(RGB(0xC0, 0, 0))
+		p.AddLink("link", "https://example.com/")
+
+		p = resaved(t, book).Sheets()[0].Shapes()[0].Paragraphs()[0]
+		runs := p.Runs()
+		if len(runs) != 3 || runs[0].Text() != "plain " || runs[1].Text() != "formatted" || runs[2].Text() != "link" {
+			t.Fatalf("%v: runs %+v", format, p.model.Runs)
+		}
+		if a, _ := p.Alignment(); a != AlignRight {
+			t.Errorf("%v: aligned %v", format, a)
+		}
+		size, _ := runs[1].Size()
+		bold, _ := runs[1].Bold()
+		if c, _ := runs[1].Color(); runs[1].Font() != "Georgia" || size != Pt(20) || !bold || c != RGB(0xC0, 0, 0) {
+			t.Errorf("%v: a text in %s of %v, bold %v, of color %v", format, runs[1].Font(), size, bold, c)
+		}
+		if bold, set := runs[0].Bold(); bold || set || runs[0].Link() != "" || runs[1].Link() != "" || runs[2].Link() != "https://example.com/" {
+			t.Errorf("%v: the text around is bold %v, %v, with the links %q, %q and %q", format, bold, set, runs[0].Link(), runs[1].Link(), runs[2].Link())
+		}
+	}
+}
+
 // TestSheetDrawingFrame moves a drawing of a sheet by its frame, which its
 // cells give.
 func TestSheetDrawingFrame(t *testing.T) {

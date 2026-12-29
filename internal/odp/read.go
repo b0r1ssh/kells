@@ -3,7 +3,6 @@ package odp
 import (
 	"encoding/xml"
 	"errors"
-	"strconv"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/codec"
@@ -13,13 +12,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
-
-// autoStyle is an automatic style of paragraphs or text.
-type autoStyle struct {
-	family string
-	para   model.ParagraphFormat
-	text   model.RunFormat
-}
 
 // reader reads the parts of an odp file into a presentation.
 type reader struct {
@@ -33,7 +25,7 @@ type reader struct {
 	zr       *zipx.Reader
 	p        *model.Presentation
 	fonts    map[string]string // the family of each font face, by its name
-	auto     map[string]*autoStyle
+	text     odf.TextStyles
 	graphics *odf.GraphicStyles
 	// layouts gives the size of the pages of each page layout, and masters
 	// the page layout of each master page.
@@ -76,7 +68,7 @@ type pageStyle struct {
 func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	zr := src.Zip
 	r := &reader{
-		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
+		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, text: odf.TextStyles{},
 		graphics: odf.NewGraphicStyles(zr), layouts: map[string][2]int64{}, masters: map[string]string{},
 		columns: map[string]int64{}, cells: map[string]*cellStyle{}, cellLooks: map[[2]string]model.CellLook{},
 		templates:   map[string]*templateStyles{},
@@ -245,17 +237,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 				r.cells[n] = s
 				return r.readCellStyle(x, s)
 			case "paragraph", "text":
-				a := &autoStyle{family: attr(se, odf.NSStyle, "family")}
-				r.auto[n] = a
-				return x.Children(func(se xml.StartElement) error {
-					switch se.Name {
-					case name(odf.NSStyle, "paragraph-properties"):
-						odf.ReadParagraphProperties(se, &a.para)
-					case name(odf.NSStyle, "text-properties"):
-						odf.ReadTextProperties(se, r.fonts, &a.text)
-					}
-					return nil
-				})
+				return r.text.Read(x, se, r.fonts)
 			}
 		case name(odf.NSStyle, "page-layout"):
 			n := attr(se, odf.NSStyle, "name")
@@ -393,7 +375,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	look := r.graphics.Look(style)
 	class := attr(se, odf.NSPresentation, "class")
 	sh, textBox, err := odf.ReadShape(x, se, kind,
-		func(sh *model.Shape, se xml.StartElement) error { return r.readShapeText(x, sh, se) },
+		func(sh *model.Shape, se xml.StartElement) error { return r.text.ShapeText(x, sh, se) },
 		func(sh *model.Shape, se xml.StartElement) error {
 			if se.Name == name(odf.NSOffice, "event-listeners") {
 				return r.readEvents(x, sh)
@@ -450,17 +432,6 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	return sh, nil
 }
 
-// readShapeText reads the paragraphs of the shape sh that se holds: those
-// of a text box or a list, or one paragraph.
-func (r *reader) readShapeText(x *xmlx.Reader, sh *model.Shape, se xml.StartElement) error {
-	if se.Name == name(odf.NSText, "p") || se.Name == name(odf.NSText, "h") {
-		p, err := r.readParagraph(x, se)
-		sh.Paragraphs = append(sh.Paragraphs, p)
-		return err
-	}
-	return r.readParagraphs(x, &sh.Paragraphs)
-}
-
 // readShapeObject reads what the frame sh holds besides text: a picture or
 // a table, which makes it one.
 func (r *reader) readShapeObject(x *xmlx.Reader, sh *model.Shape, se xml.StartElement) error {
@@ -482,102 +453,4 @@ func (r *reader) readShapeObject(x *xmlx.Reader, sh *model.Shape, se xml.StartEl
 		}
 	}
 	return nil
-}
-
-// readParagraphs reads the paragraphs of a text box or a list into ps,
-// those of its lists among them, at the level of their list, from 0.
-func (r *reader) readParagraphs(x *xmlx.Reader, ps *[]*model.Paragraph) error {
-	return r.readLevel(x, ps, -1)
-}
-
-func (r *reader) readLevel(x *xmlx.Reader, ps *[]*model.Paragraph, level int) error {
-	return x.Children(func(se xml.StartElement) error {
-		switch se.Name {
-		case name(odf.NSText, "p"), name(odf.NSText, "h"):
-			p, err := r.readParagraph(x, se)
-			if err != nil {
-				return err
-			}
-			p.ListLevel = min(max(level, 0), model.ListLevels-1)
-			*ps = append(*ps, p)
-			return nil
-		case name(odf.NSText, "list"):
-			return r.readLevel(x, ps, level+1)
-		case name(odf.NSText, "list-item"), name(odf.NSText, "list-header"):
-			return r.readLevel(x, ps, level)
-		}
-		return nil
-	})
-}
-
-// span is the format and the hyperlink of the text read.
-type span struct {
-	format model.RunFormat
-	link   string
-}
-
-// readParagraph reads a text:p or text:h, se: its format, then its runs,
-// adjacent runs of the same format and link merged.
-func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Paragraph, error) {
-	p := &model.Paragraph{}
-	base := span{}
-	if a, ok := r.auto[attr(se, odf.NSText, "style-name")]; ok && a.family == "paragraph" {
-		p.Format, base.format = a.para, a.text
-	}
-	t := odf.NewText()
-	cur := base
-	flush := func() {
-		text := t.Take()
-		if text == "" {
-			return
-		}
-		if n := len(p.Runs); n > 0 && p.Runs[n-1].Format == cur.format && p.Runs[n-1].Link == cur.link {
-			p.Runs[n-1].Text += text
-			return
-		}
-		p.Runs = append(p.Runs, model.Run{Text: text, Format: cur.format, Link: cur.link})
-	}
-	var read func(s span) error
-	read = func(s span) error {
-		return x.Mixed(func(se xml.StartElement) error {
-			if se.Name.Space != odf.NSText {
-				return nil // drawings and annotations are not text
-			}
-			switch se.Name.Local {
-			case "s":
-				c, err := strconv.Atoi(attr(se, odf.NSText, "c"))
-				if err != nil || c < 1 {
-					c = 1
-				}
-				t.Spaces(min(c, 1<<16))
-			case "tab":
-				t.Special('\t')
-			case "line-break":
-				t.Special('\n')
-			case "span", "a":
-				flush()
-				inner := s
-				if se.Name.Local == "a" {
-					inner.link = odf.Unhref(attr(se, odf.NSXLink, "href"))
-				} else if a, ok := r.auto[attr(se, odf.NSText, "style-name")]; ok && a.family == "text" {
-					inner.format = s.format.Overlay(a.text)
-				}
-				cur = inner
-				err := read(inner)
-				flush()
-				cur = s
-				return err
-			case "note", "tracked-changes", "bookmark", "bookmark-start", "bookmark-end", "change", "change-start", "change-end":
-				return nil
-			default: // fields and the like: their text
-				return read(s)
-			}
-			return nil
-		}, t.Data)
-	}
-	if err := read(cur); err != nil {
-		return nil, err
-	}
-	flush()
-	return p, nil
 }

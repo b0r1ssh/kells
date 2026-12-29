@@ -151,7 +151,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement, width int64) (*m
 						if v, err := strconv.Atoi(attr(se, odf.NSTable, "number-rows-spanned")); err == nil {
 							c.rows = min(max(v, 1), maxRows)
 						}
-						err := r.readParagraphs(x, &c.c.Paragraphs)
+						err := r.text.Paragraphs(x, &c.c.Paragraphs)
 						row = append(row, c)
 						return err
 					}

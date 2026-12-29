@@ -39,6 +39,7 @@ type reader struct {
 	looks    looks // the styles of tables, columns and rows
 	styles   *styles
 	graphics *odf.GraphicStyles // of the drawings
+	text     odf.TextStyles     // of their text
 	conns    odf.Connections    // joins the connectors of the sheet read to their shapes
 	// columns is how many more columns the sheets may hold, over the
 	// workbook.
@@ -73,7 +74,7 @@ func attr(se xml.StartElement, space, local string) string {
 // the sheet shown first.
 func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	zr := src.Zip
-	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr), columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr), text: odf.TextStyles{}, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {

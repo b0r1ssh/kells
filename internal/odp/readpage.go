@@ -77,7 +77,7 @@ func (r *reader) readNotes(x *xmlx.Reader, s *model.Slide) error {
 				return nil
 			}
 			var ps []*model.Paragraph
-			err := r.readParagraphs(x, &ps)
+			err := r.text.Paragraphs(x, &ps)
 			for _, p := range ps {
 				p.ListLevel = 0
 			}
