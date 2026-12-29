@@ -59,6 +59,7 @@ func TestTableRefs(t *testing.T) {
 	for _, f := range []string{
 		`"T[Qty]"&'T'!A1`, "[1]!T[Qty]", "[1]Sheet1!T[Qty]", "'[1]My sheet'!T[Qty]", "Sheet1!T[Qty]", "SUM(A1:B2,C:C,1:2)", "SUM(A:B)", "T(1)", "#REF!",
 		"T[", "T[[a],[b],[c]]", "T[[a]b]", "T[[a],b]", "1.5E+3+#N/A",
+		"LET(t,1,T+1)", "LAMBDA(a,T,T+a)(1,2)", "SUM(T:Sheet2!B2)+SUM(T:Sheet2!Rate)",
 	} {
 		if got := MapTables(f, func(TableRef) (string, bool) { return "?", true }); got != f {
 			t.Errorf("%s became %s", f, got)
@@ -103,6 +104,7 @@ func TestResolveTables(t *testing.T) {
 		{"Bare[#Totals]", bare, 9, nil, "#REF!"},
 		{"Lost[Qty]+Rate", sales, 9, nil, "Lost[Qty]+Rate"},
 		{"SUM(Sales[Qty])", nil, 0, nil, "SUM('Sales 1'!$C$3:$C$5)"}, // of a name
+		{"LET(sales,Sales[Qty],SUM(sales)+1)", sales, 9, nil, "LET(sales,$C$3:$C$5,SUM(sales)+1)"},
 	} {
 		if got := ts.Resolve(tt.f, tt.sheet, tt.row, tt.own); got != tt.want {
 			t.Errorf("%s at row %d is %s, want %s", tt.f, tt.row, got, tt.want)
@@ -119,6 +121,7 @@ func TestResolveTables(t *testing.T) {
 		"SUM(sales)+Sales[]":  "SUM(Sales[])+Sales[]",
 		`"[Qty]"&[1]!Lost[a]`: `"[Qty]"&[1]!Lost[a]`,
 		"SUM(A1:B2)":          "SUM(A1:B2)",
+		"LET(sales,1,sales)":  "LET(sales,1,sales)",
 	} {
 		if got := ts.Written(f, own); got != want {
 			t.Errorf("%s is written %s, want %s", f, got, want)
@@ -144,6 +147,7 @@ func TestRenamedTables(t *testing.T) {
 		"Sales[[Item]:[QTY]]":           "Ventes[[Item]:[Quantité (u)]]",
 		"[@Qty]*[@Price]":               "[[#This Row],[Quantité (u)]]*[@Price]",
 		"Other[Qty]+Qty+\"Sales[Qty]\"": "Other[Qty]+Qty+\"Sales[Qty]\"",
+		"LET(sales,Sales[Qty],sales)":   "LET(sales,Ventes[Quantité (u)],sales)",
 	} {
 		if got := Renamed(f, before, after, inside); got != want {
 			t.Errorf("%s became %s, want %s", f, got, want)

@@ -15,8 +15,10 @@ import (
 // the older syntax of OpenOffice ("oooc:"), which shares its references,
 // are translated: references, separators, inline arrays, the union and
 // intersection operators, and the names functions have only in
-// OpenDocument, such as COM.MICROSOFT.CONCAT or LEGACY.CHIDIST. Formulas
-// that Excel wrote in its own syntax ("msoxl:") need no translation.
+// OpenDocument, such as COM.MICROSOFT.CONCAT or LEGACY.CHIDIST. The
+// parameters of LET and LAMBDA lose the prefix LibreOffice gives them.
+// Formulas that Excel wrote in its own syntax ("msoxl:") need no
+// translation.
 func FromODF(f string) string {
 	ns, body, ok := strings.Cut(f, ":")
 	if !ok || strings.ContainsAny(ns, "=\"'[(") {
@@ -138,11 +140,11 @@ func odfToA1(f string) string {
 			for k < len(f) && f[k] == ' ' {
 				k++
 			}
+			name := Unprefix(f[i:j])
 			if k < len(f) && f[k] == '(' {
-				b.WriteString(FunctionFromODF(f[i:j]))
-			} else {
-				b.WriteString(f[i:j])
+				name = FunctionFromODF(name)
 			}
+			b.WriteString(name)
 			i = j
 		default:
 			b.WriteByte(c)
