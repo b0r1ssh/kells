@@ -1,6 +1,7 @@
 package odf
 
 import (
+	"encoding/xml"
 	"strings"
 	"testing"
 
@@ -8,8 +9,8 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// LibreOffice takes one of capitals and small capitals, the last written:
-// that which is on comes last.
+// LibreOffice takes one of capitals and small capitals, whichever it finds: that
+// which is on is written alone.
 func TestWriteCapitals(t *testing.T) {
 	t.Parallel()
 
@@ -19,9 +20,9 @@ func TestWriteCapitals(t *testing.T) {
 		caps, small model.Opt[bool]
 		want        string
 	}{
-		{on, off, noSmall + " " + upper},
-		{off, on, noUpper + " " + small},
-		{on, on, small + " " + upper},
+		{on, off, upper},
+		{off, on, small},
+		{on, on, upper},
 		{off, off, noUpper + " " + noSmall},
 		{on, model.Opt[bool]{}, upper},
 		{model.Opt[bool]{}, on, small},
@@ -34,6 +35,23 @@ func TestWriteCapitals(t *testing.T) {
 		}
 		if got := b.String(); !strings.Contains(got, "<style:text-properties "+tt.want+"/>") {
 			t.Errorf("capitals %v, small ones %v: %s", tt.caps, tt.small, got)
+		}
+	}
+}
+
+// A style that states capitals or small ones has one or the other, as in LibreOffice.
+func TestReadCapitals(t *testing.T) {
+	t.Parallel()
+
+	on, off, unset := model.Some(true), model.Some(false), model.Opt[bool]{}
+	for attrs, want := range map[string][2]model.Opt[bool]{
+		``: {unset, unset}, `fo:text-transform="uppercase"`: {on, off}, `fo:text-transform="none"`: {off, unset}, `fo:font-variant="small-caps"`: {off, on},
+		`fo:font-variant="normal"`: {unset, off}, `fo:text-transform="none" fo:font-variant="normal"`: {off, off}, `fo:text-transform="lowercase"`: {off, unset},
+	} {
+		var f model.RunFormat
+		readIn(t, `<style:text-properties `+attrs+`/>`, func(x *xmlx.Reader, se xml.StartElement) error { return ReadTextProperties(x, se, nil, &f) })
+		if f.Caps != want[0] || f.SmallCaps != want[1] {
+			t.Errorf("%s: capitals %v, small ones %v", attrs, f.Caps, f.SmallCaps)
 		}
 	}
 }

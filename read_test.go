@@ -135,7 +135,11 @@ func quantize(d *model.Document) {
 	model.BlockParagraphs(d.Body, func(p *model.Paragraph) {
 		para(&p.Format)
 		for i := range p.Runs {
-			q(&p.Runs[i].Format.LetterSpacing)
+			f := &p.Runs[i].Format
+			q(&f.LetterSpacing)
+			if f.Caps.Set || f.SmallCaps.Set { // one property in LibreOffice
+				f.Caps, f.SmallCaps = model.Some(f.Caps.Value), model.Some(f.SmallCaps.Value && !f.Caps.Value)
+			}
 		}
 	})
 }

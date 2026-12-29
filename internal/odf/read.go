@@ -213,17 +213,14 @@ func ReadTextProperties(x *xmlx.Reader, se xml.StartElement, fonts map[string]st
 	if v := attr(se, NSStyle, "text-line-through-style"); v != "" {
 		f.Strike = model.Some(v != "none")
 	}
-	switch attr(se, NSFO, "text-transform") {
-	case "uppercase":
-		f.Caps = model.Some(true)
-	case "none":
-		f.Caps = model.Some(false)
+	// The capitals and the small capitals are one property for LibreOffice, by which a text
+	// has one or the other.
+	caps, small := attr(se, NSFO, "text-transform"), attr(se, NSFO, "font-variant")
+	if caps != "" || small == "small-caps" {
+		f.Caps = model.Some(caps == "uppercase")
 	}
-	switch attr(se, NSFO, "font-variant") {
-	case "small-caps":
-		f.SmallCaps = model.Some(true)
-	case "normal":
-		f.SmallCaps = model.Some(false)
+	if small != "" || caps == "uppercase" {
+		f.SmallCaps = model.Some(small == "small-caps")
 	}
 	if v := attr(se, NSStyle, "text-underline-style"); v != "" {
 		u, ok := underlineStyles[v]

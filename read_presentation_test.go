@@ -83,6 +83,9 @@ func normalizeSlides(p *model.Presentation, format Format) []*model.Slide {
 					}
 					if format == Odp {
 						qo(&rf.LetterSpacing)
+						if rf.Caps.Set || rf.SmallCaps.Set { // one property in LibreOffice
+							rf.Caps, rf.SmallCaps = model.Some(rf.Caps.Value), model.Some(rf.SmallCaps.Value && !rf.Caps.Value)
+						}
 					}
 				}
 			}
