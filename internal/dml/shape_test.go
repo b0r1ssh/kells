@@ -1,10 +1,12 @@
 package dml
 
 import (
+	"encoding/xml"
 	"strings"
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -50,5 +52,42 @@ func TestStyleFontColor(t *testing.T) {
 	}
 	if !sh.HasFill || sh.Fill != th.own.At(model.Accent1) {
 		t.Errorf("fill %v %06X", sh.HasFill, uint32(sh.Fill))
+	}
+}
+
+// inside calls fn with a reader in the element s, whose prefixes are those of OOXML, and its
+// start tag.
+func inside(t *testing.T, s string, fn func(x *xmlx.Reader, se xml.StartElement) error) {
+	t.Helper()
+	x := xmlx.NewReader(strings.NewReader(`<root xmlns:a="` + opc.NSDrawing + `" xmlns:r="` + opc.NSRelationship + `">` + s + `</root>`))
+	if _, err := x.Root(); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Children(func(se xml.StartElement) error { return fn(x, se) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The shapes of a group that take its fill have it, also from the group around theirs.
+func TestGroupFill(t *testing.T) {
+	t.Parallel()
+
+	th, around := NewTheme(), model.Filling{HasFill: true, Fill: 0x00FF00}
+	for _, c := range []struct {
+		group string
+		want  model.Color
+	}{{`<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>`, 0xFF0000}, {`<a:grpFill/>`, 0x00FF00}} {
+		var gs GroupSpace
+		inside(t, `<a:grpSpPr><a:xfrm/>`+c.group+`</a:grpSpPr>`, func(x *xmlx.Reader, _ xml.StartElement) (err error) {
+			gs, err = ReadGroupProperties(x, th, Look{GroupFill: around})
+			return err
+		})
+		sh, look := &model.Shape{}, &Look{GroupFill: gs.Fill}
+		inside(t, `<a:spPr><a:grpFill/></a:spPr>`, func(x *xmlx.Reader, _ xml.StartElement) error {
+			return ReadShapeProperties(x, sh, look, th)
+		})
+		if !sh.HasFill || sh.Fill != c.want {
+			t.Errorf("in a group of %s, the shape is filled with %+v", c.group, sh.Filling)
+		}
 	}
 }

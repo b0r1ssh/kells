@@ -38,3 +38,31 @@ func TestVMLTurns(t *testing.T) {
 		t.Errorf("the shape in the middle is turned by %d, %v %v", sh.Rotation/60000, sh.FlipH, sh.FlipV)
 	}
 }
+
+// groupOf returns a group of the shapes given, in the text of a document.
+func groupOf(shapes ...*model.Shape) *model.Document {
+	g := &model.Shape{Kind: model.GroupShape, Frame: model.Rect{Width: 720000, Height: 720000}, Shapes: shapes}
+	return &model.Document{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Shape: g}}}}}
+}
+
+// The shapes of a group that take its fill have it, those of the groups in it too.
+func TestGroupFills(t *testing.T) {
+	t.Parallel()
+
+	drawn := func(c model.Color) *model.Shape {
+		return &model.Shape{Kind: model.DrawnShape, Frame: model.Rect{Width: 360000, Height: 360000}, Filling: model.Filling{HasFill: true, Fill: c}}
+	}
+	inner := &model.Shape{Kind: model.GroupShape, Frame: model.Rect{Width: 360000, Height: 360000}, Shapes: []*model.Shape{drawn(0x00C001)}}
+	parts := partsOf(t, groupOf(inner, drawn(0x00C002), drawn(0x00C003)))
+	fill := func(c string) string { return `<a:solidFill><a:srgbClr val="` + c + `"/></a:solidFill>` }
+	space := func(size string) string {
+		return `<a:chExt cx="` + size + `" cy="` + size + `"/></a:xfrm></wpg:grpSpPr>`
+	}
+	change(t, parts, documentName, space("720000"), `<a:chExt cx="720000" cy="720000"/></a:xfrm>`+fill("C00000")+`</wpg:grpSpPr>`,
+		space("360000"), `<a:chExt cx="360000" cy="360000"/></a:xfrm><a:grpFill/></wpg:grpSpPr>`,
+		fill("00C001"), `<a:grpFill/>`, fill("00C002"), `<a:grpFill/>`)
+	g := shapeOf(t, documentOf(t, parts))
+	if got := [3]model.Color{g.Shapes[0].Shapes[0].Fill, g.Shapes[1].Fill, g.Shapes[2].Fill}; got != [3]model.Color{0xC00000, 0xC00000, 0x00C003} {
+		t.Errorf("the shapes are filled with %x", got)
+	}
+}

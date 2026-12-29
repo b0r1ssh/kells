@@ -41,19 +41,22 @@ func WriteGroupProperties(x *xmlx.Writer, element string, g *model.Shape) {
 
 // GroupSpace is what the group properties of a group give: its frame,
 // its rotation and its flips, the space of its shapes, which its frame
-// maps, and its effects.
+// maps, its fill, for those of its shapes that take it, each on its own
+// frame, and its effects.
 type GroupSpace struct {
 	Frame        model.Rect
 	Rotation     int32
 	FlipH, FlipV bool
+	Fill         model.Filling
 	child        model.Rect
 	effects      model.Effects
 }
 
 // ReadGroupProperties reads the group properties of a group, p:grpSpPr or
-// another: the frame, the space of its shapes and the effects, their
-// colors from t.
-func ReadGroupProperties(x *xmlx.Reader, t *Theme) (GroupSpace, error) {
+// another: the frame, the space of its shapes, the fill and the effects,
+// their colors from t, its picture and the fill of the group around it
+// from look.
+func ReadGroupProperties(x *xmlx.Reader, t *Theme, look Look) (GroupSpace, error) {
 	var gs GroupSpace
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -65,8 +68,12 @@ func ReadGroupProperties(x *xmlx.Reader, t *Theme) (GroupSpace, error) {
 		case an("scene3d"), an("sp3d"):
 			t.Read3D(x, se, &gs.effects.ThreeD)
 			return nil
+		case an("grpFill"):
+			gs.Fill = look.GroupFill
+			return nil
 		}
 		if se.Name != an("xfrm") {
+			t.ReadFilling(x, se, &gs.Fill, look.Pictures)
 			return nil
 		}
 		gs.Rotation, gs.FlipH, gs.FlipV = Rotation(se), on(attr(se, "flipH")), on(attr(se, "flipV"))

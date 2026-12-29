@@ -37,6 +37,8 @@ type Look struct {
 	// Pictures gives the pictures of the part of the shape, those of its
 	// picture fill.
 	Pictures Pictures
+	// GroupFill is the fill of the group of the shape, which it may take.
+	GroupFill model.Filling
 	// Text3D is the 3D look of its text, that of its body properties,
 	// which WordArt takes but where its own properties set one.
 	Text3D model.ThreeD
@@ -133,6 +135,8 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 				}
 				return nil
 			})
+		case an("grpFill"):
+			look.fillSet, sh.Filling = true, look.GroupFill.Clone()
 		default:
 			known, bare := t.ReadFilling(x, se, &sh.Filling, look.Pictures)
 			switch {

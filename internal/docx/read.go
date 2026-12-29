@@ -45,9 +45,10 @@ type reader struct {
 	// evenPages whether the first page and the even pages have their own.
 	refs                 []headerRef
 	titlePage, evenPages bool
-	field                field // the complex field of the paragraph read
-	watermarked          bool  // the paragraph read holds the watermark
-	autoColor            bool  // the run format read last has the automatic color
+	field                field         // the complex field of the paragraph read
+	groupFill            model.Filling // that of the group of shapes read
+	watermarked          bool          // the paragraph read holds the watermark
+	autoColor            bool          // the run format read last has the automatic color
 	// theme gives the colors of the theme, which text and shapes take by the
 	// names colorMap gives them; hasTheme tells whether the file has one.
 	theme    *dml.Theme

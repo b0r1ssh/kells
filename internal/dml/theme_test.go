@@ -102,6 +102,9 @@ func TestTheme(t *testing.T) {
 		{`<a:schemeClr val="accent1"><a:tint val="100000"/></a:schemeClr>`, link(0x4472C4, model.Accent1, 0, 0)},
 		// What the model has no change for stays as it shows.
 		{`<a:schemeClr val="accent1"><a:lumMod val="110000"/></a:schemeClr>`, 0x5881CA},
+		{`<a:srgbClr val="FF8000"><a:hueMod val="200000"/></a:srgbClr>`, 0xFEFF00},
+		{`<a:srgbClr val="0000FF"><a:hueMod val="200000"/></a:srgbClr>`, 0x00FF00},
+		{`<a:srgbClr val="0000FF"><a:hueMod val="-50000"/></a:srgbClr>`, 0xFF0000},
 		{`<a:schemeClr val="accent1"><a:lumMod val="60000"/><a:lumOff val="20000"/></a:schemeClr>`, 0x4170C3},
 		{`<a:schemeClr val="accent1"><a:lumOff val="40000"/></a:schemeClr>`, 0xDFE7F5},
 		{`<a:schemeClr val="accent1"><a:lumMod val="60000"/><a:lumOff val="40000"/><a:lumOff val="40000"/></a:schemeClr>`, 0xFFFFFF},

@@ -1,6 +1,10 @@
 package xlsx
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
+)
 
 func TestEscape(t *testing.T) {
 	t.Parallel()
@@ -26,5 +30,27 @@ func TestEscape(t *testing.T) {
 		if got := unescape(s); got != want {
 			t.Errorf("%q is read %q, want %q", s, got, want)
 		}
+	}
+}
+
+// The shapes of a group that take its fill have it, those of the groups in it too.
+func TestGroupFills(t *testing.T) {
+	t.Parallel()
+
+	drawn := func(c model.Color) *model.Shape {
+		return &model.Shape{Kind: model.DrawnShape, Frame: model.Rect{Width: 360000, Height: 360000}, Filling: model.Filling{HasFill: true, Fill: c}}
+	}
+	inner := &model.Shape{Kind: model.GroupShape, Frame: model.Rect{Width: 360000, Height: 360000}, Shapes: []*model.Shape{drawn(0x00C001)}}
+	wb, sheet := themedBook(model.CellFormat{})
+	sheet.Drawings = []*model.Shape{{Kind: model.GroupShape, Cells: model.CellAnchor{To: model.CellPoint{Col: 1, Row: 4}}, Shapes: []*model.Shape{inner, drawn(0x00C002), drawn(0x00C003)}}}
+	parts := partsOf(t, wb)
+	fill := func(c string) string { return `<a:solidFill><a:srgbClr val="` + c + `"/></a:solidFill>` }
+	const properties = `</a:xfrm></xdr:grpSpPr><xdr:`
+	change(t, parts, "xl/drawings/drawing1.xml", properties+`grpSp>`, `</a:xfrm>`+fill("C00000")+`</xdr:grpSpPr><xdr:grpSp>`,
+		properties+`sp `, `</a:xfrm><a:grpFill/></xdr:grpSpPr><xdr:sp `,
+		fill("00C001"), `<a:grpFill/>`, fill("00C002"), `<a:grpFill/>`)
+	g := bookOf(t, parts).Sheets[0].Drawings[0]
+	if got := [3]model.Color{g.Shapes[0].Shapes[0].Fill, g.Shapes[1].Fill, g.Shapes[2].Fill}; got != [3]model.Color{0xC00000, 0xC00000, 0x00C003} {
+		t.Errorf("the shapes are filled with %x", got)
 	}
 }

@@ -39,6 +39,8 @@ type reader struct {
 	slides map[string]*model.Slide
 	// conns joins the connectors of the shape tree read to their shapes.
 	conns dml.Connections
+	// groupFill is the fill of the group of shapes read.
+	groupFill model.Filling
 }
 
 // Read reads the presentation of the package of src, a pptx file: its
@@ -277,7 +279,7 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, depth int, sha
 // its frame and its shapes, from its top left corner, turned and mirrored
 // as it is; nothing for a group of no shape.
 func (r *reader) readGroup(x *xmlx.Reader, depth int, shapes *[]*model.Shape) error {
-	g := &model.Shape{Kind: model.GroupShape}
+	g, outer := &model.Shape{Kind: model.GroupShape}, r.groupFill
 	var gs dml.GroupSpace
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -290,11 +292,13 @@ func (r *reader) readGroup(x *xmlx.Reader, depth int, shapes *[]*model.Shape) er
 			})
 		case pn("grpSpPr"):
 			var err error
-			gs, err = dml.ReadGroupProperties(x, r.theme)
+			gs, err = dml.ReadGroupProperties(x, r.theme, dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}, GroupFill: outer})
+			r.groupFill = gs.Fill
 			return err
 		}
 		return r.readElement(x, se, depth+1, &g.Shapes) // a shape of the group
 	})
+	r.groupFill = outer
 	if len(g.Shapes) > 0 {
 		gs.Settle(g)
 		*shapes = append(*shapes, g)
@@ -328,7 +332,7 @@ func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Sh
 // outline, arrowheads, alternative text and paragraphs.
 func (r *reader) readShape(x *xmlx.Reader, connector bool) (*model.Shape, error) {
 	sh := &model.Shape{Kind: model.DrawnShape}
-	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}}
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}, GroupFill: r.groupFill}
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
