@@ -142,8 +142,8 @@ var relAttrRE = regexp.MustCompile(`\s[\w.-]+:(?:id|embed|link|pict|dm|lo|qs|cs)
 // parts returns the drawing part and its relationships: those of the
 // anchors it keeps, which keep their IDs, then those of its pictures and
 // of the hyperlinks of the text of its shapes. names gives the names the
-// parts kept take in the package.
-func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
+// parts kept take in the package, and dir is the folder of the file.
+func (d *sheetDrawing) parts(names map[string]string, dir string) []opc.Part {
 	var anchors bytes.Buffer
 	decls := ""
 	var rels []opc.Rel
@@ -175,7 +175,7 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			}
 		}
 	})
-	pictures, links, clicks := map[string]string{}, map[string]string{}, map[*model.Shape]string{}
+	pictures, linked, links, clicks := map[string]string{}, map[string]string{}, map[string]string{}, map[*model.Shape]string{}
 	clickRels := map[string]string{}
 	for s := range model.AllShapes(d.sh.Drawings) {
 		if a := s.Action; a.Kind == model.LinkAction {
@@ -192,10 +192,10 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 				rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: opc.RelTarget(d.part, d.media[pic])})
 			}
 		}
-		if s.Picture == nil && s.PictureLink != "" && links[s.PictureLink] == "" {
+		if s.Picture == nil && s.PictureLink != "" && linked[s.PictureLink] == "" {
 			id := prefix + strconv.Itoa(len(rels)+1)
-			links[s.PictureLink] = id
-			rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: s.PictureLink, External: true})
+			linked[s.PictureLink] = id
+			rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: opc.LinkTarget(s.PictureLink, dir), External: true})
 		}
 		for _, p := range s.Paragraphs {
 			for _, r := range p.Runs {
@@ -218,7 +218,7 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			if s.Picture != nil {
 				return pictures[d.media[s.Picture]]
 			}
-			return links[s.PictureLink]
+			return linked[s.PictureLink]
 		}, fill: func(s *model.Shape) string {
 			if pic := s.FilledPicture(); pic != nil {
 				return pictures[d.media[pic]]

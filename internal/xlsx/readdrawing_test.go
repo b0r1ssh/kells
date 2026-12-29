@@ -1,13 +1,17 @@
 package xlsx
 
 import (
+	"bytes"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
+	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
 const drawingPartName = "xl/drawings/drawing1.xml"
@@ -204,5 +208,54 @@ func TestWriteAnchors(t *testing.T) {
 	}
 	if group.Shapes[0].Frame.Width != 100 {
 		t.Error("writing a group sized its shapes")
+	}
+}
+
+// TestLinkedPictures checks the relationships of linked pictures: one for the
+// pictures of a file, apart from that of a text that links to it, a relative
+// path from the folder of the file when it is known.
+func TestLinkedPictures(t *testing.T) {
+	t.Parallel()
+
+	const target = "a.png"
+	cells := func(row int) model.CellAnchor {
+		return model.CellAnchor{From: model.CellPoint{Row: row}, To: model.CellPoint{Col: 1, Row: row + 2}}
+	}
+	book := &model.Workbook{Sheets: []*model.Sheet{{Name: "A", Drawings: []*model.Shape{
+		{Kind: model.TextBoxShape, Cells: cells(0), Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "picture", Link: target}}}}},
+		{Kind: model.PictureShape, Cells: cells(3), PictureLink: target},
+		{Kind: model.PictureShape, Cells: cells(6), PictureLink: target},
+	}}}}
+	dir := t.TempDir()
+	full := opc.LinkTarget(target, dir)
+	for _, tt := range []struct{ dir, want string }{{"", target}, {dir, full}} {
+		var b bytes.Buffer
+		if err := (Codec{}).Write(&b, book, codec.Options{Dir: tt.dir}); err != nil {
+			t.Fatal(err)
+		}
+		zr, err := zipx.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()), zipx.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rels, err := opc.ReadRels(zr, drawingPartName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(rels))
+		for _, r := range rels {
+			got = append(got, r.Type+" "+r.Target)
+		}
+		if want := []string{opc.RelHyperlink + " " + target, opc.RelImage + " " + tt.want}; !slices.Equal(got, want) {
+			t.Errorf("from %q, the relationships %q, want %q", tt.dir, got, want)
+		}
+		wb, err := Codec{}.Read(&codec.Source{Zip: zr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, s := range wb.Sheets[0].Drawings[1:] {
+			if s.Kind != model.PictureShape || s.PictureLink != tt.want {
+				t.Errorf("from %q, picture %d reads as %+v", tt.dir, i+1, s)
+			}
+		}
 	}
 }

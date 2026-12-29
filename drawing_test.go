@@ -175,9 +175,10 @@ func TestWrapsWritten(t *testing.T) {
 	}
 }
 
-// TestLinksSaved checks that Save links docx and pptx pictures by a file
-// URL from the folder of the file, which Word and PowerPoint need, and odt
-// and odp pictures by a relative path, while Write keeps the link as it is.
+// TestLinksSaved checks that Save links the pictures of docx, pptx and xlsx
+// files by a file URL from the folder of the file, which Word and PowerPoint
+// need, and those of odt, odp and ods files by a relative path, while Write
+// keeps the link as it is.
 func TestLinksSaved(t *testing.T) {
 	t.Parallel()
 
@@ -187,6 +188,10 @@ func TestLinksSaved(t *testing.T) {
 	check(t, err)
 	pres, _ := NewPresentation(Pptx)
 	_, err = pres.AddSlide().AddLinkedPicture(Rect{Width: Cm(1), Height: Cm(1)}, target)
+	check(t, err)
+	book, _ := NewWorkbook(Xlsx)
+	sheet, _ := book.AddSheet("Pictures")
+	_, err = sheet.AddLinkedPicture("B2:C5", target)
 	check(t, err)
 
 	dir := t.TempDir()
@@ -198,8 +203,10 @@ func TestLinksSaved(t *testing.T) {
 	}{
 		{doc.Save, doc.Write, "a.docx", "word/_rels/document.xml.rels"},
 		{pres.Save, pres.Write, "a.pptx", "ppt/slides/_rels/slide1.xml.rels"},
+		{book.Save, book.Write, "a.xlsx", "xl/drawings/_rels/drawing1.xml.rels"},
 		{doc.Save, nil, "a.odt", "content.xml"},
 		{pres.Save, nil, "a.odp", "content.xml"},
+		{book.Save, nil, "a.ods", "content.xml"},
 	} {
 		path := filepath.Join(dir, c.name)
 		check(t, c.save(path))

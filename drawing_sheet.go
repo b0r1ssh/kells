@@ -88,6 +88,22 @@ func (s *Sheet) AddPicture(ref string, picture []byte) (*Shape, error) {
 	return s.addDrawing(sh), nil
 }
 
+// AddLinkedPicture adds a picture kept out of the file, at target, a URL
+// or a path, relative to the file or full, over the cells of rng, as AddShape
+// adds a shape: kells cannot take its size from a picture it does not read.
+// Office suites show it when they find it; Save writes a full path in an xlsx
+// file. It fails for an empty target.
+func (s *Sheet) AddLinkedPicture(rng, target string) (*Shape, error) {
+	if err := checkTarget(target); err != nil {
+		return nil, err
+	}
+	from, to, err := cellCorners(rng)
+	if err != nil {
+		return nil, err
+	}
+	return s.addDrawing(&model.Shape{Kind: model.PictureShape, PictureLink: target, Cells: model.CellAnchor{From: from, To: to}}), nil
+}
+
 // AddShape adds a shape of kind over the cells of rng, one cell, such as
 // "B2", or a rectangle given by two of them, such as "B2:D5", in front of
 // the other drawings of the sheet, as Excel adds one: a rectangle, an
