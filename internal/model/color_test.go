@@ -24,25 +24,40 @@ func TestColorHex(t *testing.T) {
 	}
 }
 
+// The colors of the palette of Excel 2007: those of its theme, lighter or
+// darker by these parts.
 func TestTint(t *testing.T) {
 	t.Parallel()
 
+	light, dark := []float64{0.7999816888943144, 0.5999938962981048, 0.3999755851924192, -0.249977111117893, -0.499984740745262}, []float64{-0.0499893185216834, -0.1499984740745262, -0.249977111117893, -0.3499862666707358, -0.499984740745262}
+	for c, tt := range map[Color]struct {
+		tints []float64
+		want  []Color
+	}{
+		0xFFFFFF: {dark, []Color{0xF2F2F2, 0xD9D9D9, 0xBFBFBF, 0xA6A6A6, 0x808080}},
+		0x000000: {[]float64{0.499984740745262, 0.34998626667073579, 0.249977111117893, 0.1499984740745262, 0.0499893185216834}, []Color{0x808080, 0x595959, 0x404040, 0x262626, 0x0D0D0D}},
+		0xEEECE1: {[]float64{-0.0999786370433668, -0.249977111117893, -0.499984740745262, -0.749992370372631, -0.89999084444715716}, []Color{0xDDD9C4, 0xC4BD97, 0x948A54, 0x494529, 0x1D1B10}},
+		0x1F497D: {light, []Color{0xC5D9F1, 0x8DB4E2, 0x538DD5, 0x16365C, 0x0F243E}},
+		0x4F81BD: {light, []Color{0xDCE6F1, 0xB8CCE4, 0x95B3D7, 0x366092, 0x244062}},
+		0xC0504D: {light, []Color{0xF2DCDB, 0xE6B8B7, 0xDA9694, 0x963634, 0x632523}},
+		0x9BBB59: {light, []Color{0xEBF1DE, 0xD8E4BC, 0xC4D79B, 0x76933C, 0x4F6228}},
+		0x8064A2: {light, []Color{0xE4DFEC, 0xCCC0DA, 0xB1A0C7, 0x60497A, 0x403151}},
+		0x4BACC6: {light, []Color{0xDAEEF3, 0xB7DEE8, 0x92CDDC, 0x31869B, 0x215967}},
+		0xF79646: {light, []Color{0xFDE9D9, 0xFCD5B4, 0xFABF8F, 0xE26B0A, 0x974706}},
+	} {
+		for i, tint := range tt.tints {
+			if got := Tint(c, tint); got != tt.want[i] {
+				t.Errorf("Tint(%s, %v) = %s, want %s", c.Hex(), tint, got.Hex(), tt.want[i].Hex())
+			}
+		}
+	}
 	for _, tt := range []struct {
 		c    Color
 		tint float64
 		want Color
-	}{
-		{0x4F81BD, 0, 0x4F81BD},
-		// Accent 1, lighter by 40% and darker by 25%: within a unit of the
-		// 95B3D7 and 366092 Excel shows.
-		{0x4F81BD, 0.3999755851924192, 0x96B3D8},
-		{0x4F81BD, -0.249977111117893, 0x376093},
-		{0x808080, 0.5, 0xBFBFBF},
-		{0x000000, 1, 0xFFFFFF},
-		{0xFFFFFF, -2, 0x000000}, // past -1
-	} {
+	}{{0x4F81BD, 0, 0x4F81BD}, {0x000000, 1, 0xFFFFFF}, {0xFF0010, 1, 0xFFFFFF}, {0xFFFFFF, -2, 0x000000}} { // past -1
 		if got := Tint(tt.c, tt.tint); got != tt.want {
-			t.Errorf("Tint(%06X, %v) = %06X, want %06X", uint32(tt.c), tt.tint, uint32(got), uint32(tt.want))
+			t.Errorf("Tint(%s, %v) = %s, want %s", tt.c.Hex(), tt.tint, got.Hex(), tt.want.Hex())
 		}
 	}
 	if got := Tint(0x123456, math.NaN()); got != 0x123456 {
