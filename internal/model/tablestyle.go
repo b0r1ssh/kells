@@ -413,6 +413,41 @@ func (c TableCell) bare() TableCell {
 		Top: c.Top.Value.Opt(), Bottom: c.Bottom.Value.Opt(), Left: c.Left.Value.Opt(), Right: c.Right.Value.Opt()}
 }
 
+// RemoveTableStyle removes s, a table style of d: its tables have none any more,
+// and the styles based on it are based on its own base.
+func (d *Document) RemoveTableStyle(s *TableStyle) {
+	d.removeTableStyle(s)
+	for _, blocks := range d.Texts() {
+		for _, b := range blocks {
+			if t, ok := b.(*Table); ok && t.Style == s.Name {
+				t.Style, t.Look = "", TableLook{}
+			}
+		}
+	}
+}
+
+// RemoveTableStyle removes s, a table style of p, as that of a document.
+func (p *Presentation) RemoveTableStyle(s *TableStyle) {
+	p.removeTableStyle(s)
+	for _, slide := range p.Slides {
+		for sh := range AllShapes(slide.Shapes) {
+			if t := sh.Table; t != nil && t.Style == s.Name {
+				t.Style, t.Look = "", TableLook{}
+			}
+		}
+	}
+}
+
+// removeTableStyle removes s from the table styles of f alone.
+func (f *File) removeTableStyle(s *TableStyle) {
+	f.TableStyles = slices.DeleteFunc(f.TableStyles, func(o *TableStyle) bool { return o == s })
+	for _, o := range f.TableStyles {
+		if o.BasedOn == s.Name {
+			o.BasedOn = s.BasedOn
+		}
+	}
+}
+
 // Settle ends the reading of t, whose cells have what they set: it leaves t
 // without a style that x has not, and gives its cells own, the fill and the
 // lines t sets for all of them. These go over those its style gives the

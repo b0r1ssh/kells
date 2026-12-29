@@ -154,6 +154,19 @@ func (wb *Workbook) SettleTables(leftOut func(*Sheet, *SheetTable)) {
 	}
 }
 
+// RemoveTableStyle removes s, a table style of wb, as that of a document; its
+// tables keep their header and total rows.
+func (wb *Workbook) RemoveTableStyle(s *TableStyle) {
+	wb.removeTableStyle(s)
+	for _, sh := range wb.Sheets {
+		for _, t := range sh.Tables {
+			if t.Style == s.Name {
+				t.Style = ""
+			}
+		}
+	}
+}
+
 // maxColumnName is the most characters of the name of a column, as Excel counts
 // them: UTF-16 units.
 const maxColumnName = 255

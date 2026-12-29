@@ -265,6 +265,49 @@ func TestTableStyleBases(t *testing.T) {
 	}
 }
 
+// A style removed is of no table any more, wherever it is, and those based on
+// it are based on its own base.
+func TestRemoveTableStyle(t *testing.T) {
+	t.Parallel()
+
+	styles := func() TableStyles {
+		return TableStyles{{Name: "Base"}, {Name: "Gone", BasedOn: "Base"}, {Name: "Top", BasedOn: "Gone"}}
+	}
+	table := func(style string) *Table {
+		return &Table{Style: style, Look: TableLook{HeaderRow: true}, Cells: [][]TableCell{{{Fill: fill(1)}}}}
+	}
+	want := []*Table{{Cells: table("").Cells}, table("Top")}
+	check := func(name string, left TableStyles, tables ...*Table) {
+		t.Helper()
+		if !reflect.DeepEqual(left, TableStyles{{Name: "Base"}, {Name: "Top", BasedOn: "Base"}}) {
+			t.Errorf("%s: the styles %+v are left", name, left)
+		}
+		if !reflect.DeepEqual(tables, want) {
+			t.Errorf("%s: the tables are %+v", name, tables)
+		}
+	}
+
+	body, header := table("Gone"), table("Top")
+	d := &Document{File: File{TableStyles: styles()}, Body: []Block{&Paragraph{}, body}}
+	d.Headers[AllPages] = &HeaderFooter{Body: []Block{header}}
+	d.RemoveTableStyle(d.TableStyles[1])
+	check("a document", d.TableStyles, body, header)
+
+	grouped, alone := table("Gone"), table("Top")
+	p := &Presentation{File: File{TableStyles: styles()}, Slides: []*Slide{
+		{Shapes: []*Shape{{}, {Shapes: []*Shape{{Table: grouped}}}}}, {Shapes: []*Shape{{Table: alone}}}}}
+	p.RemoveTableStyle(p.TableStyles[1])
+	check("a presentation", p.TableStyles, grouped, alone)
+
+	a, b := &SheetTable{Style: "Gone", Look: TableLook{HeaderRow: true}}, &SheetTable{Style: "Top"}
+	wb := &Workbook{File: File{TableStyles: styles()}, Sheets: []*Sheet{{}, {Tables: []*SheetTable{a, b}}}}
+	wb.RemoveTableStyle(wb.TableStyles[1])
+	check("a workbook", wb.TableStyles, want...)
+	if a.Style != "" || !a.Look.HeaderRow || b.Style != "Top" {
+		t.Errorf("a workbook: the tables are %+v and %+v", a, b)
+	}
+}
+
 func TestSettleTable(t *testing.T) {
 	t.Parallel()
 

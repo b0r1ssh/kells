@@ -22,8 +22,12 @@ const (
 	tableStyleKey    = "tableStyle/"  // before the name of another one, in lower case: its definition
 )
 
-// newTableStyles are the attributes of the tableStyles Excel writes.
-const newTableStyles = ` defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"`
+// newTableStyle is the style Excel gives new tables, and newTableStyles are the
+// attributes of the tableStyles it writes.
+const (
+	newTableStyle  = "TableStyleMedium2"
+	newTableStyles = ` defaultTableStyle="` + newTableStyle + `" defaultPivotStyle="PivotStyleLight16"`
+)
 
 // styleElements are the types of the elements of a table style that format the
 // parts of tables, in the order Excel writes them.
@@ -232,7 +236,8 @@ func (t *styleTable) nameOf(name string) string { return cmp.Or(t.names[name], n
 // writeTableStyles writes the dxfs and the tableStyles of the workbook: those
 // its file keeps, but the definitions of the table styles that changed since.
 // These, as those added, take dxfs of their own, after the others. The styles of
-// Excel need no definition.
+// Excel need no definition. New tables take that of Excel when the workbook has
+// theirs no more.
 func (t *styleTable) writeTableStyles(x *xmlx.Writer) {
 	kept := func(key string) []byte { return t.kept[stylesPrefix+key] }
 	cs := colors{theme: t.theme}
@@ -294,7 +299,16 @@ func (t *styleTable) writeTableStyles(x *xmlx.Writer) {
 	if attrs != "" {
 		x.Start("tableStyles")
 		x.AttrInt("count", int64(count))
-		x.RawAttrs(attrs)
+		readKept(kept, []byte("<tableStyles"+attrs+"/>"), func(_ *xmlx.Reader, se xml.StartElement) error {
+			for _, a := range se.Attr {
+				n := unescape(a.Value)
+				if a.Name.Local == "defaultTableStyle" && n != "" && index.Style(n) == nil && !model.IsExcelTableStyle(n) {
+					a.Value = newTableStyle
+				}
+				x.Attr(a.Name.Local, a.Value)
+			}
+			return nil
+		})
 		x.Raw(string(raw))
 		for i := range definitions {
 			definitions[i].write(x)

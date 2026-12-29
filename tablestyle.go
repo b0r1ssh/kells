@@ -265,6 +265,19 @@ func (f *file[M]) TableStyles() []*TableStyle {
 	return styles
 }
 
+// RemoveTableStyle removes the table style called name, whatever the case: its
+// tables lose the look it gives them, but not what their cells set themselves,
+// and the styles based on it take the style it is based on. It fails when the
+// file has no such style.
+func (f *file[M]) RemoveTableStyle(name StyleName) error {
+	s := f.shared().TableStyles.Index().Style(string(name))
+	if s == nil {
+		return fmt.Errorf("kells: no table style %q", name)
+	}
+	f.model.RemoveTableStyle(s)
+	return nil
+}
+
 // tableStyleOf returns the name of the table style of m called name, whatever
 // the case, "" for none: a ready-made one is added to m. It fails when there is
 // no such style.
