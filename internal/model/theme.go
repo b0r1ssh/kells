@@ -124,7 +124,7 @@ func (t *Theme) Own(c Color) Color {
 // OwnText returns f, of a file of theme from, as one of theme t holds it: in the
 // same colors and fonts, linked where t has the same.
 func (t *Theme) OwnText(f RunFormat, from *Theme) RunFormat {
-	f.eachColor(func(c *Color) { *c = t.Own(*c) })
+	f.EachColor(func(c *Color) { *c = t.Own(*c) })
 	for _, name := range []*string{&f.Font, &f.EastAsianFont, &f.ComplexFont} {
 		if font := from.Font(*name); t.Font(*name) != font {
 			*name = font
@@ -158,79 +158,10 @@ func (t *Theme) OwnStyle(s *TableStyle, from *Theme) *TableStyle {
 	own := *s
 	for i := range own.Parts {
 		f := &own.Parts[i]
-		f.eachColor(func(c *Color) { *c = t.Own(*c) })
+		f.EachColor(func(c *Color) { *c = t.Own(*c) })
 		f.Run = t.OwnText(f.Run, from)
 	}
 	return &own
-}
-
-// InOneTheme returns p as a file of one theme holds it: p itself when all its
-// slides are of its theme, or else a copy, whose slides show the same colors
-// and fonts.
-func (p *Presentation) InOneTheme() *Presentation {
-	if !slices.ContainsFunc(p.Slides, func(s *Slide) bool { return s.Theme != nil }) {
-		return p
-	}
-	one := *p
-	one.Slides = make([]*Slide, len(p.Slides))
-	copies := make(map[*Slide]*Slide, len(p.Slides))
-	styles := p.TableStyles.SlideIndex()
-	for i, s := range p.Slides {
-		own := s.Clone()
-		one.Slides[i], copies[s] = own, own
-		if s.Theme == nil {
-			continue
-		}
-		own.Theme = nil
-		own.eachColor(func(c *Color) { *c = p.Theme.Own(*c) })
-		own.ownText(p.Theme, s.Theme, styles)
-		if c := s.Theme.At(Background1); !s.Background.HasFill && !p.Theme.Gives(c) {
-			own.Background = Filling{HasFill: true, Fill: c.RGB()}
-		}
-	}
-	for _, s := range one.Slides {
-		for sh := range AllShapes(s.Shapes) {
-			if to := copies[sh.Action.Slide]; to != nil {
-				sh.Action.Slide = to
-			}
-		}
-	}
-	return &one
-}
-
-// ownText makes the text of s, of the theme from, show the same on a slide of
-// theme t, whose tables have the styles styles: in the same fonts, and in the
-// same color where it sets none.
-func (s *Slide) ownText(t, from *Theme, styles TableIndex) {
-	for sh := range AllShapes(s.Shapes) {
-		// What a text that sets nothing shows, and what of it t gives another.
-		shows := RunFormat{Font: BodyFont.Name(), Color: Some(from.At(Text1))}
-		if sh.Placeholder == TitlePlaceholder {
-			shows.Font = HeadingFont.Name()
-		}
-		if sh.Kind == DrawnShape {
-			shows.Color = Opt[Color]{} // white, in any theme
-		}
-		lacks := t.OwnText(shows, from).Minus(shows)
-		own := func(ps []*Paragraph, lacks RunFormat) {
-			for _, p := range ps {
-				for i := range p.Runs {
-					f := &p.Runs[i].Format
-					*f = t.OwnText(lacks.Overlay(*f), from)
-				}
-			}
-		}
-		own(sh.Paragraphs, lacks)
-		if sh.Table == nil {
-			continue
-		}
-		looks := styles.Looks(sh.Table)
-		for r, row := range sh.Table.Cells {
-			for c := range row {
-				own(row[c].Paragraphs, lacks.Under(looks.Cell(r, c).Run))
-			}
-		}
-	}
 }
 
 // LinkFonts makes the fonts of the text of d, read from a format whose themes
@@ -266,6 +197,35 @@ func (d *Document) LinkFonts(t *Theme) {
 		slices.Reverse(headings[first:])
 	}
 	t.linkFonts(HeadingFont, headings)
+}
+
+// LinkFonts makes the fonts of the text of m, read from a format whose themes have none,
+// those of t, its theme: that of its titles, and that of the first level of its content.
+// The levels that set them then take them from the theme.
+func (m *Master) LinkFonts(t *Theme) {
+	link := func(first ThemeFont, ls TextLevels) {
+		formats := make([]*RunFormat, len(ls))
+		for i := range ls {
+			formats[len(ls)-1-i] = &ls[i].Run
+		}
+		t.linkFonts(first, formats)
+	}
+	link(HeadingFont, m.Titles)
+	link(BodyFont, m.Content)
+}
+
+// LinkText makes the fonts of f that are those of t, from first on, one for each kind of
+// script, those of the theme.
+func (t *Theme) LinkText(f *RunFormat, first ThemeFont) {
+	for i, font := range []*string{&f.Font, &f.EastAsianFont, &f.ComplexFont} {
+		switch *font {
+		case "":
+		case t.Fonts[first]:
+			*font = first.Name()
+		case t.Fonts[first+ThemeFont(i)]:
+			*font = (first + ThemeFont(i)).Name()
+		}
+	}
 }
 
 // linkFonts makes the fonts of t from first on, one for each kind of script,
@@ -308,33 +268,125 @@ type Colored interface {
 	EachColor(fn func(c *Color))
 }
 
-// SetThemeColor makes c the color to of the theme of m, and changes with it
-// the colors of m that are linked to it, those of a workbook as Excel does. The
-// ready-made table styles that nothing changed become those of the new theme.
-func SetThemeColor(m Colored, to ThemeColor, c Color) {
+// WithColor returns t with c as its color to.
+func (t *Theme) WithColor(to ThemeColor, c Color) Theme {
+	own := *t.OrDefault()
+	own.Colors[to] = c.RGB()
+	return own
+}
+
+// WithFonts returns t with headings and body as its fonts.
+func (t *Theme) WithFonts(headings, body string) Theme {
+	own := *t.OrDefault()
+	own.Fonts[HeadingFont], own.Fonts[BodyFont] = headings, body
+	return own
+}
+
+// ChangeTheme makes to the theme of m, and changes with it the colors of m that
+// are linked to it, those of a workbook as Excel does. The ready-made table styles
+// that nothing changed become those of the new theme, and the pages of a
+// presentation that swap the colors of the old one swap those of the new one.
+func ChangeTheme(m Colored, to Theme) {
 	f := m.Shared()
-	old := f.Theme.OrDefault()
-	th := *old
-	th.Colors[to] = c.RGB()
+	from := f.Theme.OrDefault()
 	var made []*TableStyle
 	for _, s := range f.TableStyles {
-		if b := BuiltinTableStyle(s.Name, old); b != nil && *s == *b {
+		if b := BuiltinTableStyle(s.Name, from); b != nil && *s == *b {
 			made = append(made, s)
 		}
 	}
-	f.SetTheme(th)
 	_, workbook := m.(*Workbook)
-	m.EachColor(func(c *Color) {
-		l, linked := c.Link()
-		if !linked || l.To != to || !old.Gives(*c) {
-			return
-		}
-		*c = f.Theme.Color(l)
-		if tint, ok := l.Tint(); ok && workbook {
-			*c = Tint(f.Theme.At(to), tint)
-		}
-	})
+	relink := relinked(from, &to, workbook)
+	if p, ok := m.(*Presentation); ok {
+		p.eachColorOut(relink)
+		p.retheme(from, &to, func(m *Master) bool { return m == nil || m.Theme == nil })
+	} else {
+		m.EachColor(relink)
+	}
+	f.SetTheme(to)
 	for _, s := range made {
 		*s = *BuiltinTableStyle(s.Name, f.Theme)
 	}
+}
+
+// relinked returns what makes a color that the theme from gives the one that to
+// gives in its place, as Excel does in a workbook.
+func relinked(from, to *Theme, workbook bool) func(c *Color) {
+	return func(c *Color) {
+		l, linked := c.Link()
+		if !linked || from.Colors[l.To] == to.Colors[l.To] || !from.Gives(*c) {
+			return
+		}
+		*c = to.Color(l)
+		if tint, ok := l.Tint(); ok && workbook {
+			*c = Tint(to.At(l.To), tint)
+		}
+	}
+}
+
+// ChangeMasterTheme makes to the theme of m, a master of p, as ChangeTheme does:
+// that of p with it when m is the first one, which it is the theme of.
+func (p *Presentation) ChangeMasterTheme(m *Master, to Theme) {
+	if m == p.Masters[0] {
+		p.keepThemes(p.Masters[1:])
+		ChangeTheme(p, to)
+		return
+	}
+	p.retheme(p.ThemeOf(m).OrDefault(), &to, func(of *Master) bool { return of == m })
+	m.Theme = &to
+}
+
+// retheme makes the colors of the pages of the masters that of holds for, of the
+// theme from, linked to it, those that to gives in their place, and those of their
+// pages that swap the colors of from those that to swapped gives. The master of a
+// slide without layout is nil.
+func (p *Presentation) retheme(from, to *Theme, of func(m *Master) bool) {
+	fromSwapped, toSwapped := from.Swapped(), to.Swapped()
+	type change struct {
+		page     Page
+		from, to *Theme
+	}
+	var changes []change // told before any is made
+	for _, page := range p.Pages() {
+		m := masterOf(page)
+		if !of(m) {
+			continue
+		}
+		var mastered *Theme
+		if m != nil {
+			mastered = m.Theme
+		}
+		switch own := page.OwnTheme(); {
+		case own == mastered: // no other in between
+			changes = append(changes, change{page, from, to})
+		case *own.OrDefault() == *fromSwapped:
+			changes = append(changes, change{page, fromSwapped, toSwapped})
+		}
+	}
+	for _, c := range changes {
+		eachColor(c.page, relinked(c.from, c.to, false))
+		for _, page := range []Page{c.page, Remembered(c.page)} {
+			var own **Theme
+			switch page := page.(type) {
+			case *Layout:
+				own = &page.Theme
+			case *Slide:
+				own = &page.Theme
+			}
+			if own != nil && *own != nil {
+				*own = c.to
+			}
+		}
+	}
+}
+
+// Swapped returns t with the colors of its texts in place of those of its
+// backgrounds, and those in place of these, as the layouts that Office makes dark
+// in a light theme, or light in a dark one, have it.
+func (t *Theme) Swapped() *Theme {
+	s := *t.OrDefault()
+	c := &s.Colors
+	c[Background1], c[Text1] = c[Text1], c[Background1]
+	c[Background2], c[Text2] = c[Text2], c[Background2]
+	return &s
 }

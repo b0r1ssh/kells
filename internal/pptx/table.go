@@ -49,17 +49,18 @@ func tableStylesOf(p *model.Presentation, file *dml.TableStyles, t *dml.Theme) t
 }
 
 // defineTables returns the definitions of the table styles of p for a file
-// whose part of them held old. themes gives the themes of its slides, first
-// the one of the styles no table has.
-func defineTables(p *model.Presentation, old *dml.TableStyles, themes func(slide int) *dml.Theme, first *dml.Theme) *dml.TableStyles {
+// whose part of them held old. themeOf gives the themes of its pages: that of
+// its first master is the one of the styles no table has.
+func defineTables(p *model.Presentation, old *dml.TableStyles, themeOf func(page model.Page) *dml.Theme) *dml.TableStyles {
 	used := map[string][]*dml.Theme{}
-	for i, s := range p.Slides {
-		for sh := range model.AllShapes(s.Shapes) {
+	for _, page := range p.Pages() {
+		shapes, _ := page.Drawn()
+		for sh := range model.AllShapes(*shapes) {
 			if sh.Table == nil || sh.Table.Style == "" {
 				continue
 			}
 			name := strings.ToLower(sh.Table.Style)
-			if t := themes(i); !slices.Contains(used[name], t) {
+			if t := themeOf(page); !slices.Contains(used[name], t) {
 				used[name] = append(used[name], t)
 			}
 		}
@@ -68,7 +69,7 @@ func defineTables(p *model.Presentation, old *dml.TableStyles, themes func(slide
 		if ts := used[strings.ToLower(name)]; ts != nil {
 			return ts
 		}
-		return []*dml.Theme{first}
+		return []*dml.Theme{themeOf(p.Masters[0])}
 	})
 }
 
@@ -89,13 +90,14 @@ func (ts tableStyles) fit(t *model.Table) (*model.Table, string) {
 // rows, alike down the frame; a merged range as its first cell spanning its
 // rows and columns, the others merged into it. Those of its first row and of
 // its first column say what they span too, as PowerPoint wants them to.
-func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
-	t, style := sl.tables.fit(sh.Table)
+func writeTable(x *xmlx.Writer, sh *model.Shape, id int, pl *pageLinks) {
+	t, style := pl.tables.fit(sh.Table)
 	cols, rows := int64(t.Columns()), int64(len(t.Cells))
 	x.Start("p:graphicFrame")
 	x.Start("p:nvGraphicFramePr")
-	writeNonVisual(x, id, "Table "+strconv.Itoa(id-1), sh, sl)
-	x.Raw(`<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/>`)
+	writeNonVisual(x, id, "Table "+strconv.Itoa(id-1), sh, pl)
+	x.Raw(`<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr>`)
+	writeRole(x, sh, pl)
 	x.End()
 	x.Start("p:xfrm")
 	x.Start("a:off")
@@ -158,7 +160,7 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 			}
 			x.Raw(`<a:txBody><a:bodyPr/><a:lstStyle/>`)
 			for _, p := range cell.Paragraphs {
-				dml.WriteParagraph(x, p, sl.text)
+				dml.WriteParagraph(x, p, pl.text)
 			}
 			if len(cell.Paragraphs) == 0 {
 				x.Raw(`<a:p/>`) // a text body holds a paragraph at least

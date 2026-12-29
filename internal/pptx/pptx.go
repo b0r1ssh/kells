@@ -4,6 +4,7 @@ package pptx
 import (
 	"encoding/base64"
 	"io"
+	"slices"
 	"strconv"
 
 	"github.com/b0r1ssh/kells/internal/codec"
@@ -33,23 +34,12 @@ const (
 	typeSlide       = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml"
 
 	presentationName = "ppt/presentation.xml"
-	masterName       = "ppt/slideMasters/slideMaster1.xml"
-	layoutName       = "ppt/slideLayouts/slideLayout1.xml"
-	themeName        = "ppt/theme/theme1.xml"
-	tableStylesName  = "ppt/tableStyles.xml"
+	viewPropsName    = "ppt/viewProps.xml"
 )
 
-// The parts of a presentation that do not change yet: a slide master with
-// one blank layout, its theme, and the presentation settings PowerPoint
-// writes.
+// The settings of a presentation, as PowerPoint writes them.
 const (
-	namespaces = ` xmlns:a="` + opc.NSDrawing + `" xmlns:r="` + opc.NSRelationship + `" xmlns:p="` + nsP + `"`
-	emptyTree  = `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree>`
-
-	layoutXML = xmlx.Declaration + `<p:sldLayout` + namespaces + ` type="blank" preserve="1">` +
-		`<p:cSld name="Blank">` + emptyTree + `</p:cSld>` +
-		`<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
-		`</p:sldLayout>`
+	namespaces   = ` xmlns:a="` + opc.NSDrawing + `" xmlns:r="` + opc.NSRelationship + `" xmlns:p="` + nsP + `"`
 	presPropsXML = xmlx.Declaration + `<p:presentationPr` + namespaces + `/>`
 	viewPropsXML = xmlx.Declaration + `<p:viewPr` + namespaces + `><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>`
 )
@@ -60,187 +50,84 @@ type Codec struct{}
 // Write writes p to w as a pptx file. opts.Dir is the folder of the file
 // written, from which relative links to pictures become file URLs, or
 // empty when unknown: see [opc.LinkTarget]. A presentation read from a
-// pptx file keeps its masters, layouts and themes, which Write copies in
-// place of those of kells, each slide on its layout.
+// pptx file keeps what the model does not hold of it: the parts it shares
+// between its slides, and what its masters and its layouts have besides,
+// which Write writes again where they changed only.
 func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error {
-	if p.Original.Of(formatName) == nil {
-		p = p.InOneTheme() // that of kells
-	}
-	dir := opts.Dir
-	props, rels := opc.Properties(&p.Meta)
-	// The relationships of the slides, and their pictures.
-	var m media
-	type slideRels struct {
-		links      *slideLinks
-		rels       []opc.Rel
-		background string
-	}
-	srels := make([]slideRels, len(p.Slides))
+	p.Complete()
+	props, packageRels := opc.Properties(&p.Meta)
 	slides := make(map[*model.Slide]int, len(p.Slides))
+	written := []opc.Part{
+		{Name: presentationName, ContentType: ContentType},
+		{Name: viewPropsName, ContentType: typeViewProps, Write: opc.Static(viewPropsXML)},
+	}
 	for i, s := range p.Slides {
 		slides[s] = i
-	}
-	for i, s := range p.Slides {
-		links, rels := slideRelsOf(s, &m, dir, slides)
-		sr := slideRels{links: links, rels: rels}
-		if pic := s.Background.FilledPicture(); pic != nil {
-			sr.background = "rId" + strconv.Itoa(len(rels)+2)
-			sr.rels = append(sr.rels, opc.Rel{ID: sr.background, Type: opc.RelImage, Target: "../media/" + m.name(pic)[len("ppt/media/"):]})
-		}
-		srels[i] = sr
-	}
-	notes := p.HasNotes()
-
-	// The parts written, then those kept of the file read, named apart.
-	var written []opc.Part
-	for _, n := range []string{presentationName, opc.RelsName(presentationName), "ppt/viewProps.xml"} {
-		written = append(written, opc.Part{Name: n})
-	}
-	for i, s := range p.Slides {
-		written = append(written, opc.Part{Name: slideName(i)}, opc.Part{Name: opc.RelsName(slideName(i))})
+		written = append(written, opc.Part{Name: slideName(i)})
 		if len(s.Notes) > 0 {
-			written = append(written, opc.Part{Name: notesName(i)}, opc.Part{Name: opc.RelsName(notesName(i))})
+			written = append(written, opc.Part{Name: notesName(i)})
 		}
 	}
-	written = append(written, m.parts()...)
-	written = append(written, props...)
-	k := keptOf(p, written)
-	colorMap := dml.MapOf(p.Theme)
-	theme := dml.ThemeXML(p.Theme, colorMap)
-	var tables *dml.TableStyles
-	own := dml.NewTheme()
-	if k != nil {
-		tables = k.tables
-	} else {
-		if len(p.TableStyles) > 0 {
-			own = dml.ThemeOf([]byte(theme), colorMap)
-		}
-		tables = defineTables(p, &dml.TableStyles{}, func(int) *dml.Theme { return own }, own)
-	}
-	styles := map[*dml.Theme]tableStyles{}
-	for i := range srels {
-		if k != nil && k.themes != nil {
-			own = k.themes[i]
-		}
-		ts, ok := styles[own]
-		if !ok {
-			ts = tableStylesOf(p, tables, own)
-			styles[own] = ts
-		}
-		srels[i].links.tables = ts
-	}
+	d := newDeck(p, opts.Dir, slides, slices.Concat(written, props))
 
-	// The relationships of the presentation: the masters first, then the
-	// slides, whose IDs presentation.xml gives.
-	presRels := make([]opc.Rel, 0, 1+len(p.Slides)+5)
-	if k == nil {
-		presRels = append(presRels, opc.Rel{ID: "rId1", Type: relSlideMaster, Target: "slideMasters/slideMaster1.xml"})
+	// What the slides and their notes link to, then the parts that they, or the
+	// presentation, lead to, under the names those leave them.
+	links, notes := make([]*linker, len(p.Slides)), make([]*linker, len(p.Slides))
+	pages := make([]*pageLinks, len(p.Slides))
+	var all []model.OriginalLink
+	for i, s := range p.Slides {
+		links[i] = newLinker(nil)
+		links[i].to(relSlideLayout, d.names[s.Layout], false)
+		links[i].only(relThemeOverride, d.looks[s].override)
+		pages[i] = d.linksOf(s, links[i])
+		if len(s.Notes) > 0 {
+			links[i].to(relNotesSlide, notesName(i), false)
+			notes[i] = newLinker(nil)
+			notes[i].to(relNotesMaster, d.notes, false)
+			notes[i].to(relSlide, slideName(i), false)
+		}
+		all = append(all, links[i].links...)
 	}
-	slideIDs := make([]string, len(p.Slides))
+	d.sweep(all)
+	kept, _, names := opc.Kept(d.o, formatName, presentationName, slices.Concat(written, props))
+
+	// The relationships of the presentation: its masters, its slides, then the others.
+	l := newLinker(nil)
+	refs := presentationRefs{defaultTextStyle: d.o.Fragments["defaultTextStyle"], namespaces: d.o.Fragments[opc.NamespacesKey]}
+	for _, m := range p.Masters {
+		refs.masters = append(refs.masters, [2]string{d.part(d.names[m]).Props[propMasterID], l.to(relSlideMaster, names[d.names[m]], false)})
+	}
 	for i := range p.Slides {
-		slideIDs[i] = "rId" + strconv.Itoa(i+2)
-		presRels = append(presRels, opc.Rel{ID: slideIDs[i], Type: relSlide, Target: slideName(i)[len("ppt/"):]})
+		refs.slides = append(refs.slides, l.to(relSlide, slideName(i), false))
 	}
-	others := []opc.Rel{
-		{Type: opc.RelTheme, Target: "theme/theme1.xml"},
-		{Type: relPresProps, Target: "presProps.xml"},
-		{Type: relViewProps, Target: "viewProps.xml"},
-		{Type: relTableStyles, Target: "tableStyles.xml"},
-	}
-	if k != nil {
-		others = others[2:3] // the view properties, kept of none
-	}
-	n := len(p.Slides) + 1
-	for i, r := range others {
-		r.ID = "rId" + strconv.Itoa(n+i+1)
-		presRels = append(presRels, r)
-	}
-	pres := presentationRefs{slides: slideIDs, masters: [][2]string{{"2147483648", "rId1"}}, defaultTextStyle: []byte(defaultTextStyle)}
-	ownNotesMaster := notes
-	notesMaster, notesTheme := notesMasterName, notesThemeName
-	if k != nil {
-		presRels = append(presRels, k.rels...)
-		pres.masters, pres.handout = k.masters, k.handout
-		pres.defaultTextStyle, pres.namespaces = k.fragments["defaultTextStyle"], k.fragments[opc.NamespacesKey]
-		if k.notesMaster != "" {
-			pres.notesMaster, ownNotesMaster, notesMaster = k.notesMaster, false, k.notesName
-		} else {
-			// The notes master of kells, named apart from the parts kept.
-			notesMaster, notesTheme = k.free(notesMaster), k.free(notesTheme)
+	for _, link := range d.o.Links {
+		id := l.to(link.Kind, names[link.Target], false)
+		switch link.Kind {
+		case relNotesMaster:
+			refs.notesMaster = id
+		case relHandoutMaster:
+			refs.handout = id
 		}
 	}
-	if ownNotesMaster {
-		pres.notesMaster = "rId" + strconv.Itoa(len(presRels)+1)
-		presRels = append(presRels, opc.Rel{ID: pres.notesMaster, Type: relNotesMaster, Target: opc.RelTarget(presentationName, notesMaster)})
-	}
-	notesMasterTarget := opc.RelTarget(notesName(0), notesMaster)
-	// The notes are in the theme of their master: that of kells has light pages
-	// in a dark theme too, as those of PowerPoint.
-	var notesOf model.Theme
-	switch {
-	case ownNotesMaster:
-		notesOf = dml.ThemeOf([]byte(theme), dml.DefaultColorMap).Model()
-	case notes:
-		notesOf = k.notesOf
-	}
+	l.to(relViewProps, viewPropsName, false)
 
 	parts := []opc.Part{
-		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: presentationName}}, rels...)),
-		{Name: presentationName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writePresentation(x, p, pres) })},
-		opc.RelsPart(presentationName, presRels),
+		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: presentationName}}, packageRels...)),
+		{Name: presentationName, ContentType: ContentType, Write: opc.XML(func(x *xmlx.Writer) { writePresentation(x, p, refs) })},
+		opc.RelsPart(presentationName, l.rels(presentationName, names)),
 	}
 	for i, s := range p.Slides {
-		sr := srels[i]
-		layout := "../slideLayouts/" + layoutNames[s.Layout][len("ppt/slideLayouts/"):]
-		if k != nil {
-			if name := k.slides[i]; name != "" {
-				layout = opc.RelTarget(slideName(i), k.names[name])
-			}
+		if notes[i] != nil {
+			parts = append(parts, notesParts(d.notesTheme().OwnParagraphs(s.Notes, p.Theme), notesName(i), notes[i], names)...)
 		}
-		rels := append([]opc.Rel{{ID: "rId1", Type: relSlideLayout, Target: layout}}, sr.rels...)
-		if len(s.Notes) > 0 {
-			rels = append(rels, opc.Rel{ID: "rId" + strconv.Itoa(len(rels)+1), Type: relNotesSlide, Target: "../notesSlides/notesSlide" + strconv.Itoa(i+1) + ".xml"})
-			parts = append(parts, notesParts(notesOf.OwnParagraphs(s.Notes, p.Theme), i, notesMasterTarget)...)
-		}
+		pages[i].number(1)
+		rest := sheetRest{colors: d.colorsIn(s, s.Layout.Master, nil)}
 		parts = append(parts,
-			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSlide(x, s, sr.links, sr.background) })},
-			opc.RelsPart(slideName(i), rels),
+			opc.Part{Name: slideName(i), ContentType: typeSlide, Write: opc.XML(func(x *xmlx.Writer) { writeSheet(x, pages[i], rest) })},
+			opc.RelsPart(slideName(i), links[i].rels(slideName(i), names)),
 		)
 	}
-	parts = append(parts, m.parts()...)
-	if k == nil {
-		parts = append(parts,
-			opc.Part{Name: masterName, ContentType: typeSlideMaster, Write: opc.XML(func(x *xmlx.Writer) { writeMaster(x, p, colorMap) })},
-			opc.RelsPart(masterName, []opc.Rel{
-				{Type: relSlideLayout, Target: "../slideLayouts/slideLayout1.xml"},
-				{Type: relSlideLayout, Target: "../slideLayouts/slideLayout2.xml"},
-				{Type: relSlideLayout, Target: "../slideLayouts/slideLayout3.xml"},
-				{Type: opc.RelTheme, Target: "../theme/theme1.xml"},
-			}),
-			opc.Part{Name: layoutName, ContentType: typeSlideLayout, Write: opc.Static(layoutXML)},
-			opc.RelsPart(layoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
-			opc.Part{Name: titleLayoutName, ContentType: typeSlideLayout, Write: opc.XML(func(x *xmlx.Writer) { writeTitleLayout(x, p) })},
-			opc.RelsPart(titleLayoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
-			opc.Part{Name: contentLayoutName, ContentType: typeSlideLayout, Write: opc.Static(contentLayoutXML)},
-			opc.RelsPart(contentLayoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
-			opc.Part{Name: themeName, ContentType: opc.TypeTheme, Write: opc.Static(theme)},
-			opc.Part{Name: "ppt/presProps.xml", ContentType: typePresProps, Write: opc.Static(presPropsXML)},
-			opc.Part{Name: tableStylesName, ContentType: typeTableStyles, Write: opc.XML(tables.Write)},
-		)
-	}
-	parts = append(parts, opc.Part{Name: "ppt/viewProps.xml", ContentType: typeViewProps, Write: opc.Static(viewPropsXML)})
-	if ownNotesMaster {
-		parts = append(parts,
-			opc.Part{Name: notesMaster, ContentType: typeNotesMaster, Write: opc.Static(notesMasterXML)},
-			opc.RelsPart(notesMaster, []opc.Rel{{Type: opc.RelTheme, Target: opc.RelTarget(notesMaster, notesTheme)}}),
-			opc.Part{Name: notesTheme, ContentType: opc.TypeTheme, Write: opc.Static(theme)},
-		)
-	}
-	parts = append(parts, props...)
-	if k != nil {
-		parts = append(parts, k.parts...)
-	}
-	return opc.Write(w, parts)
+	return opc.Write(w, slices.Concat(parts, kept, written[1:2], props))
 }
 
 // presentationRefs are the relationships presentation.xml names: of the
@@ -329,11 +216,11 @@ func writeModifyVerifier(x *xmlx.Writer, h *model.PasswordHash) {
 	x.End()
 }
 
-// writeShapes writes shapes, those of groups in p:grpSp, numbering them
-// from the shape ID after id.
-func writeShapes(x *xmlx.Writer, shapes []*model.Shape, layout model.Layout, id *int, sl *slideLinks, depth int) {
+// writeShapes writes shapes, those of the page of pl or of a group at depth
+// among groups, those of groups in p:grpSp.
+func writeShapes(x *xmlx.Writer, shapes []*model.Shape, pl *pageLinks, depth int) {
 	for _, sh := range shapes {
-		*id++
+		id := pl.ids[sh]
 		switch {
 		case sh.Kind == model.GroupShape:
 			if depth >= model.MaxGroupDepth {
@@ -341,62 +228,39 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, layout model.Layout, id 
 			}
 			x.Start("p:grpSp")
 			x.Start("p:nvGrpSpPr")
-			writeNonVisual(x, *id, "Group "+strconv.Itoa(*id-1), sh, sl)
+			writeNonVisual(x, id, "Group "+strconv.Itoa(id-1), sh, pl)
 			x.Raw(`<p:cNvGrpSpPr/><p:nvPr/>`)
 			x.End()
 			dml.WriteGroupProperties(x, "p:grpSpPr", sh)
-			writeShapes(x, sh.Shapes, layout, id, sl, depth+1)
+			writeShapes(x, sh.Shapes, pl, depth+1)
 			x.End()
 		case sh.Kind == model.PictureShape:
-			if rel := sl.pictures[sh]; rel != "" {
-				writePicture(x, sh, *id, rel, sl)
+			if rel := pl.pictures[sh]; rel != "" {
+				writePicture(x, sh, id, rel, pl)
 			}
 		case sh.Kind == model.TableShape:
 			if sh.Table != nil {
-				writeTable(x, sh, *id, sl)
+				writeTable(x, sh, id, pl)
 			}
 		case sh.Placeholder != model.NoPlaceholder:
-			writePlaceholder(x, sh, layout, *id, sl)
+			writePlaceholder(x, sh, id, pl)
 		default:
-			writeShape(x, sh, *id, sl)
+			writeShape(x, sh, id, pl)
 		}
 	}
 }
 
-// shapeIDs gives each of shapes, and of the shapes of its groups, the ID
-// writeShapes gives it, numbering them from the ID after id; it returns
-// the last ID.
-func shapeIDs(shapes []*model.Shape, id int, ids map[*model.Shape]int, depth int) int {
-	for _, sh := range shapes {
-		id++
-		ids[sh] = id
-		if sh.Kind == model.GroupShape && depth < model.MaxGroupDepth {
-			id = shapeIDs(sh.Shapes, id, ids, depth+1)
-		}
+// writeSlide writes the slide s, of the color map colors in place of that of
+// its master, nil for the same.
+func writeSlide(x *xmlx.Writer, s *model.Slide, pl *pageLinks, colors dml.ColorMap) {
+	startSheet(x, "p:sld")
+	if s.HideMasterShapes {
+		x.Attr("showMasterSp", "0")
 	}
-	return id
-}
-
-// writeSlide writes a slide: whether the slide show skips it, its
-// background, of picture of relationship background, then its shapes, in
-// the tree that holds them, whose own ID is 1.
-func writeSlide(x *xmlx.Writer, s *model.Slide, sl *slideLinks, background string) {
-	x.Start("p:sld")
-	x.Attr("xmlns:a", opc.NSDrawing)
-	x.Attr("xmlns:r", opc.NSRelationship)
-	x.Attr("xmlns:p", nsP)
 	if s.Hidden {
 		x.Attr("show", "0")
 	}
-	x.Start("p:cSld")
-	writeBackground(x, s, background)
-	x.Raw(`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`)
-	sl.ids = map[*model.Shape]int{}
-	shapeIDs(s.Shapes, 1, sl.ids, 0)
-	id := 1
-	writeShapes(x, s.Shapes, s.Layout, &id, sl, 0)
-	x.Raw(`</p:spTree>`)
-	x.End()
-	x.Raw(`<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`)
+	writeContent(x, s.Name, pl)
+	writeColorMap(x, colors)
 	x.End()
 }

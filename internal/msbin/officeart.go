@@ -1,6 +1,8 @@
 package msbin
 
 import (
+	"maps"
+
 	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -366,6 +368,32 @@ const (
 	PropCropFromLeft   = 0x0102
 	PropCropFromRight  = 0x0103
 )
+
+// PropMaster is the property that names the shape of a master, by its ID, that a shape
+// takes after: see Inherited.
+const PropMaster = 0x0301
+
+// Inherited returns the properties props of a shape that takes after another, of the
+// properties of: with those of its look and of its text that it does not set.
+func Inherited(props, of map[uint16]Prop) map[uint16]Prop {
+	all := maps.Clone(props)
+	for id, under := range of {
+		text, look := id >= PropTextLeft && id < PropGText, id >= PropFillType && id < 0x0300
+		if id != PropRotation && !text && !look {
+			continue // its picture, its geometry or its names
+		}
+		own, ok := props[id]
+		switch {
+		case !ok:
+			all[id] = under
+		case id&0x3F == 0x3F: // booleans, each set by a bit of the high half
+			set := own.Value &^ 0xFFFF
+			own.Value |= under.Value &^ (set | set>>16)
+			all[id] = own
+		}
+	}
+	return all
+}
 
 // Bool returns the boolean bit of the property p, of booleans, and
 // whether p sets it.

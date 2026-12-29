@@ -56,6 +56,17 @@ func TestReadCapitals(t *testing.T) {
 	}
 }
 
+// The fonts that text alone names, without a style, are declared too.
+func TestAddFonts(t *testing.T) {
+	t.Parallel()
+
+	styles := NewStyles(nil, "")
+	styles.AddFonts(model.RunFormat{Font: "Georgia"})
+	if s := xmlOf(t, styles.WriteFontFaces); !strings.Contains(s, `style:name="Georgia"`) {
+		t.Errorf("the fonts are written %s", s)
+	}
+}
+
 // TestTransparencyOf checks the transparency of opacities, none out of their
 // range, as LibreOffice shows them.
 func TestTransparencyOf(t *testing.T) {

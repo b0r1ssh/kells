@@ -75,10 +75,19 @@ type Shape struct {
 	Across, Down Placement
 	// Cells places a drawing of a sheet by its cells.
 	Cells CellAnchor
-	// Placeholder makes a text box of a slide a placeholder of its layout,
-	// whose text takes the formatting of the master; the ListLevel of its
-	// paragraphs is their level in the content.
+	// Placeholder makes a text box of a slide, of a layout or of a master a
+	// placeholder, whose text takes the formatting of the master; the ListLevel
+	// of its paragraphs is their level in the content.
 	Placeholder Placeholder
+	// Index tells apart the placeholders of a layout: that of a slide takes
+	// after the one of its index, 0 for a title.
+	Index int
+	// Clears are the parts of the look of a placeholder that it does without, where
+	// it sets none and those it takes after have one.
+	Clears Clears
+	// Levels are the formats of the text of a placeholder, by level, in place of
+	// those of the placeholder it takes after.
+	Levels TextLevels
 }
 
 // ShapeKind is the kind of a shape.

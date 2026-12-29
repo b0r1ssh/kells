@@ -211,7 +211,7 @@ func TestSetThemeColor(t *testing.T) {
 
 	run := func(c Color) *Run { return &Run{Format: RunFormat{Color: Some(c)}} }
 	d := &Document{Body: []Block{&Paragraph{Runs: []*Run{run(accent), run(accent.Vary(0.4)), run(other), run(0x4472C4), run(stray), {}}}}}
-	SetThemeColor(d, Accent1, Color(0xC0504D).Linked(ColorLink{To: Text1}))
+	ChangeTheme(d, d.Theme.WithColor(Accent1, Color(0xC0504D).Linked(ColorLink{To: Text1})))
 	got := d.Body[0].(*Paragraph).Runs
 	want := []Color{red.At(Accent1), red.At(Accent1).Vary(0.4), other, 0x4472C4, stray, 0}
 	for i, r := range got {
@@ -230,14 +230,14 @@ func TestSetThemeColor(t *testing.T) {
 		{Background: fill(), Shapes: []*Shape{{Filling: fill()}}, Notes: notes()},
 		{Background: fill(), Shapes: []*Shape{{Filling: fill()}}, Notes: notes(), Theme: &th},
 	}}
-	SetThemeColor(p, Accent1, 0xC0504D)
+	ChangeTheme(p, p.Theme.WithColor(Accent1, 0xC0504D))
 	for i, want := range []Color{red.At(Accent1), accent} {
 		s := p.Slides[i]
 		if got := s.Notes[0].Runs[0].Format.Color.Value; s.Background.Fill != want || s.Shapes[0].Fill != want || got != red.At(Accent1) || *p.ThemeOf(s) != []Theme{red, th}[i] {
 			t.Errorf("slide %d is of colors %x and %x, its notes %x, its theme %x", i, s.Background.Fill, s.Shapes[0].Fill, got, p.ThemeOf(s).Colors)
 		}
 	}
-	SetThemeColor(p, Accent1, 0x4472C4)
+	ChangeTheme(p, p.Theme.WithColor(Accent1, 0x4472C4))
 	if p.Theme != nil {
 		t.Errorf("the default theme is %+v", p.Theme)
 	}
@@ -245,7 +245,7 @@ func TestSetThemeColor(t *testing.T) {
 	// The formats of the cells of a workbook change as one.
 	wb := &Workbook{}
 	id := wb.FormatID(CellFormat{Fill: Some(accent)})
-	SetThemeColor(wb, Accent1, 0xC0504D)
+	ChangeTheme(wb, wb.Theme.WithColor(Accent1, 0xC0504D))
 	if f := (CellFormat{Fill: Some(red.At(Accent1))}); wb.Format(id) != f || wb.FormatID(f) != id {
 		t.Errorf("format %d is %+v, and that color format %d of %d", id, wb.Format(id), wb.FormatID(f), len(wb.Formats))
 	}
@@ -262,7 +262,7 @@ func TestReadyMadeStylesOfTheme(t *testing.T) {
 		p := &Presentation{File: File{TableStyles: TableStyles{BuiltinTableStyle(ready, nil), BuiltinTableStyle(own, nil)}}}
 		p.TableStyles[1].Parts[HeaderRow].Run.Bold = Opt[bool]{}
 		for _, to := range order {
-			SetThemeColor(p, to, map[ThemeColor]Color{Background1: 0x1F2937, Text1: 0xF9FAFB}[to])
+			ChangeTheme(p, p.Theme.WithColor(to, map[ThemeColor]Color{Background1: 0x1F2937, Text1: 0xF9FAFB}[to]))
 		}
 		if s := p.TableStyles[0]; *s != *BuiltinTableStyle(ready, p.Theme) || s.Parts[WholeTable].Run.Color != Some(p.Theme.At(Background1)) {
 			t.Errorf("%v: the ready-made style is %+v", order, s.Parts[WholeTable])
@@ -282,7 +282,7 @@ func TestSetThemeColorOfWorkbook(t *testing.T) {
 	accent := th.At(Accent1)
 	shape := &Shape{HasLine: true, Line: accent.Changed(Shaded, 50000), Filling: Filling{HasFill: true, Fill: accent.Vary(0.4)}}
 	wb := &Workbook{Sheets: []*Sheet{{TabColor: Some(Tint(accent, lighter40)), Drawings: []*Shape{shape}}}}
-	SetThemeColor(wb, Accent1, 0xC0504D)
+	ChangeTheme(wb, wb.Theme.WithColor(Accent1, 0xC0504D))
 	own := wb.Theme.At(Accent1)
 	if got, want := wb.Sheets[0].TabColor.Value, Tint(own, lighter40); got != want {
 		t.Errorf("the tab is of %x, want %x", got, want)
@@ -315,100 +315,6 @@ func TestOwnParagraphs(t *testing.T) {
 	}
 	if ps[0].Runs[0].Format != f {
 		t.Errorf("the text changes to %+v", ps[0].Runs[0].Format)
-	}
-}
-
-// A presentation of one theme is itself; the slides of another one are copies
-// that show the same in it.
-func TestInOneTheme(t *testing.T) {
-	t.Parallel()
-
-	other := DefaultTheme
-	other.Colors[Background1], other.Colors[Text1], other.Colors[Accent1] = 0x203040, 0xF0F0F0, 0xC00000
-	other.Fonts[HeadingFont], other.Fonts[BodyFont], other.Fonts[BodyEastAsianFont] = "Georgia", "Verdana", "SimSun"
-	run := func(font string) *Paragraph { return &Paragraph{Runs: []*Run{{Format: RunFormat{Font: font}}}} }
-	red := run("")
-	red.Runs[0].Format.Color = Some(Color(0xFF0000))
-	header := &TableStyle{Name: "House"}
-	header.Parts[HeaderRow].Run = RunFormat{Font: "Arial", Color: Some(DefaultTheme.At(Accent2))}
-	cells := func(ps ...*Paragraph) []TableCell {
-		return []TableCell{{Paragraphs: ps, Fill: fill(other.At(Accent1).Vary(0.4))}}
-	}
-	own := &Slide{Theme: &other, Background: Filling{HasFill: true, Fill: other.At(Accent1)}, Notes: []*Paragraph{run("+mn-lt")}, Shapes: []*Shape{
-		{Placeholder: TitlePlaceholder, Paragraphs: []*Paragraph{run("")}},
-		{Kind: DrawnShape, Filling: Filling{HasFill: true, Fill: other.At(Accent2)}, Paragraphs: []*Paragraph{run(""), run("+mj-lt"), run("Arial")}},
-		{Kind: GroupShape, Shapes: []*Shape{{Paragraphs: []*Paragraph{run("+mn-ea"), red}}}},
-		{Kind: TableShape, Table: &Table{Style: "House", Look: TableLook{HeaderRow: true}, Cells: [][]TableCell{cells(run("")), cells(run(""), red)}}},
-	}}
-	bare := &Slide{Theme: &other}
-	first, away := &Slide{Shapes: []*Shape{{Paragraphs: []*Paragraph{run("")}}}}, &Slide{}
-	first.Shapes[0].Action, own.Shapes[0].Action = Action{Kind: SlideAction, Slide: own}, Action{Kind: SlideAction, Slide: own}
-	own.Shapes[1].Action = Action{Kind: SlideAction, Slide: away} // out of the presentation
-	one := &Presentation{Slides: []*Slide{first}}
-	if one.InOneTheme() != one {
-		t.Error("a presentation of one theme is copied")
-	}
-	p := &Presentation{Slides: []*Slide{first, own, bare}}
-	p.TableStyles = TableStyles{header}
-	got := p.InOneTheme()
-	s := got.Slides[1]
-	if got == p || got.Slides[0] == first || s == own || p.Slides[0] != first || p.Slides[1] != own {
-		t.Fatal("the presentation is not a copy")
-	}
-	if got.Slides[0].Shapes[0].Action.Slide != s || s.Shapes[0].Action.Slide != s || s.Shapes[1].Action.Slide != away || first.Shapes[0].Action.Slide != own {
-		t.Error("the clicks do not go to the copies")
-	}
-	texts := func(ps []*Paragraph) string {
-		s := make([]string, 0, len(ps))
-		for _, p := range ps {
-			f := p.Runs[0].Format
-			s = append(s, fmt.Sprintf("%s %v %06X", f.Font, f.Color.Set, uint64(f.Color.Value)))
-		}
-		return strings.Join(s, ", ")
-	}
-	table := s.Shapes[3].Table.Cells
-	for _, tt := range []struct {
-		name string
-		ps   []*Paragraph
-		want string
-	}{
-		{"title", s.Shapes[0].Paragraphs, "Georgia true F0F0F0"},
-		{"shape", s.Shapes[1].Paragraphs, "Verdana false 000000, Georgia false 000000, Arial false 000000"},
-		{"text box", s.Shapes[2].Shapes[0].Paragraphs, "SimSun true F0F0F0, Verdana true FF0000"},
-		{"header", table[0][0].Paragraphs, " false 000000"}, // that of the style
-		{"cell", table[1][0].Paragraphs, "Verdana true F0F0F0, Verdana true FF0000"},
-	} {
-		if got := texts(tt.ps); got != tt.want {
-			t.Errorf("the text of the %s is %s, want %s", tt.name, got, tt.want)
-		}
-	}
-	if b := got.Slides[2].Background; !b.Plain(0x203040) || got.Slides[0].Background.HasFill || bare.Background.HasFill {
-		t.Errorf("the slide without a background shows %+v", b)
-	}
-	if s.Theme != nil || s.Background.Fill != 0xC00000 || s.Shapes[1].Fill != DefaultTheme.At(Accent2) || s.Shapes[3].Table.Cells[0][0].Fill != fill(other.At(Accent1).Vary(0.4).RGB()) {
-		t.Errorf("the slide is of the theme %+v and of the colors %x and %x", s.Theme, s.Background.Fill, s.Shapes[1].Fill)
-	}
-	if s.Notes[0].Runs[0].Format.Font != "+mn-lt" {
-		t.Error("the notes, of the theme of the presentation, change")
-	}
-	if own.Theme != &other || own.Background.Fill != other.At(Accent1) || own.Shapes[0].Paragraphs[0].Runs[0].Format.Font != "" {
-		t.Error("the slide changes")
-	}
-	// The fonts that both themes have stay unset.
-	same := DefaultTheme
-	same.Colors[Accent1] = 0xC00000
-	own.Theme, bare.Theme = &same, &same
-	if first.Shapes[0].Paragraphs[0].Runs[0].Format.Font != "" {
-		t.Error("the text of the other slide changes")
-	}
-	if f := p.InOneTheme().Slides[1].Shapes[0].Paragraphs[0].Runs[0].Format.Font; f != "" {
-		t.Errorf("a text of the same font is of %q", f)
-	}
-	if s := p.InOneTheme().Slides[1]; s.Shapes[0].Paragraphs[0].Runs[0].Format.Color.Set || s.Background.Fill != 0xC00000 {
-		t.Errorf("a text of the same color sets %+v", s.Shapes[0].Paragraphs[0].Runs[0].Format.Color)
-	}
-	if b := p.InOneTheme().Slides[2].Background; b.HasFill {
-		t.Errorf("a slide on the same background sets %+v", b)
 	}
 }
 
@@ -472,8 +378,8 @@ func TestEachColor(t *testing.T) {
 		reflect.TypeFor[Original](), reflect.TypeFor[Meta](), reflect.TypeFor[Picture](), reflect.TypeFor[Path](), reflect.TypeFor[Theme](),
 		reflect.TypeFor[Action](), reflect.TypeFor[Connection](), reflect.TypeFor[Name](),
 	}
-	// The fields that do so to a list.
-	links := []reflect.Type{reflect.TypeFor[*List]()}
+	// The fields that do so to a list, a master or a layout.
+	links := []reflect.Type{reflect.TypeFor[*List](), reflect.TypeFor[*Master](), reflect.TypeFor[*Layout]()}
 	var filled func(v reflect.Value, depth int)
 	filled = func(v reflect.Value, depth int) {
 		if v.Type() == reflect.TypeFor[Color]() {
@@ -559,5 +465,38 @@ func TestEachColor(t *testing.T) {
 		if len(missed) > 0 || count < 50 {
 			t.Errorf("%T: %d colors, these left out: %v", m, count, missed)
 		}
+	}
+}
+
+// The fonts of the first levels of a master are those of its theme, and the others that set
+// the same take it from there.
+func TestLinkMasterFonts(t *testing.T) {
+	t.Parallel()
+
+	font := func(latin, eastAsian string) TextLevel {
+		return TextLevel{Run: RunFormat{Font: latin, EastAsianFont: eastAsian}}
+	}
+	m, th := &Master{Titles: TextLevels{font("Georgia", "")}, Content: TextLevels{font("Arial", "SimSun"), font("Times", "Arial"), font("Arial", "")}}, DefaultTheme
+	m.LinkFonts(&th)
+	if m.Titles[0] != font("+mj-lt", "") || !slices.Equal(m.Content, TextLevels{font("+mn-lt", "+mn-ea"), font("Times", "Arial"), font("+mn-lt", "")}) {
+		t.Errorf("the levels are of %+v and %+v", m.Titles, m.Content)
+	}
+	if th.Fonts[HeadingFont] != "Georgia" || th.Fonts[BodyFont] != "Arial" || th.Fonts[BodyEastAsianFont] != "SimSun" {
+		t.Errorf("the theme has the fonts %q", th.Fonts)
+	}
+
+	// Text of those fonts takes them from the theme too.
+	f := RunFormat{Font: "Arial", EastAsianFont: "SimSun", ComplexFont: "Arial"}
+	th.LinkText(&f, BodyFont)
+	if f != (RunFormat{Font: "+mn-lt", EastAsianFont: "+mn-ea", ComplexFont: "+mn-lt"}) {
+		t.Errorf("the text is of %+v", f)
+	}
+	f = RunFormat{Font: "Arial", EastAsianFont: "MS Mincho"}
+	th.LinkText(&f, HeadingFont)
+	if f != (RunFormat{Font: "Arial", EastAsianFont: "MS Mincho"}) {
+		t.Errorf("the text of other fonts is of %+v", f)
+	}
+	if own := th.WithFonts("Serif", "Sans"); own.Fonts[HeadingFont] != "Serif" || own.Fonts[BodyFont] != "Sans" || own.Fonts[BodyEastAsianFont] != "SimSun" || th.Fonts[BodyFont] != "Arial" {
+		t.Errorf("with other fonts, the theme has %q", own.Fonts)
 	}
 }

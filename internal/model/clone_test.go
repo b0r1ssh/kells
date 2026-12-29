@@ -23,21 +23,24 @@ func table() *Table {
 	}
 }
 
-// slide returns a slide of every kind of shape, with notes, a background
-// picture and what its file keeps.
+// titleLayout is the layout of slide.
+var titleLayout = &Layout{Kind: TitleLayout}
+
+// slide returns a slide of every kind of shape, with notes and a background
+// picture.
 func slide() *Slide {
 	pic := &Picture{Data: []byte("png"), Type: PNG, PixelWidth: 1, PixelHeight: 1}
 	return &Slide{
-		Layout: Layout(1),
+		Layout: titleLayout,
 		Shapes: []*Shape{
-			{Kind: TextBoxShape, Paragraphs: []*Paragraph{para("title", nil)}, Placeholder: Placeholder(1)},
+			{Kind: TextBoxShape, Paragraphs: []*Paragraph{para("title", nil)}, Placeholder: TitlePlaceholder, Index: 1,
+				Levels: TextLevels{{Run: RunFormat{Bold: Some(true)}}}},
 			{Kind: PictureShape, Picture: pic, Alt: "a picture"},
 			{Kind: TableShape, Table: table()},
 		},
 		Notes:      []*Paragraph{para("a note", nil)},
 		Hidden:     true,
 		Background: Filling{HasFill: true, FillPicture: &PictureFill{Picture: pic, Tiled: true}},
-		Original:   &Original{Format: "pptx", Links: []OriginalLink{{Kind: "slideLayout", Target: "ppt/slideLayouts/slideLayout1.xml"}}},
 	}
 }
 
@@ -55,6 +58,10 @@ func TestParagraphClone(t *testing.T) {
 	if c.List != p.List {
 		t.Error("the clone has a list of its own")
 	}
+	p.Label = &ListLevel{Text: "•"}
+	if own := p.Clone().Label; own == p.Label || *own != *p.Label {
+		t.Errorf("the clone has the label %+v", own)
+	}
 	if c.Runs[1].Shape == p.Runs[1].Shape {
 		t.Error("the clone shares the drawing of a run")
 	}
@@ -67,14 +74,14 @@ func TestParagraphClone(t *testing.T) {
 	}
 }
 
-// A paragraph copied has formats and runs of its own, and shares its
+// A paragraph copied has formats, a label and runs of its own, and shares its
 // drawings and its list.
 func TestParagraphCopy(t *testing.T) {
 	t.Parallel()
 	l, sh := &List{}, &Shape{Kind: PictureShape}
 	build := func() *Paragraph {
 		p := para("text", l)
-		p.Runs = append(p.Runs, &Run{Shape: sh})
+		p.Runs, p.Label = append(p.Runs, &Run{Shape: sh}), &ListLevel{Style: NumBullet, Text: "•"}
 		return p
 	}
 	p := build()
@@ -84,7 +91,7 @@ func TestParagraphCopy(t *testing.T) {
 	}
 	c.Format.Align = Some(AlignCenter)
 	c.Runs[0].Text, c.Runs[0].Format.Bold = "changed", Some(false)
-	c.Runs[1].Shape = nil
+	c.Runs[1].Shape, c.Label.Text = nil, "-"
 	c.Runs = append(c.Runs, &Run{Text: "more"})
 	if want := build(); !reflect.DeepEqual(p, want) {
 		t.Errorf("changing the copy changed the paragraph:\n%+v\nwant\n%+v", p, want)
@@ -160,8 +167,8 @@ func TestSlideClone(t *testing.T) {
 	if !reflect.DeepEqual(c, s) {
 		t.Fatalf("the clone differs:\n%+v\n%+v", c, s)
 	}
-	if c.Background.FilledPicture() != s.Background.FilledPicture() || c.Shapes[1].Picture != s.Shapes[1].Picture || c.Original != s.Original {
-		t.Error("the clone has pictures, or what its file keeps, of its own")
+	if c.Background.FilledPicture() != s.Background.FilledPicture() || c.Shapes[1].Picture != s.Shapes[1].Picture || c.Layout != s.Layout {
+		t.Error("the clone has pictures, a layout, or what its file keeps, of its own")
 	}
 	for i := range s.Shapes {
 		if c.Shapes[i] == s.Shapes[i] {
@@ -169,11 +176,12 @@ func TestSlideClone(t *testing.T) {
 		}
 	}
 	c.Shapes[0].Paragraphs[0].Runs[0].Text = "changed"
+	c.Shapes[0].Levels[0].Run.Bold = Some(false)
 	c.Shapes[2].Table.Cells[0][0].Paragraphs[0].Runs[0].Text = "changed"
 	c.Shapes = append(c.Shapes[:1], &Shape{Kind: TextBoxShape})
 	c.Notes[0].Runs[0].Text = "changed"
 	c.Notes = append(c.Notes, para("more", nil))
-	c.Hidden, c.Layout = false, Layout(2)
+	c.Hidden, c.Layout = false, &Layout{}
 	c.Background.FillPicture.Tiled = false
 	if !reflect.DeepEqual(s, slide()) {
 		t.Errorf("changing the clone changed the slide: %+v", s)

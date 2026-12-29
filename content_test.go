@@ -217,15 +217,15 @@ var contentWant = map[Format]map[string][]string{
 			`<a:p><a:r><a:t>Title</a:t></a:r></a:p><a:p><a:r><a:t>second  line</a:t></a:r></a:p>`,
 			`<a:ext cx="914400" cy="914400"/>`, `<a:p/>`, `name="TextBox 2"`,
 		},
-		"ppt/slides/_rels/slide1.xml.rels": {`Target="../slideLayouts/slideLayout1.xml"`},
+		"ppt/slides/_rels/slide1.xml.rels": {`Target="../slideLayouts/slideLayout6.xml"`},
 	},
 	Odp: {
 		"content.xml": {
-			`<draw:page draw:name="page1" draw:master-page-name="Default"/>`,
+			`<draw:page draw:name="page1" draw:master-page-name="Kells" presentation:presentation-page-layout-name="AL6T20"/>`,
 			`svg:x="2cm" svg:y="1.5cm" svg:width="20cm" svg:height="3cm"><draw:text-box><text:p>Title</text:p><text:p>second<text:s text:c="2"/>line</text:p></draw:text-box>`,
 			`svg:width="2.54cm" svg:height="2.54cm"><draw:text-box><text:p/></draw:text-box>`,
 		},
-		"styles.xml": {`<office:styles><style:default-style style:family="graphic"><style:text-properties fo:font-family="Calibri"`, `fo:page-width="33.8667cm" fo:page-height="19.05cm"`, `<style:master-page style:name="Default" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `},
+		"styles.xml": {`<office:styles><style:default-style style:family="graphic"><style:paragraph-properties style:font-independent-line-spacing="true"/><style:text-properties style:font-name="Calibri"`, `fo:page-width="33.8667cm" fo:page-height="19.05cm"`, `<style:master-page style:name="Kells" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `},
 	},
 	Xlsx: {
 		"xl/workbook.xml":      {`<sheet name="Data" sheetId="1" r:id="rId1"/><sheet name="Empty" sheetId="2" r:id="rId2"/>`},

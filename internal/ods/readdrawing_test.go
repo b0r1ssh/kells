@@ -58,8 +58,7 @@ func bookOf(t *testing.T, parts map[string]string) *model.Workbook {
 	return wb
 }
 
-// The items of the lists of a shape are paragraphs as the others: only the
-// content of slides has levels.
+// The items of the lists of a shape are paragraphs of the level of their list.
 func TestListOfShape(t *testing.T) {
 	t.Parallel()
 
@@ -77,7 +76,7 @@ func TestListOfShape(t *testing.T) {
 		t.Fatalf("%d paragraphs", len(got))
 	}
 	for i, p := range got {
-		if p.ListLevel != 0 || len(p.Runs) != 1 || p.Runs[0].Text != "item" {
+		if p.ListLevel != i || len(p.Runs) != 1 || p.Runs[0].Text != "item" {
 			t.Errorf("paragraph %d reads as %+v", i+1, p)
 		}
 	}

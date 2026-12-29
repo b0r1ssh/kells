@@ -147,12 +147,12 @@ func pathFrame(frame Rect, path *model.Path) Rect {
 // closed figure, a line, which takes no fill, as PowerPoint draws it. A
 // frame of no width nor height takes the size of the path, up to its
 // farthest point. It fails for a path of no point.
-func (s *Slide) AddFreeform(frame Rect, path Path) (*Shape, error) {
+func (pg page) AddFreeform(frame Rect, path Path) (*Shape, error) {
 	p, err := modelPath(path, frame)
 	if err != nil {
 		return nil, err
 	}
-	sh := s.AddShape(Rectangle, pathFrame(frame, p))
+	sh := pg.AddShape(Rectangle, pathFrame(frame, p))
 	addedPath(sh, p)
 	return sh, nil
 }

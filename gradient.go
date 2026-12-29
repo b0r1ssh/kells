@@ -50,7 +50,7 @@ func (sh *Shape) SetGradient(g Gradient) error {
 	if err := sh.filled("a gradient"); err != nil {
 		return err
 	}
-	return sh.setGradient(&sh.model.Filling, g)
+	return sh.refill(func(f *model.Filling) error { return sh.setGradient(f, g) })
 }
 
 // setGradient fills f with g, in place of another fill, as SetGradient
@@ -84,7 +84,7 @@ func (t themed) setGradient(f *model.Filling, g Gradient) error {
 
 // Gradient returns the gradient the shape is filled with, and false when
 // it has none.
-func (sh *Shape) Gradient() (Gradient, bool) { return gradientOf(&sh.model.Filling) }
+func (sh *Shape) Gradient() (Gradient, bool) { return gradientOf(&sh.shown().Filling) }
 
 // gradientOf returns the gradient that fills f, and false for none.
 func gradientOf(f *model.Filling) (Gradient, bool) {

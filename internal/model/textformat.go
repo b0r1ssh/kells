@@ -212,6 +212,12 @@ func (f RunFormat) Unlike(def RunFormat) RunFormat {
 	if !f.Underline.Set && def.Underline.Value != UnderlineNone {
 		f.Underline = Some(UnderlineNone)
 	}
+	if !f.VertAlign.Set && def.VertAlign.Value != Baseline {
+		f.VertAlign = Some(Baseline)
+	}
+	if !f.LetterSpacing.Set && def.LetterSpacing.Value != 0 {
+		f.LetterSpacing = Some[int64](0)
+	}
 	if !f.Color.Set && def.Color.Value.RGB() != 0 {
 		f.Color = Some[Color](0)
 	}

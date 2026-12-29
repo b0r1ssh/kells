@@ -15,9 +15,6 @@ const (
 	typeNotesSlide  = "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"
 	typeNotesMaster = "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"
 
-	notesMasterName = "ppt/notesMasters/notesMaster1.xml"
-	notesThemeName  = "ppt/theme/theme2.xml"
-
 	// notesLevel is the style of a level of the notes, as PowerPoint writes
 	// it: the body font of the theme, 12 points, the text color.
 	notesLevel = ` algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1200" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill>` +
@@ -49,26 +46,21 @@ const notesSize = `<a:lvl1pPr><a:defRPr sz="1200"/></a:lvl1pPr>`
 // notesName returns the name of the part of the notes of slide i, from 0.
 func notesName(i int) string { return "ppt/notesSlides/notesSlide" + strconv.Itoa(i+1) + ".xml" }
 
-// notesParts returns the part of notes, those of slide i, with its
-// relationships: to the notes master at master, to the slide, and to the
-// targets of its hyperlinks.
-func notesParts(notes []*model.Paragraph, i int, master string) []opc.Part {
-	rels := []opc.Rel{
-		{ID: "rId1", Type: relNotesMaster, Target: master},
-		{ID: "rId2", Type: relSlide, Target: "../slides/slide" + strconv.Itoa(i+1) + ".xml"},
-	}
-	links := map[string]string{}
-	for _, p := range notes {
+// notesParts returns the part called name of the notes ps, which links links to the
+// master of the notes and to their slide, and its relationships: these and those of the
+// hyperlinks of the notes, to the parts kept under the names that names gives them.
+func notesParts(ps []*model.Paragraph, name string, links *linker, names map[string]string) []opc.Part {
+	targets := map[string]string{}
+	for _, p := range ps {
 		for _, r := range p.Runs {
-			if r.Link != "" && links[r.Link] == "" {
-				links[r.Link] = "rId" + strconv.Itoa(len(rels)+1)
-				rels = append(rels, opc.Rel{ID: links[r.Link], Type: opc.RelHyperlink, Target: r.Link, External: true})
+			if r.Link != "" {
+				targets[r.Link] = links.to(opc.RelHyperlink, r.Link, true)
 			}
 		}
 	}
 	return []opc.Part{
-		{Name: notesName(i), ContentType: typeNotesSlide, Write: opc.XML(func(x *xmlx.Writer) { writeNotes(x, notes, links) })},
-		opc.RelsPart(notesName(i), rels),
+		{Name: name, ContentType: typeNotesSlide, Write: opc.XML(func(x *xmlx.Writer) { writeNotes(x, ps, targets) })},
+		opc.RelsPart(name, links.rels(name, names)),
 	}
 }
 
@@ -80,21 +72,7 @@ func writeNotes(x *xmlx.Writer, notes []*model.Paragraph, links map[string]strin
 		`<p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>` +
 		`<p:txBody><a:bodyPr/><a:lstStyle>` + notesSize + `</a:lstStyle>`)
 	for _, p := range notes {
-		dml.WriteParagraph(x, p, links)
+		dml.WriteParagraph(x, p, dml.TextLinks{Text: links})
 	}
 	x.Raw(`</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`)
-}
-
-// writeBackground writes the background of s, when it has its own: its
-// fill, its picture that of the relationship rel.
-func writeBackground(x *xmlx.Writer, s *model.Slide, rel string) {
-	if !s.Background.HasFill || s.Background.FillPicture != nil && rel == "" {
-		return
-	}
-	x.Start("p:bg")
-	x.Start("p:bgPr")
-	dml.WriteFill(x, &s.Background, rel)
-	x.Raw(`<a:effectLst/>`)
-	x.End()
-	x.End()
 }

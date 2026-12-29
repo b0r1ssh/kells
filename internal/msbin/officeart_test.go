@@ -301,6 +301,23 @@ func FuzzBlip(f *testing.F) {
 	})
 }
 
+// A shape takes from the one of its master the look and the text that it does not set, each
+// boolean for itself, not its picture, its geometry nor its names.
+func TestInherited(t *testing.T) {
+	t.Parallel()
+
+	own := simple(PropFillColor, 1, PropFillBools, Filled<<16) // which says that it is not filled
+	of := simple(PropFillColor, 2, PropFillBools, Filled<<16|Filled|1<<16|1, PropLineColor, 3, PropRotation, 4, PropTextLeft, 5,
+		PropPib, 6, PropGeoRight, 7, PropDescription, 8, PropGText, 9)
+	want := simple(PropFillColor, 1, PropFillBools, Filled<<16|1<<16|1, PropLineColor, 3, PropRotation, 4, PropTextLeft, 5)
+	if got := Inherited(own, of); !reflect.DeepEqual(got, want) {
+		t.Errorf("the properties are %v, want %v", got, want)
+	}
+	if !reflect.DeepEqual(own, simple(PropFillColor, 1, PropFillBools, Filled<<16)) {
+		t.Errorf("those of the shape become %v", own)
+	}
+}
+
 // Some writers leave the header of an array out of its size: the data after it are where
 // they are.
 func TestSizesOfArrays(t *testing.T) {

@@ -145,7 +145,7 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 				return r.readProperties(x, &r.d.DefaultParagraph, &r.d.DefaultRun)
 			case "graphic":
 				r.graphics.Default = &odf.GraphicStyle{}
-				return odf.ReadGraphicStyle(x, r.fonts, r.graphics.Default)
+				return r.graphics.Read(x, r.fonts, r.graphics.Default)
 			}
 			return nil
 		case name(odf.NSDraw, "stroke-dash"):
@@ -169,7 +169,7 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 			case "graphic":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(attr(se, odf.NSStyle, "name"), g)
-				return odf.ReadGraphicStyle(x, r.fonts, g)
+				return r.graphics.Read(x, r.fonts, g)
 			default:
 				return nil
 			}
@@ -263,7 +263,7 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 			case "graphic":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(n, g)
-				return odf.ReadGraphicStyle(x, r.fonts, g)
+				return r.graphics.Read(x, r.fonts, g)
 			case "table", "table-row", "table-column", "table-cell":
 				return r.readObjectStyle(x, n)
 			}

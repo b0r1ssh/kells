@@ -89,8 +89,8 @@ func TestNotesWritten(t *testing.T) {
 
 	wants := map[Format]map[string][]string{
 		Pptx: {
-			"ppt/presentation.xml":            {`</p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rId8"/></p:notesMasterIdLst><p:sldIdLst>`},
-			"ppt/_rels/presentation.xml.rels": {`<Relationship Id="rId8" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/>`},
+			"ppt/presentation.xml":            {`</p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rId6"/></p:notesMasterIdLst><p:sldIdLst>`},
+			"ppt/_rels/presentation.xml.rels": {`<Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/>`},
 			"ppt/slides/slide1.xml":           {`<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="DDEBF7"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>`},
 			"ppt/slides/slide2.xml": {
 				`xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="0"><p:cSld><p:bg><p:bgPr><a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="rId2"/>` +
@@ -121,18 +121,18 @@ func TestNotesWritten(t *testing.T) {
 				`<style:style style:name="dp1" style:family="drawing-page"><style:drawing-page-properties presentation:background-visible="true" presentation:background-objects-visible="true" draw:fill="solid" draw:fill-color="#DDEBF7"/></style:style>` +
 					`<style:style style:name="dp2" style:family="drawing-page"><style:drawing-page-properties presentation:visibility="hidden" presentation:background-visible="true" presentation:background-objects-visible="true" ` +
 					`draw:fill="bitmap" draw:fill-image-name="Bitmap_20_1" draw:fill-image-width="0cm" draw:fill-image-height="0cm" style:repeat="stretch"/></style:style>`,
-				`<draw:page draw:name="page1" draw:style-name="dp1" draw:master-page-name="Default"><presentation:notes><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" ` +
-					`draw:page-number="1" presentation:class="page"/><draw:frame presentation:style-name="Default-notes" draw:layer="layout" svg:width="15.24cm" svg:height="10.0013cm" svg:x="1.905cm" svg:y="12.2238cm" presentation:class="notes">` +
+				`<draw:page draw:name="page1" draw:style-name="dp1" draw:master-page-name="Kells" presentation:presentation-page-layout-name="AL6T20"><presentation:notes><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" ` +
+					`draw:page-number="1" presentation:class="page"/><draw:frame presentation:style-name="Kells-notes" draw:layer="layout" svg:width="15.24cm" svg:height="10.0013cm" svg:x="1.905cm" svg:y="12.2238cm" presentation:class="notes">` +
 					`<draw:text-box><text:p>one</text:p><text:p><text:span text:style-name="T1"><text:a xlink:type="simple" xlink:href="https://example.com/n">link</text:a></text:span></text:p></draw:text-box></draw:frame></presentation:notes></draw:page>` +
-					`<draw:page draw:name="page2" draw:style-name="dp2" draw:master-page-name="Default"/>`,
+					`<draw:page draw:name="page2" draw:style-name="dp2" draw:master-page-name="Kells" presentation:presentation-page-layout-name="AL6T20"/>`,
 			},
 			"styles.xml": {
-				`<office:styles><draw:fill-image draw:name="Bitmap_20_1" draw:display-name="Bitmap 1" xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>` +
-					`<style:style style:name="Default-notes" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/><style:text-properties style:use-window-font-color="true" fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style><style:default-style`,
+				`<office:styles><draw:fill-image draw:name="Bitmap_20_1" draw:display-name="Bitmap 1" xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/><style:default-style`,
+				`<style:style style:name="Kells-notes" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/><style:text-properties style:use-window-font-color="true" fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style>`,
 				`<style:page-layout style:name="PM2"><style:page-layout-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm" fo:page-width="19.05cm" fo:page-height="25.4cm" style:print-orientation="portrait"/></style:page-layout>`,
-				`<style:master-page style:name="Default" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `,
-				`</loext:theme><presentation:notes style:page-layout-name="PM2"><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" presentation:class="page"/>` +
-					`<draw:frame presentation:style-name="Default-notes" draw:layer="layout" svg:width="15.24cm" svg:height="10.0013cm" svg:x="1.905cm" svg:y="12.2238cm" presentation:class="notes" presentation:placeholder="true"><draw:text-box/></draw:frame></presentation:notes></style:master-page>`,
+				`<style:master-page style:name="Kells" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `,
+				`<presentation:notes style:page-layout-name="PM2"><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" presentation:class="page"/>` +
+					`<draw:frame presentation:style-name="Kells-notes" draw:layer="layout" svg:width="15.24cm" svg:height="10.0013cm" svg:x="1.905cm" svg:y="12.2238cm" presentation:class="notes" presentation:placeholder="true"><draw:text-box/></draw:frame></presentation:notes></style:master-page>`,
 			},
 			"META-INF/manifest.xml": {`<manifest:file-entry manifest:full-path="Pictures/image1.png" manifest:media-type="image/png"/>`},
 		},

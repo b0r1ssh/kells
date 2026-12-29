@@ -153,6 +153,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement, width int64) (*m
 							c.rows = min(max(v, 1), maxRows)
 						}
 						err := r.text.Paragraphs(x, &c.c.Paragraphs)
+						odf.SettleText(c.c.Paragraphs, r.on.theme, model.AutoColor(r.behind), nil)
 						row = append(row, c)
 						return err
 					}
@@ -209,12 +210,22 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement, width int64) (*m
 		t.Style, t.Look = "", model.TableLook{}
 	}
 	looks := r.tables.Looks(t)
-	return model.FitSlideTable(t, r.p.Theme, func(row, col int) model.CellLook {
+	return model.FitSlideTable(t, r.p.Theme, r.inTheme(r.p.Theme, func(row, col int) model.CellLook {
 		m := looks.Span(row, col)
 		own := ""
 		if m.Left < len(rows[m.Top]) {
 			own = rows[m.Top][m.Left].style
 		}
 		return r.cellLook(tt.styles[partOf(t, m.Top, m.Left, &tt.has)], own, r.behind).In(m, row, col)
-	}, looks.Cell), nil
+	}), r.inTheme(r.on.theme, looks.Cell)), nil
+}
+
+// inTheme returns look, which gives the looks of the cells of a table of the page read,
+// with their text that of the theme t where they leave it so: as they are on a page of the
+// theme of the presentation.
+func (r *reader) inTheme(t *model.Theme, look func(row, col int) model.CellLook) func(row, col int) model.CellLook {
+	if *r.on.theme == *r.p.Theme.OrDefault() {
+		return look
+	}
+	return textInTheme(t, look)
 }

@@ -74,17 +74,15 @@ func newTable(rows, columns int) (*model.Table, error) {
 // its cells with thin black borders, as for documents. Columns go from 1
 // to 63, rows from 1 to 32767. SetColumnWidths sets the width of the
 // frame to their sum.
-func (s *Slide) AddTable(frame Rect, rows, columns int) (*Table, error) {
+func (pg page) AddTable(frame Rect, rows, columns int) (*Table, error) {
 	t, err := newTable(rows, columns)
 	if err != nil {
 		return nil, err
 	}
-	sh := &model.Shape{Kind: model.TableShape, Frame: modelRect(frame), Table: t}
-	s.model.Shapes = append(s.model.Shapes, sh)
-	return s.shape(sh).table(), nil
+	return pg.add(&model.Shape{Kind: model.TableShape, Frame: modelRect(frame), Table: t}).table(), nil
 }
 
-// table returns the table of the shape, a table of a slide.
+// table returns the table of the shape, one of a page.
 func (sh *Shape) table() *Table {
 	t := sh.model.Table
 	return &Table{tableParts: tableParts{&t.Style, &t.Look}, themed: sh.themed, model: t, owner: sh.pres, shape: sh.model}

@@ -40,8 +40,11 @@ const (
 	rtRoundTripColorMap       = 0x040F
 	rtRoundTripHFPlaceholder  = 0x0420
 	rtRoundTripTableStyles    = 0x0428
+	rtDocInfoList             = 0x07D0
 	rtFontCollection          = 0x07D5
 	rtColorSchemeAtom         = 0x07F0
+	rtBlipCollection9         = 0x07F8
+	rtBlipEntityAtom          = 0x07F9
 	rtExObjRefAtom            = 0x0BC1
 	rtPlaceholderAtom         = 0x0BC3
 	rtOutlineTextRefAtom      = 0x0F9E
@@ -49,9 +52,15 @@ const (
 	rtTextCharsAtom           = 0x0FA0
 	rtStyleTextPropAtom       = 0x0FA1
 	rtTxMasterStyleAtom       = 0x0FA3
+	rtTextCFExceptionAtom     = 0x0FA4
+	rtTextPFExceptionAtom     = 0x0FA5
 	rtTextRulerAtom           = 0x0FA6
 	rtTextBytesAtom           = 0x0FA8
 	rtTextSpecialInfoAtom     = 0x0FAA
+	rtStyleTextProp9Atom      = 0x0FAC
+	rtTxMasterStyle9Atom      = 0x0FAD
+	rtOutlineTextProps9       = 0x0FAE
+	rtOutlineTextPropsHeader  = 0x0FAF
 	rtFontEntityAtom          = 0x0FB7
 	rtCString                 = 0x0FBA
 	rtExternalHyperlinkAtom   = 0x0FD3
@@ -70,6 +79,8 @@ const (
 	rtHeaderMetaCharAtom      = 0x0FF9
 	rtFooterMetaCharAtom      = 0x0FFA
 	rtRTFDateTimeMetaCharAtom = 0x1015
+	rtProgTags                = 0x1388
+	rtBinaryTagDataBlob       = 0x138B
 	rtPersistDirectoryAtom    = 0x1772
 	rtCryptSession10Container = 0x2F14
 )

@@ -35,7 +35,10 @@ func rec(typ, inst uint16, data ...[]byte) []byte {
 // others, which the tests build.
 var containerTypes = map[uint16]bool{rtDocument: true, rtSlide: true, rtEnvironment: true, rtMainMaster: true,
 	rtExternalObjectList: true, rtDrawing: true, rtFontCollection: true, rtExternalHyperlink: true,
-	rtHeadersFooters: true, rtSlideListWithText: true, rtInteractiveInfo: true, rtCryptSession10Container: true}
+	rtHeadersFooters: true, rtSlideListWithText: true, rtInteractiveInfo: true, rtCryptSession10Container: true,
+	rtDocInfoList: true, rtProgTags: true, rtProgBinaryTag: true, rtBlipCollection9: true, rtOutlineTextProps9: true}
+
+const rtProgBinaryTag = 0x138A
 
 func le32(vs ...uint32) []byte {
 	b := make([]byte, 4*len(vs))

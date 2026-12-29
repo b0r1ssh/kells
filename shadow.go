@@ -100,13 +100,13 @@ func (sh *Shape) SetShadow(s Shadow) error {
 		m.Kind = model.InnerShadow
 	}
 	model.SettleShadow(&m)
-	sh.model.Shadow = m
+	sh.restyle(model.ClearsEffects, func(of *model.Shape) { of.Shadow = m })
 	return nil
 }
 
 // Shadow returns the shadow of the shape, and false when it has none.
 func (sh *Shape) Shadow() (Shadow, bool) {
-	m := sh.model.Shadow
+	m := sh.shown().Shadow
 	if m.Kind == model.NoShadow {
 		return Shadow{}, false
 	}
@@ -122,4 +122,6 @@ func (sh *Shape) Shadow() (Shadow, bool) {
 }
 
 // RemoveShadow leaves the shape without shadow.
-func (sh *Shape) RemoveShadow() { sh.model.Shadow = model.Shadow{} }
+func (sh *Shape) RemoveShadow() {
+	sh.restyle(model.ClearsEffects, func(m *model.Shape) { m.Shadow = model.Shadow{} })
+}

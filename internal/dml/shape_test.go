@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/model"
-	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
@@ -55,16 +54,32 @@ func TestStyleFontColor(t *testing.T) {
 	}
 }
 
-// inside calls fn with a reader in the element s, whose prefixes are those of OOXML, and its
-// start tag.
-func inside(t *testing.T, s string, fn func(x *xmlx.Reader, se xml.StartElement) error) {
-	t.Helper()
-	x := xmlx.NewReader(strings.NewReader(`<root xmlns:a="` + opc.NSDrawing + `" xmlns:r="` + opc.NSRelationship + `">` + s + `</root>`))
-	if _, err := x.Root(); err != nil {
-		t.Fatal(err)
-	}
-	if err := x.Children(func(se xml.StartElement) error { return fn(x, se) }); err != nil {
-		t.Fatal(err)
+// A placeholder clears the parts of its look that it sets to none; another shape has none.
+func TestClears(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		properties string
+		want       model.Clears
+	}{
+		{``, 0}, {`<a:noFill/>`, model.ClearsFill}, {`<a:ln><a:noFill/></a:ln>`, model.ClearsLine}, {`<a:effectLst/>`, model.ClearsEffects},
+		{`<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="5"/><a:effectLst><a:glow rad="5"><a:srgbClr val="FF0000"/></a:glow></a:effectLst>`, 0},
+		{`<a:noFill/><a:ln><a:noFill/></a:ln><a:effectLst/>`, model.ClearsFill | model.ClearsLine | model.ClearsEffects},
+	} {
+		for _, role := range []model.Placeholder{model.ContentPlaceholder, model.NoPlaceholder} {
+			sh, look, th := &model.Shape{Placeholder: role}, &Look{}, NewTheme()
+			inside(t, `<a:spPr>`+c.properties+`</a:spPr>`, func(x *xmlx.Reader, _ xml.StartElement) error {
+				return ReadShapeProperties(x, sh, look, th)
+			})
+			look.Apply(sh, th)
+			want := c.want
+			if role == model.NoPlaceholder {
+				want = 0
+			}
+			if sh.Clears != want {
+				t.Errorf("%s: placeholder %d clears %b", c.properties, role, sh.Clears)
+			}
+		}
 	}
 }
 
@@ -88,6 +103,52 @@ func TestGroupFill(t *testing.T) {
 		})
 		if !sh.HasFill || sh.Fill != c.want {
 			t.Errorf("in a group of %s, the shape is filled with %+v", c.group, sh.Filling)
+		}
+	}
+}
+
+// The text of a shape takes the default text style of the theme under what its list style sets,
+// and the color of the text of the theme.
+func TestShapeTextLevels(t *testing.T) {
+	t.Parallel()
+
+	th, right, blue := NewTheme(), model.Some(model.AlignRight), model.Some[model.Color](0x0000FF)
+	th.Text = model.TextLevels{{Paragraph: model.ParagraphFormat{Align: right}, Run: model.RunFormat{Color: blue}}}
+	sh, look := &model.Shape{Kind: model.DrawnShape}, &Look{}
+	inside(t, `<a:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr b="1"/></a:lvl1pPr></a:lstStyle>`+
+		`<a:p><a:r><a:t>x</a:t></a:r></a:p><a:p><a:pPr lvl="1"/><a:r><a:t>y</a:t></a:r></a:p></a:txBody>`, func(x *xmlx.Reader, _ xml.StartElement) error {
+		return TextReader{Theme: th}.ReadTextBody(x, sh, look)
+	})
+	look.Apply(sh, th)
+	if p := sh.Paragraphs[0]; p.Format.Align != right || p.Runs[0].Format.Color != blue {
+		t.Errorf("the first paragraph is %+v", p)
+	}
+	if p := sh.Paragraphs[1]; p.Format.Align != model.Some(model.AlignLeft) || p.Runs[0].Format.Color != model.Some(model.DefaultTheme.At(model.Text1)) {
+		t.Errorf("the second paragraph is %+v", p)
+	}
+}
+
+// The shapes are written with what they need to show as they are: an outline of none for those
+// that have one by themselves.
+func TestWriteShapeProperties(t *testing.T) {
+	t.Parallel()
+
+	red := model.Filling{HasFill: true, Fill: 0xFF0000}
+	const fill, line = `<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>`, `<a:ln><a:noFill/></a:ln>`
+	for _, c := range []struct {
+		name  string
+		sh    model.Shape
+		holds string
+	}{
+		{"a text box", model.Shape{Kind: model.TextBoxShape}, `</a:prstGeom><a:noFill/></p:spPr>`},
+		{"a picture", model.Shape{Kind: model.PictureShape}, `</a:prstGeom></p:spPr>`},
+		{"a shape", model.Shape{Kind: model.DrawnShape, Filling: red}, `</a:prstGeom>` + fill + line + `</p:spPr>`},
+		{"a line", model.Shape{Kind: model.LineShape, Filling: red, HasLine: true, Line: 0xFF0000, LineWidth: 9}, `</a:prstGeom><a:ln w="9">` + fill},
+		{"WordArt", model.Shape{Kind: model.TextBoxShape, Text: model.TextFrame{Warp: model.TextWarp{Preset: "textWave1"}}, Effects: model.Effects{ThreeD: model.ThreeD{Depth: 5}}},
+			`</a:prstGeom><a:noFill/></p:spPr>`},
+	} {
+		if got := outOf(t, func(x *xmlx.Writer) { WriteShapeProperties(x, "p:spPr", &c.sh, "") }); !strings.HasPrefix(got, `<p:spPr><a:xfrm>`) || !strings.Contains(got, c.holds) {
+			t.Errorf("%s is written %s, without %s", c.name, got, c.holds)
 		}
 	}
 }

@@ -75,24 +75,11 @@ func (hf headerFooter) fixedDate() string {
 	return ""
 }
 
-// The flags of a SlideAtom read.
-const fMasterScheme = 0x0002 // the slide takes the color scheme of its master
-
-// The flags of a SlideAtom read, besides fMasterScheme.
-const fMasterBackground = 0x0004 // the slide shows the background of its master
-
-// The layouts of slides read (SlideLayoutType).
-const slTitleSlide = 0x00
-
-// fHidden is the flag of a SlideShowSlideInfoAtom of a slide the slide
-// show skips.
-const fHidden = 0x0004
-
 // slide reads the slide of the entry e, numbered n: its shapes, their
 // colors given by index from its color scheme, the placeholders among
-// them, which give its layout; whether the slide show skips it; its
-// background, or that of its master; its notes. A slide the file lost, or
-// lists again, is an empty one, so that the others keep their numbers.
+// them, which with its type give its layout; whether the slide show skips it;
+// its background, unless it is that of its master; its notes. A slide the file
+// lost, or lists again, is an empty one, so that the others keep their numbers.
 func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	s := &model.Slide{}
 	rec, ok := rd.object(e.ref, rtSlide)
@@ -100,62 +87,18 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 		return s
 	}
 	rd.read[e.ref] = true
-	var masterID, notesID uint32
-	geom := uint32(0x10) // blank, for a slide that states none
-	var flags uint16
-	var scheme []model.Color
-	var drawing record
-	hasDrawing := false
-	hf := rd.hf
-	for _, c := range rec.Children() {
-		switch c.Type {
-		case rtSlideAtom:
-			geom, masterID, notesID, flags = binx.U32(c.Data, 0), binx.U32(c.Data, 12), binx.U32(c.Data, 16), binx.U16(c.Data, 20)
-			if rd.firstMaster == 0 {
-				rd.firstMaster = masterID
-				rd.setTheme()
-			}
-		case rtSlideShowSlideInfoAtom:
-			s.Hidden = binx.U16(c.Data, 10)&fHidden != 0
-		case rtDrawing:
-			drawing, hasDrawing = c, true
-		case rtColorSchemeAtom:
-			if c.Instance == 1 {
-				scheme = schemeOf(c)
-			}
-		case rtHeadersFooters:
-			hf = readHeadersFooters(c, hf)
-		}
+	pg := rd.readPage(rec)
+	m := rd.masterOf(pg.master)
+	s.Name, s.Hidden, s.HideMasterShapes = pg.name, pg.hidden, pg.flags&fMasterObjects == 0
+	sc := &scope{look: m.lookOf(pg), number: n, texts: e.texts, hf: pg.hf, from: m}
+	if sc.look != m.look {
+		s.Theme = sc.theme
 	}
-	if flags&fMasterScheme != 0 || scheme == nil {
-		if ms := rd.masterScheme(masterID); ms != nil {
-			scheme = ms
-		}
+	s.Shapes = sc.drawing(pg.drawing)
+	if pg.flags&fMasterBackground == 0 {
+		s.Background = sc.background(pg.drawing)
 	}
-	if scheme == nil {
-		scheme = defaultScheme
-	}
-	sc := &scope{rd: rd, number: n, scheme: rd.link(scheme), master: masterID, texts: e.texts, hf: hf, used: map[int]bool{}}
-	if hasDrawing {
-		s.Shapes = sc.drawing(drawing)
-	}
-	s.Layout = sc.layout(geom)
-	own := false
-	if hasDrawing && flags&fMasterBackground == 0 {
-		own = sc.background(drawing, s)
-	}
-	if m, ok := rd.master(masterID); ok && !own {
-		if dr, ok := m.Child(rtDrawing); ok {
-			// That of its master, when it is a picture or another color than
-			// that of the theme, as pptx reads them: the slide then looks as
-			// it does with a master of kells.
-			var bg model.Slide
-			sc.background(dr, &bg)
-			if f := bg.Background; f.HasFill && !f.Plain(rd.p.Theme.At(model.Background1)) {
-				s.Background = f
-			}
-		}
-	}
-	s.Notes = rd.notes(e.slideID, notesID, sc)
+	sc.settlePlaceholders(s, pg)
+	s.Notes = rd.notes(e.slideID, pg.notes, sc)
 	return s
 }

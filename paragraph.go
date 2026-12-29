@@ -9,10 +9,13 @@ import (
 
 // Paragraph is a paragraph of text, of a document or of a text box: it
 // has the setters and getters of paragraph formatting (SetAlignment,
-// Alignment...). The formatting a paragraph does not set comes from its
-// style, then the defaults of the document.
+// Alignment...), and, in a presentation, those of its bullet or its number
+// (SetBullet, Bullet...). The formatting a paragraph does not set comes
+// from its style, then the defaults of the document; in a placeholder of a
+// slide, from the text styles of its layout and of its master.
 type Paragraph struct {
 	paragraphFormatting
+	bulletFormatting
 	themed
 	model *model.Paragraph
 	doc   *model.Document // nil for a paragraph of a text box
@@ -27,16 +30,34 @@ func wrapParagraph(p *model.Paragraph, doc *model.Document) *Paragraph {
 // paragraph returns paragraph p of what is there: of the text of doc, or, for
 // nil, of a text box.
 func (t themed) paragraph(p *model.Paragraph, doc *model.Document) *Paragraph {
-	return &Paragraph{
-		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &p.Format }},
-		themed:              t, model: p, doc: doc,
+	format := func() *model.ParagraphFormat { return &p.Format }
+	w := &Paragraph{paragraphFormatting: paragraphFormatting{format: format}, themed: t, model: p, doc: doc}
+	if doc == nil {
+		w.bulletFormatting = bulletFormatting{
+			place: t, room: format, level: func() int { return p.ListLevel + 1 },
+			get: func() (model.ListLevel, bool) {
+				if p.Label == nil {
+					return model.ListLevel{}, false
+				}
+				return *p.Label, true
+			},
+			set: func(l model.ListLevel) { p.Label = &l },
+		}
 	}
+	return w
 }
 
-// paragraph returns p, a paragraph of the text of the shape.
+// paragraph returns p, a paragraph of the text of the shape: the bullet of one of a
+// placeholder is that of its level, and one of a document has none.
 func (sh *Shape) paragraph(p *model.Paragraph) *Paragraph {
 	w := sh.themed.paragraph(p, nil)
 	w.shape = sh
+	switch {
+	case sh.doc != nil:
+		w.bulletFormatting = bulletFormatting{}
+	case sh.model.Placeholder != model.NoPlaceholder:
+		w.under = func(level int) model.TextLevel { return sh.pres.Levels(sh.page, sh.model).At(level - 1) }
+	}
 	return w
 }
 

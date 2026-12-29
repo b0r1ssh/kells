@@ -117,9 +117,9 @@ func TestSetLayout(t *testing.T) {
 		check(t, s.SetSubtitle("becomes content"))
 		box := s.AddTextBox(Rect{X: Cm(1), Y: Cm(1), Width: Cm(4), Height: Cm(1)}, "box")
 
-		check(t, s.SetLayout(TitleContentLayout))
-		if title, _ := s.Title(); title != "Title" || s.Layout() != TitleContentLayout {
-			t.Errorf("%v: title %q, layout %v", format, title, s.Layout())
+		check(t, s.SetLayout(layoutOf(t, pres, TitleContentLayout)))
+		if title, _ := s.Title(); title != "Title" || s.Layout().Kind() != TitleContentLayout {
+			t.Errorf("%v: title %q, layout %v", format, title, s.Layout().Kind())
 		}
 		content := s.ContentParagraphs()
 		if len(content) != 1 || content[0].Text() != "becomes content" {
@@ -130,16 +130,21 @@ func TestSetLayout(t *testing.T) {
 			t.Errorf("%v: content at %+v", format, ph.Frame())
 		}
 
-		check(t, s.SetLayout(BlankLayout))
+		check(t, s.SetLayout(layoutOf(t, pres, BlankLayout)))
 		if _, ok := s.Placeholder(TitlePlaceholder); ok || len(s.Shapes()) != 3 {
 			t.Errorf("%v: blank slide of %d shapes", format, len(s.Shapes()))
 		}
-		check(t, s.SetLayout(TitleLayout)) // the title, a text box now, stays one
+		check(t, s.SetLayout(layoutOf(t, pres, TitleLayout))) // the title, a text box now, stays one
 		if sub, ok := s.Subtitle(); !ok || sub != "" {
 			t.Errorf("%v: subtitle %q", format, sub)
 		}
-		if err := s.SetLayout(Layout(9)); err == nil {
-			t.Errorf("%v: unknown layout set", format)
+		other, _ := NewPresentation(format)
+		removed := layoutOf(t, pres, TwoContentLayout)
+		check(t, pres.Masters()[0].RemoveLayout(removed))
+		for what, l := range map[string]*Layout{"no layout": nil, "a layout of another presentation": layoutOf(t, other, TitleLayout), "a layout removed": removed} {
+			if err := s.SetLayout(l); err == nil {
+				t.Errorf("%v: %s set", format, what)
+			}
 		}
 		check(t, s.RemoveShape(box))
 		if err := s.RemoveShape(box); err == nil {
@@ -147,8 +152,8 @@ func TestSetLayout(t *testing.T) {
 		}
 		read := rereadPresentation(t, pres)
 		rs := read.Slides()[0]
-		if rs.Layout() != TitleLayout || len(rs.Shapes()) != 4 {
-			t.Errorf("%v: read %v of %d shapes", format, rs.Layout(), len(rs.Shapes()))
+		if rs.Layout().Kind() != TitleLayout || len(rs.Shapes()) != 4 {
+			t.Errorf("%v: read %v of %d shapes", format, rs.Layout().Kind(), len(rs.Shapes()))
 		}
 	}
 }

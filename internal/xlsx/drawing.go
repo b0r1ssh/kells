@@ -430,7 +430,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		x.End()
 		x.End()
 		for _, p := range s.Paragraphs {
-			dml.WriteParagraph(x, model.ShapeParagraph(s, p), w.links)
+			dml.WriteParagraph(x, model.ShapeParagraph(s, p), dml.TextLinks{Text: w.links})
 		}
 		if len(s.Paragraphs) == 0 {
 			x.Raw(`<a:p/>`) // a text body holds a paragraph at least

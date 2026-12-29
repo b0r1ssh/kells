@@ -148,24 +148,28 @@ func amountOf(v int) int {
 }
 
 // SettleLinks unlinks the colors of m, as its file links them, that its theme
-// does not give so. LibreOffice writes a color of Word made lighter, or darker,
-// by an amount as a tint, or a shade, of this amount, and one of DrawingML, of
-// which this amount is left, likewise: it is the one that it shows.
+// does not give so: see SettleLink.
 func SettleLinks(m model.Colored) {
 	t := m.Shared().Theme
-	m.EachColor(func(c *model.Color) {
-		l, linked := c.Link()
-		if !linked || t.Gives(*c) {
-			return
-		}
-		switch l.Change {
-		case model.Tinted:
-			l.Change = model.Lighter
-		case model.Shaded:
-			l.Change = model.Darker
-		}
-		*c = t.Own(c.Linked(l))
-	})
+	m.EachColor(func(c *model.Color) { SettleLink(t, c) })
+}
+
+// SettleLink unlinks c, a color as its file links it, when the theme t does not give
+// it so. LibreOffice writes a color of Word made lighter, or darker, by an amount as a
+// tint, or a shade, of this amount, and one of DrawingML, of which this amount is
+// left, likewise: it is the one that it shows.
+func SettleLink(t *model.Theme, c *model.Color) {
+	l, linked := c.Link()
+	if !linked || t.Gives(*c) {
+		return
+	}
+	switch l.Change {
+	case model.Tinted:
+		l.Change = model.Lighter
+	case model.Shaded:
+		l.Change = model.Darker
+	}
+	*c = t.Own(c.Linked(l))
 }
 
 // cellSides are the sides of a cell, in the order of model.TopLine and the

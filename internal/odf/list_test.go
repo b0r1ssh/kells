@@ -2,6 +2,7 @@ package odf
 
 import (
 	"encoding/xml"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -134,5 +135,101 @@ func TestListWriter(t *testing.T) {
 	})
 	if count != 3 || !strings.HasPrefix(got, `<text:list xml:id="list1" text:style-name="A">`) || !strings.Contains(got, `<text:list xml:id="list3" text:style-name="A" text:continue-list="list1">`) {
 		t.Errorf("%d pieces are written\n%s", count, got)
+	}
+}
+
+// shapeText writes the paragraphs of sh, those of a page of theme th, as those of a shape
+// whose paragraphs take what from gives, and reads them back.
+func shapeText(t *testing.T, th *model.Theme, sh *model.Shape, from Inherited, levels Levels) (s string, ps []*model.Paragraph) {
+	t.Helper()
+	pics := &Pictures{}
+	texts := NewShapeTexts(NewStyles(th, ""), pics)
+	texts.AddShape(sh, from)
+	s = xmlOf(t, func(x *xmlx.Writer) {
+		texts.WriteStyles(x)
+		texts.WriteListStyles(x)
+		x.Start("draw:text-box")
+		texts.WriteText(x, sh.Paragraphs)
+		x.End()
+	})
+	var styles TextStyles
+	pictures := map[string]*model.Picture{}
+	for _, p := range sh.Paragraphs {
+		if p.Label != nil && p.Label.Picture != nil {
+			pictures[pics.Name(p.Label.Picture)] = p.Label.Picture
+		}
+	}
+	got := &model.Shape{}
+	readIn(t, s, func(x *xmlx.Reader, se xml.StartElement) error {
+		if se.Name.Local == "text-box" {
+			return styles.Paragraphs(x, &got.Paragraphs)
+		}
+		return styles.Read(x, se, map[string]string{"Arial": "Arial", "Verdana": "Verdana"}, func(href string) *model.Picture { return pictures[href] })
+	})
+	for _, p := range got.Paragraphs {
+		p.Format.LineSpacing, p.Format.RightToLeft = model.Opt[model.LineSpacing]{}, model.Opt[bool]{}
+	}
+	SettleText(got.Paragraphs, th, 0, levels)
+	return s, got.Paragraphs
+}
+
+// The bullets and the numbers of the paragraphs of a shape, which ODF gives to items of lists,
+// read as they are written, with their indents.
+func TestShapeTexts(t *testing.T) {
+	t.Parallel()
+
+	runs := func(text string, f model.RunFormat) []*model.Run { return []*model.Run{{Text: text, Format: f}} }
+	hanging := model.ParagraphFormat{IndentLeft: model.Some[int64](457200), FirstLine: model.Some[int64](-228600)}
+	red, big := model.Some[model.Color](0xFF0000), model.RunFormat{Size: model.Some[int64](40 * model.Point), Color: model.Some[model.Color](0x00FF00)}
+	pic := tile()
+	dot := func(change func(l *model.ListLevel)) *model.ListLevel {
+		l := &model.ListLevel{Style: model.NumBullet, Text: "•"}
+		change(l)
+		return l
+	}
+	sh := &model.Shape{Kind: model.TextBoxShape, Paragraphs: []*model.Paragraph{
+		{Runs: runs("plain", model.RunFormat{})},
+		{Runs: runs("bullet", big), Label: dot(func(*model.ListLevel) {}), Format: hanging},
+		{Runs: runs("other bullet", model.RunFormat{}), Label: dot(func(l *model.ListLevel) { l.Text, l.Font, l.Size, l.Color = "-", "Arial", 50, red }), Format: hanging},
+		{Runs: runs("picture", big), Label: dot(func(l *model.ListLevel) { l.Picture, l.Size = pic, 150 }), Format: hanging},
+		{Runs: runs("one", model.RunFormat{}), Label: &model.ListLevel{Style: model.NumDecimal, Text: "%1.", Start: 1}},
+		{Runs: runs("inner", model.RunFormat{}), ListLevel: 1, Label: &model.ListLevel{Style: model.NumLowerLetter, Text: "%2)", Start: 3}},
+		{Runs: runs("two", model.RunFormat{}), Label: &model.ListLevel{Style: model.NumDecimal, Text: "%1.", Start: 1}},
+		{Runs: runs("level without label", model.RunFormat{}), ListLevel: 2},
+		{Runs: runs("indented", model.RunFormat{}), Format: model.ParagraphFormat{IndentLeft: model.Some[int64](360000), FirstLine: model.Some[int64](180000)}},
+	}}
+	s, got := shapeText(t, nil, sh, PlainText, nil)
+	for i, p := range got {
+		if !reflect.DeepEqual(p, sh.Paragraphs[i]) {
+			t.Errorf("paragraph %q reads as\n%+v, label %+v, not\n%+v, label %+v", sh.Paragraphs[i].Runs[0].Text, p, p.Label, sh.Paragraphs[i], sh.Paragraphs[i].Label)
+		}
+	}
+	// The label is of the look of its text; the numbers of a list go on over the items of
+	// the levels under them.
+	if len(got) != len(sh.Paragraphs) || !strings.Contains(s, `fo:color="#00FF00" fo:font-size="100%"`) || strings.Count(s, "<text:list-style ") != 4 {
+		t.Errorf("%d paragraphs are written\n%s", len(got), s)
+	}
+}
+
+// A text is written with what its levels give it beyond its style and with the fonts of
+// its page by their names, and stays as it is itself.
+func TestShapeTextsChangeNothing(t *testing.T) {
+	t.Parallel()
+
+	own := model.DefaultTheme
+	own.Fonts[model.BodyFont] = "Verdana"
+	p := &model.Paragraph{Label: &model.ListLevel{Style: model.NumBullet, Text: "•"}, Runs: []*model.Run{{Text: "text", Format: model.RunFormat{Font: "+mn-lt"}}}}
+	was := p.Clone()
+	texts := NewShapeTexts(NewStyles(nil, ""), &Pictures{})
+	texts.On(&own)
+	texts.AddText([]*model.Paragraph{p}, func(int) (all, styled model.TextLevel) {
+		all.Run.Bold = model.Some(true)
+		return all, styled
+	})
+	if f := texts.written[p].Runs[0].Format; f.Font != "Verdana" || !f.Bold.Value {
+		t.Errorf("the text is written as %+v", f)
+	}
+	if !reflect.DeepEqual(p, was) {
+		t.Errorf("the text written becomes %+v, of runs of %+v", p, p.Runs[0].Format)
 	}
 }

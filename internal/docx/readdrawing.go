@@ -246,7 +246,7 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 				return r.readTextBox(x, sh)
 			})
 		case wps("bodyPr"):
-			_, _, err := r.theme.ReadBodyProperties(x, se, &sh.Text, &look.Text3D)
+			_, _, err := r.theme.ReadBodyProperties(x, se, sh, &look.Text3D)
 			return err
 		}
 		return nil

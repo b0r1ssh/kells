@@ -247,7 +247,7 @@ func TestShapeLinks(t *testing.T) {
 
 	var gs GraphicStyle
 	readIn(t, s, func(x *xmlx.Reader, _ xml.StartElement) error {
-		return ReadGraphicStyle(x, nil, &gs)
+		return NewGraphicStyles(nil).Read(x, nil, &gs)
 	})
 	if gs.strokeColor != model.Some(line) || gs.fillColor != model.Some(fill) {
 		t.Errorf("the shape reads as of an outline %+v and a fill %+v", gs.strokeColor, gs.fillColor)
@@ -259,7 +259,7 @@ func TestShapeLinks(t *testing.T) {
 	g.Add(sh)
 	gs = GraphicStyle{}
 	readIn(t, xmlOf(t, g.Write), func(x *xmlx.Reader, _ xml.StartElement) error {
-		return ReadGraphicStyle(x, nil, &gs)
+		return NewGraphicStyles(nil).Read(x, nil, &gs)
 	})
 	gs.fillPicture = sh.Pattern.Tile()
 	var f model.Filling
@@ -306,14 +306,15 @@ func TestTextOfGraphicStyle(t *testing.T) {
 		g := &GraphicStyle{Parent: parent}
 		styles.Add(name, g)
 		readIn(t, `<style:style>`+properties+`<style:other/></style:style>`, func(x *xmlx.Reader, _ xml.StartElement) error {
-			return ReadGraphicStyle(x, map[string]string{"F": "Georgia"}, g)
+			return styles.Read(x, map[string]string{"F": "Georgia"}, g)
 		})
 	}
 	read("linked", "", `<style:paragraph-properties fo:text-align="center"/><style:text-properties fo:color="#4472C4" style:font-name="F"><loext:char-complex-color loext:theme-type="accent1" loext:color-type="theme"/></style:text-properties>`)
 	read("heir", "linked", ``)
 	read("auto", "linked", `<style:text-properties style:use-window-font-color="true" fo:color="#4472C4"/>`)
-	if font := styles.Font("linked"); font != "Georgia" || styles.Font("heir") != "" || styles.Font("none") != "" {
-		t.Errorf("the fonts of the styles are %q, %q and %q", font, styles.Font("heir"), styles.Font("none"))
+	font := func(name string) string { return styles.Words(name, 0).Run.Font }
+	if font("linked") != "Georgia" || font("heir") != "Georgia" || font("none") != "" {
+		t.Errorf("the fonts of the styles are %q, %q and %q", font("linked"), font("heir"), font("none"))
 	}
 	sh := &model.Shape{Filling: model.Filling{HasFill: true, Fill: 0x000000}}
 	for name, want := range map[string]model.Color{"linked": th.At(model.Accent1), "heir": th.At(model.Accent1), "auto": 0xFFFFFF} {

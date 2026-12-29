@@ -20,12 +20,19 @@ var textDirections = map[string]model.TextDirection{"vert": model.Vertical, "eaV
 	"wordArtVert": model.Vertical, "mongolianVert": model.Vertical, "vert270": model.Vertical270}
 
 // ReadBodyProperties reads the body properties se, a:bodyPr, wps:bodyPr
-// or another, into f: its insets, where its text sits, whether it wraps,
-// its direction, its warp and its fit, and the 3D look of its text, that
-// of WordArt, into t3 unless nil, its colors from t; and returns the font scale and the line
+// or another, into the text frame of sh: its insets, where its text sits,
+// whether it wraps, its direction, its warp and its fit, those that a
+// placeholder clears noted; and the 3D look of its text, that of WordArt,
+// into t3, its colors from t; and returns the font scale and the line
 // spacing reduction of a fit that shrinks the text, HundredPercent and 0
 // for none.
-func (t *Theme) ReadBodyProperties(x *xmlx.Reader, se xml.StartElement, f *model.TextFrame, t3 *model.ThreeD) (scale, reduction int64, err error) {
+func (t *Theme) ReadBodyProperties(x *xmlx.Reader, se xml.StartElement, sh *model.Shape, t3 *model.ThreeD) (scale, reduction int64, err error) {
+	f := &sh.Text
+	clears := func(part model.Clears, on bool) {
+		if on && sh.Placeholder != model.NoPlaceholder {
+			sh.Clears |= part
+		}
+	}
 	insets, set := model.DefaultInsets, false
 	for _, side := range []struct {
 		name string
@@ -42,7 +49,9 @@ func (t *Theme) ReadBodyProperties(x *xmlx.Reader, se xml.StartElement, f *model
 		f.Anchor = model.Some(a)
 	}
 	f.NoWrap = attr(se, "wrap") == "none"
+	clears(model.ClearsNoWrap, attr(se, "wrap") == "square")
 	f.Direction = textDirections[attr(se, "vert")]
+	clears(model.ClearsDirection, attr(se, "vert") == "horz")
 	scale = HundredPercent
 	err = x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -73,10 +82,10 @@ func (t *Theme) ReadBodyProperties(x *xmlx.Reader, se xml.StartElement, f *model
 			}
 		case an("spAutoFit"):
 			f.AutoFit = model.GrowShape
+		case an("noAutofit"):
+			clears(model.ClearsAutoFit, true)
 		case an("scene3d"), an("sp3d"):
-			if t3 != nil {
-				t.Read3D(x, se, t3)
-			}
+			t.Read3D(x, se, t3)
 		}
 		return nil
 	})
@@ -122,7 +131,7 @@ func writeWarp(x *xmlx.Writer, w model.TextWarp) {
 func WriteBodyProperties(x *xmlx.Writer, element string, sh *model.Shape) {
 	insets, anchor := model.TextLayout(sh)
 	if sh.Placeholder != model.NoPlaceholder {
-		writeOwnBody(x, element, sh.Text)
+		writeOwnBody(x, element, sh)
 		return
 	}
 	x.Start(element)
@@ -167,18 +176,24 @@ func WordArt(sh *model.Shape) bool {
 	return sh.Kind == model.TextBoxShape && sh.Text.Warp.Preset != ""
 }
 
-// writeOwnBody writes the body properties of a placeholder, element, of
-// what its text frame f sets alone.
-func writeOwnBody(x *xmlx.Writer, element string, f model.TextFrame) {
+// writeOwnBody writes the body properties of sh, a placeholder, element: what
+// its text frame sets or clears alone.
+func writeOwnBody(x *xmlx.Writer, element string, sh *model.Shape) {
+	f := sh.Text
 	x.Start(element)
-	switch f.Direction {
-	case model.Vertical:
+	switch {
+	case f.Direction == model.Vertical:
 		x.Attr("vert", "vert")
-	case model.Vertical270:
+	case f.Direction == model.Vertical270:
 		x.Attr("vert", "vert270")
+	case sh.Clears&model.ClearsDirection != 0:
+		x.Attr("vert", "horz")
 	}
-	if f.NoWrap {
+	switch {
+	case f.NoWrap:
 		x.Attr("wrap", "none")
+	case sh.Clears&model.ClearsNoWrap != 0:
+		x.Attr("wrap", "square")
 	}
 	if i := f.Insets; i.Set {
 		x.AttrInt("lIns", i.Value.Left)
@@ -190,11 +205,13 @@ func writeOwnBody(x *xmlx.Writer, element string, f model.TextFrame) {
 		x.Attr("anchor", [...]string{model.VAlignTop: "t", model.VAlignMiddle: "ctr", model.VAlignBottom: "b"}[a.Value])
 	}
 	writeWarp(x, f.Warp)
-	switch f.AutoFit {
-	case model.ShrinkText:
+	switch {
+	case f.AutoFit == model.ShrinkText:
 		x.Raw(`<a:normAutofit/>`)
-	case model.GrowShape:
+	case f.AutoFit == model.GrowShape:
 		x.Raw(`<a:spAutoFit/>`)
+	case sh.Clears&model.ClearsAutoFit != 0:
+		x.Raw(`<a:noAutofit/>`)
 	}
 	x.End()
 }

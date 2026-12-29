@@ -129,7 +129,7 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 			return err
 		case se.Name == name(odf.NSStyle, "default-style") && attr(se, odf.NSStyle, "family") == "graphic":
 			r.graphics.Default = &odf.GraphicStyle{}
-			return odf.ReadGraphicStyle(x, r.styles.fonts, r.graphics.Default)
+			return r.graphics.Read(x, r.styles.fonts, r.graphics.Default)
 		case se.Name == name(odf.NSDraw, "stroke-dash"):
 			r.graphics.AddDash(se)
 			return nil
@@ -142,6 +142,8 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 		case se.Name == name(odf.NSDraw, "fill-image"):
 			r.graphics.AddFillImage(se)
 			return nil
+		case se.Name == name(odf.NSText, "list-style"):
+			return r.text.Read(x, se, r.styles.fonts, r.graphics.Picture)
 		case se.Name != name(odf.NSStyle, "style"):
 			return nil
 		}
@@ -152,9 +154,9 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 		case "graphic":
 			g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 			r.graphics.Add(n, g)
-			return odf.ReadGraphicStyle(x, r.styles.fonts, g)
+			return r.graphics.Read(x, r.styles.fonts, g)
 		case "paragraph", "text":
-			return r.text.Read(x, se, r.styles.fonts)
+			return r.text.Read(x, se, r.styles.fonts, r.graphics.Picture)
 		case "table-cell":
 			p, err := r.readCellProps(x)
 			p.data = attr(se, odf.NSStyle, "data-style-name")

@@ -126,16 +126,16 @@ func TestThemeLinks(t *testing.T) {
 		t.Errorf("the slide reads as %x, want %x", colors, want)
 	}
 
-	// Titles that name no font are of that of the default theme.
-	fontless := strings.ReplaceAll(parts["styles.xml"], ` fo:font-family="Georgia"`, "")
+	// Titles that name no font are of that of all text.
+	fontless := strings.ReplaceAll(parts["styles.xml"], ` style:font-name="Georgia" style:font-name-asian="Georgia" style:font-name-complex="Georgia"`, "")
 	parts["styles.xml"], fontless = fontless, parts["styles.xml"]
-	if got := presentationOf(t, parts).Theme; got.Font("+mj-lt") != "Calibri Light" || got.Font("+mn-lt") != "Verdana" {
+	if got := presentationOf(t, parts).Theme; got.Font("+mj-lt") != "Verdana" || got.Font("+mn-lt") != "Verdana" {
 		t.Errorf("without a font of titles, the theme has %q", got.Fonts)
 	}
 	parts["styles.xml"] = fontless
 
 	// The colors follow those of the theme of the file, or lose their links.
-	change(t, parts, "styles.xml", `loext:name="accent1" loext:color="#C0504D"`, `loext:name="accent1" loext:color="#4472C4"`)
+	parts["styles.xml"] = strings.ReplaceAll(parts["styles.xml"], `loext:name="accent1" loext:color="#C0504D"`, `loext:name="accent1" loext:color="#4472C4"`)
 	want := looks(p.Slides[0])
 	want[1], want[2] = want[1].RGB(), want[2].RGB()
 	if colors := looks(presentationOf(t, parts).Slides[0]); colors != want {
@@ -143,8 +143,8 @@ func TestThemeLinks(t *testing.T) {
 	}
 }
 
-// A slide of a theme of its own shows the same in a file of one theme, its
-// colors linked where both themes have the same.
+// A slide of a theme of its own is of a master page of its own, which has its
+// colors: they stay linked to it, and its fonts are by name.
 func TestSlideOfOwnTheme(t *testing.T) {
 	t.Parallel()
 
@@ -162,13 +162,11 @@ func TestSlideOfOwnTheme(t *testing.T) {
 	before := looks(own)
 
 	got := presentationOf(t, partsOf(t, p))
-	if got.Theme != nil || got.Slides[1].Theme != nil {
-		t.Errorf("the themes read as %+v and %+v", got.Theme, got.Slides[1].Theme)
+	if to := got.ThemeOf(got.Slides[1]); got.Theme != nil || to == nil || to.Colors != other.Colors {
+		t.Errorf("the themes read as %+v and %+v", got.Theme, to)
 	}
-	want := before
-	want[1], want[2] = want[1].RGB(), want[2].RGB()
-	if colors := looks(got.Slides[1]); colors != want {
-		t.Errorf("the slide of its own theme reads as %x, want %x", colors, want)
+	if colors := looks(got.Slides[1]); colors != before {
+		t.Errorf("the slide of its own theme reads as %x, want %x", colors, before)
 	}
 	if colors := looks(got.Slides[0]); colors != looks(first) {
 		t.Errorf("the other slide reads as %x, want %x", colors, looks(first))
@@ -203,25 +201,25 @@ func TestThemeDefaults(t *testing.T) {
 	text := func() []*model.Paragraph { return []*model.Paragraph{{Runs: []*model.Run{{Text: "text"}}}} }
 	cells := []model.TableCell{{Paragraphs: text()}, {Paragraphs: text(), Fill: model.FillOf(model.Some[model.Color](0xFFFFFF))}, {Paragraphs: text(), Fill: model.FillOf(model.Some[model.Color](0x101010))}}
 	p := &model.Presentation{File: model.File{Theme: &th}, Slides: []*model.Slide{
-		{Layout: model.TitleContentLayout, Notes: text(), Shapes: []*model.Shape{
+		{Notes: text(), Shapes: []*model.Shape{
 			{Placeholder: model.ContentPlaceholder, Frame: frame, Paragraphs: text()},
 			{Kind: model.TableShape, Frame: frame, Table: &model.Table{Cells: [][]model.TableCell{cells}}},
 		}},
 		{Background: model.Filling{HasFill: true, Fill: 0xFFFFFF}},
 	}}
+	p.Slides[0].Layout = p.Layout(model.TitleContentLayout)
 	parts := partsOf(t, p)
 	color := `fo:color="#FFC0A0"><loext:char-complex-color loext:theme-type="dark1" loext:color-type="theme"/></style:text-properties>`
-	holds(t, parts, "styles.xml", `<style:style style:name="Default-notes" `, `<style:text-properties style:use-window-font-color="true" `,
-		`<style:default-style style:family="graphic">`, color, `<style:style style:name="standard" style:family="graphic"><style:text-properties fo:font-family="Calibri"`, color,
-		`style:name="Default-title"`, color, `style:name="Default-subtitle"`, color, `style:name="Default-outline1"`, color, // which its other levels inherit
-
-		`draw:fill="solid" draw:fill-color="#203040"><loext:fill-complex-color loext:theme-type="light1" loext:color-type="theme"/>`, `draw:style-name="Mdp1"`)
-	holds(t, parts, "content.xml", `<style:text-properties fo:font-family="Arial" fo:color="#FFC0A0" fo:font-size="100%"/>`)
+	holds(t, parts, "styles.xml", `<style:default-style style:family="graphic"><style:paragraph-properties style:font-independent-line-spacing="true"/>`, color,
+		`<style:style style:name="standard" style:family="graphic"><style:text-properties style:font-name="Calibri"`, color,
+		`style:name="Kells-title"`, color, `style:name="Kells-subtitle"`, color, `style:name="Kells-outline1"`, color, // which its other levels inherit
+		`draw:fill="solid" draw:fill-color="#203040"><loext:fill-complex-color loext:theme-type="light1" loext:color-type="theme"/>`,
+		`<style:text-properties style:use-window-font-color="true" `, `<style:master-page style:name="Kells" style:page-layout-name="PM1" draw:style-name="Mdp1">`)
 
 	// colors returns the backgrounds of the slides and the colors of the cells.
 	colors := func(p *model.Presentation) (backgrounds []model.Filling, cells []model.Opt[model.Color]) {
 		for _, s := range p.Slides {
-			backgrounds = append(backgrounds, s.Background)
+			backgrounds = append(backgrounds, p.Backdrop(s))
 		}
 		for _, c := range p.Slides[0].Shapes[1].Table.Cells[0] {
 			cells = append(cells, c.Paragraphs[0].Runs[0].Format.Color)
@@ -243,10 +241,11 @@ func TestThemeDefaults(t *testing.T) {
 	set := func(c model.Color) model.Opt[model.Color] { return model.Some(c) }
 	parts["styles.xml"] = strings.ReplaceAll(parts["styles.xml"], color, `style:use-window-font-color="true"/>`)
 	check("the color left to Impress", [2]model.Filling{{}, white}, [3]model.Opt[model.Color]{set(0xFFFFFF), set(0), set(0xFFFFFF)})
-	parts["styles.xml"] = strings.Replace(parts["styles.xml"], ` draw:style-name="Mdp1"`, "", 1)
+	parts["styles.xml"] = strings.ReplaceAll(parts["styles.xml"], ` draw:style-name="Mdp1"`, "")
 	check("a master without a background", [2]model.Filling{white, white}, [3]model.Opt[model.Color]{set(0), set(0), set(0xFFFFFF)})
-	change(t, parts, "styles.xml", `loext:name="light1" loext:color="#203040"`, `loext:name="light1" loext:color="#FFFFFF"`, `loext:name="dark1" loext:color="#FFC0A0"`, `loext:name="dark1" loext:color="#000000"`)
+	parts["styles.xml"] = strings.NewReplacer(`loext:name="light1" loext:color="#203040"`, `loext:name="light1" loext:color="#FFFFFF"`,
+		`loext:name="dark1" loext:color="#FFC0A0"`, `loext:name="dark1" loext:color="#000000"`).Replace(parts["styles.xml"])
 	check("a theme of white and black", [2]model.Filling{{}, white}, [3]model.Opt[model.Color]{unset, unset, set(0xFFFFFF)})
-	change(t, parts, "styles.xml", `<style:master-page style:name="Default" `, `<style:master-page style:name="Default" draw:style-name="Mdp1" `)
+	change(t, parts, "styles.xml", `<style:master-page style:name="Kells" `, `<style:master-page style:name="Kells" draw:style-name="Mdp1" `)
 	check("a master of another background", [2]model.Filling{dark, white}, [3]model.Opt[model.Color]{set(0xFFFFFF), unset, set(0xFFFFFF)})
 }

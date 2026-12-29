@@ -33,16 +33,15 @@ func connectorKind(g model.Geometry) ShapeKind {
 // lines: between the two connection sites of the shapes nearest each other,
 // which office suites keep it on as they move the shapes. It fails for another
 // kind, and for shapes it cannot join: SetConnections says which.
-func (s *Slide) AddConnector(kind ShapeKind, from, to *Shape) (*Shape, error) {
+func (pg page) AddConnector(kind ShapeKind, from, to *Shape) (*Shape, error) {
 	if kind != Line && kind != ElbowConnector && kind != CurvedConnector {
 		return nil, fmt.Errorf("kells: a connector of kind %v", kind)
 	}
-	sh := s.shape(newShape(kind, Rect{}, s.themed().theme()))
+	sh := pg.shape(newShape(kind, Rect{}, pg.themed().theme()))
 	if err := sh.SetConnections(from, to); err != nil {
 		return nil, err
 	}
-	s.model.Shapes = append(s.model.Shapes, sh.model)
-	return sh, nil
+	return pg.add(sh.model), nil
 }
 
 // AddConnector adds a connector of kind, Line, ElbowConnector or
@@ -169,7 +168,7 @@ func (sh *Shape) joined(c model.Connection) *Shape {
 	return &Shape{themed: sh.themed, model: c.Shape, doc: sh.doc, sheet: sh.sheet, in: in, group: group, pres: sh.pres}
 }
 
-// root returns the list of the shapes of the slide or the sheet of sh.
+// root returns the list of the shapes of the page or the sheet of sh.
 func (sh *Shape) root() *[]*model.Shape {
 	switch {
 	case sh.sheet != nil:
@@ -177,13 +176,8 @@ func (sh *Shape) root() *[]*model.Shape {
 	case sh.group == nil && sh.pres != nil:
 		return sh.in
 	case sh.pres != nil:
-		for _, s := range sh.pres.Slides {
-			for m := range model.AllShapes(s.Shapes) {
-				if m == sh.model {
-					return &s.Shapes
-				}
-			}
-		}
+		shapes, _ := sh.page.Drawn()
+		return shapes
 	}
 	return nil
 }

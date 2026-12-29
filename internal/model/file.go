@@ -26,11 +26,13 @@ func (f *File) SetTheme(t Theme) {
 	}
 }
 
-// ThemeOf returns the theme of s, a slide of f: its own, or that of f, as for
+// ThemeOf returns the theme of page, a page of f: its own, or that of f, as for
 // nil.
-func (f *File) ThemeOf(s *Slide) *Theme {
-	if s != nil && s.Theme != nil {
-		return s.Theme
+func (f *File) ThemeOf(page Page) *Theme {
+	if page != nil {
+		if own := page.OwnTheme(); own != nil {
+			return own
+		}
 	}
 	return f.Theme
 }

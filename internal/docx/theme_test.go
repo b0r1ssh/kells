@@ -246,7 +246,7 @@ func TestKeptTheme(t *testing.T) {
 		t.Errorf("the theme is written back as\n%s", again[themeName])
 	}
 
-	model.SetThemeColor(d, model.Text1, 0xFFF2CC)
+	model.ChangeTheme(d, d.Theme.WithColor(model.Text1, 0xFFF2CC))
 	changed := *d.Theme
 	changed.Fonts[model.BodyFont] = "Georgia"
 	d.SetTheme(changed)

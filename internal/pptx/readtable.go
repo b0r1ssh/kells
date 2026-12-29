@@ -21,7 +21,7 @@ const (
 // kells does not take, or missing, is left out.
 func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 	sh := &model.Shape{Kind: model.PictureShape}
-	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}}
+	look := dml.Look{Pictures: r.pictures(r.rels)}
 	var embed, link string
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -55,14 +55,8 @@ func (r *reader) readPicture(x *xmlx.Reader) (*model.Shape, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rel, ok := r.rels[embed]; ok && !rel.External && r.zr.File(rel.Target) != nil {
-		data, err := r.zr.ReadFile(rel.Target)
-		if err != nil {
-			return nil, err
-		}
-		if pic, err := model.DecodePicture(data); err == nil {
-			sh.Picture = pic
-		}
+	if sh.Picture, err = look.Pictures.Read(embed); err != nil {
+		return nil, err
 	}
 	if rel, ok := r.rels[link]; ok && rel.External && sh.Picture == nil {
 		sh.PictureLink = rel.Target
@@ -339,7 +333,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement) (tableCell, error
 				if se.Name != an("p") {
 					return nil
 				}
-				p, err := r.text().ReadParagraph(x)
+				p, err := r.text(nil).ReadParagraph(x)
 				c.cell.Paragraphs = append(c.cell.Paragraphs, p)
 				return err
 			})

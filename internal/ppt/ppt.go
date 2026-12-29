@@ -73,17 +73,23 @@ type reader struct {
 	fonts []string
 	links map[uint32]string
 	// env is the environment, which holds the master style of the text of
-	// shapes.
-	env record
+	// shapes, and defaults the formats of the text that no style gives.
+	env      record
+	defaults levelStyle
+	// tags are the records of the tags of the document, and bullets the
+	// pictures of the bullets of its text, by their index, nil for one in a
+	// format kells does not take.
+	tags    []record
+	bullets []*model.Picture
 	// places are the places of the hyperlinks to slides of the
 	// presentation, by their id; jumps the shapes a click on which goes to
 	// one, with that place.
 	places map[uint32]string
 	jumps  map[*model.Shape]string
-	// masters gives the persist id of each master, by its slide id, and
-	// schemes the color scheme of each master read, by its slide id.
-	masters map[uint32]uint32
-	schemes map[uint32][]model.Color
+	// masters are the masters, by their slide ids, and first the first main
+	// master, which gives the theme.
+	masters map[uint32]*master
+	first   *master
 	// firstNumber is the number of the first slide; hf the headers and
 	// footers of the slides that give none of their own.
 	firstNumber int
@@ -91,16 +97,12 @@ type reader struct {
 	// notesByID gives the notes of the slides, by the id of their notes,
 	// and notesBySlide by the id of the slide they state.
 	notesByID, notesBySlide map[uint32]listEntry
-	// firstMaster is the master of the first slide, which gives the theme.
-	firstMaster uint32
-	// tables are the definitions of the table styles, themes the themes of
-	// the masters, by their slide ids, and unpacked how many bytes the
-	// packages of the file gave.
+	// tables are the definitions of the table styles, and unpacked how many
+	// bytes the packages of the file gave.
 	tables   *dml.TableStyles
-	themes   map[uint32]*dml.Theme
 	unpacked int64
-	// read are the persist ids of the slides and notes read: a file may
-	// not list one twice, which would read it again for each time.
+	// read are the persist ids of the masters, slides and notes read: a file
+	// may not list one twice, which would read it again for each time.
 	read map[uint32]bool
 	p    *model.Presentation
 }
@@ -156,10 +158,9 @@ type Codec struct{}
 // password when encrypted. It returns the key of an encrypted file, nil
 // for another, and whether it needs the password.
 func read(doc, cu, pics []byte, password string) (*model.Presentation, *offcrypto.BinaryKey, bool, error) {
-	rd := &reader{doc: doc, pics: pics, pictures: map[int]*model.Picture{}, links: map[uint32]string{}, places: map[uint32]string{}, jumps: map[*model.Shape]string{}, masters: map[uint32]uint32{},
-		schemes: map[uint32][]model.Color{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{},
-		notesByID: map[uint32]listEntry{}, notesBySlide: map[uint32]listEntry{},
-		tables: &dml.TableStyles{}, themes: map[uint32]*dml.Theme{}}
+	rd := &reader{doc: doc, pics: pics, pictures: map[int]*model.Picture{}, links: map[uint32]string{}, places: map[uint32]string{}, jumps: map[*model.Shape]string{},
+		masters: map[uint32]*master{}, firstNumber: 1, read: map[uint32]bool{}, p: &model.Presentation{},
+		notesByID: map[uint32]listEntry{}, notesBySlide: map[uint32]listEntry{}, tables: &dml.TableStyles{}}
 	docRef, cryptRef, err := rd.currentEdit(cu)
 	if err != nil {
 		return nil, nil, false, err
@@ -304,9 +305,10 @@ func (rd *reader) object(ref uint32, typ uint16) (record, bool) {
 
 // readDocument reads the presentation of the document container d: the
 // size of its slides, its fonts, hyperlinks, headers and footers, then its
-// slides.
+// masters and its slides.
 func (rd *reader) readDocument(d record) {
-	var slides []listEntry
+	var masters, slides []listEntry
+	var info record
 	w, h := int64(5760), int64(4320) // 10 by 7.5 inches
 	for _, c := range d.Children() {
 		switch c.Type {
@@ -323,15 +325,16 @@ func (rd *reader) readDocument(d record) {
 			case 0:
 				slides = list
 			case 1:
-				for _, e := range list {
-					rd.masters[e.slideID] = e.ref
-				}
+				masters = list
 			case 2:
 				rd.listNotes(list)
 			}
 		case rtEnvironment:
 			rd.env = c
 			rd.readFonts(c)
+			rd.readDefaults(c)
+		case rtDocInfoList:
+			info = c
 		case rtExternalObjectList:
 			rd.readLinks(c)
 		case rtDrawingGroup:
@@ -354,50 +357,20 @@ func (rd *reader) readDocument(d record) {
 	if w, h = masterToEMU(w), masterToEMU(h); w != model.DefaultSlideWidth || h != model.DefaultSlideHeight {
 		rd.p.SlideWidth, rd.p.SlideHeight = w, h
 	}
+	rd.readTags(info, slides)
+	rd.readMasters(masters)
 	for i, e := range slides {
 		rd.p.Slides = append(rd.p.Slides, rd.slide(rd.firstNumber+i, e))
 	}
 	rd.resolveJumps(slides)
-	if first := rd.theme(rd.firstMaster); first != nil {
+	rd.p.Complete()
+	if first := rd.first.kept; first != nil {
 		kept := first.Model()
 		rd.p.TableStyles = rd.tables.Shown(first)
 		for i, s := range rd.p.TableStyles {
 			rd.p.TableStyles[i] = rd.p.Theme.OwnStyle(s, &kept)
 		}
 	}
-}
-
-// mainMaster returns the main master of the master whose slide id is id:
-// itself, or the one a master of title slides follows.
-func (rd *reader) mainMaster(id uint32) (record, bool) {
-	ref, ok := rd.masters[id]
-	if !ok {
-		return record{}, false
-	}
-	if m, ok := rd.object(ref, rtMainMaster); ok {
-		return m, true
-	}
-	if t, ok := rd.object(ref, rtSlide); ok {
-		if a, ok := t.Child(rtSlideAtom); ok {
-			if main, ok := rd.masters[binx.U32(a.Data, 12)]; ok {
-				return rd.object(main, rtMainMaster)
-			}
-		}
-	}
-	return record{}, false
-}
-
-// master returns the master whose slide id is id: a main master, or a
-// master of title slides.
-func (rd *reader) master(id uint32) (record, bool) {
-	ref, ok := rd.masters[id]
-	if !ok {
-		return record{}, false
-	}
-	if m, ok := rd.object(ref, rtMainMaster); ok {
-		return m, true
-	}
-	return rd.object(ref, rtSlide)
 }
 
 // picture returns the picture i, from 1, of the drawing group: nil for
@@ -412,6 +385,14 @@ func (rd *reader) picture(i int) *model.Picture {
 		rd.pictures[i] = pic
 	}
 	return pic
+}
+
+// font returns the font i of the document, "" for none.
+func (rd *reader) font(i uint16) string {
+	if int(i) < len(rd.fonts) {
+		return rd.fonts[i]
+	}
+	return ""
 }
 
 // readFonts reads the fonts of the environment env, by their index.

@@ -24,7 +24,7 @@ func drawnXML(t *testing.T, shapes ...*model.Shape) string {
 		WriteDrawStyles(x, g)
 		g.Write(x)
 		for _, sh := range shapes {
-			WriteShape(x, sh, g.Name(sh), nil, nil, true, DrawUnit, ids, func(*model.Paragraph) {})
+			WriteShape(x, sh, g.Name(sh), nil, nil, true, DrawUnit, ids, func() {})
 		}
 	})
 }
@@ -46,7 +46,7 @@ func shapesIn(t *testing.T, s string) []*model.Shape {
 		case xml.Name{Space: NSStyle, Local: "style"}:
 			g := &GraphicStyle{Parent: attr(se, NSStyle, "parent-style-name")}
 			gs.Add(attr(se, NSStyle, "name"), g)
-			return ReadGraphicStyle(x, nil, g)
+			return gs.Read(x, nil, g)
 		}
 		kind, ok := ShapeKinds[se.Name]
 		if !ok {
@@ -245,7 +245,7 @@ func TestConnections(t *testing.T) {
 }
 
 // A gradient of opacity over a plain color makes it one of that color, unless the fill is
-// transparent as a whole.
+// transparent as a whole; the background of a page is that of its style.
 func TestOpacityOfFills(t *testing.T) {
 	t.Parallel()
 
@@ -264,5 +264,113 @@ func TestOpacityOfFills(t *testing.T) {
 		if g := f.Gradient; g != nil && (len(g.Stops) != 2 || g.Stops[0].Color != 0xFF0000 || g.Stops[1].Color != 0xFF0000 || g.Stops[0].Transparency == g.Stops[1].Transparency) {
 			t.Errorf("%s: its gradient is %+v", attrs, g)
 		}
+	}
+
+	gs := NewGraphicStyles(nil)
+	for name, properties := range map[string]string{"filled": `draw:fill="solid" draw:fill-color="#ff0000"`, "none": `draw:fill="none"`, "silent": ``} {
+		g := &GraphicStyle{}
+		gs.Add(name, g)
+		readIn(t, `<style:style><style:graphic-properties `+properties+`/></style:style>`, func(x *xmlx.Reader, _ xml.StartElement) error { return gs.Read(x, nil, g) })
+	}
+	for name, want := range map[string][2]bool{"filled": {true, true}, "none": {false, true}, "silent": {false, false}, "missing": {false, false}} {
+		if f, ok := gs.Fill(name); f.HasFill != want[0] || ok != want[1] {
+			t.Errorf("the background %s is %+v, %v", name, f, ok)
+		}
+	}
+}
+
+// The text of a box wraps unless the box grows with it, and that of a shape unless it is told
+// not to; a text that runs down has its insets and its place on the page.
+func TestTextFrames(t *testing.T) {
+	t.Parallel()
+
+	const box, shape = `<draw:frame draw:style-name="s"/>`, `<draw:rect draw:style-name="s"/>`
+	for _, c := range []struct {
+		name, properties, paragraph, element string
+		want                                 model.TextFrame
+	}{
+		{"a box", `fo:wrap-option="no-wrap"`, ``, box, model.TextFrame{}},
+		{"a box that grows", `draw:auto-grow-width="true"`, ``, box, model.TextFrame{NoWrap: true}},
+		{"a shape", `draw:auto-grow-width="true"`, ``, shape, model.TextFrame{}},
+		{"a shape that does not wrap", `fo:wrap-option="no-wrap"`, ``, shape, model.TextFrame{NoWrap: true}},
+		{"a box whose text runs down", `fo:padding-top="1pt" fo:padding-right="2pt" fo:padding-bottom="3pt" fo:padding-left="4pt" draw:textarea-horizontal-align="right" draw:textarea-vertical-align="middle"`,
+			`style:writing-mode="tb-rl"`, box, model.TextFrame{Direction: model.Vertical, Anchor: model.Some(model.VAlignTop),
+				Insets: model.Some(model.Insets{Left: model.Point, Top: 2 * model.Point, Right: 3 * model.Point, Bottom: 4 * model.Point})}},
+		{"a box in the middle", `draw:textarea-horizontal-align="center"`, `style:writing-mode="tb-rl"`, box, model.TextFrame{Direction: model.Vertical, Anchor: model.Some(model.VAlignMiddle)}},
+		{"a box at the left", `draw:textarea-horizontal-align="left"`, `style:writing-mode="tb"`, box, model.TextFrame{Direction: model.Vertical, Anchor: model.Some(model.VAlignBottom)}},
+		{"a box that says it twice", `loext:writing-mode="bt-lr" draw:textarea-vertical-align="bottom"`, `style:writing-mode="tb-rl"`, box,
+			model.TextFrame{Direction: model.Vertical270, Anchor: model.Some(model.VAlignBottom)}},
+		{"a box across", ``, `style:writing-mode="lr-tb"`, box, model.TextFrame{}},
+	} {
+		sh := oneShape(t, `<style:style style:name="s"><style:graphic-properties `+c.properties+`/><style:paragraph-properties `+c.paragraph+`/></style:style>`+c.element)
+		if sh.Text != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, sh.Text, c.want)
+		}
+	}
+
+	// A placeholder has no insets by itself.
+	if f := (GraphicStyle{}).textFrame(&model.Shape{Kind: model.TextBoxShape, Placeholder: model.TitlePlaceholder}); f.Insets != model.Some(model.Insets{}) {
+		t.Errorf("a placeholder has the insets %+v", f.Insets)
+	}
+
+	// Written, a text that does not wrap says where its line starts from.
+	for align, want := range map[model.Align]string{model.AlignLeft: "left", model.AlignCenter: "center", model.AlignRight: "right"} {
+		sh := &model.Shape{Kind: model.TextBoxShape, Text: model.TextFrame{NoWrap: true}, Paragraphs: []*model.Paragraph{{Format: model.ParagraphFormat{Align: model.Some(align)}}}}
+		if s := drawnXML(t, sh); !strings.Contains(s, `draw:auto-grow-width="true"`) || !strings.Contains(s, `draw:textarea-horizontal-align="`+want+`"`) {
+			t.Errorf("aligned as %d, the text is written %s", align, s)
+		}
+	}
+}
+
+// A shape without what its style gives says so.
+func TestWriteUnset(t *testing.T) {
+	t.Parallel()
+
+	shades := &model.Gradient{Stops: []model.GradientStop{{Color: 1}, {Color: 1, Position: 1, Transparency: 0.5}}}
+	red := model.Filling{HasFill: true, Fill: 0xFF0000}
+	clear, graded := red, red
+	clear.FillTransparency, graded.Gradient = 0.5, shades
+	blurred := model.Effects{Shadow: model.Shadow{Kind: model.OuterShadow, Blur: 5}, Glow: model.Glow{Radius: 5}, SoftEdges: 5}
+	sharp := model.Effects{Shadow: model.Shadow{Kind: model.OuterShadow}, Glow: model.Glow{Radius: 2}, SoftEdges: 2}
+	for _, c := range []struct {
+		name      string
+		sh, under model.Shape
+		e, shown  model.Effects
+		want      string
+	}{
+		{"nothing", model.Shape{Filling: red}, model.Shape{Filling: red}, model.Effects{}, model.Effects{}, `<a/>`},
+		{"an opaque fill", model.Shape{Filling: red}, model.Shape{Filling: clear}, model.Effects{}, model.Effects{}, `<a draw:opacity="100%"/>`},
+		{"a plain fill", model.Shape{Filling: clear}, model.Shape{Filling: graded}, model.Effects{}, model.Effects{}, `<a draw:opacity-name=""/>`},
+		{"no fill", model.Shape{}, model.Shape{Filling: clear}, model.Effects{}, model.Effects{}, `<a/>`},
+		{"an opaque line", model.Shape{HasLine: true}, model.Shape{HasLine: true, LineTransparency: 0.5}, model.Effects{}, model.Effects{}, `<a svg:stroke-opacity="100%"/>`},
+		{"no effects", model.Shape{}, model.Shape{}, model.Effects{}, blurred, `<a draw:shadow="hidden" loext:glow-radius="0cm" loext:softedge-radius="0cm"/>`},
+		{"a sharp shadow", model.Shape{}, model.Shape{}, sharp, blurred, `<a loext:shadow-blur="0cm"/>`},
+	} {
+		got := xmlOf(t, func(x *xmlx.Writer) {
+			x.Start("a")
+			WriteUnset(x, PaintOf(&c.sh), PaintOf(&c.under), c.e, c.shown)
+			x.End()
+		})
+		if got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// The shapes of a page take the style of its text.
+func TestGraphicsOfPages(t *testing.T) {
+	t.Parallel()
+
+	own := model.DefaultTheme.WithFonts("Georgia", "Verdana")
+	g, sh := NewGraphics(nil, "", false, &Pictures{}), &model.Shape{Kind: model.DrawnShape}
+	g.Add(sh)
+	first := g.Name(sh)
+	g.On(&own, "Page: Text")
+	if g.Name(sh) != "" {
+		t.Error("a shape of another page has the style of the first")
+	}
+	g.Add(sh)
+	if second := g.Name(sh); second == first || !strings.Contains(xmlOf(t, g.Write), `<style:style style:name="`+second+`" style:family="graphic" style:parent-style-name="Page: Text">`) {
+		t.Errorf("on the second page, the shape is of style %q", second)
 	}
 }

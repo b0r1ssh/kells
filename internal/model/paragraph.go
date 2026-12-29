@@ -15,6 +15,10 @@ type Paragraph struct {
 	List      *List
 	ListLevel int
 	Restart   int
+	// Label is the bullet or the number of a paragraph of a slide, in place of
+	// that of its level, NoLabel for none, the indents of Format in place of its
+	// own; nil for that of its level.
+	Label *ListLevel
 }
 
 func (*Paragraph) block() {}
@@ -31,10 +35,14 @@ func (p *Paragraph) Text() string {
 	return string(b)
 }
 
-// Copy returns a copy of p whose formats, and those of its runs, may change
-// without changing p. Its drawings and its list are those of p.
+// Copy returns a copy of p whose formats, its label and those of its runs, may
+// change without changing p. Its drawings and its list are those of p.
 func (p *Paragraph) Copy() *Paragraph {
 	c := *p
+	if p.Label != nil {
+		label := *p.Label
+		c.Label = &label
+	}
 	c.Runs = slices.Clone(p.Runs)
 	for i, r := range c.Runs {
 		run := *r

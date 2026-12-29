@@ -2,6 +2,7 @@ package ppt
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/xml"
 	"io"
 
@@ -52,7 +53,7 @@ func (rd *reader) readPackaged(b []byte, name string, newReader func(io.Reader) 
 // they show, the style PowerPoint keeps for it, and leaves to that style what
 // it gives them alike, the formats their runs state among it.
 func (sc *scope) styleTable(t *model.Table, self *sp) *model.Table {
-	theme := sc.rd.theme(sc.master)
+	theme := cmp.Or(sc.from, sc.into).kept
 	if theme == nil {
 		return t
 	}
@@ -103,7 +104,7 @@ func (sc *scope) styleTable(t *model.Table, self *sp) *model.Table {
 			}
 		}
 	}
-	return model.FitSlideTable(t, sc.rd.p.Theme, func(row, col int) model.CellLook {
+	return model.FitSlideTable(t, sc.theme, func(row, col int) model.CellLook {
 		shown, style := drawn[row][col].Show(model.CellLook{}), styled.Cell(row, col) // the formats of its text are those stated
 		shown.Fill.Color = linked(shown.Fill.Color, style.Fill.Color)
 		for i := range shown.Sides {

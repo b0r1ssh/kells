@@ -22,7 +22,7 @@ func readablePresentation(t *testing.T, format Format) *Presentation {
 	check(t, pres.SetSlideSize(Cm(25.4), Cm(19.05)))
 	check(t, pres.SetProperties(Properties{Title: "Slides"}))
 	shapes := shapesPresentation(t, format)
-	pres.model.Slides = append(pres.model.Slides, shapes.model.Slides...)
+	addSlides(pres, shapes)
 	s := pres.AddSlide()
 	r := s.AddShape(Rectangle, Rect{X: Cm(2), Y: Cm(2), Width: Cm(6), Height: Cm(3)})
 	r.SetAltText("A red box")
@@ -40,9 +40,9 @@ func readablePresentation(t *testing.T, format Format) *Presentation {
 
 // normalizeSlides returns the slides of p as a format writes, then reads
 // them: lengths in ODF to the 36 EMU of its hundredths of a millimetre,
-// capitals and small capitals in DrawingML as one, the paragraphs of
-// rectangles and ellipses centered and their runs white in ODF, as the
-// writer writes them for LibreOffice.
+// capitals and small capitals as one, the paragraphs of rectangles and
+// ellipses centered and their runs white in ODF, as the writer writes them
+// for LibreOffice.
 func normalizeSlides(p *model.Presentation, format Format) []*model.Slide {
 	q := func(v int64) int64 { return int64(math.Round(float64(v)/36)) * 36 }
 	qo := func(o *model.Opt[int64]) {
@@ -78,14 +78,11 @@ func normalizeSlides(p *model.Presentation, format Format) []*model.Slide {
 					if format == Odp && sh.Kind == model.DrawnShape && !rf.Color.Set {
 						rf.Color = model.Some[model.Color](0xFFFFFF)
 					}
-					if format == Pptx && rf.SmallCaps.Set && rf.SmallCaps.Value && rf.Caps.Set && rf.Caps.Value {
-						rf.SmallCaps = model.Opt[bool]{}
+					if rf.Caps.Set || rf.SmallCaps.Set {
+						rf.Caps, rf.SmallCaps = model.Some(rf.Caps.Value), model.Some(rf.SmallCaps.Value && !rf.Caps.Value)
 					}
 					if format == Odp {
 						qo(&rf.LetterSpacing)
-						if rf.Caps.Set || rf.SmallCaps.Set { // one property in LibreOffice
-							rf.Caps, rf.SmallCaps = model.Some(rf.Caps.Value), model.Some(rf.SmallCaps.Value && !rf.Caps.Value)
-						}
 					}
 				}
 			}
@@ -276,7 +273,7 @@ func objectsPresentation(t *testing.T, format Format) *Presentation {
 
 	pres := picturesPresentation(t, format)
 	tables := slideTablesPresentation(t, format)
-	pres.model.Slides = append(pres.model.Slides, tables.model.Slides...)
+	addSlides(pres, tables)
 	s := pres.AddSlide()
 	tb, err := s.AddTable(Rect{X: Cm(2), Y: Cm(3), Width: Cm(9), Height: Cm(6)}, 3, 3)
 	check(t, err)
@@ -403,32 +400,9 @@ func layoutsPresentation(t *testing.T, format Format) *Presentation {
 	check(t, pres.Slides()[0].SetSubtitle("Sub\ntitle"))
 	pres.Slides()[1].SetNotes("notes of the content")
 	notes := notesPresentation(t, format)
-	pres.model.Slides = append(pres.model.Slides, notes.model.Slides...)
+	addSlides(pres, notes)
 	pres.AddSlide().AddTextBox(Rect{X: Cm(1), Y: Cm(1), Width: Cm(5), Height: Cm(2)}, "blank")
 	return pres
-}
-
-// normalizeLayouts returns the slides of p as a format writes, then reads
-// them: in ODF, the title of a title slide centered and of 60 points where
-// it sets neither, as the writer writes it for Impress.
-func normalizeLayouts(p *model.Presentation, format Format) {
-	for _, s := range p.Slides {
-		for _, sh := range s.Shapes {
-			if format != Odp || s.Layout != model.TitleLayout || sh.Placeholder != model.TitlePlaceholder {
-				continue
-			}
-			for _, para := range sh.Paragraphs {
-				if !para.Format.Align.Set {
-					para.Format.Align = model.Some(model.AlignCenter)
-				}
-				for i := range para.Runs {
-					if !para.Runs[i].Format.Size.Set {
-						para.Runs[i].Format.Size = model.Some[int64](762000)
-					}
-				}
-			}
-		}
-	}
 }
 
 func TestReadSlideLayouts(t *testing.T) {
@@ -440,7 +414,6 @@ func TestReadSlideLayouts(t *testing.T) {
 		check(t, written.Write(&first))
 		read, err := ReadPresentation(bytes.NewReader(first.Bytes()), int64(first.Len()))
 		check(t, err)
-		normalizeLayouts(written.model, format)
 		want, got := normalizeSlides(written.model, format), read.model.Slides
 		if h, b := read.ThemeFonts(); h != "Georgia" || b != "Verdana" {
 			t.Errorf("%v: theme fonts %q and %q", format, h, b)
@@ -450,9 +423,11 @@ func TestReadSlideLayouts(t *testing.T) {
 		}
 		for i := range want {
 			w, g := *want[i], *got[i]
-			w.Shapes, g.Shapes = nil, nil
+			if w.Layout.Kind != g.Layout.Kind || w.Layout.Name != g.Layout.Name {
+				t.Errorf("%v: slide %d of the layout %q, want %q", format, i+1, g.Layout.Name, w.Layout.Name)
+			}
+			w.Shapes, g.Shapes, w.Layout, g.Layout = nil, nil, nil, nil
 			w.Notes, g.Notes = nil, nil
-			g.Original = nil // the layout of the file read, which kells made
 			if !reflect.DeepEqual(w, g) {
 				t.Errorf("%v: slide %d read %+v, want %+v", format, i+1, g, w)
 			}

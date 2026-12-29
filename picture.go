@@ -45,14 +45,12 @@ func pictureFrame(frame Rect, pic *model.Picture) Rect {
 // A frame without width nor height takes the size of the picture, 96
 // pixels an inch; one with a width or a height alone takes the other in
 // proportion.
-func (s *Slide) AddPicture(frame Rect, picture []byte) (*Shape, error) {
+func (pg page) AddPicture(frame Rect, picture []byte) (*Shape, error) {
 	pic, err := decodePicture(picture)
 	if err != nil {
 		return nil, err
 	}
-	sh := &model.Shape{Kind: model.PictureShape, Frame: modelRect(pictureFrame(frame, pic)), Picture: pic}
-	s.model.Shapes = append(s.model.Shapes, sh)
-	return s.shape(sh), nil
+	return pg.add(&model.Shape{Kind: model.PictureShape, Frame: modelRect(pictureFrame(frame, pic)), Picture: pic}), nil
 }
 
 // AddLinkedPicture adds a picture kept out of the file, at target: a URL,
@@ -60,16 +58,14 @@ func (s *Slide) AddPicture(frame Rect, picture []byte) (*Shape, error) {
 // find it; PowerPoint only by a full path, which Save writes.
 // It fails for an empty target, or a frame without width or height, which
 // kells cannot take from a picture it does not read.
-func (s *Slide) AddLinkedPicture(frame Rect, target string) (*Shape, error) {
+func (pg page) AddLinkedPicture(frame Rect, target string) (*Shape, error) {
 	if err := checkTarget(target); err != nil {
 		return nil, err
 	}
 	if frame.Width <= 0 || frame.Height <= 0 {
 		return nil, fmt.Errorf("kells: linked picture %q without width or height", target)
 	}
-	sh := &model.Shape{Kind: model.PictureShape, Frame: modelRect(frame), PictureLink: target}
-	s.model.Shapes = append(s.model.Shapes, sh)
-	return s.shape(sh), nil
+	return pg.add(&model.Shape{Kind: model.PictureShape, Frame: modelRect(frame), PictureLink: target}), nil
 }
 
 func checkTarget(target string) error {

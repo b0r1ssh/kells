@@ -172,6 +172,10 @@ func FontFamily(name string) string {
 	return name
 }
 
+// AddFonts adds the fonts f names, those of a named style, to the ones that
+// WriteFontFaces writes.
+func (s *Styles) AddFonts(f model.RunFormat) { s.fonts.Add(f) }
+
 // WriteFontFaces writes office:font-face-decls, the fonts the automatic
 // styles name.
 func (s *Styles) WriteFontFaces(x *xmlx.Writer) { s.fonts.Write(x) }

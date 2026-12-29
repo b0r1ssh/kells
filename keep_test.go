@@ -349,9 +349,9 @@ func TestKeepPptxMasters(t *testing.T) {
 	}
 	for name, wants := range map[string][]string{
 		"ppt/presentation.xml": {` xmlns:x="urn:other"`, `<p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1234"/></a:lvl1pPr><x:ext/><y:ext xmlns:y="urn:y"/></p:defaultTextStyle>`,
-			`<p:notesMasterIdLst><p:notesMasterId r:id="rIdKept`},
-		"ppt/slides/_rels/slide1.xml.rels": {`Target="../slideLayouts/slideLayout2.xml"`},
-		"ppt/slides/_rels/slide3.xml.rels": {`Target="../slideLayouts/slideLayout3.xml"`}, // the title and content layout, by its type
+			`<p:notesMasterIdLst><p:notesMasterId r:id="rId`},
+		"ppt/slides/_rels/slide1.xml.rels": {`Target="../slideLayouts/slideLayout1.xml"`},
+		"ppt/slides/_rels/slide3.xml.rels": {`Target="../slideLayouts/slideLayout2.xml"`}, // the title and content layout, by its type
 		"ppt/theme/theme1.xml":             {`<a:majorFont><a:latin typeface="Georgia"/>`, `<a:minorFont><a:latin typeface="Verdana"/>`},
 	} {
 		for _, want := range wants {
@@ -383,11 +383,11 @@ func TestKeepPptxMasters(t *testing.T) {
 		t.Errorf("fonts %q %q", h, b)
 	}
 
-	// Converted, the presentation keeps none.
+	// Converted, the presentation has its master, which its slides show.
 	var odp bytes.Buffer
 	check(t, writeModel(&odp, read.model, Odp, presentationFormats, ""))
-	if parts, _ := readZip(t, odp.Bytes()); bytes.Contains(parts["styles.xml"], []byte("MASTER MARK")) || bytes.Contains(parts["content.xml"], []byte("MASTER MARK")) {
-		t.Error("the master went to odp")
+	if parts, _ := readZip(t, odp.Bytes()); !bytes.Contains(parts["styles.xml"], []byte("MASTER MARK")) || bytes.Contains(parts["content.xml"], []byte("MASTER MARK")) {
+		t.Error("the shape of the master is not one of a master page of odp")
 	}
 }
 
