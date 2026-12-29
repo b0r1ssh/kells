@@ -127,7 +127,8 @@ func (s *TableStyle) SetBasedOn(name StyleName) error {
 // those of the fill and the borders of the cells, which the cells take
 // where they set none. The cells of a workbook take, of the formats of the text,
 // those a Range has: its alignment, its font, size and color, bold, italic,
-// underline and strikethrough.
+// underline and strikethrough. Excel does not make rows higher for the size of
+// the text of a style: SetRowHeight does.
 type TableStylePart struct {
 	paragraphFormatting
 	runFormatting
