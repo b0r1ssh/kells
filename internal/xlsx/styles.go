@@ -29,6 +29,7 @@ type styleTable struct {
 	theme model.Theme // that of the file
 	cells map[cellKey]int
 	kept  map[string][]byte // the elements of styles.xml kept
+	names map[string]string // see nameStyles
 	next  int               // the next id of a custom number format
 	ids   []int             // those of numList
 }
@@ -51,14 +52,13 @@ func newStyleTable(book *model.Workbook, k *kept) *styleTable {
 	if book.Theme != nil {
 		t.theme = *book.Theme
 	}
-	if k == nil {
-		return t
+	if k != nil {
+		t.kept = k.book
+		for id := range k.numFmts {
+			t.ids = append(t.ids, id)
+		}
+		slices.Sort(t.ids)
 	}
-	t.kept = k.book
-	for id := range k.numFmts {
-		t.ids = append(t.ids, id)
-	}
-	slices.Sort(t.ids)
 	for _, id := range t.ids {
 		code := k.numFmts[id]
 		t.numList = append(t.numList, code)
@@ -67,6 +67,7 @@ func newStyleTable(book *model.Workbook, k *kept) *styleTable {
 		}
 		t.next = max(t.next, id+1)
 	}
+	t.nameStyles()
 	return t
 }
 

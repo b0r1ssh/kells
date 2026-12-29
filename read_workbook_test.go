@@ -267,7 +267,8 @@ func TestReadWorkbookStyles(t *testing.T) {
 			`</a:clrScheme></a:themeElements></a:theme>`,
 		"xl/styles.xml", `<styleSheet `+main+`>`+
 			`<fonts><font><sz val="10"/><color theme="1"/><name val="Arial"/></font><font><b/><sz val="10"/><color theme="4" tint="0.39997558519241921"/><name val="Arial"/></font>`+
-			`<font><i val="0"/><u val="doubleAccounting"/><sz val="14"/><color indexed="10"/><name val="Arial"/></font></fonts>`+
+			`<font><i val="0"/><u val="doubleAccounting"/><sz val="14"/><color indexed="10"/><name val="Arial"/></font>`+
+			`<font><sz val="10"/><color rgb="FF000000"/><name val="Arial"/></font><font><color theme="1"/><name val="Arial"/><sz val="10"/></font></fonts>`+
 			`<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>`+
 			`<fill><patternFill patternType="solid"><fgColor theme="0" tint="-0.249977111117893"/><bgColor indexed="64"/></patternFill></fill>`+
 			`<fill><patternFill patternType="darkGray"><fgColor rgb="FF0000FF"/></patternFill></fill>`+
@@ -275,9 +276,9 @@ func TestReadWorkbookStyles(t *testing.T) {
 			`<borders><border/><border><start style="hair"><color auto="1"/></start><end style="mediumDashDot"><color indexed="8"/></end>`+
 			`<top style="slantDashDot"/><bottom style="medium"><color theme="4"/></bottom><diagonal style="thin"/></border></borders>`+
 			`<cellXfs><xf/><xf fontId="1" fillId="2" borderId="1"><alignment horizontal="centerContinuous" vertical="distributed" wrapText="0"/></xf>`+
-			`<xf fontId="2" fillId="3"><alignment horizontal="general"/></xf><xf fontId="0" fillId="4"/><xf fontId="9" fillId="1" borderId="7"/></cellXfs></styleSheet>`,
+			`<xf fontId="2" fillId="3"><alignment horizontal="general"/></xf><xf fontId="0" fillId="4"/><xf fontId="9" fillId="1" borderId="7"/><xf fontId="3"/><xf fontId="4"/></cellXfs></styleSheet>`,
 		"xl/worksheets/sheet1.xml", `<worksheet `+main+`><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1" s="1"><v>2</v></c>`+
-			`<c r="C1" s="2"/><c r="D1" s="3"/><c r="E1" s="4"/><c r="F1" s="99"/><c r="G1" s="0"/></row></sheetData></worksheet>`)
+			`<c r="C1" s="2"/><c r="D1" s="3"/><c r="E1" s="4"/><c r="F1" s="99"/><c r="G1" s="0"/><c r="H1" s="5"/><c r="I1" s="6"/></row></sheetData></worksheet>`)
 	read, err := ReadWorkbook(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
 	want := []formatted{
@@ -292,6 +293,8 @@ func TestReadWorkbookStyles(t *testing.T) {
 			Underline: model.Some(model.UnderlineDouble), Color: model.Some[model.Color](0xFF0000), Fill: model.Some[model.Color](0x4040FF)}},
 		{0, model.Cell{Col: 3}, model.CellFormat{Fill: model.Some[model.Color](0x808080)}},
 		{0, model.Cell{Col: 4}, model.CellFormat{Fill: model.Some[model.Color](0xDFDFDF)}},
+		// A black that is not that of the default font, by the way it is stated.
+		{0, model.Cell{Col: 7}, model.CellFormat{Color: model.Some[model.Color](0)}},
 	}
 	if got := formattedCells(read)[0]; !reflect.DeepEqual(got, want) {
 		t.Errorf("xlsx formats:\n got %+v\nwant %+v", got, want)

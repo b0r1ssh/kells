@@ -170,7 +170,7 @@ func TestReadTableStyles(t *testing.T) {
 	themed := []byte{3<<1 | 1, 4, 0x65, 0x66, 0xDC, 0xE6, 0xF1, 0xFF} // as Excel writes accent 1, lighter 80%
 	wb, err := readStream(tablesBook([][]byte{
 		dxfRec(property(propText, red), property(propBold, le16(700)), property(propItalic, []byte{1}), property(propStrike, []byte{0}),
-			property(propUnderline, le16(0x21)), property(0x18, []byte("a font")), property(0x24, le32(400))),
+			property(propUnderline, le16(0x21)), property(propFont, le16(6), utf16le("a font")), property(propSize, le32(400)), property(propAlign, []byte{2})),
 		dxfRec(property(propBack, themed), property(0x06, red, le16(5)), property(0x07, automatic, le16(1)), property(0x0B, red, le16(0)), property(0x0C, themed, le16(4)), property(0x0A, red, le16(1))),
 		dxfRec(property(propPattern, []byte{2}), property(propFore, red), property(propText, automatic)),
 		dxfRec(property(propPattern, []byte{1}), property(propFore, red)),
@@ -181,6 +181,7 @@ func TestReadTableStyles(t *testing.T) {
 		styleRec(4, "Mine"), elementRec(0, 1, 0), elementRec(5, 3, 1), elementRec(8, 200, 2), elementRec(1, 0, 3), elementRec(2, 0, 4), elementRec(12, 0, 5),
 		elementRec(3, 0, 6), elementRec(4, 0, 7), elementRec(4, 0, 99), elementRec(13, 0, 0), rec(recStyleElement, frt(recStyleElement), le32(1)),
 		styleRec(2, "Of pivot tables"), elementRec(0, 1, 0), styleRec(6, "Both"), elementRec(0, 1, 3),
+		styleRec(4, "tablestylelight21"), elementRec(0, 1, 0), // which Excel has another of
 	}, tableOf{rng: [4]int{0, 3, 0, 0}, name: "T"}.record(recTable11, 1), lookRec(4, "both")))
 	if err != nil {
 		t.Fatal(err)
@@ -190,15 +191,19 @@ func TestReadTableStyles(t *testing.T) {
 	}
 	fill := func(c model.Color) model.Opt[model.CellFill] { return model.FillOf(model.Some(c)) }
 	mine := model.TableStyle{Name: "Mine"}
-	mine.Parts[model.WholeTable].Run = model.RunFormat{Bold: model.Some(true), Italic: model.Some(true), Strike: model.Some(false),
-		Underline: model.Some(model.UnderlineSingle), Color: model.Some(model.Color(0xFF0000))}
+	none := model.Some(model.CellFill{})
+	mine.Parts[model.WholeTable].Run = model.RunFormat{Font: "a font", Size: model.Some[int64](20 * model.Point), Bold: model.Some(true), Italic: model.Some(true),
+		Strike: model.Some(false), Underline: model.Some(model.UnderlineSingle), Color: model.Some(model.Color(0xFF0000))}
+	mine.Parts[model.WholeTable].Paragraph.Align = model.Some(model.AlignCenter)
 	mine.Parts[model.OddRows] = model.PartFormat{Band: 3, Fill: fill(0xDCE6F1), Lines: [model.PartLines]model.Opt[model.Border]{
-		model.TopLine: line(model.BorderThick, 0xFF0000), model.BottomLine: line(model.BorderThin, 0), model.RowLine: line(model.BorderDotted, 0xDCE6F1)}}
+		model.TopLine: line(model.BorderThick, 0xFF0000), model.BottomLine: line(model.BorderThin, 0), model.RowLine: line(model.BorderDotted, 0xDCE6F1),
+		model.ColumnLine: line(model.NoBorder, 0)}}
 	mine.Parts[model.EvenColumns] = model.PartFormat{Band: 9, Fill: fill(0xFF8080)}
 	mine.Parts[model.HeaderRow].Fill = fill(0xFF0000)
 	mine.Parts[model.TotalRow].Fill = fill(0xEE7379)
 	mine.Parts[model.FirstColumn].Run.Bold = model.Some(false)
-	mine.Parts[model.LastColumn].Run.Bold = model.Some(true)
+	mine.Parts[model.LastColumn] = model.PartFormat{Fill: none, Run: model.RunFormat{Bold: model.Some(true)}}
+	mine.Parts[model.BottomRightCell].Fill = none
 	both := model.TableStyle{Name: "Both"}
 	both.Parts[model.WholeTable].Fill = fill(0xFF0000)
 	if len(wb.TableStyles) != 2 {

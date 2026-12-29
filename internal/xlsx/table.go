@@ -20,6 +20,7 @@ type tablePart struct {
 	*formula.SheetTable
 	name  string // of the part
 	id    int
+	style string         // the name the file gives its style
 	known *formula.Known // what its formulas may refer to
 	// date1904 is that of the workbook.
 	date1904 bool
@@ -27,16 +28,17 @@ type tablePart struct {
 
 func tableName(n int) string { return "xl/tables/table" + strconv.Itoa(n) + ".xml" }
 
-// tablePartsOf returns the tables of sheets, sheet by sheet, whose formulas
-// may refer to what known has. Those read keep their IDs, which the slicers of
-// the file give.
-func tablePartsOf(sheets []*model.Sheet, known *formula.Known, date1904 bool) [][]*tablePart {
+// tablePartsOf returns the tables of sheets, sheet by sheet, whose styles are
+// those of styles and whose formulas may refer to what known has. Those read keep
+// their IDs, which the slicers of the file give.
+func tablePartsOf(sheets []*model.Sheet, styles *styleTable, known *formula.Known, date1904 bool) [][]*tablePart {
 	tables := make([][]*tablePart, len(sheets))
 	var all []*tablePart
 	var olds []string
 	for i, sh := range sheets {
 		for _, t := range sh.Tables {
-			p := &tablePart{SheetTable: formula.TableOf(sh, t), name: tableName(len(all) + 1), known: known, date1904: date1904}
+			p := &tablePart{SheetTable: formula.TableOf(sh, t), name: tableName(len(all) + 1),
+				style: styles.nameOf(t.Style), known: known, date1904: date1904}
 			all, olds = append(all, p), append(olds, fragment(t.Original, idKey))
 			tables[i] = append(tables[i], p)
 		}
@@ -136,8 +138,8 @@ func (t *tablePart) write(x *xmlx.Writer) {
 	}
 	x.End()
 	x.Start("tableStyleInfo")
-	if t.Style != "" {
-		x.Attr("name", escape(t.Style, true))
+	if t.style != "" {
+		x.Attr("name", escape(t.style, true))
 	}
 	for _, a := range []struct {
 		name string

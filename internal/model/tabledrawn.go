@@ -12,10 +12,13 @@ var sheetParts = [TableParts]TablePart{
 	HeaderRow, TotalRow, TopLeftCell, TopRightCell, BottomLeftCell, BottomRightCell,
 }
 
-// Accent returns what of f, the text formatting of a part of a table, shows on
-// a sheet: the font and its size stay those of the cells.
-func (f RunFormat) Accent() RunFormat {
-	return RunFormat{Bold: f.Bold, Italic: f.Italic, Strike: f.Strike, Underline: f.Underline, Color: f.Color}
+// OnSheet returns what of f, the format of a part of a table, shows on a sheet:
+// of the formats of the text, those the text of a cell has.
+func (f PartFormat) OnSheet() PartFormat {
+	var c CellFormat
+	c.SetRun(f.Run)
+	f.Paragraph, f.Run = ParagraphFormat{Align: f.Paragraph.Align}, c.Run()
+	return f
 }
 
 // SheetLooks returns the looks the style of t gives its cells, by their places
@@ -198,8 +201,8 @@ func (d *tableDrawer) format(key drawnFormat) uint32 {
 			*b = look.Sides[side]
 		}
 	}
-	f.Bold, f.Italic, f.Strike = over(look.Run.Bold, f.Bold), over(look.Run.Italic, f.Italic), over(look.Run.Strike, f.Strike)
-	f.Underline, f.Color = over(look.Run.Underline, f.Underline), over(look.Run.Color, f.Color)
+	f.SetRun(look.Run.Overlay(f.Run()))
+	f.Align = over(look.Paragraph.Align, f.Align)
 	id = d.wb.FormatID(f)
 	d.formats[key] = id
 	return id

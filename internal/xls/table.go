@@ -148,16 +148,17 @@ var styleParts = [...]model.TablePart{model.WholeTable, model.HeaderRow, model.T
 // readTableStyles reads the table styles the workbook defines from their
 // records, once the globals are read: a TABLESTYLE for each, then a
 // TABLESTYLEELEMENT for each part they format, which gives the DXF record of its
-// format.
+// format. Excel shows its own styles whatever a file defines under their names.
 func (rd *reader) readTableStyles() {
-	var s *model.TableStyle // nil for a style of pivot tables
+	var s *model.TableStyle // nil for a style no table shows, as those of pivot tables
 	for _, r := range rd.styles {
 		c := bytesCursor(r.data, frtHeader)
 		if r.typ == recTableStyle {
 			flags := c.u16()
 			c.skip(4)
-			if s = nil; flags&4 != 0 && len(rd.wb.TableStyles) < model.MaxSheetStyles {
-				s = &model.TableStyle{Name: c.chars(c.u16(), true)}
+			name := c.chars(c.u16(), true)
+			if s = nil; flags&4 != 0 && len(rd.wb.TableStyles) < model.MaxSheetStyles && !model.IsExcelTableStyle(name) {
+				s = &model.TableStyle{Name: name}
 				rd.wb.TableStyles = append(rd.wb.TableStyles, s)
 			}
 			continue
@@ -184,10 +185,13 @@ const (
 	propBack      = 0x02
 	propStop      = 0x04 // of a gradient
 	propText      = 0x05
+	propAlign     = 0x0F
+	propFont      = 0x18
 	propBold      = 0x19
 	propUnderline = 0x1A
 	propItalic    = 0x1C
 	propStrike    = 0x1D
+	propSize      = 0x24
 )
 
 // partLines are the lines of a part of a table, by the types of their properties.
@@ -195,7 +199,7 @@ var partLines = map[int]int{0x06: model.TopLine, 0x07: model.BottomLine, 0x08: m
 	0x0B: model.ColumnLine, 0x0C: model.RowLine}
 
 // partFormat returns what the DXF record d sets of a part of a table: the fill,
-// the lines and the color and emphasis of the text.
+// the lines, and the font and the alignment of the text.
 func (rd *reader) partFormat(d []byte) model.PartFormat {
 	var f model.PartFormat
 	var fore, back model.Opt[model.Color]
@@ -222,6 +226,17 @@ func (rd *reader) partFormat(d []byte) model.PartFormat {
 			}
 		case propText:
 			f.Run.Color = propColor(v)
+		case propAlign:
+			if a := int(binx.U8(v, 0)); a < len(horizontals) {
+				f.Paragraph.Align = horizontals[a]
+			}
+		case propFont:
+			name := bytesCursor(v, 0)
+			f.Run.Font = name.chars(name.u16(), true)
+		case propSize:
+			if size := int64(binx.U32(v, 0)); size > 0 {
+				f.Run.Size = model.Some(size * model.Twip)
+			}
 		case propBold:
 			f.Run.Bold = model.Some(binx.U16(v, 0) >= 700)
 		case propUnderline:
@@ -232,14 +247,20 @@ func (rd *reader) partFormat(d []byte) model.PartFormat {
 			f.Run.Strike = model.Some(on)
 		default:
 			line, ok := partLines[kind]
-			if s := int(binx.U16(v, 8)); ok && s > 0 && s < len(borderStyles) {
-				f.Lines[line] = model.Some(model.Border{Style: borderStyles[s], Color: propColor(v).Value})
+			if s := int(binx.U16(v, 8)); ok && s < len(borderStyles) {
+				b := model.Border{Style: borderStyles[s]}
+				if s > 0 {
+					b.Color = propColor(v).Value
+				}
+				f.Lines[line] = model.Some(b)
 			}
 		}
 	}
 	switch {
 	case len(stops) > 0:
 		f.Fill = model.FillOf(model.Some(model.Average(stops)))
+	case pattern == 0:
+		f.Fill = model.Some(model.CellFill{})
 	case pattern == 1 || pattern < 0: // solid, of the color of its background
 		if !back.Set {
 			back = fore

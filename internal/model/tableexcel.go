@@ -26,19 +26,33 @@ var excelTableStyles = [...]struct {
 	count int
 }{{"TableStyleLight", 21}, {"TableStyleMedium", 28}, {"TableStyleDark", 11}}
 
+// excelTableStyle returns the place among excelTableStyles and the number of the
+// table style of Excel called name, whatever the case, -1 when it has none of
+// that name.
+func excelTableStyle(name string) (kind, n int) {
+	for i, k := range excelTableStyles {
+		if len(name) > len(k.name) && strings.EqualFold(name[:len(k.name)], k.name) {
+			if v, err := strconv.Atoi(name[len(k.name):]); err == nil && v > 0 && v <= k.count && strconv.Itoa(v) == name[len(k.name):] {
+				return i, v
+			}
+		}
+	}
+	return -1, 0
+}
+
+// IsExcelTableStyle reports whether Excel has a table style called name,
+// whatever the case, which it shows whatever a file defines under that name.
+func IsExcelTableStyle(name string) bool {
+	kind, _ := excelTableStyle(name)
+	return kind >= 0
+}
+
 // ExcelTableStyle returns the table style of Excel called name, whatever the
 // case, in the colors of th, nil for DefaultTheme; nil when it has none of that
 // name. They come by seven alike, the first in black and gray, the others in the
 // accent colors ([ECMA-376], presetTableStyles.xml).
 func ExcelTableStyle(name string, th *Theme) *TableStyle {
-	kind, n := -1, 0
-	for i, k := range excelTableStyles {
-		if len(name) > len(k.name) && strings.EqualFold(name[:len(k.name)], k.name) {
-			if v, err := strconv.Atoi(name[len(k.name):]); err == nil && v > 0 && v <= k.count && strconv.Itoa(v) == name[len(k.name):] {
-				kind, n = i, v
-			}
-		}
-	}
+	kind, n := excelTableStyle(name)
 	if kind < 0 {
 		return nil
 	}

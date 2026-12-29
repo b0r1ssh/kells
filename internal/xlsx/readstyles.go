@@ -110,7 +110,7 @@ var patternCover = map[string]float64{
 // borderKinds are the styles of borders of SpreadsheetML as the model
 // holds them: those with dashes and dots all dashed, the hairline thin.
 var borderKinds = map[string]model.BorderStyle{
-	"thin": model.BorderThin, "hair": model.BorderThin, "medium": model.BorderMedium,
+	"": model.NoBorder, "none": model.NoBorder, "thin": model.BorderThin, "hair": model.BorderThin, "medium": model.BorderMedium,
 	"thick": model.BorderThick, "dashed": model.BorderDashed, "mediumDashed": model.BorderDashed,
 	"dashDot": model.BorderDashed, "mediumDashDot": model.BorderDashed, "dashDotDot": model.BorderDashed,
 	"mediumDashDotDot": model.BorderDashed, "slantDashDot": model.BorderDashed,
@@ -145,8 +145,8 @@ func (cs *colors) readPalette(element []byte) {
 func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 	r.styles = opc.NewFragments(root, ownNamespaces)
 	codes := map[int]string{}
-	var fonts []model.RunFormat
-	var fills []model.Opt[model.Color]
+	var fonts []font
+	var fills []model.Opt[model.CellFill]
 	var borders [][4]model.Border
 	type xf struct {
 		numFmt, font, fill, border int
@@ -246,10 +246,10 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 		}
 		return nil
 	})
-	var def model.RunFormat
+	var def font
 	if len(fonts) > 0 {
 		def = fonts[0]
-		r.wb.SetFont(def)
+		r.wb.SetFont(def.RunFormat)
 	}
 	r.wb.TableStyles = r.colors.tableStyles(tableStyles, func(key string) []byte { return r.styles.M[key] })
 	r.numFmts = codes
@@ -266,12 +266,15 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 			cf.NumFmt = code
 		}
 		if f.font >= 0 && f.font < len(fonts) {
-			run := fonts[f.font].Unlike(def)
-			cf.Font, cf.Size, cf.Bold, cf.Italic, cf.Strike = run.Font, run.Size, run.Bold, run.Italic, run.Strike
-			cf.Underline, cf.Color = run.Underline, run.Color
+			own := fonts[f.font]
+			run := own.Unlike(def.RunFormat)
+			if own.color != def.color && !run.Color.Set {
+				run.Color = own.Color
+			}
+			cf.SetRun(run)
 		}
-		if f.fill >= 0 && f.fill < len(fills) {
-			cf.Fill = fills[f.fill]
+		if f.fill >= 0 && f.fill < len(fills) && fills[f.fill].Value.Filled {
+			cf.Fill = model.Some(fills[f.fill].Value.Color)
 		}
 		if f.border >= 0 && f.border < len(borders) {
 			b := borders[f.border]
@@ -282,10 +285,18 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 	return err
 }
 
+// font is a font of styles.xml: what it sets, and the attributes that state its
+// color. A cell sets the color of the default font too when its own font states it
+// otherwise: Excel keeps it, whatever the style of its table.
+type font struct {
+	model.RunFormat
+	color [4]string
+}
+
 // readFont reads a font of styles.xml: what it states, each element of
 // b, i, strike and u set when present.
-func (cs *colors) readFont(x *xmlx.Reader) (model.RunFormat, error) {
-	var f model.RunFormat
+func (cs *colors) readFont(x *xmlx.Reader) (font, error) {
+	var f font
 	err := x.Children(func(se xml.StartElement) error {
 		if se.Name.Space != nsMain {
 			return nil
@@ -318,6 +329,7 @@ func (cs *colors) readFont(x *xmlx.Reader) (model.RunFormat, error) {
 		case "color":
 			if c, ok := cs.color(se); ok {
 				f.Color = model.Some(c)
+				f.color = [...]string{attr(se, "rgb"), attr(se, "theme"), attr(se, "indexed"), attr(se, "tint")}
 			}
 		}
 		return nil
@@ -327,11 +339,11 @@ func (cs *colors) readFont(x *xmlx.Reader) (model.RunFormat, error) {
 
 // readFill reads a fill of styles.xml as one color: that of a solid
 // pattern; the foreground of another pattern mixed with its background,
-// black over white by default; the mean of the stops of a gradient. Not
-// set for no fill. The fill of a dxf is solid unless it says otherwise, and
-// Excel has the color of a solid one in its background.
-func (cs *colors) readFill(x *xmlx.Reader, dxf bool) (model.Opt[model.Color], error) {
-	var fill model.Opt[model.Color]
+// black over white by default; the mean of the stops of a gradient. The
+// pattern none is set too, without a fill. The fill of a dxf is solid unless it
+// says otherwise, and Excel has the color of a solid one in its background.
+func (cs *colors) readFill(x *xmlx.Reader, dxf bool) (model.Opt[model.CellFill], error) {
+	var fill model.Opt[model.CellFill]
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name("patternFill"):
@@ -353,11 +365,13 @@ func (cs *colors) readFill(x *xmlx.Reader, dxf bool) (model.Opt[model.Color], er
 				if bg.Set {
 					back = bg.Value
 				}
-				fill = model.Some(model.Mix(fg.Value, back, cover))
+				fill = model.FillOf(model.Some(model.Mix(fg.Value, back, cover)))
 			} else if pattern == "solid" || dxf && pattern == "" {
-				if fill = fg; dxf && bg.Set {
-					fill = bg
+				if fill = model.FillOf(fg); dxf && bg.Set {
+					fill = model.FillOf(bg)
 				}
+			} else if pattern == "none" {
+				fill = model.Some(model.CellFill{})
 			}
 			return err
 		case name("gradientFill"):
@@ -374,7 +388,7 @@ func (cs *colors) readFill(x *xmlx.Reader, dxf bool) (model.Opt[model.Color], er
 				})
 			})
 			if len(stops) > 0 {
-				fill = model.Some(model.Average(stops))
+				fill = model.FillOf(model.Some(model.Average(stops)))
 			}
 			return err
 		}
@@ -389,8 +403,8 @@ func (cs *colors) readFill(x *xmlx.Reader, dxf bool) (model.Opt[model.Color], er
 var borderSides = [...]string{"left", "right", "top", "bottom", "vertical", "horizontal"}
 
 // readBorders reads a border of styles.xml: its sides, in the order of
-// borderSides, left and right also written start and end, those with a line
-// set. The diagonals are left out.
+// borderSides, left and right also written start and end, those it states set,
+// without a line too. The diagonals are left out.
 func (cs *colors) readBorders(x *xmlx.Reader) ([len(borderSides)]model.Opt[model.Border], error) {
 	var b [len(borderSides)]model.Opt[model.Border]
 	err := x.Children(func(se xml.StartElement) error {
@@ -408,7 +422,7 @@ func (cs *colors) readBorders(x *xmlx.Reader) ([len(borderSides)]model.Opt[model
 		}
 		line := model.Border{Style: style}
 		err := x.Children(func(se xml.StartElement) error {
-			if c, ok := cs.color(se); ok && se.Name == name("color") {
+			if c, ok := cs.color(se); ok && se.Name == name("color") && style != model.NoBorder {
 				line.Color = c
 			}
 			return nil

@@ -106,16 +106,22 @@ func (rd *reader) readTheme() {
 	}
 }
 
-// font returns font i of the FONT records, which number them without 4,
-// its color from the palette, unset when automatic.
-func (rd *reader) font(i int) model.RunFormat {
+// fontRecord returns font i of the FONT records, which number them without 4,
+// one of the automatic color when there is none.
+func (rd *reader) fontRecord(i int) font {
 	if i >= 4 {
 		i--
 	}
 	if i < 0 || i >= len(rd.fonts) {
-		return model.RunFormat{}
+		return font{icv: 0x7FFF}
 	}
-	f := rd.fonts[i]
+	return rd.fonts[i]
+}
+
+// font returns font i of the FONT records, its color from the palette, black
+// when automatic.
+func (rd *reader) font(i int) model.RunFormat {
+	f := rd.fontRecord(i)
 	if c, ok := rd.color(f.icv); ok {
 		f.f.Color = model.Some(c)
 	} else {
@@ -266,8 +272,12 @@ func (rd *reader) cellFormat(x *xf) model.CellFormat {
 	if c, ok := rd.extColor(x.ext[extText]); ok {
 		run.Color = model.Some(c)
 	}
+	color := run.Color
 	run = run.Unlike(rd.defaultFont)
-	f.Font, f.Size, f.Bold, f.Italic, f.Strike, f.Underline, f.Color = run.Font, run.Size, run.Bold, run.Italic, run.Strike, run.Underline, run.Color
+	if icv := rd.fontRecord(x.font).icv; icv < 64 && icv != rd.fontRecord(0).icv {
+		run.Color = color // that of the default font too, which it states otherwise
+	}
+	f.SetRun(run)
 	fore, foreOK := rd.color(x.fore)
 	if c, ok := rd.extColor(x.ext[extFore]); ok {
 		fore, foreOK = c, true

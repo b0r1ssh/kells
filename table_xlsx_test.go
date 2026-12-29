@@ -151,7 +151,8 @@ func TestXlsxTableStyles(t *testing.T) {
 	t.Parallel()
 
 	const (
-		dxfs = `<dxf><font><b/><sz val="20"/><color theme="4" tint="-0.249977111117893"/></font><border><top style="thin"><color rgb="FFFF0000"/></top><horizontal style="hair"/></border></dxf>` +
+		dxfs = `<dxf><font><b/><sz val="20"/><color theme="4" tint="-0.249977111117893"/><name val="Arial"/></font><fill><patternFill patternType="none"><bgColor indexed="13"/></patternFill></fill>` +
+			`<alignment horizontal="center" vertical="top"/><border><top style="thin"><color rgb="FFFF0000"/></top><bottom/><horizontal style="hair"/></border></dxf>` +
 			`<dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/><bgColor indexed="13"/></patternFill></fill></dxf>`
 		mine  = `<tableStyle name="Mine" pivot="0" count="2"><tableStyleElement type="wholeTable" dxfId="0"/><tableStyleElement type="firstRowStripe" size="3" dxfId="1"/></tableStyle>`
 		other = `<tableStyle name="Été&#10;2" pivot="0" count="1"><tableStyleElement type="headerRow" dxfId="1"/></tableStyle>`
@@ -179,8 +180,12 @@ func TestXlsxTableStyles(t *testing.T) {
 	if line, c, set := whole.Border(BorderTop); line != BorderThin || c != RGB(255, 0, 0) || !set {
 		t.Errorf("its top line: %v %v %v", line, c, set)
 	}
-	if _, set := whole.Size(); set {
-		t.Error("the size of the text, which Excel leaves out, was read")
+	if line, _, set := whole.Border(BorderBottom); line != BorderNone || !set {
+		t.Errorf("its bottom line, taken off: %v %v", line, set)
+	}
+	size, _ := whole.Size()
+	if a, _ := whole.Alignment(); whole.Font() != "Arial" || size != Pt(20) || a != AlignCenter {
+		t.Errorf("a text in %s of %v, aligned %v", whole.Font(), size, a)
 	}
 	if c, ok := odd.FillColor(); !ok || c != RGB(255, 255, 0) {
 		t.Errorf("the odd rows are filled with %v", c)
@@ -209,8 +214,9 @@ func TestXlsxTableStyles(t *testing.T) {
 	check(t, wb.Sheets()[0].Tables()[0].SetStyle(StyleTableMedium2))
 	got = written(t, wb)
 	const (
-		wholeDxf  = `<dxf><font><b/><color rgb="FF104861"/></font><border><top style="thin"><color rgb="FFFF0000"/></top><horizontal style="thin"><color rgb="FF000000"/></horizontal></border></dxf>`
-		headerDxf = `<dxf><font><b/></font><fill><patternFill patternType="none"/></fill><border><bottom style="thick"><color rgb="FF010203"/></bottom><vertical/></border></dxf>`
+		wholeDxf = `<dxf><font><b/><sz val="20"/><color rgb="FF104861"/><name val="Arial"/><family val="2"/></font><fill><patternFill patternType="none"/></fill><alignment horizontal="center"/>` +
+			`<border><top style="thin"><color rgb="FFFF0000"/></top><bottom/><horizontal style="thin"><color rgb="FF000000"/></horizontal></border></dxf>`
+		headerDxf = `<dxf><font><b/><name val="Arial"/><family val="2"/></font><fill><patternFill patternType="none"/></fill><border><bottom style="thick"><color rgb="FF010203"/></bottom><vertical/></border></dxf>`
 		oddDxf    = `<dxf><fill><patternFill patternType="solid"><fgColor rgb="FF0000FF"/><bgColor rgb="FF0000FF"/></patternFill></fill></dxf>`
 		totalDxf  = `<dxf><font><color rgb="FF090909"/></font></dxf>`
 	)
@@ -219,8 +225,7 @@ func TestXlsxTableStyles(t *testing.T) {
 		`<tableStyle name="Added" pivot="0" count="4"><tableStyleElement type="wholeTable" dxfId="5"/><tableStyleElement type="headerRow" dxfId="6"/><tableStyleElement type="totalRow" dxfId="7"/><tableStyleElement type="firstRowStripe" size="3" dxfId="8"/></tableStyle>`+pivot+`</tableStyles>`)
 	wantNone(t, got, "xl/styles.xml", "TableStyleMedium2")
 
-	// Read again, they are the same, but for the lines and the fills taken off,
-	// and nothing changes any more.
+	// Read again, they are the same, and nothing changes any more.
 	again := resaved(t, wb)
 	index, read := wb.model.TableStyles.Index(), again.model.TableStyles.Index()
 	for _, s := range wb.model.TableStyles {
@@ -230,20 +235,68 @@ func TestXlsxTableStyles(t *testing.T) {
 			continue
 		}
 		for part, want := range index.Parts(s) {
-			want.Run = want.Run.Accent()
-			if !want.Fill.Value.Filled {
-				want.Fill.Set = false
-			}
-			for i, l := range want.Lines {
-				want.Lines[i].Set = l.Value.Style != model.NoBorder
-			}
-			if got.Parts[part] != want {
-				t.Errorf("the %v of the style %q read again are\n%+v\nwant\n%+v", TablePart(part), s.Name, got.Parts[part], want)
+			if got.Parts[part] != want.OnSheet() {
+				t.Errorf("the %v of the style %q read again are\n%+v\nwant\n%+v", TablePart(part), s.Name, got.Parts[part], want.OnSheet())
 			}
 		}
 	}
 	if twice := written(t, again); !bytes.Equal(twice["xl/styles.xml"], got["xl/styles.xml"]) {
 		t.Errorf("the styles change once saved again:\n%s\nwas\n%s", twice["xl/styles.xml"], got["xl/styles.xml"])
+	}
+}
+
+// Excel shows its own table styles whatever a file defines under their names:
+// those kells read are its own too, and those it changes take another name.
+func TestXlsxOwnTableStyles(t *testing.T) {
+	t.Parallel()
+
+	const definitions = `<tableStyle name="tablestylemedium2" pivot="0" count="1"><tableStyleElement type="wholeTable" dxfId="0"/></tableStyle>` +
+		`<tableStyle name="TableStyleMedium3 2" table="0" count="1"><tableStyleElement type="wholeTable" dxfId="0"/></tableStyle>`
+	kept := `<dxfs count="1"><dxf><font><b/></font></dxf></dxfs><tableStyles count="2" defaultTableStyle="TableStyleMedium9">` + definitions + `</tableStyles>`
+	table := `<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="T" displayName="T" ref="A1:C6"><tableStyleInfo name="TableStyleMedium2"/></table>`
+	wb := openBook(t, tableXlsx(t, table, "", kept))
+	read, ok := wb.TableStyle("tableStyleMedium2")
+	if !ok || len(wb.TableStyles()) != 1 {
+		t.Fatalf("styles %+v", wb.TableStyles())
+	}
+	part := func(s *TableStyle, p TablePart) *TableStylePart {
+		t.Helper()
+		f, err := s.Part(p)
+		check(t, err)
+		return f
+	}
+	if c, ok := part(read, TableHeaderRow).FillColor(); !ok || c != RGB(0x15, 0x60, 0x82) {
+		t.Errorf("the header row is filled with %v", c)
+	}
+	got := written(t, wb)
+	wantIn(t, got, "xl/styles.xml", kept)
+
+	// Two of them changed.
+	s := wb.Sheets()[0]
+	check(t, s.SetCellText("E1", "Other"))
+	other, err := s.AddTable("E1:E3", "Other")
+	check(t, err)
+	check(t, other.SetStyle(StyleTableMedium3))
+	third, _ := wb.TableStyle(StyleTableMedium3)
+	for _, changed := range []*TableStyle{read, third} {
+		part(changed, TableHeaderRow).SetFillColor(RGB(1, 2, 3))
+	}
+	got = written(t, wb)
+	wantIn(t, got, "xl/styles.xml", `<tableStyle name="TableStyleMedium2 2" pivot="0"`, `<tableStyle name="TableStyleMedium3 3" pivot="0"`, definitions)
+	wantIn(t, got, "xl/tables/table1.xml", `<tableStyleInfo name="TableStyleMedium2 2"`)
+	wantIn(t, got, "xl/tables/table2.xml", `<tableStyleInfo name="TableStyleMedium3 3"`)
+	if n := read.Name(); n != StyleTableMedium2 {
+		t.Errorf("once written, the style is called %q", n)
+	}
+	again := resaved(t, wb)
+	for i, table := range again.Sheets()[0].Tables() {
+		style, ok := again.TableStyle(table.Style())
+		if !ok {
+			t.Fatalf("table %d has lost its style", i)
+		}
+		if c, _ := part(style, TableHeaderRow).FillColor(); c != RGB(1, 2, 3) {
+			t.Errorf("the header row of table %d is filled with %v", i, c)
+		}
 	}
 }
 

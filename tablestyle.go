@@ -45,9 +45,11 @@ type TablePart int
 
 // The parts of a table. A cell takes the formats of all the parts it is in,
 // those of the last ones here over the others: a header row over the whole
-// table, a corner over its row and its column. Banded rows and columns
+// table, a corner over its row and its column. A workbook shows the first column
+// over the last one, and banded rows over banded columns. Banded rows and columns
 // alternate between odd and even ones, counted from the first one after the
-// header row and the first column that show.
+// header row and the first column that show, in a workbook from the first column
+// of the table.
 const (
 	TableWhole TablePart = iota
 	TableOddRows
@@ -80,7 +82,9 @@ func (p TablePart) String() string {
 // TableStyle is a named look of tables, such as Table Grid or one
 // AddTableStyle adds: a format for each of their parts, which Part returns.
 // SetStyle gives it to a table, whose SetHeaderRow, SetBandedRows and so on
-// tell the parts that show.
+// tell the parts that show. A style of Excel that is changed has another name in
+// an xlsx file, "TableStyleMedium2 2" for TableStyleMedium2: Excel shows its own
+// under theirs, whatever the file defines.
 type TableStyle struct {
 	file  anyModel
 	model *model.TableStyle
@@ -121,8 +125,9 @@ func (s *TableStyle) SetBasedOn(name StyleName) error {
 // SetSpacing...) and of text formatting (SetFont, SetBold...), which the
 // text of the cells takes where neither its style nor itself sets them, and
 // those of the fill and the borders of the cells, which the cells take
-// where they set none. The cells of a workbook take the color of the text, bold,
-// italic, underline and strikethrough only, as in Excel.
+// where they set none. The cells of a workbook take, of the formats of the text,
+// those a Range has: its alignment, its font, size and color, bold, italic,
+// underline and strikethrough.
 type TableStylePart struct {
 	paragraphFormatting
 	runFormatting

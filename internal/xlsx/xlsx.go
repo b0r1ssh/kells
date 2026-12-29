@@ -89,7 +89,8 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 		b.sheets = append(b.sheets, formula.Stated(sh, b.known))
 	}
 	sheets = b.sheets
-	b.tables = tablePartsOf(sheets, &b.known, wb.Date1904)
+	styles := newStyleTable(wb, b.kept)
+	b.tables = tablePartsOf(sheets, styles, &b.known, wb.Date1904)
 
 	// The relationships of the workbook: the sheets first, whose IDs
 	// workbook.xml gives, then the styles, the shared strings and those kept.
@@ -128,7 +129,6 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	}
 	// The sheets put their texts in the shared strings, written after them.
 	sst := &sharedStrings{index: map[string]int{}}
-	styles := newStyleTable(wb, b.kept)
 	for i := range sheets {
 		rels := b.sheetRels(i)
 		drawing := "" // the relationship of a drawing the sheet does not keep
