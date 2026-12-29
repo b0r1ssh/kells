@@ -561,9 +561,7 @@ func (c *TableCell) copyText(blank bool) {
 	}
 	ps := make([]*Paragraph, len(c.Paragraphs))
 	for i, p := range c.Paragraphs {
-		cp := *p
-		cp.Runs = slices.Clone(p.Runs)
-		ps[i] = &cp
+		ps[i] = p.Copy()
 	}
 	c.Paragraphs = ps
 }
@@ -611,8 +609,8 @@ func (sf styleFormats) of(kind StyleKind, name string) styleFormat {
 func (sf styleFormats) under(p *Paragraph, look CellLook) {
 	style := sf.of(ParagraphStyle, cmp.Or(p.Style, NormalStyle))
 	p.Format = look.besideList(p).Under(style.paragraph).Overlay(p.Format)
-	for i := range p.Runs {
-		if r := &p.Runs[i]; r.Shape == nil {
+	for _, r := range p.Runs {
+		if r.Shape == nil {
 			r.Format = look.Run.Under(style.run.Overlay(sf.of(CharacterStyle, r.Style).run)).Overlay(r.Format)
 		}
 	}

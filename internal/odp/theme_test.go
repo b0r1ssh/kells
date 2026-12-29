@@ -87,7 +87,7 @@ func holds(t *testing.T, parts map[string]string, name string, wants ...string) 
 // colors of th.
 func themedSlide(th *model.Theme) *model.Slide {
 	frame := model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000}
-	text := []*model.Paragraph{{Runs: []model.Run{{Text: "text", Format: model.RunFormat{Font: "Georgia", Color: model.Some(th.At(model.Accent2).Vary(0.4))}}}}}
+	text := []*model.Paragraph{{Runs: []*model.Run{{Text: "text", Format: model.RunFormat{Font: "Georgia", Color: model.Some(th.At(model.Accent2).Vary(0.4))}}}}}
 	return &model.Slide{Background: model.Filling{HasFill: true, Fill: th.At(model.Background2)}, Shapes: []*model.Shape{
 		{Kind: model.DrawnShape, Frame: frame, Filling: model.Filling{HasFill: true, Fill: th.At(model.Accent1)}, HasLine: true,
 			Line: th.At(model.Accent1).Changed(model.Shaded, 50000), LineWidth: 12700, Paragraphs: text},
@@ -152,9 +152,9 @@ func TestSlideOfOwnTheme(t *testing.T) {
 	other.Colors[model.Accent1], other.Fonts[model.HeadingFont], other.Fonts[model.BodyFont] = 0x156082, "Georgia", "Verdana"
 	own := themedSlide(&other)
 	own.Theme = &other
-	own.Shapes[0].Paragraphs[0].Runs = append(own.Shapes[0].Paragraphs[0].Runs, model.Run{Text: "body"}, model.Run{Text: "heading", Format: model.RunFormat{Font: "+mj-lt"}}, model.Run{Text: "own", Format: model.RunFormat{Font: "Arial"}})
+	own.Shapes[0].Paragraphs[0].Runs = append(own.Shapes[0].Paragraphs[0].Runs, &model.Run{Text: "body"}, &model.Run{Text: "heading", Format: model.RunFormat{Font: "+mj-lt"}}, &model.Run{Text: "own", Format: model.RunFormat{Font: "Arial"}})
 	frame := model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000}
-	own.Shapes = append(own.Shapes, &model.Shape{Kind: model.TextBoxShape, Placeholder: model.TitlePlaceholder, Frame: frame, Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "title"}}}}})
+	own.Shapes = append(own.Shapes, &model.Shape{Kind: model.TextBoxShape, Placeholder: model.TitlePlaceholder, Frame: frame, Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "title"}}}}})
 	first := themedSlide(nil)
 	first.Shapes[0].Action = model.Action{Kind: model.SlideAction, Slide: own}
 	own.Shapes[0].Action = model.Action{Kind: model.SlideAction, Slide: own}
@@ -200,7 +200,7 @@ func TestThemeDefaults(t *testing.T) {
 	th := model.DefaultTheme
 	th.Colors[model.Background1], th.Colors[model.Text1] = 0x203040, 0xFFC0A0
 	frame := model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000}
-	text := func() []*model.Paragraph { return []*model.Paragraph{{Runs: []model.Run{{Text: "text"}}}} }
+	text := func() []*model.Paragraph { return []*model.Paragraph{{Runs: []*model.Run{{Text: "text"}}}} }
 	cells := []model.TableCell{{Paragraphs: text()}, {Paragraphs: text(), Fill: model.FillOf(model.Some[model.Color](0xFFFFFF))}, {Paragraphs: text(), Fill: model.FillOf(model.Some[model.Color](0x101010))}}
 	p := &model.Presentation{File: model.File{Theme: &th}, Slides: []*model.Slide{
 		{Layout: model.TitleContentLayout, Notes: text(), Shapes: []*model.Shape{

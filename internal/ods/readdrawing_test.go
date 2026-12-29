@@ -63,7 +63,7 @@ func bookOf(t *testing.T, parts map[string]string) *model.Workbook {
 func TestListOfShape(t *testing.T) {
 	t.Parallel()
 
-	box := &model.Shape{Kind: model.TextBoxShape, Frame: model.Rect{Width: 3600000, Height: 720000}, Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "item"}}}}}
+	box := &model.Shape{Kind: model.TextBoxShape, Frame: model.Rect{Width: 3600000, Height: 720000}, Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "item"}}}}}
 	parts := partsOf(t, &model.Workbook{Sheets: []*model.Sheet{{Name: "Data", Drawings: []*model.Shape{box}}}})
 	start := strings.Index(parts["content.xml"], "<text:p")
 	end := strings.Index(parts["content.xml"], "item</text:p>") + len("item</text:p>")

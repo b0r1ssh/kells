@@ -224,7 +224,7 @@ func TestTextOfTheme(t *testing.T) {
 	// The letters of WordArt too, which take their font from their style.
 	g := NewGraphics(&th, "", false, &Pictures{})
 	g.Add(&model.Shape{Kind: model.TextBoxShape, Text: model.TextFrame{Warp: model.TextWarp{Preset: "textWave1"}},
-		Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "wave", Format: model.RunFormat{Font: "+mj-lt"}}}}}})
+		Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "wave", Format: model.RunFormat{Font: "+mj-lt"}}}}}})
 	if s := xmlOf(t, g.Write); !strings.Contains(s, `<style:text-properties fo:font-family="Georgia"/>`) {
 		t.Errorf("the letters are written as\n%s", s)
 	}

@@ -439,7 +439,7 @@ func TestDrawn(t *testing.T) {
 	quote := &Style{Name: "Quote", Kind: ParagraphStyle, BasedOn: NormalStyle, Paragraph: ParagraphFormat{Align: Some(AlignRight)}}
 	strong := &Style{Name: "Strong", Kind: CharacterStyle, Run: RunFormat{Bold: Some(false)}}
 	list, shape := &List{}, &Shape{Kind: TextBoxShape}
-	first := &Paragraph{Style: "Quote", Runs: []Run{
+	first := &Paragraph{Style: "Quote", Runs: []*Run{
 		{Text: "a", Style: "Strong"}, {Text: "b", Format: RunFormat{Color: Some(Color(2))}}, {Shape: shape},
 	}}
 	tb := &Table{Style: "S", HeaderRows: 1, ColumnWidths: []int64{1, 2, 3}, Merges: []CellRange{{Top: 0, Left: 1, Bottom: 0, Right: 2}},
@@ -462,7 +462,7 @@ func TestDrawn(t *testing.T) {
 	empty := ParagraphFormat{SpaceAfter: Some(int64(0)), Align: Some(AlignCenter), IndentLeft: Some(int64(5))}
 	want := &Table{HeaderRows: 1, ColumnWidths: tb.ColumnWidths, Merges: tb.Merges, Cells: [][]TableCell{{
 		{Fill: fill(7), Paragraphs: []*Paragraph{
-			{Style: "Quote", Format: ParagraphFormat{SpaceAfter: Some(int64(0)), IndentLeft: Some(int64(5))}, Runs: []Run{
+			{Style: "Quote", Format: ParagraphFormat{SpaceAfter: Some(int64(0)), IndentLeft: Some(int64(5))}, Runs: []*Run{
 				{Text: "a", Style: "Strong", Format: RunFormat{Font: "Arial", Color: Some(Color(1))}},
 				{Text: "b", Format: RunFormat{Font: "Arial", Color: Some(Color(2)), Bold: Some(true)}},
 				{Shape: shape},

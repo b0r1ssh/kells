@@ -95,7 +95,7 @@ func TestThemeLinks(t *testing.T) {
 	box := &model.Shape{Kind: model.DrawnShape, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000}, Wrap: model.WrapTopBottom,
 		Filling: model.Filling{HasFill: true, Fill: th.At(model.Accent1)}, HasLine: true, Line: th.At(model.Accent1).Changed(model.Shaded, 50000), LineWidth: 12700}
 	d := &model.Document{Body: []model.Block{
-		&model.Paragraph{Runs: []model.Run{{Text: "a", Format: f}, {Shape: box}}},
+		&model.Paragraph{Runs: []*model.Run{{Text: "a", Format: f}, {Shape: box}}},
 		&model.Table{Cells: [][]model.TableCell{{cell}}},
 	}, Background: model.Filling{HasFill: true, Fill: th.At(model.Background2)}, Page: model.PageSetup{Columns: 2}}
 	parts := partsOf(t, d)
@@ -155,7 +155,7 @@ func TestThemeFonts(t *testing.T) {
 		}
 	}
 	d.Style(model.HeadingStyle(3), model.ParagraphStyle).Run.Font = "Arial"
-	d.Body = []model.Block{&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "a", Format: model.RunFormat{Font: "Georgia"}}}}}
+	d.Body = []model.Block{&model.Paragraph{Style: model.HeadingStyle(1), Runs: []*model.Run{{Text: "a", Format: model.RunFormat{Font: "Georgia"}}}}}
 	parts := partsOf(t, d)
 	holds(t, parts, "styles.xml", `<style:font-face style:name="SimSun"`, `<style:font-face style:name="Georgia"`, `style:font-name="Verdana" style:font-name-asian="SimSun" style:font-name-complex="Verdana"`)
 

@@ -87,7 +87,7 @@ func readableDocument(t *testing.T, format Format) *Document {
 // style and target that follow each other merged, as odt writes them.
 func mergeRuns(blocks []model.Block) {
 	model.BlockParagraphs(blocks, func(p *model.Paragraph) {
-		var runs []model.Run
+		var runs []*model.Run
 		for _, r := range p.Runs {
 			if n := len(runs); n > 0 && runs[n-1].Format == r.Format && runs[n-1].Style == r.Style && runs[n-1].Link == r.Link && r.Shape == nil && runs[n-1].Shape == nil {
 				runs[n-1].Text += r.Text

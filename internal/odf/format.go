@@ -233,10 +233,9 @@ func (s *Styles) run(r *model.Run) string {
 // LibreOffice Impress drops the text of a text:a that holds a text:span,
 // which Writer reads: this order suits both. Fields show 1 until the
 // office suite fills them in.
-func (s *Styles) WriteRuns(x *xmlx.Writer, runs []model.Run) {
+func (s *Styles) WriteRuns(x *xmlx.Writer, runs []*model.Run) {
 	afterSpace := true
-	for i := range runs {
-		r := &runs[i]
+	for _, r := range runs {
 		if r.Field != model.NoField && s.fields {
 			style := s.run(r)
 			if style != "" {

@@ -211,14 +211,14 @@ func (r *reader) fieldChar(se xml.StartElement, p *model.Paragraph, f model.RunF
 		if fd.depth == 1 {
 			fd.result, fd.kind = true, fieldKind(fd.code.String())
 			if fd.kind != model.NoField {
-				p.Runs = append(p.Runs, model.Run{Field: fd.kind, Format: f, Style: style})
+				p.Runs = append(p.Runs, &model.Run{Field: fd.kind, Format: f, Style: style})
 				fd.done = true
 			}
 		}
 	case "end":
 		if fd.depth == 1 {
 			if k := fieldKind(fd.code.String()); k != model.NoField && !fd.done {
-				p.Runs = append(p.Runs, model.Run{Field: k, Format: f, Style: style})
+				p.Runs = append(p.Runs, &model.Run{Field: k, Format: f, Style: style})
 			}
 			fd.result, fd.kind = false, model.NoField
 		}

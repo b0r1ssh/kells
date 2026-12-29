@@ -356,8 +356,8 @@ func (c *TableCell) fitText(want, have CellLook) {
 	c.copyText(lacks.Paragraph != (ParagraphFormat{}))
 	for _, p := range c.Paragraphs {
 		p.Format = lacks.besideList(p).Overlay(p.Format).Minus(gives.Paragraph)
-		for i := range p.Runs {
-			if r := &p.Runs[i]; r.Shape == nil {
+		for _, r := range p.Runs {
+			if r.Shape == nil {
 				r.Format = lacks.Run.Overlay(r.Format).Minus(gives.Run)
 			}
 		}

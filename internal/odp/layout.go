@@ -263,18 +263,16 @@ func placeholderParagraph(sh *model.Shape, l model.Layout, p *model.Paragraph) *
 	if l != model.TitleLayout || sh.Placeholder != model.TitlePlaceholder {
 		return p
 	}
-	q := *p
+	q := p.Copy()
 	if !q.Format.Align.Set {
 		q.Format.Align = model.Some(model.AlignCenter)
 	}
-	q.Runs = make([]model.Run, len(p.Runs))
-	for i, r := range p.Runs {
+	for _, r := range q.Runs {
 		if !r.Format.Size.Set {
 			r.Format.Size = model.Some[int64](titleSlideSize)
 		}
-		q.Runs[i] = r
 	}
-	return &q
+	return q
 }
 
 // writePlaceholder writes the placeholder sh of a slide of layout l: a

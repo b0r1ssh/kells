@@ -602,7 +602,7 @@ func vmlWordArt(sh *model.Shape, se xml.StartElement, text string, style map[str
 	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		p := &model.Paragraph{}
 		if line != "" {
-			p.Runs = []model.Run{{Text: line, Format: format}}
+			p.Runs = []*model.Run{{Text: line, Format: format}}
 		}
 		sh.Paragraphs = append(sh.Paragraphs, p)
 	}

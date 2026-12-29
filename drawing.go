@@ -55,7 +55,7 @@ func (p *Paragraph) addDrawing(sh *model.Shape) (*Shape, error) {
 	if p.doc == nil {
 		return nil, fmt.Errorf("kells: a %v in the paragraph of a slide or a shape: add it to the slide", (&Shape{model: sh}).Kind())
 	}
-	p.model.Runs = append(p.model.Runs, model.Run{Shape: sh})
+	p.model.Runs = append(p.model.Runs, &model.Run{Shape: sh})
 	return p.drawing(sh), nil
 }
 

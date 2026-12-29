@@ -72,7 +72,7 @@ func TestShareBorders(t *testing.T) {
 
 	// Along the sides of the table, the first cell has them all, and the ones it
 	// covers show nothing of their own but the text they keep.
-	text := func(s string) []*model.Paragraph { return []*model.Paragraph{{Runs: []model.Run{{Text: s}}}} }
+	text := func(s string) []*model.Paragraph { return []*model.Paragraph{{Runs: []*model.Run{{Text: s}}}} }
 	fill := model.Some(model.CellFill{Filled: true, Color: red})
 	tb, want := table(model.CellRange{Bottom: 3, Right: 3}), table(model.CellRange{Bottom: 3, Right: 3})
 	for r := range tb.Cells {

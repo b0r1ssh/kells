@@ -74,7 +74,7 @@ func blockParagraphs(blocks ...model.Block) []*model.Paragraph {
 }
 
 // run returns the run of the paragraphs of d whose text is text.
-func run(t *testing.T, d *model.Document, text string) model.Run {
+func run(t *testing.T, d *model.Document, text string) *model.Run {
 	t.Helper()
 	for _, p := range paragraphs(d) {
 		for _, r := range p.Runs {
@@ -84,7 +84,7 @@ func run(t *testing.T, d *model.Document, text string) model.Run {
 		}
 	}
 	t.Fatalf("no run %q", text)
-	return model.Run{}
+	return &model.Run{}
 }
 
 func TestReadText(t *testing.T) {

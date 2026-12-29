@@ -128,7 +128,7 @@ func (p *Paragraph) GroupShapes(shapes ...*Shape) (*Shape, error) {
 	g := newGroup(ms, frames)
 	g.Wrap, g.Across, g.Down, g.Z = first.Wrap, model.Placement{From: first.Across.From}, model.Placement{From: first.Down.From}, first.Z
 	kept := false // the run of the first drawing, which the group takes
-	p.model.Runs = slices.DeleteFunc(p.model.Runs, func(r model.Run) bool {
+	p.model.Runs = slices.DeleteFunc(p.model.Runs, func(r *model.Run) bool {
 		if r.Shape == nil || !slices.Contains(ms, r.Shape) {
 			return false
 		}
@@ -224,10 +224,10 @@ func (sh *Shape) ungroupText(ms []*model.Shape) bool {
 				if found || r.Shape != g {
 					continue
 				}
-				runs := make([]model.Run, len(ms))
+				runs := make([]*model.Run, len(ms))
 				for k, m := range ms {
 					m.Wrap, m.Across, m.Down, m.Z = g.Wrap, g.Across, g.Down, g.Z
-					runs[k] = model.Run{Shape: m}
+					runs[k] = &model.Run{Shape: m}
 				}
 				p.Runs = slices.Insert(slices.Delete(p.Runs, i, i+1), i, runs...)
 				found = true

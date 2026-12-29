@@ -18,7 +18,7 @@ import (
 func seedPresentation() *model.Presentation {
 	bold := model.RunFormat{Bold: model.Some(true), Size: model.Some[int64](355600), Color: model.Some[model.Color](0xC00000), Font: "Arial"}
 	heading := model.RunFormat{Font: model.HeadingFont.Name(), Color: model.Some((*model.Theme)(nil).At(model.Text1).Vary(0.35))}
-	text := func(runs ...model.Run) []*model.Paragraph {
+	text := func(runs ...*model.Run) []*model.Paragraph {
 		return []*model.Paragraph{{Runs: runs, Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter), LineSpacing: model.Some(model.LineSpacing{Multiple: 1.5})}}}
 	}
 	theme := model.Theme{Colors: model.DefaultTheme.Colors, Fonts: [...]string{model.HeadingFont: "Georgia", model.BodyFont: "Verdana", model.BodyComplexFont: ""}}
@@ -26,19 +26,19 @@ func seedPresentation() *model.Presentation {
 	return &model.Presentation{
 		File:       model.File{Theme: &theme, TableStyles: seedTableStyles()},
 		SlideWidth: 9144000, SlideHeight: 6858000,
-		Slides: []*model.Slide{{Layout: model.TitleLayout, Notes: text(model.Run{Text: "notes", Link: "https://example.com/n"}),
+		Slides: []*model.Slide{{Layout: model.TitleLayout, Notes: text(&model.Run{Text: "notes", Link: "https://example.com/n"}),
 			Background: model.Filling{HasFill: true, FillPicture: &model.PictureFill{Picture: seedPicture()}}, Shapes: []*model.Shape{
 				{Kind: model.TextBoxShape, Placeholder: model.TitlePlaceholder, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000},
-					Filling: model.Filling{HasFill: true, Fill: 0xFFF2CC}, Paragraphs: text(model.Run{Text: "Title"})},
+					Filling: model.Filling{HasFill: true, Fill: 0xFFF2CC}, Paragraphs: text(&model.Run{Text: "Title"})},
 				{Kind: model.TextBoxShape, Placeholder: model.SubtitlePlaceholder, Frame: model.Rect{X: 360000, Y: 1440000, Width: 3600000, Height: 720000}},
 			}}, {Layout: model.TitleContentLayout, Hidden: true, Background: model.Filling{HasFill: true, Fill: 0xDDEBF7}, Shapes: []*model.Shape{
 			{Kind: model.TextBoxShape, Placeholder: model.ContentPlaceholder, Frame: model.Rect{X: 360000, Y: 1440000, Width: 3600000, Height: 2160000},
-				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "one"}}}, {ListLevel: 1, Runs: []model.Run{{Text: "two"}}}}},
+				Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "one"}}}, {ListLevel: 1, Runs: []*model.Run{{Text: "two"}}}}},
 		}}, {Shapes: []*model.Shape{
 			{Kind: model.TextBoxShape, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000},
-				Paragraphs: text(model.Run{Text: "Sales "}, model.Run{Text: "up\t12%", Format: bold}, model.Run{Text: " here", Link: "https://example.com", Format: heading})},
+				Paragraphs: text(&model.Run{Text: "Sales "}, &model.Run{Text: "up\t12%", Format: bold}, &model.Run{Text: " here", Link: "https://example.com", Format: heading})},
 			{Kind: model.DrawnShape, Frame: model.Rect{X: 360000, Y: 1440000, Width: 1800000, Height: 900000},
-				Filling: model.Filling{HasFill: true, Fill: theme.At(model.Accent1)}, HasLine: true, Line: theme.At(model.Accent1).Changed(model.Shaded, 50000), LineWidth: 12700, Alt: "box", Paragraphs: text(model.Run{Text: "a\nb"})},
+				Filling: model.Filling{HasFill: true, Fill: theme.At(model.Accent1)}, HasLine: true, Line: theme.At(model.Accent1).Changed(model.Shaded, 50000), LineWidth: 12700, Alt: "box", Paragraphs: text(&model.Run{Text: "a\nb"})},
 			{Kind: model.DrawnShape, Geometry: model.Geometry{Preset: "ellipse"}, Frame: model.Rect{X: 2520000, Y: 1440000, Width: 900000, Height: 900000}},
 			{Kind: model.LineShape, Frame: model.Rect{X: 360000, Y: 2880000, Width: 1800000, Height: 360000}, FlipH: true,
 				HasLine: true, Line: 0x008000, LineWidth: 25400, HeadEnd: model.OvalArrowhead, TailEnd: model.TriangleArrowhead},
@@ -69,7 +69,7 @@ func seedTable() *model.Table {
 		t.Cells[r] = make([]model.TableCell, 3)
 		for c := range t.Cells[r] {
 			t.Cells[r][c] = model.TableCell{Top: thin, Bottom: thin, Left: thin, Right: thin,
-				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "cell"}}}}}
+				Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "cell"}}}}}
 		}
 	}
 	t.Cells[0][0].Fill = model.Some(model.CellFill{Filled: true, Color: 0x4472C4})

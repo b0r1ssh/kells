@@ -63,14 +63,14 @@ func TestTextStyles(t *testing.T) {
 		want []*model.Paragraph
 	}{
 		{`<text:p text:style-name="P1">a <text:s text:c="2"/>b<text:tab/><text:line-break/><text:span text:style-name="T1">c</text:span><text:span text:style-name="T1">d</text:span></text:p>`,
-			[]*model.Paragraph{{Format: centered, Runs: []model.Run{{Text: "a   b\t\n", Format: italic}, {Text: "cd", Format: bold}}}}},
+			[]*model.Paragraph{{Format: centered, Runs: []*model.Run{{Text: "a   b\t\n", Format: italic}, {Text: "cd", Format: bold}}}}},
 		{`<text:h>a<text:a xlink:href="https://example.com">b<text:span text:style-name="none">c</text:span></text:a><text:note>n</text:note><text:page-number>1</text:page-number><office:annotation>o</office:annotation></text:h>`,
-			[]*model.Paragraph{{Runs: []model.Run{{Text: "a"}, {Text: "bc", Link: "https://example.com"}, {Text: "1"}}}}},
+			[]*model.Paragraph{{Runs: []*model.Run{{Text: "a"}, {Text: "bc", Link: "https://example.com"}, {Text: "1"}}}}},
 		// Styles of another family than the text that names them give nothing.
-		{`<text:p text:style-name="T1"><text:span text:style-name="P1">a</text:span></text:p>`, []*model.Paragraph{{Runs: []model.Run{{Text: "a"}}}}},
+		{`<text:p text:style-name="T1"><text:span text:style-name="P1">a</text:span></text:p>`, []*model.Paragraph{{Runs: []*model.Run{{Text: "a"}}}}},
 		{`<text:p/>`, []*model.Paragraph{{}}},
 		{`<text:box><text:p>a</text:p><text:list><text:list-header><text:p>b</text:p></text:list-header><text:list-item><text:h>c</text:h><text:list><text:list-item><text:p>d</text:p></text:list-item></text:list></text:list-item></text:list><text:other/></text:box>`,
-			[]*model.Paragraph{{Runs: []model.Run{{Text: "a"}}}, {Runs: []model.Run{{Text: "b"}}}, {Runs: []model.Run{{Text: "c"}}}, {Runs: []model.Run{{Text: "d"}}, ListLevel: 1}}},
+			[]*model.Paragraph{{Runs: []*model.Run{{Text: "a"}}}, {Runs: []*model.Run{{Text: "b"}}}, {Runs: []*model.Run{{Text: "c"}}}, {Runs: []*model.Run{{Text: "d"}}, ListLevel: 1}}},
 	} {
 		x := xmlx.NewReader(strings.NewReader(`<r xmlns:text="` + NSText + `" xmlns:xlink="` + NSXLink + `" xmlns:office="` + NSOffice + `">` + test.xml + `</r>`))
 		if _, err := x.Root(); err != nil {

@@ -511,13 +511,13 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 			return
 		}
 		if n := len(p.Runs); n > 0 {
-			last := &p.Runs[n-1]
+			last := p.Runs[n-1]
 			if last.Shape == nil && last.Field == model.NoField && last.Format == cur.format && last.Style == cur.style && last.Link == cur.link {
 				last.Text += text
 				return
 			}
 		}
-		p.Runs = append(p.Runs, model.Run{Text: text, Format: cur.format, Style: cur.style, Link: cur.link})
+		p.Runs = append(p.Runs, &model.Run{Text: text, Format: cur.format, Style: cur.style, Link: cur.link})
 	}
 	var read func(s span) error
 	read = func(s span) error {
@@ -529,7 +529,7 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				sh, err := r.readFloating(x, se, 0)
 				if sh != nil {
 					flush()
-					p.Runs = append(p.Runs, model.Run{Shape: sh})
+					p.Runs = append(p.Runs, &model.Run{Shape: sh})
 				}
 				return err
 			}
@@ -578,7 +578,7 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				if se.Name.Local == "page-count" {
 					f = model.PageCount
 				}
-				p.Runs = append(p.Runs, model.Run{Field: f, Format: s.format, Style: s.style})
+				p.Runs = append(p.Runs, &model.Run{Field: f, Format: s.format, Style: s.style})
 				t.Field()
 				return nil
 			case "note", "tracked-changes", "soft-page-break", "bookmark", "bookmark-start", "bookmark-end",

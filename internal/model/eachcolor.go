@@ -102,8 +102,7 @@ func (f *Filling) eachColor(fn func(c *Color)) {
 }
 
 func (p *Paragraph) eachColor(fn func(c *Color)) {
-	for i := range p.Runs {
-		r := &p.Runs[i]
+	for _, r := range p.Runs {
 		r.Format.eachColor(fn)
 		if r.Shape != nil {
 			r.Shape.eachColor(fn)
