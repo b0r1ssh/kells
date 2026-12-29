@@ -179,9 +179,8 @@ func section(el *node) string {
 		}
 	}
 	switch el.name.Local {
-	case "number-style", "percentage-style", "text-style", "boolean-style":
-	default:
-		if loc := locale(el, false); loc != "" {
+	case "date-style", "time-style": // the others show no word of a language
+		if loc := locale(el); loc != "" {
 			b.WriteString("[$-" + loc + "]")
 		}
 	}
@@ -209,7 +208,7 @@ func section(el *node) string {
 			b.WriteString(fraction(c))
 		case "currency-symbol":
 			sym := strings.TrimSpace(c.text)
-			if loc := locale(c, true); loc != "" {
+			if loc := locale(c); loc != "" {
 				b.WriteString("[$" + sym + "-" + loc + "]")
 			} else if sym != "" {
 				b.WriteString("[$" + sym + "]")
@@ -334,7 +333,10 @@ func numberPart(c *node) string {
 		minDecs = integer(v, decs)
 	}
 	minDecs = min(clamp(minDecs, 0, 30), decs)
-	digits := strings.Repeat("0", ints)
+	// The digits a number lacks are zeros, or blanks as wide as LibreOffice
+	// states them: "-??" for the zero of an account.
+	blanks := clamp(integer(c.value(odf.NSLoext, "max-blank-integer-digits"), 0), 0, ints)
+	digits := strings.Repeat("?", blanks) + strings.Repeat("0", ints-blanks)
 	if digits == "" {
 		digits = "#"
 	}
@@ -377,7 +379,11 @@ func numberPart(c *node) string {
 		digits = digits[:at] + lit + digits[at:]
 	}
 	if decs > 0 {
-		digits += "." + strings.Repeat("0", minDecs) + strings.Repeat("#", decs-minDecs)
+		optional := "#"
+		if v, _ := c.get(nsNumber, "decimal-replacement"); v == " " {
+			optional = "?"
+		}
+		digits += "." + strings.Repeat("0", minDecs) + strings.Repeat(optional, decs-minDecs)
 	}
 	if f, err := strconv.ParseFloat(c.value(nsNumber, "display-factor"), 64); err == nil {
 		for f >= 1000 && len(digits) < 64 {
@@ -465,9 +471,8 @@ func literal(s string, number bool) string {
 }
 
 // locale returns the LCID, in hexadecimal, of the language and country of
-// a data style or, when currency, of a currency symbol; "" for none, and
-// for the English of the United States of a data style, the default.
-func locale(el *node, currency bool) string {
+// a data style or of a currency symbol, "" for none.
+func locale(el *node) string {
 	lang := el.value(nsNumber, "language")
 	if lang == "" {
 		return ""
@@ -475,9 +480,6 @@ func locale(el *node, currency bool) string {
 	tag := lang
 	if c := el.value(nsNumber, "country"); c != "" {
 		tag += "-" + c
-	}
-	if tag == "en-US" && !currency {
-		return ""
 	}
 	id := lcid.ID(tag)
 	if id == 0 {

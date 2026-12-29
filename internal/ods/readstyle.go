@@ -3,6 +3,7 @@ package ods
 import (
 	"encoding/xml"
 	"sort"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -104,9 +105,32 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 			return odf.ReadFontFaces(x, r.styles.fonts)
 		case name(odf.NSOffice, "styles"):
 			return r.readStyleList(x)
+		case name(odf.NSOffice, "automatic-styles"):
+			// The styles of the headers, but for those of data, which
+			// LibreOffice does not repeat in content.xml.
+			return x.Children(func(se xml.StartElement) error {
+				if isDataStyle(se) {
+					return r.readDataStyle(x, se)
+				}
+				return nil
+			})
 		}
 		return nil
 	})
+}
+
+// isDataStyle reports whether se is a data style: the number format of
+// cells.
+func isDataStyle(se xml.StartElement) bool {
+	return se.Name.Space == nsNumber && strings.HasSuffix(se.Name.Local, "-style")
+}
+
+func (r *reader) readDataStyle(x *xmlx.Reader, se xml.StartElement) error {
+	n, err := readNode(x, se, 1)
+	if err == nil {
+		r.styles.data[attr(se, odf.NSStyle, "name")] = n
+	}
+	return err
 }
 
 // readStyleList reads the styles of an office:styles or an
@@ -117,12 +141,8 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 		switch {
 		case se.Name == name(odf.NSLoext, "theme"):
 			return odf.ReadTheme(x, &r.theme)
-		case se.Name.Space == nsNumber && len(se.Name.Local) > len("-style") && se.Name.Local[len(se.Name.Local)-len("-style"):] == "-style":
-			n, err := readNode(x, se, 1)
-			if err == nil {
-				r.styles.data[attr(se, odf.NSStyle, "name")] = n
-			}
-			return err
+		case isDataStyle(se):
+			return r.readDataStyle(x, se)
 		case se.Name == name(odf.NSStyle, "default-style") && attr(se, odf.NSStyle, "family") == "table-cell":
 			p, err := r.readCellProps(x)
 			r.styles.def = p.over(libreOffice)

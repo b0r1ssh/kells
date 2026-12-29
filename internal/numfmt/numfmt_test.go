@@ -193,9 +193,24 @@ func TestID(t *testing.T) {
 func TestColorName(t *testing.T) {
 	t.Parallel()
 
-	for name, c := range ColorNames {
+	for name, c := range colorNames {
 		if got := ColorName(c); strings.ToLower(got) != name || got == name {
 			t.Errorf("ColorName(%06X) = %q, want %q capitalized", c, got, name)
+		}
+	}
+	for name, want := range map[string]uint32{"Color10": 0x008000, "COLOR 46": 0xFF6600, " red ": 0xFF0000, "Color3": 0xFF0000} {
+		if got, ok := NamedColor(name); !ok || got != want {
+			t.Errorf("NamedColor(%q) = %06X, %v, want %06X", name, got, ok, want)
+		}
+	}
+	for _, name := range []string{"", "Color", "Color0", "Color57", "Colorx", "Orange"} {
+		if got, ok := NamedColor(name); ok {
+			t.Errorf("NamedColor(%q) = %06X", name, got)
+		}
+	}
+	for c, want := range map[uint32]string{0x008000: "Color10", 0xFF6600: "Color46", 0xFF0000: "Red"} {
+		if got := ColorName(c); got != want {
+			t.Errorf("ColorName(%06X) = %q, want %q", c, got, want)
 		}
 	}
 	if got := ColorName(0x123456); got != "" {

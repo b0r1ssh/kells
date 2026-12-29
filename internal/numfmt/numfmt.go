@@ -162,43 +162,56 @@ func section(sections []string, v float64) (sec string, signed bool) {
 	return sec, true
 }
 
-// ColorNames are the colors a section names in brackets, as 0xRRGGBB, by
+// colorNames are the colors a section names in brackets, as 0xRRGGBB, by
 // their names in lower case.
-var ColorNames = map[string]uint32{
+var colorNames = map[string]uint32{
 	"black": 0x000000, "blue": 0x0000FF, "cyan": 0x00FFFF, "green": 0x00FF00,
 	"magenta": 0xFF00FF, "red": 0xFF0000, "white": 0xFFFFFF, "yellow": 0xFFFF00,
 }
 
 // ColorName returns the name of the color c, 0xRRGGBB, in number formats,
-// such as "Red", "" when it has none.
+// such as "Red", or "Color10" for a color of the palette, "" when it has
+// none.
 func ColorName(c uint32) string {
-	for name, named := range ColorNames {
+	for name, named := range colorNames {
 		if named == c {
 			return strings.ToUpper(name[:1]) + name[1:]
 		}
 	}
+	if i := slices.Index(Palette[:], c); i >= 0 {
+		return "Color" + strconv.Itoa(i+1)
+	}
 	return ""
 }
 
+// NamedColor returns the color, as 0xRRGGBB, that name stands for in the
+// brackets of a number format: one of the eight names, or ColorN, N from 1
+// to 56, a color of the palette; false for none.
+func NamedColor(name string) (uint32, bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if c, ok := colorNames[name]; ok {
+		return c, true
+	}
+	if n, ok := strings.CutPrefix(name, "color"); ok {
+		if i, err := strconv.Atoi(strings.TrimSpace(n)); err == nil && i >= 1 && i <= len(Palette) {
+			return Palette[i-1], true
+		}
+	}
+	return 0, false
+}
+
 // sectionColor returns the color the brackets that start the section sec
-// name: one of the eight names, or [ColorN], N from 1 to 56, a color of the
-// default palette; false for none.
+// name, false for none.
 func sectionColor(sec string) (uint32, bool) {
 	for rest := strings.TrimSpace(sec); strings.HasPrefix(rest, "["); {
 		end := strings.IndexByte(rest, ']')
 		if end < 0 {
 			return 0, false
 		}
-		in := strings.ToLower(strings.TrimSpace(rest[1:end]))
-		rest = strings.TrimSpace(rest[end+1:])
-		if c, ok := ColorNames[in]; ok {
+		if c, ok := NamedColor(rest[1:end]); ok {
 			return c, true
 		}
-		if n, ok := strings.CutPrefix(in, "color"); ok {
-			if i, err := strconv.Atoi(n); err == nil && i >= 1 && i <= len(Palette) {
-				return Palette[i-1], true
-			}
-		}
+		rest = strings.TrimSpace(rest[end+1:])
 	}
 	return 0, false
 }

@@ -104,6 +104,7 @@ var numberCodes = []string{
 	`"Total: "0`, "0.00;[Red]-0.00", "#,##0;(#,##0)", "0;-0;;@", `#,##0.00 [$€-40C]`, `[$$-409]#,##0.00`,
 	"[$-40C]d mmmm yyyy", "[$-F800]dddd, mmmm dd, yyyy", "yyyy-mm-dd hh:mm", "0.0,,", "000-00-0000",
 	"[Blue]0;[Red]-0", "[>=100]0;0.00", "/@", "_(@_)", "0_);(0)", `"/ "#,##0.00`,
+	"[$-409]mmmm d, yyyy", "[Color10]0.0;[Color46]-0.0",
 }
 
 func TestReadWorkbookFormats(t *testing.T) {
