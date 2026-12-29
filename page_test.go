@@ -265,7 +265,7 @@ func TestPageWritten(t *testing.T) {
 				`PowerPlusWaterMarkObject2`, `</draw:custom-shape></text:p></style:header-left><style:header-first><text:p><draw:custom-shape`,
 				`PowerPlusWaterMarkObject3`, `</draw:custom-shape></text:p><table:table table:name="MTable1"`, `</table:table><text:p/></style:header-first>`,
 				`<style:footer><text:p>page<text:s/><text:span text:style-name="MT1"><text:page-number text:select-page="current">1</text:page-number></text:span> of<text:s/><text:page-count>1</text:page-count></text:p></style:footer>` +
-					`<style:footer-left><text:p>even</text:p></style:footer-left><style:footer-first/></style:master-page>`,
+					`<style:footer-left><text:p>even</text:p></style:footer-left><style:footer-first><text:p/></style:footer-first></style:master-page>`,
 			},
 		},
 	}

@@ -229,11 +229,14 @@ func writeMasterPage(x *xmlx.Writer, d *model.Document, heads *text) {
 			}
 			heads.writeBlocks(x, blocks, lead)
 			// Word ends a header or a footer with a paragraph, which makes
-			// it a line higher after a table: so does this one.
-			if len(blocks) > 0 {
-				if _, ok := blocks[len(blocks)-1].(*model.Table); ok {
-					x.Raw(`<text:p/>`)
-				}
+			// it a line higher after a table: so does this one. LibreOffice
+			// shows none on any page when one of them holds nothing.
+			last := false
+			if n := len(blocks); n > 0 {
+				_, last = blocks[n-1].(*model.Table)
+			}
+			if last || len(blocks) == 0 && !watermark {
+				x.Raw(`<text:p/>`)
 			}
 			x.End()
 		}
