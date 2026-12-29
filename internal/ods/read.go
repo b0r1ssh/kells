@@ -176,7 +176,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 							return nil
 						})
 						r.conns.Resolve()
-						t.settle(r, sh)
+						t.settle(r, sh, row)
 						t.settleDrawings(sh)
 						sh.SettleSizes(t.width, t.entries)
 						return err
@@ -291,6 +291,13 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 	return nil
 }
 
+// spans reports whether a run of columns that ends before end reaches the
+// end of the sheet: the last of the columns the file has, as many as a
+// version of an office suite holds, 256 up to Excel 2003.
+func (t *table) spans(end int) bool {
+	return sheetEnd(end, 1<<10, maxColumns) || end == 1<<8 && len(t.columns) > 0 && t.columns[len(t.columns)-1].end == end
+}
+
 // sheetEnd reports whether a run of rows or columns that ends before end
 // reaches the end of a sheet, of one of the sizes limits.
 func sheetEnd(end int, limits ...int) bool {
@@ -357,7 +364,7 @@ func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string, draw func(
 				c.Format = r.styles.id(r.wb, own, &c)
 				cells = append(cells, c)
 			}
-		case n > 1 && sheetEnd(col+n, 1<<10, maxColumns):
+		case n > 1 && t.spans(col+n):
 			if style != "" {
 				format = r.styles.id(r.wb, style, &c)
 			}

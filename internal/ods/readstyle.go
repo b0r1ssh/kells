@@ -1,7 +1,9 @@
 package ods
 
 import (
+	"cmp"
 	"encoding/xml"
+	"slices"
 	"sort"
 	"strings"
 
@@ -13,10 +15,12 @@ import (
 // props is the formatting a style of cells sets: each property of f with
 // whether the style sets it.
 type props struct {
-	f      model.CellFormat // its number format aside
-	noFill bool             // the style takes the fill away
-	sides  [4]bool          // the borders it sets: top, bottom, left, right
-	data   string           // its data style
+	f     model.CellFormat // its number format aside
+	sides [4]bool          // the borders it sets: top, bottom, left, right
+	data  string           // its data style
+
+	// The fill and the alignments of its parent that the style takes away.
+	noFill, noAlign, noVAlign bool
 }
 
 // sides returns the borders of f in the order of props.sides.
@@ -43,12 +47,16 @@ func (p *props) over(parent props) props {
 	over(&o.Strike, f.Strike)
 	over(&o.Underline, f.Underline)
 	over(&o.Color, f.Color)
-	switch {
-	case p.noFill:
-		o.Fill, out.noFill = model.Opt[model.Color]{}, true
-	case f.Fill.Set:
-		o.Fill, out.noFill = f.Fill, false
+	if p.noFill {
+		o.Fill = model.Opt[model.Color]{}
 	}
+	if p.noAlign {
+		o.Align = model.Opt[model.Align]{}
+	}
+	if p.noVAlign {
+		o.VAlign = model.Opt[model.VAlign]{}
+	}
+	over(&o.Fill, f.Fill)
 	from, to := sides(f), sides(o)
 	for i, set := range p.sides {
 		if set {
@@ -145,6 +153,8 @@ func (r *reader) readStyleList(x *xmlx.Reader) error {
 			return r.readDataStyle(x, se)
 		case se.Name == name(odf.NSStyle, "default-style") && attr(se, odf.NSStyle, "family") == "table-cell":
 			p, err := r.readCellProps(x)
+			// LibreOffice states there a wrapping that none of its cells has.
+			p.f.Wrap = model.Opt[bool]{}
 			r.styles.def = p.over(libreOffice)
 			return err
 		case se.Name == name(odf.NSStyle, "default-style") && attr(se, odf.NSStyle, "family") == "graphic":
@@ -227,8 +237,13 @@ func (r *reader) readCellProps(x *xmlx.Reader) (props, error) {
 			case "no-wrap":
 				p.f.Wrap = model.Some(false)
 			}
-			if v, ok := cellVAligns[attr(se, odf.NSStyle, "vertical-align")]; ok {
-				p.f.VAlign = model.Some(v)
+			switch v := attr(se, odf.NSStyle, "vertical-align"); v {
+			case "automatic":
+				p.noVAlign = true
+			default:
+				if v, ok := cellVAligns[v]; ok {
+					p.f.VAlign = model.Some(v)
+				}
 			}
 			byType = attr(se, odf.NSStyle, "text-align-source") == "value-type"
 			return odf.ReadCellLinks(x, &p.f.Fill, [4]*model.Border{&p.f.Top, &p.f.Left, &p.f.Bottom, &p.f.Right})
@@ -244,7 +259,9 @@ func (r *reader) readCellProps(x *xmlx.Reader) (props, error) {
 		}
 		return nil
 	})
-	if !byType {
+	if byType {
+		p.noAlign = true
+	} else {
 		p.f.Align = align
 	}
 	return p, err
@@ -305,18 +322,24 @@ func (s *styles) format(name string) model.CellFormat {
 	if f.Color == b.Color {
 		f.Color = model.Opt[model.Color]{}
 	}
+	if name == "Default" && f.VAlign.Value == model.VAlignBottom {
+		f.VAlign = model.Opt[model.VAlign]{} // where the text of cells goes
+	}
 	f.NumFmt = numberCode(s.data, p.data)
 	s.formats[name] = f
 	return f
 }
 
-// id returns the id in wb of the format of the cell c of style name, 0 for
-// none and for Default. A date the style shows in the ISO format kells
-// shows the dates of no format with takes none, as kells writes it.
+// id returns the id in wb of the format of the cell c of style name, or of
+// Default for none, an empty cell of no style looking as its row or its
+// column. A date the style shows in the ISO format kells shows the dates of
+// no format with takes none, as kells writes it.
 func (s *styles) id(wb *model.Workbook, name string, c *model.Cell) uint32 {
-	if name == "" || name == "Default" {
+	empty := c.Type == model.NoValue
+	if name == "" && empty {
 		return 0
 	}
+	name = cmp.Or(name, "Default")
 	if iso := c.ISOCode(); iso != "" {
 		f := s.format(name)
 		if f.NumFmt == iso {
@@ -329,7 +352,16 @@ func (s *styles) id(wb *model.Workbook, name string, c *model.Cell) uint32 {
 		id = wb.FormatID(s.format(name))
 		s.ids[name] = id
 	}
+	if empty && name == "Default" && !paints(wb.Format(id)) {
+		return 0 // most sheets are full of these cells, of a format none shows
+	}
 	return id
+}
+
+// paints returns whether f shows on an empty cell: by a fill or a border.
+func paints(f model.CellFormat) bool {
+	borders := sides(&f)
+	return f.Fill.Set || slices.ContainsFunc(borders[:], func(b *model.Border) bool { return b.Style != model.NoBorder })
 }
 
 // span is a run of columns of a table: their style, the default style of
@@ -373,7 +405,7 @@ func (r *reader) readColumn(se xml.StartElement, t *table, col *int) {
 	if *col < maxColumns {
 		look := attr(se, odf.NSTable, "style-name")
 		t.columns = append(t.columns, span{
-			start: *col, end: *col + n, look: look, style: attr(se, odf.NSTable, "default-cell-style-name"),
+			start: *col, end: *col + n, look: look, style: cmp.Or(attr(se, odf.NSTable, "default-cell-style-name"), "Default"),
 			width: r.looks.widths[look], hidden: hides(se),
 		})
 	}
