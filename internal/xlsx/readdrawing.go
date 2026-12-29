@@ -169,7 +169,7 @@ func readCellPoint(x *xmlx.Reader) (model.CellPoint, error) {
 // theme, its arrowheads, its alternative text and its paragraphs.
 func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) (*model.Shape, error) {
 	sh := &model.Shape{}
-	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.drawingRels}}
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.drawingRels}, GroupFill: r.groupFill}
 	textBox := false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -229,7 +229,7 @@ func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Sh
 // group of no shape, or of one kells does not read, as a chart, which the
 // drawing then keeps as it is.
 func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.TextReader, depth int) (*model.Shape, error) {
-	g := &model.Shape{Kind: model.GroupShape}
+	g, outer := &model.Shape{Kind: model.GroupShape}, r.groupFill
 	var gs dml.GroupSpace
 	whole := depth < model.MaxGroupDepth
 	err := x.Children(func(se xml.StartElement) error {
@@ -244,7 +244,8 @@ func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.Tex
 				return nil
 			})
 		case xdr("grpSpPr"):
-			gs, err = dml.ReadGroupProperties(x, r.theme)
+			gs, err = dml.ReadGroupProperties(x, r.theme, dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: rels}, GroupFill: outer})
+			r.groupFill = gs.Fill
 			return err
 		case xdr("sp"), xdr("cxnSp"):
 			sh, err = r.readShape(x, se.Name == xdr("cxnSp"), text)
@@ -262,6 +263,7 @@ func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.Tex
 		}
 		return err
 	})
+	r.groupFill = outer
 	if err != nil || !whole || len(g.Shapes) == 0 {
 		return nil, err
 	}

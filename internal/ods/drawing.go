@@ -23,7 +23,7 @@ const (
 // pictures.
 type drawings struct {
 	graphics *odf.Graphics
-	text     *odf.Styles
+	text     *odf.ShapeTexts
 	pictures *odf.Pictures
 	// z gives each drawing its draw:z-index, its place among those of its
 	// sheet, back to front, which the order of the cells it is written in
@@ -37,8 +37,8 @@ type drawings struct {
 // drawingsOf gathers what the drawings of sheets, of a workbook of theme t,
 // need.
 func drawingsOf(t *model.Theme, sheets []*model.Sheet) *drawings {
-	d := &drawings{text: odf.NewStyles(t, ""), pictures: &odf.Pictures{Base: "image"},
-		z: map[*model.Shape]int{}, ids: map[*model.Shape]string{}}
+	d := &drawings{pictures: &odf.Pictures{Base: "image"}, z: map[*model.Shape]int{}, ids: map[*model.Shape]string{}}
+	d.text = odf.NewShapeTexts(odf.NewStyles(t, ""), d.pictures)
 	d.graphics = odf.NewGraphics(t, "", false, d.pictures)
 	for i, sh := range sheets {
 		maps.Copy(d.ids, odf.ConnectionIDs(sh.Drawings, "t"+strconv.Itoa(i+1)+"c"))
@@ -51,9 +51,7 @@ func drawingsOf(t *model.Theme, sheets []*model.Sheet) *drawings {
 			if s.Picture != nil {
 				d.pictures.Name(s.Picture)
 			}
-			for _, p := range s.Paragraphs {
-				d.text.Add(model.ShapeParagraph(s, p))
-			}
+			d.text.AddShape(s, odf.PlainText)
 		}
 	}
 	return d
@@ -187,14 +185,7 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 		return
 	case model.PictureShape:
 	default:
-		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, odf.DrawUnit, d.ids, func(p *model.Paragraph) {
-			x.Start("text:p")
-			if name := d.text.Paragraph(p); name != "" {
-				x.Attr("text:style-name", name)
-			}
-			d.text.WriteRuns(x, p.Runs)
-			x.End()
-		})
+		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, odf.DrawUnit, d.ids, func() { d.text.WriteText(x, s.Paragraphs) })
 		return
 	}
 	href := d.pictures.Href(s)

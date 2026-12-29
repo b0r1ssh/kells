@@ -158,8 +158,8 @@ func TestRead(t *testing.T) {
 		t.Errorf("levels %v", levels)
 	}
 	if content[0].Placeholder != model.TitlePlaceholder || content[1].Placeholder != model.ContentPlaceholder ||
-		p.Slides[1].Layout != model.TitleContentLayout || p.Slides[0].Layout != model.BlankLayout {
-		t.Errorf("placeholders %v %v, layouts %v %v", content[0].Placeholder, content[1].Placeholder, p.Slides[0].Layout, p.Slides[1].Layout)
+		p.Slides[1].Layout.Kind != model.TitleContentLayout || p.Slides[0].Layout.Kind != model.BlankLayout {
+		t.Errorf("placeholders %v %v, layouts %v %v", content[0].Placeholder, content[1].Placeholder, p.Slides[0].Layout.Name, p.Slides[1].Layout.Name)
 	}
 	if f := content[1].Paragraphs[1].Format; f.IndentLeft != model.Some(int64(863600)) || f.FirstLine != model.Some(int64(-323850)) {
 		t.Errorf("indents of the second level %+v", f)
@@ -252,17 +252,18 @@ func TestReadBuilt(t *testing.T) {
 	if want := [][]string{{"Title"}, {"No 5 of Kells, 1 May\ncafé"}, nil, nil, {"Foot"}, {"Big", "Art"}, nil, nil}; !reflect.DeepEqual(texts(got), want) {
 		t.Fatalf("texts %q, want %q", texts(got), want)
 	}
-	// The title, its text read once, the body left empty, and the footer
-	// of PowerPoint 2007, which is no placeholder of the model.
+	// The title, its text read once, by the first that refers to it, the
+	// one of the slide; the body left empty; and the footer of PowerPoint
+	// 2007, a text box as those of slides are.
 	roles := make([]model.Placeholder, 0, len(got))
 	for _, sh := range got {
 		roles = append(roles, sh.Placeholder)
 	}
-	if want := []model.Placeholder{model.TitlePlaceholder, 0, model.TitlePlaceholder, model.ContentPlaceholder, 0, 0, 0, 0}; !reflect.DeepEqual(roles, want) {
+	if want := []model.Placeholder{model.TitlePlaceholder, 0, 0, model.ContentPlaceholder, 0, 0, 0, 0}; !reflect.DeepEqual(roles, want) {
 		t.Errorf("placeholders %v, want %v", roles, want)
 	}
-	if p.Slides[0].Layout != model.TitleContentLayout {
-		t.Errorf("layout %v", p.Slides[0].Layout)
+	if l := p.Slides[0].Layout; l.Kind != model.TitleContentLayout {
+		t.Errorf("layout %q", l.Name)
 	}
 	para := got[1].Paragraphs[0]
 	if f := para.Runs[0].Format; len(para.Runs) != 1 || !f.Bold.Value || f.Size != model.Some(int64(20*model.Point)) ||
@@ -471,7 +472,6 @@ func TestReadTableStyles(t *testing.T) {
 	t.Parallel()
 
 	const (
-		main   = 0x80000000
 		ns     = ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"`
 		house  = "{0A1B2C3D-0000-4000-8000-000000000001}"
 		none   = `<a:ln><a:noFill/></a:ln>`
@@ -568,14 +568,14 @@ func TestReadNotes(t *testing.T) {
 	for _, n := range title.Notes {
 		notes = append(notes, n.Text())
 	}
-	if title.Layout != model.TitleLayout || len(title.Shapes) != 2 || title.Shapes[0].Placeholder != model.TitlePlaceholder ||
+	if title.Layout.Kind != model.TitleLayout || len(title.Shapes) != 2 || title.Shapes[0].Placeholder != model.TitlePlaceholder ||
 		title.Shapes[1].Placeholder != model.SubtitlePlaceholder || !reflect.DeepEqual(notes, []string{"Say hello", "Then go on"}) {
 		t.Errorf("title slide %+v, notes %q", title, notes)
 	}
-	if hidden.Layout != model.TitleContentLayout || !hidden.Hidden || hidden.Background != (model.Filling{HasFill: true, Fill: 0xCC0000}) || title.Hidden {
+	if hidden.Layout.Kind != model.TitleOnlyLayout || !hidden.Hidden || hidden.Background != (model.Filling{HasFill: true, Fill: 0xCC0000}) || title.Hidden {
 		t.Errorf("hidden slide %+v", hidden)
 	}
-	if bg := blank.Background.FilledPicture(); blank.Layout != model.BlankLayout || bg == nil || bg.PixelWidth != 4 {
+	if bg := blank.Background.FilledPicture(); blank.Layout.Kind != model.BlankLayout || bg == nil || bg.PixelWidth != 4 {
 		t.Errorf("blank slide %+v", blank)
 	}
 }
@@ -584,7 +584,7 @@ func TestReadNotes(t *testing.T) {
 // LibreOffice does not write: the fonts of the theme of a master of title
 // slides, from its main master; backgrounds of masters, white or not,
 // that slides show; notes found by the id of their slide, the placeholder
-// of their body alone.
+// of their body alone. The master of title slides is a layout.
 func TestReadMasters(t *testing.T) {
 	t.Parallel()
 
@@ -602,10 +602,9 @@ func TestReadMasters(t *testing.T) {
 		slideListOf(1, persistAtom(7, main), persistAtom(8, titles)),
 		slideListOf(2, persistAtom(5, 0x100), persistAtom(6, 0x101), persistAtom(5, 0x102)))
 	slides := [][]byte{
-		// Hidden, of a title layout without placeholders, on the white
-		// of its master of titles, which it does not show; its notes by
-		// their id.
-		slideOf(slTitleSlide, titles, 0x100, 0, info),
+		// Hidden, of a title layout, without placeholders, on a white of
+		// its own; its notes by their id.
+		slideOf(0, titles, 0x100, 0, info, drawingOn(background(0x00FFFFFF))),
 		// The red of its master in place of its own blue; a centered
 		// title; its notes by the id of the slide.
 		slideOf(16, main, 0, fMasterBackground, drawingOn(background(0x00FF0000),
@@ -621,7 +620,8 @@ func TestReadMasters(t *testing.T) {
 	}
 	masters := [][]byte{
 		rec(rtMainMaster, 0, style(0, 1), style(1, 0), drawingOn(background(0x000000FF))),
-		slideOf(slTitleSlide, main, 0, 0, drawingOn(background(0x00FFFFFF))),
+		slideOf(0, main, 0, fMasterObjects, drawingOn(background(0x0000FFFF),
+			shape(1, 0, anchor(0, 0, 100, 100), placeholder(ptMasterCenterTitle)), shape(1, 0, anchor(0, 100, 100, 200), placeholder(ptMasterSubTitle)))),
 	}
 	p, _, err := readWith(compound(t, builtFile(doc, slides, masters)), "")
 	if err != nil {
@@ -641,14 +641,17 @@ func TestReadMasters(t *testing.T) {
 		return out
 	}
 	s := p.Slides
-	if !s[0].Hidden || s[0].Layout != model.TitleLayout || s[0].Background.HasFill || !reflect.DeepEqual(notesOf(s[0]), []string{"One"}) {
-		t.Errorf("first slide %+v, notes %q", s[0], notesOf(s[0]))
+	if l := s[0].Layout; !s[0].Hidden || l.Kind != model.TitleLayout || !s[0].Background.Plain(0xFFFFFF) || !reflect.DeepEqual(notesOf(s[0]), []string{"One"}) {
+		t.Errorf("first slide %+v of %+v, notes %q", s[0], l, notesOf(s[0]))
 	}
-	if s[1].Hidden || s[1].Layout != model.TitleLayout || s[1].Background != (model.Filling{HasFill: true, Fill: 0xFF0000}) ||
+	if l := s[0].Layout; l.HideMasterShapes || !l.Background.Plain(0xFFFF00) || len(l.Shapes) != 2 {
+		t.Errorf("the master of title slides reads as %+v", l)
+	}
+	if s[1].Hidden || s[1].Layout.Kind != model.TitleOnlyLayout || s[1].Background.HasFill || !p.Backdrop(s[1]).Plain(0xFF0000) ||
 		!reflect.DeepEqual(notesOf(s[1]), []string{"Three"}) {
-		t.Errorf("second slide %+v, notes %q", s[1], notesOf(s[1]))
+		t.Errorf("second slide %+v on %+v, notes %q", s[1], p.Backdrop(s[1]), notesOf(s[1]))
 	}
-	if s[2].Layout != model.BlankLayout || s[2].Background != (model.Filling{HasFill: true, Fill: 0x0000FF}) || s[2].Notes != nil {
+	if s[2].Layout.Kind != model.BlankLayout || !s[2].Background.Plain(0x0000FF) || s[2].Notes != nil {
 		t.Errorf("third slide %+v", s[2])
 	}
 }

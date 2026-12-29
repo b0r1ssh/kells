@@ -13,12 +13,11 @@ import (
 // nor color reads with those the master style of its type gives its level:
 // that of the text of shapes, in the environment, and those of titles,
 // bodies and their variants, in the main master, in the colors of the
-// slide; else left and in the color of text. Centered and white, which
-// writers write when unset, stay unset.
+// slide; else left and in the color of text. Centered, as shapes are, stays
+// unset.
 func TestReadTextStyles(t *testing.T) {
 	t.Parallel()
 
-	const main = 0x80000000
 	level := func(align uint16, color ...byte) []byte {
 		b := append(le32(pfAlign), le16(align)...)
 		if color == nil {
@@ -69,7 +68,7 @@ func TestReadTextStyles(t *testing.T) {
 
 	got := read(rec(rtEnvironment, 0, style(txOther, level(2), level(1, 0xFF, 0, 0, 0xFE), level(1, 0, 0, 0, 0))),
 		rec(rtMainMaster, 0, scheme, style(txTitle, level(1, 0, 0, 0, 3)), style(txBody, level(3, 1, 2, 3, 0xFE)), style(txCenterTitle, level(2)), style(txHalfBody, level(0), level(1))))
-	want := []string{"shape: right 800000", "second: - FF0000", "last: - -", "title: - 00FF00", "centered title: right 00FF00",
+	want := []string{"shape: right 800000", "second: - FF0000", "last: - FFFFFF", "title: - 00FF00", "centered title: right 00FF00",
 		"body: justify 010203", "half: left 010203", "half below: - 010203", "centered body: justify 010203"}
 	if !slices.Equal(got, want) {
 		t.Errorf("read %q, want %q", got, want)

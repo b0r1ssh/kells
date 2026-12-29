@@ -111,6 +111,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 		styles.write(x)
 		d.graphics.Write(x)
 		d.text.WriteStyles(x)
+		d.text.WriteListStyles(x)
 		x.End()
 	}
 	x.Start("office:body")

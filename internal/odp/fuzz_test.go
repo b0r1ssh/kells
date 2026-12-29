@@ -23,15 +23,15 @@ func seedPresentation() *model.Presentation {
 	}
 	theme := model.Theme{Colors: model.DefaultTheme.Colors, Fonts: [...]string{model.HeadingFont: "Georgia", model.BodyFont: "Verdana", model.BodyComplexFont: ""}}
 	theme.Colors[model.Accent1] = 0xC0504D
-	return &model.Presentation{
+	p := &model.Presentation{
 		File:       model.File{Theme: &theme, TableStyles: seedTableStyles()},
 		SlideWidth: 9144000, SlideHeight: 6858000,
-		Slides: []*model.Slide{{Layout: model.TitleLayout, Notes: text(&model.Run{Text: "notes", Link: "https://example.com/n"}),
+		Slides: []*model.Slide{{Notes: text(&model.Run{Text: "notes", Link: "https://example.com/n"}),
 			Background: model.Filling{HasFill: true, FillPicture: &model.PictureFill{Picture: seedPicture()}}, Shapes: []*model.Shape{
 				{Kind: model.TextBoxShape, Placeholder: model.TitlePlaceholder, Frame: model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000},
 					Filling: model.Filling{HasFill: true, Fill: 0xFFF2CC}, Paragraphs: text(&model.Run{Text: "Title"})},
 				{Kind: model.TextBoxShape, Placeholder: model.SubtitlePlaceholder, Frame: model.Rect{X: 360000, Y: 1440000, Width: 3600000, Height: 720000}},
-			}}, {Layout: model.TitleContentLayout, Hidden: true, Background: model.Filling{HasFill: true, Fill: 0xDDEBF7}, Shapes: []*model.Shape{
+			}}, {Hidden: true, Background: model.Filling{HasFill: true, Fill: 0xDDEBF7}, Shapes: []*model.Shape{
 			{Kind: model.TextBoxShape, Placeholder: model.ContentPlaceholder, Frame: model.Rect{X: 360000, Y: 1440000, Width: 3600000, Height: 2160000},
 				Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "one"}}}, {ListLevel: 1, Runs: []*model.Run{{Text: "two"}}}}},
 		}}, {Shapes: []*model.Shape{
@@ -49,6 +49,29 @@ func seedPresentation() *model.Presentation {
 			{Kind: model.TableShape, Frame: model.Rect{X: 4320000, Y: 3600000, Width: 3600000, Height: 1080000}, Table: styledTable()},
 		}}},
 	}
+	p.Slides[0].Layout, p.Slides[1].Layout = p.Layout(model.TitleLayout), p.Layout(model.TitleContentLayout)
+	seedMasters(p)
+	return p
+}
+
+// seedMasters gives the first master of p what readers read of one, a background, a shape, a
+// footer, numbers and a picture as bullets; and a layout a theme, a background, a shape and
+// formats of its own.
+func seedMasters(p *model.Presentation) {
+	m, th := p.Masters[0], p.Theme
+	frame := model.Rect{X: 360000, Y: 6000000, Width: 3600000, Height: 360000}
+	drawn := func(c model.Color) *model.Shape {
+		return &model.Shape{Kind: model.DrawnShape, Frame: frame, Filling: model.Filling{HasFill: true, Fill: c}}
+	}
+	m.Background = model.Filling{HasFill: true, Fill: th.At(model.Background2)}
+	m.Shapes = append(m.Shapes, drawn(th.At(model.Accent2)), &model.Shape{Placeholder: model.FooterPlaceholder, Index: 3, Frame: frame})
+	m.Content[1].Label = model.Some(model.ListLevel{Style: model.NumDecimal, Text: "%2.", Start: 3, Color: model.Some(th.At(model.Accent2)), Size: 80})
+	m.Content[2].Label = model.Some(model.ListLevel{Style: model.NumBullet, Picture: seedPicture(), Size: 100})
+	l, own := p.Layout(model.TitleContentLayout), *th
+	own.Colors[model.Background1], own.Colors[model.Text1] = th.Colors[model.Text1], th.Colors[model.Background1]
+	l.Theme, l.HideMasterShapes, l.Background = &own, true, model.Filling{HasFill: true, Fill: own.At(model.Background1)}
+	l.Shapes = append(l.Shapes, drawn(own.At(model.Text1)))
+	l.Shapes[1].Levels = model.TextLevels{{Run: model.RunFormat{Bold: model.Some(true)}, Label: model.Some(model.ListLevel{Style: model.NoLabel})}}
 }
 
 // seedPicture returns a picture of 2 by 2 pixels.

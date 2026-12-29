@@ -21,6 +21,17 @@ type PathCommand struct {
 	Pts [3]PathPoint
 }
 
+// Points returns the points that c has.
+func (c *PathCommand) Points() []PathPoint {
+	switch c.Op {
+	case ClosePath:
+		return nil
+	case CubicTo:
+		return c.Pts[:]
+	}
+	return c.Pts[:1]
+}
+
 // PathFill is how a SubPath is filled.
 type PathFill uint8
 

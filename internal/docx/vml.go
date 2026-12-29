@@ -432,9 +432,8 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 	case model.DrawnShape:
 		vmlGeometry(sh, se, spt, style, group)
 	}
-	sh.Rotation = model.Turn(int32(math.Round(vmlNumber(style["rotation"])*60000)), 0)
-	flip := style["flip"]
-	sh.FlipH, sh.FlipV = sh.FlipH != strings.Contains(flip, "x"), sh.FlipV != strings.Contains(flip, "y")
+	rotation, flipH, flipV := vmlTurn(style)
+	sh.Rotation, sh.FlipH, sh.FlipV = rotation, sh.FlipH != flipH, sh.FlipV != flipV
 	sh.Alt = attrNS(se, "alt")
 	if sh.Alt == "" {
 		sh.Alt, _ = xmlx.Attr(se, nsO, "title")
@@ -972,6 +971,7 @@ func (r *reader) readVMLGroup(x *xmlx.Reader, se xml.StartElement, style map[str
 	inner := space
 	inner.frame.X, inner.frame.Y = 0, 0 // its shapes from its top left corner
 	g := &model.Shape{Kind: model.GroupShape, Frame: space.frame, Alt: attrNS(se, "alt")}
+	rotation, flipH, flipV := vmlTurn(style)
 	err := x.Children(func(se xml.StartElement) error {
 		sh, err := r.readVMLShape(x, se, &inner, depth+1)
 		if sh != nil {
@@ -985,5 +985,14 @@ func (r *reader) readVMLGroup(x *xmlx.Reader, se xml.StartElement, style map[str
 	if group == nil {
 		vmlPlace(g, se, style)
 	}
+	model.TurnShapes(g, rotation, flipH, flipV)
 	return g, nil
+}
+
+// vmlTurn returns the rotation and the flips of the style of a shape or a group, which VML
+// mirrors once turned.
+func vmlTurn(style map[string]string) (rotation int32, flipH, flipV bool) {
+	flipH, flipV = strings.Contains(style["flip"], "x"), strings.Contains(style["flip"], "y")
+	r := math.Mod(vmlNumber(style["rotation"]), 360)
+	return model.MirroredTurn(model.Turn(int32(math.Round(r*60000)), 0), flipH, flipV), flipH, flipV
 }

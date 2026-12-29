@@ -8,18 +8,19 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// tableStyles names the automatic styles of the tables of a presentation,
-// as Impress writes them: those of their columns, co1..., and rows, ro1...,
-// by size, and the looks of their cells, ce1..., each once.
+// tableStyles names the automatic styles of the tables of a part, as Impress
+// writes them: those of their columns, co1..., and rows, ro1..., by size, and
+// the looks of their cells, ce1..., each once, after prefix.
 type tableStyles struct {
-	templates []*template // of the table styles
-	tables    map[*model.Table]*writtenTable
-	columns   map[int64]string
-	colOf     []int64
-	rows      map[int64]string
-	rowOf     []int64
-	cells     map[cellLook]string
-	cellOf    []cellLook
+	deck    *deck
+	prefix  string
+	tables  map[*model.Table]*writtenTable
+	columns map[int64]string
+	colOf   []int64
+	rows    map[int64]string
+	rowOf   []int64
+	cells   map[cellLook]string
+	cellOf  []cellLook
 }
 
 // writtenTable is a table as it is written: its cells set what the template
@@ -41,62 +42,68 @@ type cellLook struct {
 	sides [4]model.Border
 }
 
-func tableStylesOf(p *model.Presentation) *tableStyles {
-	ts := &tableStyles{tables: map[*model.Table]*writtenTable{},
+func newTableStyles(d *deck, prefix string) *tableStyles {
+	return &tableStyles{deck: d, prefix: prefix, tables: map[*model.Table]*writtenTable{},
 		columns: map[int64]string{}, rows: map[int64]string{}, cells: map[cellLook]string{}}
-	index := p.TableStyles.SlideIndex()
-	templates := map[*model.TableStyle]*template{}
-	for _, s := range p.TableStyles {
-		if index.Style(s.Name) == s {
-			templates[s] = templateOf(s, index)
-			ts.templates = append(ts.templates, templates[s])
+}
+
+// add names the styles of the table sh of a page of theme th, and returns it as it is
+// written.
+func (ts *tableStyles) add(sh *model.Shape, th *model.Theme) *writtenTable {
+	t := sh.Table
+	for _, w := range columnWidths(sh) {
+		if ts.columns[w] == "" {
+			ts.colOf = append(ts.colOf, w)
+			ts.columns[w] = ts.prefix + "co" + strconv.Itoa(len(ts.colOf))
 		}
 	}
-	for _, s := range p.Slides {
-		for sh := range model.AllShapes(s.Shapes) {
-			t := sh.Table
-			if t == nil {
-				continue
+	if h := rowHeight(sh); ts.rows[h] == "" {
+		ts.rowOf = append(ts.rowOf, h)
+		ts.rows[h] = ts.prefix + "ro" + strconv.Itoa(len(ts.rowOf))
+	}
+	looks, tt := ts.deck.index.Looks(t), &template{}
+	if style := ts.deck.index.Style(t.Style); style != nil {
+		tt = ts.deck.byStyle[style]
+	}
+	want := looks.Cell
+	if *th != *ts.deck.Theme.OrDefault() {
+		want = textInTheme(th, want)
+	}
+	w := &writtenTable{template: tt, looks: looks, cells: make([][]string, len(t.Cells))}
+	ts.tables[t] = w
+	w.Table = model.FitSlideTable(t, ts.deck.Theme, want, func(row, col int) model.CellLook {
+		m := looks.Span(row, col)
+		return tt.looks[partOf(t, m.Top, m.Left, &tt.has)].In(m, row, col)
+	})
+	for r := range t.Cells {
+		w.cells[r] = make([]string, len(t.Cells[r]))
+		for c := range t.Cells[r] {
+			m := looks.Span(r, c)
+			if r != m.Top || c != m.Left {
+				continue // covered by another
 			}
-			for _, w := range columnWidths(sh) {
-				if ts.columns[w] == "" {
-					ts.colOf = append(ts.colOf, w)
-					ts.columns[w] = "co" + strconv.Itoa(len(ts.colOf))
+			if l := w.lookOf(m); l != (cellLook{over: true}) {
+				if ts.cells[l] == "" {
+					ts.cellOf = append(ts.cellOf, l)
+					ts.cells[l] = ts.prefix + "ce" + strconv.Itoa(len(ts.cellOf))
 				}
-			}
-			if h := rowHeight(sh); ts.rows[h] == "" {
-				ts.rowOf = append(ts.rowOf, h)
-				ts.rows[h] = "ro" + strconv.Itoa(len(ts.rowOf))
-			}
-			looks, tt := index.Looks(t), &template{}
-			if style := index.Style(t.Style); style != nil {
-				tt = templates[style]
-			}
-			w := &writtenTable{template: tt, looks: looks, cells: make([][]string, len(t.Cells))}
-			ts.tables[t] = w
-			w.Table = model.FitSlideTable(t, p.Theme, looks.Cell, func(row, col int) model.CellLook {
-				m := looks.Span(row, col)
-				return tt.looks[partOf(t, m.Top, m.Left, &tt.has)].In(m, row, col)
-			})
-			for r := range t.Cells {
-				w.cells[r] = make([]string, len(t.Cells[r]))
-				for c := range t.Cells[r] {
-					m := looks.Span(r, c)
-					if r != m.Top || c != m.Left {
-						continue // covered by another
-					}
-					if l := w.lookOf(m); l != (cellLook{over: true}) {
-						if ts.cells[l] == "" {
-							ts.cellOf = append(ts.cellOf, l)
-							ts.cells[l] = "ce" + strconv.Itoa(len(ts.cellOf))
-						}
-						w.cells[r][c] = ts.cells[l]
-					}
-				}
+				w.cells[r][c] = ts.cells[l]
 			}
 		}
 	}
-	return ts
+	return w
+}
+
+// textInTheme returns look, which gives the looks of the cells of a table, with their text
+// that of the theme t where they leave it so.
+func textInTheme(t *model.Theme, look func(row, col int) model.CellLook) func(row, col int) model.CellLook {
+	text := model.SlideTableText(t).Run
+	text.Font = t.Font(text.Font)
+	return func(row, col int) model.CellLook {
+		l := look(row, col)
+		l.Run = text.Overlay(l.Run)
+		return l
+	}
 }
 
 func (ts *tableStyles) empty() bool { return len(ts.tables) == 0 }
@@ -159,9 +166,8 @@ var borderLines = [...]string{
 	model.BorderDashed: "0.25pt dashed", model.BorderDotted: "0.25pt dotted", model.BorderDouble: "0.75pt double",
 }
 
-// write writes the styles of the columns, the rows and the cells, of a
-// presentation of theme t.
-func (ts *tableStyles) write(x *xmlx.Writer, t *model.Theme) {
+// write writes the styles of the columns, the rows and the cells.
+func (ts *tableStyles) write(x *xmlx.Writer) {
 	for _, w := range ts.colOf {
 		x.Start("style:style")
 		x.Attr("style:name", ts.columns[w])
@@ -183,7 +189,7 @@ func (ts *tableStyles) write(x *xmlx.Writer, t *model.Theme) {
 		x.End()
 	}
 	for _, l := range ts.cellOf {
-		writeCellStyle(x, t, ts.cells[l], l, model.ParagraphFormat{}, model.RunFormat{})
+		writeCellStyle(x, ts.deck.Theme, ts.cells[l], l, model.ParagraphFormat{}, model.RunFormat{})
 	}
 }
 
@@ -242,15 +248,12 @@ func writeCellStyle(x *xmlx.Writer, t *model.Theme, name string, l cellLook, par
 // writeTable writes the table sh in a frame: the template it names and the
 // parts of it that show, its columns and rows, a merged range as its first
 // cell spanning the cells ODF then covers.
-func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics) {
+func (s *sheet) writeTable(x *xmlx.Writer, sh *model.Shape) {
+	ts := s.tables
 	t := ts.tables[sh.Table]
-	f := sh.Frame
 	x.Start("draw:frame")
-	x.Attr("draw:style-name", graphics.Name(sh))
-	x.Attr("svg:x", odf.Length(f.X))
-	x.Attr("svg:y", odf.Length(f.Y))
-	x.Attr("svg:width", odf.Length(f.Width))
-	x.Attr("svg:height", odf.Length(f.Height))
+	x.Attr("draw:style-name", s.graphics.Name(s.deck.Shown(s.page, sh)))
+	s.writeFrame(x, sh, 0, false)
 	x.Start("table:table")
 	if t.template.name != "" {
 		x.Attr("table:template-name", t.template.name)
@@ -285,14 +288,7 @@ func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.S
 			if n := m.Bottom - m.Top + 1; n > 1 {
 				x.AttrInt("table:number-rows-spanned", int64(n))
 			}
-			for _, p := range t.Cells[r][c].Paragraphs {
-				x.Start("text:p")
-				if name := styles.Paragraph(p); name != "" {
-					x.Attr("text:style-name", name)
-				}
-				styles.WriteRuns(x, p.Runs)
-				x.End()
-			}
+			s.text.WriteText(x, t.Cells[r][c].Paragraphs)
 			x.End()
 		}
 		x.End()

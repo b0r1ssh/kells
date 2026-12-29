@@ -4,6 +4,9 @@ package model
 type Presentation struct {
 	File
 	Slides []*Slide
+	// Masters are those of the slides, the first of the theme of the
+	// presentation: see Complete.
+	Masters []*Master
 	// SlideWidth and SlideHeight are the size of the slides, in EMU; 0
 	// stands for 16:9, 12192000 by 6858000, as PowerPoint makes them.
 	SlideWidth, SlideHeight int64
@@ -23,25 +26,19 @@ func (p *Presentation) SlideSize() (width, height int64) {
 	return p.SlideWidth, p.SlideHeight
 }
 
-// PlaceholderFrame returns the frame of placeholder ph of layout l on the
-// slides of p: that of PowerPoint on a 16:9 slide, in proportion on the
-// others.
-func (p *Presentation) PlaceholderFrame(l Layout, ph Placeholder) Rect {
-	var r Rect
-	switch {
-	case l == TitleLayout && ph == TitlePlaceholder:
-		r = Rect{X: 1524000, Y: 1122363, Width: 9144000, Height: 2387600}
-	case l == TitleLayout && ph == SubtitlePlaceholder:
-		r = Rect{X: 1524000, Y: 3602038, Width: 9144000, Height: 1655762}
-	case ph == TitlePlaceholder:
-		r = Rect{X: 838200, Y: 365125, Width: 10515600, Height: 1325563}
-	default:
-		r = Rect{X: 838200, Y: 1825625, Width: 10515600, Height: 4351338}
+// Pages returns the masters of p, each with its layouts, then its slides.
+func (p *Presentation) Pages() []Page {
+	var pages []Page
+	for _, m := range p.Masters {
+		pages = append(pages, m)
+		for _, l := range m.Layouts {
+			pages = append(pages, l)
+		}
 	}
-	w, h := p.SlideSize()
-	x := func(v int64) int64 { return v * w / DefaultSlideWidth }
-	y := func(v int64) int64 { return v * h / DefaultSlideHeight }
-	return Rect{X: x(r.X), Y: y(r.Y), Width: x(r.Width), Height: y(r.Height)}
+	for _, s := range p.Slides {
+		pages = append(pages, s)
+	}
+	return pages
 }
 
 // HasNotes reports whether a slide of p has notes.
@@ -56,12 +53,13 @@ func (p *Presentation) HasNotes() bool {
 
 // Slide is a slide of a presentation.
 type Slide struct {
+	Name string // "" for none, as most have
 	// Layout is the layout of the slide, whose placeholders are among its
-	// shapes.
-	Layout Layout
+	// shapes, one of a master of its presentation: see Complete.
+	Layout *Layout
 	Shapes []*Shape
-	// Theme is that of the master of the slide, which its shapes and its
-	// background take, nil when it is that of the presentation.
+	// Theme is that of the slide, which its shapes and its background take,
+	// nil when it is that of its layout.
 	Theme *Theme
 	// Notes are the notes of the speaker, shown with the slide to the one
 	// who presents, not on screen: of the theme of the presentation.
@@ -69,41 +67,9 @@ type Slide struct {
 	// Hidden slides are skipped by the slide show.
 	Hidden bool
 	// Background fills the slide, when it has a fill, in place of the
-	// background of its master.
+	// background of its layout.
 	Background Filling
-	// Original is what its file keeps, nil for none: see [Original].
-	Original *Original
+	// HideMasterShapes keeps the slide from showing the shapes of its layout
+	// and of its master.
+	HideMasterShapes bool
 }
-
-// Layout is the layout of a slide: the placeholders it starts with.
-type Layout uint8
-
-// The layouts, those of PowerPoint.
-const (
-	BlankLayout        Layout = iota // none
-	TitleLayout                      // a title and a subtitle, centered
-	TitleContentLayout               // a title, and content of bulleted paragraphs
-)
-
-// Placeholders returns the placeholders of layout l, in order.
-func (l Layout) Placeholders() []Placeholder {
-	switch l {
-	case TitleLayout:
-		return []Placeholder{TitlePlaceholder, SubtitlePlaceholder}
-	case TitleContentLayout:
-		return []Placeholder{TitlePlaceholder, ContentPlaceholder}
-	}
-	return nil
-}
-
-// Placeholder is the role of a shape of a layout, whose text takes the
-// formatting of the master: a title, a subtitle or content.
-type Placeholder uint8
-
-// The placeholders.
-const (
-	NoPlaceholder Placeholder = iota
-	TitlePlaceholder
-	SubtitlePlaceholder
-	ContentPlaceholder
-)

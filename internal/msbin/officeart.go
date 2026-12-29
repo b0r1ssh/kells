@@ -1,6 +1,8 @@
 package msbin
 
 import (
+	"maps"
+
 	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -152,11 +154,28 @@ func propsLen(c Record) int {
 	n := min(int(c.Instance), len(c.Data)/6)
 	end := 6 * n
 	for i := range n {
-		if le.Uint16(c.Data[6*i:])&0x8000 != 0 { // fComplex
-			end += int(min(int64(le.Uint32(c.Data[6*i+2:])), int64(len(c.Data)-end)))
+		if id := le.Uint16(c.Data[6*i:]); id&0x8000 != 0 { // fComplex
+			end += complexLen(id&0x3FFF, le.Uint32(c.Data[6*i+2:]), c.Data[end:])
 		}
 	}
 	return end
+}
+
+// arrays are the complex properties that hold an IMsoArray: the vertices of a shape, their
+// segments, its sites and their angles, its handles, its guides, the box of its text, the
+// colors of its shade, its dashes and the outline that text wraps around.
+var arrays = map[uint16]bool{PropVertices: true, PropSegmentInfo: true, 0x0151: true, 0x0152: true, 0x0155: true, PropGuides: true,
+	0x0157: true, PropFillShadeColors: true, 0x01CF: true, 0x0383: true}
+
+// complexLen returns the length of the data of the complex property id, at the start of rest:
+// size, its value, to which some writers, LibreOffice among them, do not add the header of an
+// array.
+func complexLen(id uint16, size uint32, rest []byte) int {
+	n := int64(size)
+	if n > 0 && arrays[id] && int64(binx.U16(rest, 0))*elementLen(rest) == n {
+		n += 6
+	}
+	return int(min(n, int64(len(rest))))
 }
 
 // ShapeProps returns the properties of the shape of the SpContainer sp:
@@ -176,7 +195,7 @@ func ShapeProps(sp Record) map[uint16]Prop {
 			id := le.Uint16(c.Data[6*i:])
 			p := Prop{Value: le.Uint32(c.Data[6*i+2:])}
 			if id&0x8000 != 0 { // fComplex
-				size := int(min(int64(p.Value), int64(len(c.Data)-extra)))
+				size := complexLen(id&0x3FFF, p.Value, c.Data[extra:])
 				p.Complex = c.Data[extra : extra+size]
 				extra += size
 			}
@@ -349,6 +368,32 @@ const (
 	PropCropFromLeft   = 0x0102
 	PropCropFromRight  = 0x0103
 )
+
+// PropMaster is the property that names the shape of a master, by its ID, that a shape
+// takes after: see Inherited.
+const PropMaster = 0x0301
+
+// Inherited returns the properties props of a shape that takes after another, of the
+// properties of: with those of its look and of its text that it does not set.
+func Inherited(props, of map[uint16]Prop) map[uint16]Prop {
+	all := maps.Clone(props)
+	for id, under := range of {
+		text, look := id >= PropTextLeft && id < PropGText, id >= PropFillType && id < 0x0300
+		if id != PropRotation && !text && !look {
+			continue // its picture, its geometry or its names
+		}
+		own, ok := props[id]
+		switch {
+		case !ok:
+			all[id] = under
+		case id&0x3F == 0x3F: // booleans, each set by a bit of the high half
+			set := own.Value &^ 0xFFFF
+			own.Value |= under.Value &^ (set | set>>16)
+			all[id] = own
+		}
+	}
+	return all
+}
 
 // Bool returns the boolean bit of the property p, of booleans, and
 // whether p sets it.

@@ -46,8 +46,7 @@ type text struct {
 	tables *tableStyles
 	dr     *drawings
 	ls     *lists
-	ids    map[*model.List]string // the xml:id of the last piece of each list
-	n      *int                   // the pieces of lists written
+	pieces *odf.ListPieces
 }
 
 // newText names the styles of blocks: those of the body, with every list
@@ -69,7 +68,7 @@ func newText(d *model.Document, blocks []model.Block, headers bool, sh *shared) 
 		tables: tableStylesOf(blocks, prefix),
 		dr:     drawingsOf(blocks, prefix, sh),
 		ls:     listsOf(d, blocks, !headers, prefix, sh),
-		ids:    map[*model.List]string{}, n: &sh.lists,
+		pieces: &odf.ListPieces{Last: map[*model.List]string{}, Count: &sh.lists},
 	}
 }
 
@@ -98,30 +97,25 @@ func (t *text) writeStyles(x *xmlx.Writer) {
 // writeBlocks writes blocks, the list items in text:list. lead, when not
 // nil, writes the first thing of the first paragraph.
 func (t *text) writeBlocks(x *xmlx.Writer, blocks []model.Block, lead func()) {
-	lw := &listWriter{x: x, ls: t.ls, ids: t.ids, n: t.n}
-	// para writes p in the lists w writes, which it opens or closes.
-	para := func(w *listWriter, p *model.Paragraph) {
-		if p.List != nil {
-			w.open(p)
-		} else {
-			w.close()
-		}
+	lw := &odf.ListWriter{X: x, Name: t.ls.name, Pieces: t.pieces}
+	para := func(w *odf.ListWriter, p *model.Paragraph) {
+		w.Item(p)
 		t.writeParagraph(x, p, lead)
 		lead = nil
 	}
 	cell := func(ps []*model.Paragraph) {
-		w := lw.inside()
+		w := lw.Inside()
 		for _, p := range ps {
 			para(w, p)
 		}
-		w.close()
+		w.Close()
 	}
 	for i, b := range blocks {
 		switch b := b.(type) {
 		case *model.Paragraph:
 			para(lw, b)
 		case *model.Table:
-			lw.close()
+			lw.Close()
 			t.tables.writeTable(x, b, cell)
 			// As in docx, where Word joins tables that follow each other.
 			if i+1 < len(blocks) {
@@ -131,7 +125,7 @@ func (t *text) writeBlocks(x *xmlx.Writer, blocks []model.Block, lead func()) {
 			}
 		}
 	}
-	lw.close()
+	lw.Close()
 }
 
 // writeContent writes content.xml: the fonts and the automatic styles of

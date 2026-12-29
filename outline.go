@@ -80,12 +80,12 @@ func (sh *Shape) SetLineDash(d LineDash) error {
 	if err := sh.outlined("a line dash"); err != nil {
 		return err
 	}
-	sh.model.Dash = model.LineDash(d)
+	sh.restyle(model.ClearsLine, func(m *model.Shape) { m.Dash = model.LineDash(d) })
 	return nil
 }
 
 // LineDash returns the dashes of the outline of the shape, or of a line.
-func (sh *Shape) LineDash() LineDash { return LineDash(sh.model.Dash) }
+func (sh *Shape) LineDash() LineDash { return LineDash(sh.shown().Dash) }
 
 // SetLineJoin sets the corners where the outline of the shape turns, in
 // place of those office suites give, round. It fails for a join kells
@@ -97,17 +97,18 @@ func (sh *Shape) SetLineJoin(j LineJoin) error {
 	if err := sh.outlined("a line join"); err != nil {
 		return err
 	}
-	sh.model.Join = model.LineJoin(j)
+	sh.restyle(model.ClearsLine, func(m *model.Shape) { m.Join = model.LineJoin(j) })
 	return nil
 }
 
 // LineJoin returns the corners where the outline of the shape turns, and
 // whether it sets them: RoundJoin, as office suites draw them, when not.
 func (sh *Shape) LineJoin() (LineJoin, bool) {
-	if sh.model.Join == model.DefaultJoin {
+	j := sh.shown().Join
+	if j == model.DefaultJoin {
 		return RoundJoin, false
 	}
-	return LineJoin(sh.model.Join), true
+	return LineJoin(j), true
 }
 
 // SetLineCap sets the ends of a line, and of the lines of the outline of
@@ -120,17 +121,18 @@ func (sh *Shape) SetLineCap(c LineCap) error {
 	if err := sh.outlined("a line cap"); err != nil {
 		return err
 	}
-	sh.model.Cap = model.LineCap(c)
+	sh.restyle(model.ClearsLine, func(m *model.Shape) { m.Cap = model.LineCap(c) })
 	return nil
 }
 
 // LineCap returns the ends of the lines of the shape, and whether it sets
 // them: FlatCap, as office suites draw them, when not.
 func (sh *Shape) LineCap() (LineCap, bool) {
-	if sh.model.Cap == model.DefaultCap {
+	c := sh.shown().Cap
+	if c == model.DefaultCap {
 		return FlatCap, false
 	}
-	return LineCap(sh.model.Cap), true
+	return LineCap(c), true
 }
 
 // SetArrowheadSizes sets the sizes of the arrowheads of a line, at its

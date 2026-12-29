@@ -89,7 +89,7 @@ func TestKeptTheme(t *testing.T) {
 	if again := partsOf(t, got); again[themeName] != parts[themeName] {
 		t.Errorf("the theme is written back as\n%s", again[themeName])
 	}
-	model.SetThemeColor(got, model.Accent1, 0xC0504D)
+	model.ChangeTheme(got, got.Theme.WithColor(model.Accent1, 0xC0504D))
 	again := partsOf(t, got)
 	holds(t, again, themeName, `<a:clrScheme name="Own">`, `<a:accent1><a:srgbClr val="C0504D"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/>`)
 	holds(t, again, stylesName, `<fgColor theme="4"/>`)
@@ -117,8 +117,8 @@ func TestThemeOfTableStyles(t *testing.T) {
 	for _, name := range []string{"TableStyleLight9", "TableStyleMedium2", "TableStyleDark3"} {
 		wb.TableStyles = append(wb.TableStyles, model.ExcelTableStyle(name, nil))
 	}
-	model.SetThemeColor(wb, model.Accent1, 0x9BBB59)
-	model.SetThemeColor(wb, model.Accent2, 0x8064A2)
+	model.ChangeTheme(wb, wb.Theme.WithColor(model.Accent1, 0x9BBB59))
+	model.ChangeTheme(wb, wb.Theme.WithColor(model.Accent2, 0x8064A2))
 	if parts := partsOf(t, wb); strings.Contains(parts[stylesName], "dxf") {
 		t.Errorf("the styles of Excel are defined anew:\n%s", parts[stylesName])
 	}

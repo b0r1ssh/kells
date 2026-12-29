@@ -102,6 +102,9 @@ func TestTheme(t *testing.T) {
 		{`<a:schemeClr val="accent1"><a:tint val="100000"/></a:schemeClr>`, link(0x4472C4, model.Accent1, 0, 0)},
 		// What the model has no change for stays as it shows.
 		{`<a:schemeClr val="accent1"><a:lumMod val="110000"/></a:schemeClr>`, 0x5881CA},
+		{`<a:srgbClr val="FF8000"><a:hueMod val="200000"/></a:srgbClr>`, 0xFEFF00},
+		{`<a:srgbClr val="0000FF"><a:hueMod val="200000"/></a:srgbClr>`, 0x00FF00},
+		{`<a:srgbClr val="0000FF"><a:hueMod val="-50000"/></a:srgbClr>`, 0xFF0000},
 		{`<a:schemeClr val="accent1"><a:lumMod val="60000"/><a:lumOff val="20000"/></a:schemeClr>`, 0x4170C3},
 		{`<a:schemeClr val="accent1"><a:lumOff val="40000"/></a:schemeClr>`, 0xDFE7F5},
 		{`<a:schemeClr val="accent1"><a:lumMod val="60000"/><a:lumOff val="40000"/><a:lumOff val="40000"/></a:schemeClr>`, 0xFFFFFF},
@@ -333,6 +336,79 @@ func TestLookKind(t *testing.T) {
 		var sh model.Shape
 		if l.SetKind(&sh, c.connector, c.textBox); sh.Kind != c.want || sh.Geometry.Preset != c.preset {
 			t.Errorf("%q %v %v: %v %q, want %v %q", c.geometry, c.connector, c.textBox, sh.Kind, sh.Geometry.Preset, c.want, c.preset)
+		}
+	}
+}
+
+// A color map swapped gives the texts the colors of the backgrounds, and follows a theme that
+// becomes dark.
+func TestSwappedColorMap(t *testing.T) {
+	t.Parallel()
+
+	swapped := DefaultColorMap.Swapped()
+	want := maps.Clone(DefaultColorMap)
+	want["bg1"], want["tx1"], want["bg2"], want["tx2"] = "dk1", "lt1", "dk2", "lt2"
+	if !maps.Equal(swapped, want) || !maps.Equal(swapped.Swapped(), DefaultColorMap) || DefaultColorMap["bg1"] != "lt1" {
+		t.Errorf("swapped, the map is %v", swapped)
+	}
+	if swapped.Key() == DefaultColorMap.Key() || swapped.Swapped().Key() != DefaultColorMap.Key() {
+		t.Errorf("the keys of the maps are %q and %q", swapped.Key(), DefaultColorMap.Key())
+	}
+
+	light := &model.DefaultTheme
+	dark := light.WithColor(model.Background1, 0x101010)
+	dark.Colors[model.Text1] = 0xF0F0F0
+	own := maps.Clone(DefaultColorMap)
+	own["accent1"] = "accent2"
+	want = maps.Clone(own)
+	want["bg1"], want["tx1"] = "dk1", "lt1"
+	if got := own.Following(light, &dark); !maps.Equal(got, want) {
+		t.Errorf("of a theme that becomes dark, the map is %v", got)
+	}
+	if got := own.Following(light, light); !maps.Equal(got, own) {
+		t.Errorf("of the same theme, the map is %v", got)
+	}
+
+	s := outOf(t, func(x *xmlx.Writer) { own.Write(x, "p:clrMap") })
+	if s != `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent2" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>` {
+		t.Errorf("the map is written %s", s)
+	}
+}
+
+// The part that overrides a theme has its colors and its fonts, which take the place of those
+// of the other alone.
+func TestOverride(t *testing.T) {
+	t.Parallel()
+
+	own := model.DefaultTheme.WithFonts("Georgia", "Verdana")
+	own.Colors[model.Accent1] = 0x123456
+	part := OverrideXML(&own, DefaultColorMap)
+	th := ThemeOf([]byte(testTheme), DefaultColorMap)
+	x := xmlx.NewReader(strings.NewReader(part))
+	root, err := x.Root()
+	if err != nil || root.Name != an("themeOverride") {
+		t.Fatalf("the part is a %v, %v", root.Name, err)
+	}
+	if err := th.Override(x, DefaultColorMap); err != nil {
+		t.Fatal(err)
+	}
+	if got := th.Model(); got != own {
+		t.Errorf("overridden, the theme is %+v, not %+v", got, own)
+	}
+	if len(th.lineWidths) != 2 {
+		t.Errorf("the styles of lines are %v", th.lineWidths)
+	}
+}
+
+func TestRename(t *testing.T) {
+	t.Parallel()
+
+	for part, want := range map[string]string{
+		`<?xml version="1.0"?><a:theme xmlns:a="x" name="Office &gt; Theme"><a:b name="c"/></a:theme>`: `<?xml version="1.0"?><a:theme xmlns:a="x" name="Kells &amp; co"><a:b name="c"/></a:theme>`,
+		`<theme xmlns="x"/>`: `<theme xmlns="x" name="Kells &amp; co"/>`, `<a:themes name="b"/>`: `<a:themes name="b"/>`,
+	} {
+		if got := string(Rename([]byte(part), "Kells & co")); got != want {
+			t.Errorf("%s becomes %s", part, got)
 		}
 	}
 }

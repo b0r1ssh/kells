@@ -68,8 +68,8 @@ func (sh *Shape) Link() string {
 }
 
 // SetClickAction sets what a click on the shape does, in place of what it
-// did; NoAction makes it do nothing. Only a shape of a slide goes to a
-// slide, ends the show or runs a program: in documents and sheets, a
+// did; NoAction makes it do nothing. Only a shape of a presentation goes to
+// a slide, ends the show or runs a program: in documents and sheets, a
 // click opens a link. It fails for an action the shape cannot do, for a
 // link or a program empty or with control characters, and for a slide of
 // no presentation or of another one.
@@ -105,7 +105,7 @@ func (sh *Shape) ClickAction() ClickAction {
 	case a.Kind == model.SlideAction && (sh.pres == nil || !slices.Contains(sh.pres.Slides, a.Slide)):
 		return ClickAction{}
 	case a.Kind == model.SlideAction:
-		return ClickAction{Kind: GoToSlide, Slide: &Slide{model: a.Slide, pres: sh.pres}}
+		return ClickAction{Kind: GoToSlide, Slide: wrapSlide(a.Slide, sh.pres)}
 	}
 	return ClickAction{Kind: ActionKind(a.Kind), Target: a.Target}
 }

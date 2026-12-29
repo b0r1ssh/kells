@@ -91,7 +91,7 @@ func (sh *Shape) SetPattern(p Pattern, foreground, background Color) error {
 	if err := sh.filled("a pattern"); err != nil {
 		return err
 	}
-	return sh.setPattern(&sh.model.Filling, p, foreground, background)
+	return sh.refill(func(f *model.Filling) error { return sh.setPattern(f, p, foreground, background) })
 }
 
 // setPattern fills f with the pattern p in place of another fill, of the
@@ -108,7 +108,7 @@ func (t themed) setPattern(f *model.Filling, p Pattern, foreground, background C
 // Pattern returns the pattern the shape is filled with, its foreground and
 // its background colors, and false when it has none.
 func (sh *Shape) Pattern() (p Pattern, foreground, background Color, ok bool) {
-	return patternOf(&sh.model.Filling)
+	return patternOf(&sh.shown().Filling)
 }
 
 // patternOf returns the pattern that fills f, and false for none.
@@ -128,7 +128,7 @@ func (sh *Shape) SetFillPicture(picture []byte, tiled bool) error {
 	if err := sh.filled("a picture fill"); err != nil {
 		return err
 	}
-	return setFillPicture(&sh.model.Filling, picture, tiled)
+	return sh.refill(func(f *model.Filling) error { return setFillPicture(f, picture, tiled) })
 }
 
 // setFillPicture fills f with picture, tiled or not, in place of another
@@ -145,7 +145,7 @@ func setFillPicture(f *model.Filling, picture []byte, tiled bool) error {
 // FillPicture returns the picture the shape is filled with, whether it is
 // tiled, and false when it has none.
 func (sh *Shape) FillPicture() (picture []byte, tiled, ok bool) {
-	return fillPictureOf(&sh.model.Filling)
+	return fillPictureOf(&sh.shown().Filling)
 }
 
 // fillPictureOf returns the picture that fills f, whether it is tiled, and

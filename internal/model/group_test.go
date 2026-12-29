@@ -14,6 +14,20 @@ func TestTurn(t *testing.T) {
 	}
 }
 
+// A shape mirrored along one axis once turned is one that turns the other way.
+func TestMirroredTurn(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		flipH, flipV bool
+		want         int32
+	}{{false, false, 30 * 60000}, {true, false, 330 * 60000}, {false, true, 330 * 60000}, {true, true, 30 * 60000}} {
+		if got := MirroredTurn(30*60000, c.flipH, c.flipV); got != c.want || MirroredTurn(got, c.flipH, c.flipV) != 30*60000 {
+			t.Errorf("mirrored %v, %v: %d, want %d", c.flipH, c.flipV, got, c.want)
+		}
+	}
+}
+
 // TestTurnShapes turns and mirrors the shapes of a group, a group of its
 // own among them, about its center.
 func TestTurnShapes(t *testing.T) {

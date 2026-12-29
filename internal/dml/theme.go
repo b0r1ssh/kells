@@ -35,7 +35,7 @@ type Theme struct {
 	Pictures Pictures
 	// Text is the default text style of a presentation, in the colors of
 	// the theme: what the text of its shapes takes last.
-	Text ListStyle
+	Text model.TextLevels
 }
 
 // fillStyle is a fill of the format scheme of a theme: none, a color or a
@@ -84,9 +84,42 @@ func MapOf(th *model.Theme) ColorMap {
 	return m
 }
 
-// Write writes m as the element p:clrMap of a master.
-func (m ColorMap) Write(x *xmlx.Writer) {
-	x.Start("p:clrMap")
+// Swapped returns m with the colors of the backgrounds in place of those of the
+// texts, and those in place of these: see model.Theme.Swapped.
+func (m ColorMap) Swapped() ColorMap {
+	s := maps.Clone(m)
+	for i := model.Background1; i < model.Accent1; i += 2 {
+		s[themeColors[i]], s[themeColors[i+1]] = m[themeColors[i+1]], m[themeColors[i]]
+	}
+	return s
+}
+
+// Following returns m, the map of a master of theme from, for the theme to: with the
+// colors of a background and of its text one in place of the other when one of the
+// two themes alone has that background dark, see MapOf.
+func (m ColorMap) Following(from, to *model.Theme) ColorMap {
+	f := maps.Clone(m)
+	for i := model.Background1; i < model.Accent1; i += 2 {
+		if from.Dark(i) != to.Dark(i) {
+			f[themeColors[i]], f[themeColors[i+1]] = m[themeColors[i+1]], m[themeColors[i]]
+		}
+	}
+	return f
+}
+
+// Key returns a string that maps alike have alike.
+func (m ColorMap) Key() string {
+	var b strings.Builder
+	for _, name := range themeColors {
+		b.WriteString(m[name] + " ")
+	}
+	return b.String()
+}
+
+// Write writes m as element: the p:clrMap of a master, or the
+// a:overrideClrMapping of another part.
+func (m ColorMap) Write(x *xmlx.Writer, element string) {
+	x.Start(element)
 	for _, name := range themeColors {
 		x.Attr(name, m[name])
 	}
@@ -155,6 +188,26 @@ func ThemeXML(th *model.Theme, colorMap ColorMap) string {
 		s = within(s, "<a:"+name+">", "</a:"+name+">", b.String())
 	}
 	return s
+}
+
+// OverrideXML returns a part that overrides the theme of another with the colors
+// and the fonts of th: see ThemeXML.
+func OverrideXML(th *model.Theme, colorMap ColorMap) string {
+	s := ThemeXML(th, colorMap)
+	from, to := strings.Index(s, "<a:clrScheme"), strings.Index(s, "<a:fmtScheme")
+	return xmlx.Declaration + `<a:themeOverride xmlns:a="` + opc.NSDrawing + `">` + s[from:to] + `</a:themeOverride>`
+}
+
+// rootExpr finds the start tag of the root of a theme part.
+var rootExpr = regexp.MustCompile(`<(?:[\w.-]+:)?theme\b(?:[^>"']|"[^"]*"|'[^']*')*>`)
+
+// Rename returns part, a theme part, with the name name.
+func Rename(part []byte, name string) []byte {
+	m := rootExpr.FindIndex(part)
+	if m == nil {
+		return part
+	}
+	return slices.Concat(part[:m[0]], xmlx.SetAttr(part[m[0]:m[1]], "name", name), part[m[1]:])
 }
 
 // within returns s with inner between start and end, which it has.
@@ -271,90 +324,97 @@ func (t *Theme) Read(x *xmlx.Reader, colorMap ColorMap) error {
 		if se.Name != an("themeElements") {
 			return nil
 		}
-		return x.Children(func(se xml.StartElement) error {
-			switch se.Name {
-			case an("clrScheme"):
-				scheme := map[string]model.Color{}
-				err := x.Children(func(se xml.StartElement) error {
-					name := se.Name.Local
-					return x.Children(func(se xml.StartElement) error {
-						if c, ok := t.Color(x, se); ok {
-							scheme[name] = c.RGB()
-						}
-						return nil
-					})
-				})
-				t.mapColors(scheme, colorMap)
-				return err
-			case an("fontScheme"):
+		return t.Override(x, colorMap)
+	})
+}
+
+// Override reads the elements of a theme x is in, those of a:themeElements or of
+// a:themeOverride, in place of those of t.
+func (t *Theme) Override(x *xmlx.Reader, colorMap ColorMap) error {
+	return x.Children(func(se xml.StartElement) error {
+		switch se.Name {
+		case an("clrScheme"):
+			scheme := map[string]model.Color{}
+			err := x.Children(func(se xml.StartElement) error {
+				name := se.Name.Local
 				return x.Children(func(se xml.StartElement) error {
-					latin := model.HeadingFont
-					switch se.Name {
-					case an("majorFont"):
-					case an("minorFont"):
-						latin = model.BodyFont
-					default:
-						return nil
-					}
-					return x.Children(func(se xml.StartElement) error {
-						typeface := attr(se, "typeface")
-						switch se.Name {
-						case an("latin"):
-							t.own.Fonts[latin] = cmp.Or(typeface, model.DefaultTheme.Fonts[latin])
-						case an("ea"):
-							t.own.Fonts[latin+1] = typeface
-						case an("cs"):
-							t.own.Fonts[latin+2] = typeface
-						}
-						return nil
-					})
-				})
-			case an("fmtScheme"):
-				return x.Children(func(se xml.StartElement) error {
-					switch se.Name {
-					case an("lnStyleLst"):
-						return x.Children(func(se xml.StartElement) error {
-							if se.Name == an("ln") {
-								w := number(se, "w")
-								t.lineWidths = append(t.lineWidths, w)
-							}
-							return nil
-						})
-					case an("effectStyleLst"):
-						return x.Children(func(se xml.StartElement) error {
-							if se.Name != an("effectStyle") || len(t.effects) >= maxFillStyles {
-								return nil
-							}
-							var e effectsSpec
-							err := x.Children(func(se xml.StartElement) error {
-								switch se.Name {
-								case an("effectLst"):
-									t.readEffectList(x, &e)
-								case an("scene3d"), an("sp3d"):
-									t.read3D(x, se, &e)
-								}
-								return nil
-							})
-							t.effects = append(t.effects, e)
-							return err
-						})
-					case an("fillStyleLst"), an("bgFillStyleLst"):
-						fills := &t.fills
-						if se.Name.Local == "bgFillStyleLst" {
-							fills = &t.backgroundFills
-						}
-						return x.Children(func(se xml.StartElement) error {
-							if len(*fills) < maxFillStyles {
-								*fills = append(*fills, t.readFillStyle(x, se))
-							}
-							return nil
-						})
+					if c, ok := t.Color(x, se); ok {
+						scheme[name] = c.RGB()
 					}
 					return nil
 				})
-			}
-			return nil
-		})
+			})
+			t.mapColors(scheme, colorMap)
+			return err
+		case an("fontScheme"):
+			return x.Children(func(se xml.StartElement) error {
+				latin := model.HeadingFont
+				switch se.Name {
+				case an("majorFont"):
+				case an("minorFont"):
+					latin = model.BodyFont
+				default:
+					return nil
+				}
+				return x.Children(func(se xml.StartElement) error {
+					typeface := attr(se, "typeface")
+					switch se.Name {
+					case an("latin"):
+						t.own.Fonts[latin] = cmp.Or(typeface, model.DefaultTheme.Fonts[latin])
+					case an("ea"):
+						t.own.Fonts[latin+1] = typeface
+					case an("cs"):
+						t.own.Fonts[latin+2] = typeface
+					}
+					return nil
+				})
+			})
+		case an("fmtScheme"):
+			t.lineWidths, t.fills, t.backgroundFills, t.effects = nil, nil, nil, nil
+			return x.Children(func(se xml.StartElement) error {
+				switch se.Name {
+				case an("lnStyleLst"):
+					return x.Children(func(se xml.StartElement) error {
+						if se.Name == an("ln") {
+							w := number(se, "w")
+							t.lineWidths = append(t.lineWidths, w)
+						}
+						return nil
+					})
+				case an("effectStyleLst"):
+					return x.Children(func(se xml.StartElement) error {
+						if se.Name != an("effectStyle") || len(t.effects) >= maxFillStyles {
+							return nil
+						}
+						var e effectsSpec
+						err := x.Children(func(se xml.StartElement) error {
+							switch se.Name {
+							case an("effectLst"):
+								t.readEffectList(x, &e)
+							case an("scene3d"), an("sp3d"):
+								t.read3D(x, se, &e)
+							}
+							return nil
+						})
+						t.effects = append(t.effects, e)
+						return err
+					})
+				case an("fillStyleLst"), an("bgFillStyleLst"):
+					fills := &t.fills
+					if se.Name.Local == "bgFillStyleLst" {
+						fills = &t.backgroundFills
+					}
+					return x.Children(func(se xml.StartElement) error {
+						if len(*fills) < maxFillStyles {
+							*fills = append(*fills, t.readFillStyle(x, se))
+						}
+						return nil
+					})
+				}
+				return nil
+			})
+		}
+		return nil
 	})
 }
 
@@ -396,7 +456,7 @@ var presetColors = map[string]model.Color{
 
 // Color reads the color element se, srgbClr, schemeClr, sysClr, prstClr or
 // scrgbClr, with the changes its children make to it: lumMod, lumOff,
-// satMod, tint and shade. The color of the style, phClr, is none.
+// satMod, hueMod, tint and shade. The color of the style, phClr, is none.
 func (t *Theme) Color(x *xmlx.Reader, se xml.StartElement) (model.Color, bool) {
 	c, ok := t.readColor(x, se)
 	if c.style {
@@ -453,7 +513,7 @@ func (t *Theme) readColor(x *xmlx.Reader, se xml.StartElement) (colorSpec, bool)
 	}
 	_ = x.Children(func(se xml.StartElement) error {
 		switch se.Name.Local {
-		case "lumMod", "lumOff", "satMod", "tint", "shade", "alpha", "alphaMod", "alphaOff":
+		case "lumMod", "lumOff", "satMod", "hueMod", "tint", "shade", "alpha", "alphaMod", "alphaOff":
 			if len(c.changes) < 16 {
 				c.changes = append(c.changes, colorChange{se.Name.Local, float64(number(se, "val")) / HundredPercent})
 			}
@@ -471,7 +531,7 @@ func readRGB(v string) (model.Color, bool) {
 
 // resolve returns the color of c, that of the style style for phClr, as
 // its changes make it in their order, as Office does: tint and shade in
-// linear light, the changes of luminance and saturation in HSL. It is linked
+// linear light, the changes of luminance, saturation and hue in HSL. It is linked
 // to that of the theme when its changes are one the model has.
 func (c colorSpec) resolve(style model.Color) model.Color {
 	base := c.c
@@ -489,7 +549,7 @@ func (c colorSpec) resolve(style model.Color) model.Color {
 			rgb = rgb.Tint(f)
 		case "shade":
 			rgb = rgb.Shade(f)
-		case "lumMod", "lumOff", "satMod":
+		case "lumMod", "lumOff", "satMod", "hueMod":
 			h, s, l := rgb.HSL()
 			switch ch.name {
 			case "lumMod":
@@ -498,6 +558,8 @@ func (c colorSpec) resolve(style model.Color) model.Color {
 				l += ch.f
 			case "satMod":
 				s *= ch.f
+			case "hueMod":
+				h = math.Mod(math.Max(h*ch.f, 0), 360)
 			}
 			rgb = model.FromHSL(h, s, l)
 		}

@@ -117,7 +117,7 @@ func TestPlaceholderEffects(t *testing.T) {
 	for _, format := range []Format{Pptx, Odp} {
 		pres, _ := NewPresentation(format)
 		s := pres.AddSlide()
-		check(t, s.SetLayout(TitleContentLayout))
+		check(t, s.SetLayout(layoutOf(t, pres, TitleContentLayout)))
 		check(t, s.SetTitle("Title"))
 		title, ok := s.Placeholder(TitlePlaceholder)
 		if !ok {

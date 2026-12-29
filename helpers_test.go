@@ -170,3 +170,29 @@ func testMetafiles() map[string][]byte {
 	pict = append(pict, 0x00, 0xFF)
 	return map[string][]byte{"emf": emf, "wmf": wmf, "pict": pict}
 }
+
+// layoutOf returns the layout of kind of the first master of pres.
+func layoutOf(t *testing.T, pres *Presentation, kind LayoutKind) *Layout {
+	t.Helper()
+
+	l, err := pres.Layout(kind)
+	check(t, err)
+	return l
+}
+
+// slideOf returns a slide of l added to its presentation.
+func slideOf(t *testing.T, l *Layout) *Slide {
+	t.Helper()
+
+	s, err := l.AddSlide()
+	check(t, err)
+	return s
+}
+
+// addSlides adds the slides of other to pres, of its own layouts of their kinds.
+func addSlides(pres, other *Presentation) {
+	for _, s := range other.model.Slides {
+		s.Layout = pres.model.Layout(s.Layout.Kind)
+		pres.model.Slides = append(pres.model.Slides, s)
+	}
+}

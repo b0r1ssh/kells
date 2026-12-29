@@ -38,6 +38,20 @@
 //	err = doc.SetThemeColor(kells.Accent1, kells.RGB(0xC0, 0, 0))
 //	err = doc.SetThemeFonts("Georgia", "Verdana")
 //
+// The slides of a presentation take their look from a layout, and a layout from its
+// master, which has the theme, the background, the shapes and the text styles that
+// they share:
+//
+//	master := pres.Masters()[0]
+//	master.SetBackgroundColor(accent.Lighter(0.8))
+//	titles, _ := master.Placeholder(kells.TitlePlaceholder)
+//	style, err := titles.TextStyle(1)
+//	if err != nil {
+//		return err
+//	}
+//	style.SetBold(true)
+//	slide, err := pres.AddSlideWithLayout(kells.TitleContentLayout)
+//
 // Convert opens a file and saves it in another format at once, whatever
 // its kind, the legacy binary formats included:
 //

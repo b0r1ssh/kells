@@ -24,6 +24,7 @@ type look struct {
 	wrap         model.Wrap
 	across, down model.Placement
 	text         model.TextFrame // of a text box, a rectangle or an ellipse
+	align        model.Align     // of its text that does not wrap, which goes past its edges from there
 	flipH, flipV bool            // of a picture
 	picture      PictureLook
 	effects      model.Effects
@@ -34,6 +35,7 @@ type look struct {
 	// Of Fontwork, whose fill colors its letters, those its style sets.
 	fontwork bool
 	letters  letters
+	parent   string // the style that gives what it does not set, "" for the default one
 }
 
 // Paint is the fill and the outline of a shape, which its style sets; a
@@ -64,7 +66,8 @@ type Paint struct {
 func PaintOf(sh *model.Shape) Paint {
 	p := Paint{line: sh.Kind == model.LineShape}
 	if !p.line {
-		p = FillPaint(&sh.Filling)
+		f := pageFill(sh)
+		p = FillPaint(&f)
 	}
 	p.hasLine = sh.HasLine
 	if sh.HasLine {
@@ -72,6 +75,14 @@ func PaintOf(sh *model.Shape) Paint {
 		p.lineTransparency = sh.LineTransparency
 	}
 	return p
+}
+
+// pageFill returns the fill of sh, its gradient as it runs on the page: the shapes of ODF
+// neither mirror nor turn theirs.
+func pageFill(sh *model.Shape) model.Filling {
+	f := sh.Filling
+	f.Gradient = f.Gradient.Turned(sh)
+	return f
 }
 
 // FillPaint returns the paint of the fill f, of a shape or a background.
@@ -112,6 +123,9 @@ func lookOf(sh *model.Shape, inText bool) look {
 			l.kind = model.TextBoxShape
 		}
 		l.text = sh.Text
+		if sh.Text.NoWrap && len(sh.Paragraphs) > 0 {
+			l.align = model.ShapeParagraph(sh, sh.Paragraphs[0]).Format.Align.Value
+		}
 	}
 	if fontwork(sh) {
 		var c model.Color
@@ -140,7 +154,8 @@ func lookOf(sh *model.Shape, inText bool) look {
 // one per look, and the markers their arrowheads need. Those of the
 // drawings of a text document place them in its text.
 type Graphics struct {
-	theme   *model.Theme
+	theme   *model.Theme // of the page of the shapes
+	parent  string       // the style of the text of the shapes of the page
 	prefix  string
 	inText  bool
 	names   map[look]string
@@ -173,9 +188,22 @@ func NewGraphics(t *model.Theme, prefix string, inText bool, pictures *Pictures)
 		gradientNames: map[string]string{}, opacityNames: map[string]string{}, pictures: pictures, imageNames: map[string]string{}, tiles: map[model.PatternFill]*model.Picture{}}
 }
 
+// On makes the shapes that Add and Name then take those of a page of theme t, whose
+// style the one called parent, which has the font and the color of its text, "" for the
+// default one.
+func (g *Graphics) On(t *model.Theme, parent string) { g.theme, g.parent = t, parent }
+
+// lookOf returns the look of sh, a shape of the page of g.
+func (g *Graphics) lookOf(sh *model.Shape) look {
+	l := lookOf(sh, g.inText)
+	l.letters.font = g.theme.Font(l.letters.font)
+	l.parent = g.parent
+	return l
+}
+
 // Add gives sh a graphic style.
 func (g *Graphics) Add(sh *model.Shape) {
-	l := lookOf(sh, g.inText)
+	l := g.lookOf(sh)
 	if g.names[l] == "" {
 		g.names[l] = g.prefix + "gr" + strconv.Itoa(len(g.order)+1)
 		g.order = append(g.order, l)
@@ -196,7 +224,8 @@ func (g *Graphics) AddPaint(sh *model.Shape) {
 		g.dashes[p.dash] = true
 	}
 	if !p.line {
-		g.AddFill(&sh.Filling)
+		f := pageFill(sh)
+		g.AddFill(&f)
 	}
 }
 
@@ -305,6 +334,36 @@ func (g *Graphics) WriteFill(x *xmlx.Writer, p Paint) {
 	}
 }
 
+// WriteUnset writes, in the properties of a graphic style that WritePaint wrote p and
+// WriteEffects e in, that it does without what the style it inherits from, of the paint
+// under and the effects shown, sets and they do not.
+func WriteUnset(x *xmlx.Writer, p, under Paint, e, shown model.Effects) {
+	if p.hasLine && p.lineTransparency == 0 && under.hasLine && under.lineTransparency > 0 {
+		x.Attr("svg:stroke-opacity", "100%")
+	}
+	if p.hasFill && under.hasFill {
+		if p.fillTransparency == 0 && under.fillTransparency > 0 {
+			x.Attr("draw:opacity", "100%")
+		}
+		if p.opacity == "" && under.opacity != "" {
+			x.Attr("draw:opacity-name", "")
+		}
+	}
+	switch {
+	case shown.Shadow.Kind != model.OuterShadow:
+	case e.Shadow.Kind != model.OuterShadow:
+		x.Attr("draw:shadow", "hidden")
+	case e.Shadow.Blur == 0 && shown.Shadow.Blur > 0:
+		x.Attr("loext:shadow-blur", Length(0))
+	}
+	if e.Glow.Radius == 0 && shown.Glow.Radius > 0 {
+		x.Attr("loext:glow-radius", Length(0))
+	}
+	if e.SoftEdges == 0 && shown.SoftEdges > 0 {
+		x.Attr("loext:softedge-radius", Length(0))
+	}
+}
+
 // WriteLinks writes, after the attributes of the properties that WritePaint or
 // WriteFill wrote p in, the links of its colors to the theme.
 func (g *Graphics) WriteLinks(x *xmlx.Writer, p Paint) {
@@ -317,7 +376,7 @@ func (g *Graphics) WriteLinks(x *xmlx.Writer, p Paint) {
 }
 
 // Name returns the name of the graphic style of sh, which Add gave it.
-func (g *Graphics) Name(sh *model.Shape) string { return g.names[lookOf(sh, g.inText)] }
+func (g *Graphics) Name(sh *model.Shape) string { return g.names[g.lookOf(sh)] }
 
 // Write writes the graphic styles. Text boxes keep their size; the text
 // of rectangles and ellipses is centered vertically, ShapeParagraph
@@ -332,6 +391,9 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		x.Start("style:style")
 		x.Attr("style:name", g.names[l])
 		x.Attr("style:family", "graphic")
+		if l.parent != "" {
+			x.Attr("style:parent-style-name", l.parent)
+		}
 		x.Start("style:graphic-properties")
 		g.WritePaint(x, l.paint)
 		WriteEffects(x, l.effects)
@@ -348,7 +410,10 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 			}
 		}
 		if l.kind == model.TextBoxShape || l.kind == model.DrawnShape {
-			writeTextFrame(x, l.kind, l.text)
+			WriteTextFrame(x, l.kind, l.text)
+			if l.text.NoWrap && l.text.Direction == model.Horizontal {
+				x.Attr("draw:textarea-horizontal-align", textAligns[l.align])
+			}
 		}
 		l.picture.Write(x)
 		if m := Mirror(l.flipH, l.flipV); m != "" {
@@ -360,7 +425,7 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		g.WriteLinks(x, l.paint)
 		x.End()
 		if l.fontwork {
-			g.writeLetters(x, l.letters)
+			writeLetters(x, l.letters)
 		}
 		x.End()
 	}
@@ -461,16 +526,16 @@ func AnchorType(sh *model.Shape) string {
 	return "paragraph"
 }
 
-// writeTextFrame writes how the text sits in a shape of kind, a text box
+// WriteTextFrame writes how the text sits in a shape of kind, a text box
 // or a rectangle, of text frame f: where from top to bottom, whether the
 // shape grows to fit it or it shrinks, the space between the edges of the
 // shape and the text, which PowerPoint gives a shape of an odp file that
 // sets none, whether it wraps and its direction.
-func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
+func WriteTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
 	insets, anchor := model.TextLayout(&model.Shape{Kind: kind, Text: f})
 	x.Attr("draw:auto-grow-height", strconv.FormatBool(f.AutoFit == model.GrowShape))
-	if kind == model.TextBoxShape {
-		x.Attr("draw:auto-grow-width", "false")
+	if kind == model.TextBoxShape { // whose text wraps unless it grows
+		x.Attr("draw:auto-grow-width", strconv.FormatBool(f.NoWrap))
 	}
 	x.Attr("draw:textarea-vertical-align", [...]string{model.VAlignTop: "top", model.VAlignMiddle: "middle", model.VAlignBottom: "bottom"}[anchor])
 	if f.AutoFit == model.ShrinkText {
@@ -573,9 +638,9 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 // draw:z-index in a text document, table:end-cell-address and the like in a
 // spreadsheet. at tells whether it stands at the position of its frame,
 // which a shape in the line of the text does not. events, when not nil,
-// writes its office:event-listeners where ODF puts them. paragraph writes
-// each of its paragraphs, as ShapeParagraph shows them.
-func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, ids map[*model.Shape]string, paragraph func(p *model.Paragraph)) {
+// writes its office:event-listeners where ODF puts them. text writes its paragraphs,
+// as ShapeParagraph shows them.
+func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, ids map[*model.Shape]string, text func()) {
 	f := sh.Frame
 	if place == nil {
 		place = func() {}
@@ -624,6 +689,9 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	place()
 	WriteID(x, sh, ids)
 	if at {
+		if !frame {
+			rotation = model.MirroredTurn(rotation, sh.FlipH, sh.FlipV)
+		}
 		WritePosition(x, f, rotation)
 	}
 	x.Attr("svg:width", Length(f.Width))
@@ -634,9 +702,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		WriteDesc(x, sh) // a custom shape has its description and events before its text
 		events()
 	}
-	for _, p := range sh.Paragraphs {
-		paragraph(model.ShapeParagraph(sh, p))
-	}
+	text()
 	if frame {
 		x.End()
 		events() // a frame after its content, before its description

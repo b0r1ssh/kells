@@ -28,10 +28,10 @@ const maxMargin = 56 * model.Inch
 
 // WriteParagraph writes a paragraph of DrawingML: its properties, then a:r
 // for its pieces of text, which keep their tabs, and a:br for its line
-// breaks. links gives the relationship of each hyperlink target.
-func WriteParagraph(x *xmlx.Writer, p *model.Paragraph, links map[string]string) {
+// breaks.
+func WriteParagraph(x *xmlx.Writer, p *model.Paragraph, links TextLinks) {
 	x.Start("a:p")
-	WriteParagraphFormat(x, p.Format, p.ListLevel)
+	writeParagraphFormat(x, p, links.Bullets)
 	for _, r := range p.Runs {
 		for i, line := range strings.Split(r.Text, "\n") {
 			if i > 0 {
@@ -43,7 +43,7 @@ func WriteParagraph(x *xmlx.Writer, p *model.Paragraph, links map[string]string)
 				continue
 			}
 			x.Start("a:r")
-			WriteRunFormat(x, "a:rPr", r.Format, links[r.Link])
+			WriteRunFormat(x, "a:rPr", r.Format, links.Text[r.Link])
 			x.Leaf("a:t", line)
 			x.End()
 		}
@@ -51,17 +51,33 @@ func WriteParagraph(x *xmlx.Writer, p *model.Paragraph, links map[string]string)
 	x.End()
 }
 
-// WriteParagraphFormat writes a:pPr. DrawingML has no line spacing of a
-// minimum height: such a spacing is written as an exact one. Its margins
-// are not negative.
-func WriteParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
-	if f == (model.ParagraphFormat{}) && level == 0 {
+// TextLinks are the relationships that a text refers to: those of its hyperlinks,
+// by target, and those of the pictures of its bullets.
+type TextLinks struct {
+	Text    map[string]string
+	Bullets map[*model.Picture]string
+}
+
+// writeParagraphFormat writes the a:pPr of p: its level, its format and its label.
+func writeParagraphFormat(x *xmlx.Writer, p *model.Paragraph, pictures map[*model.Picture]string) {
+	if p.Format == (model.ParagraphFormat{}) && p.ListLevel == 0 && p.Label == nil {
 		return
 	}
 	x.Start("a:pPr")
-	if level > 0 {
-		x.AttrInt("lvl", int64(level))
+	writeParagraphAttributes(x, p.Format)
+	if p.ListLevel > 0 {
+		x.AttrInt("lvl", int64(p.ListLevel))
 	}
+	writeSpacings(x, p.Format)
+	if p.Label != nil {
+		writeLabel(x, *p.Label, pictures)
+	}
+	x.End()
+}
+
+// writeParagraphAttributes writes the attributes of f on a:pPr or another element
+// of its type: its margins, which are not negative, its alignment and its direction.
+func writeParagraphAttributes(x *xmlx.Writer, f model.ParagraphFormat) {
 	if f.IndentLeft.Set {
 		x.AttrInt("marL", min(max(f.IndentLeft.Value, 0), maxMargin))
 	}
@@ -77,6 +93,12 @@ func WriteParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
 	if f.RightToLeft.Set {
 		x.Attr("rtl", boolean(f.RightToLeft.Value))
 	}
+}
+
+// writeSpacings writes the spacing of the lines of f and those before and after its
+// paragraph. DrawingML has no line spacing of a minimum height: such a spacing is
+// written as an exact one.
+func writeSpacings(x *xmlx.Writer, f model.ParagraphFormat) {
 	if ls := f.LineSpacing; ls.Set {
 		x.Start("a:lnSpc")
 		if ls.Value.Rule == model.LineMultiple {
@@ -101,7 +123,6 @@ func WriteParagraphFormat(x *xmlx.Writer, f model.ParagraphFormat, level int) {
 			x.End()
 		}
 	}
-	x.End()
 }
 
 func boolean(b bool) string {
@@ -123,10 +144,16 @@ var underlines = [...]string{
 // and in small capitals shows in capitals: DrawingML has one attribute for
 // both.
 func WriteRunFormat(x *xmlx.Writer, name string, f model.RunFormat, link string) {
-	if f == (model.RunFormat{}) && link == "" {
+	writeRunFormat(x, name, f, link, "")
+}
+
+// writeRunFormat is WriteRunFormat with more attributes, attrs.
+func writeRunFormat(x *xmlx.Writer, name string, f model.RunFormat, link, attrs string) {
+	if f == (model.RunFormat{}) && link == "" && attrs == "" {
 		return
 	}
 	x.Start(name)
+	x.RawAttrs(attrs)
 	if f.Language != "" {
 		x.Attr("lang", f.Language)
 	}

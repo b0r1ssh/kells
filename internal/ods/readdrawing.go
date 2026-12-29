@@ -72,7 +72,8 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	if !ok {
 		return nil, nil
 	}
-	look := r.graphics.Look(attr(se, odf.NSDraw, "style-name"))
+	style, whole := attr(se, odf.NSDraw, "style-name"), attr(se, odf.NSDraw, "text-style-name")
+	look := r.graphics.Look(style)
 	s, textBox, err := odf.ReadShape(x, se, kind,
 		func(sh *model.Shape, se xml.StartElement) error { return r.text.ShapeText(x, sh, se) },
 		func(sh *model.Shape, se xml.StartElement) error { return odf.ReadImage(r.zr, sh, se) })
@@ -92,15 +93,14 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 		return nil, nil
 	default:
 		look.Apply(s)
-		model.SettleText(s)
-		align, color := look.Text(s, model.Filling{})
-		for _, p := range s.Paragraphs {
-			p.ListLevel = 0 // the level of content of slides only
-			model.SettleParagraph(s, p, align, color)
-		}
 		if s.Kind == model.LineShape {
 			s.Paragraphs = nil
 		}
+		model.SettleText(s)
+		s.EachColor(func(c *model.Color) { odf.SettleLink(&r.theme, c) })
+		cells := r.styles.resolve("Default", 0).f.Run() // which has their font, as in xlsx
+		odf.SettleShapeText(s, &r.theme, model.Filling{}, model.RunFormat{Font: cells.Font, Size: cells.Size},
+			func(level int) odf.TextLook { return r.text.Words(r.graphics, style, whole, level, &r.theme) })
 	}
 	return s, nil
 }

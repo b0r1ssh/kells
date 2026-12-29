@@ -120,8 +120,8 @@ func (l *List) SetBullet(level int, bullet string) error {
 	if err != nil {
 		return err
 	}
-	if r, size := utf8.DecodeRuneInString(bullet); size == 0 || size != len(bullet) || r == utf8.RuneError || unicode.IsControl(r) {
-		return fmt.Errorf("kells: bullet %q: not one character", bullet)
+	if err := checkBullet(bullet); err != nil {
+		return err
 	}
 	lv.Style, lv.Text, lv.Font, lv.Picture = model.NumBullet, bullet, "", nil
 	return nil
@@ -267,7 +267,7 @@ func (l *List) Indent(level int) (indent, hanging Length) {
 func (p *Paragraph) SetList(list *List, level int) error {
 	switch {
 	case p.doc == nil:
-		return fmt.Errorf("kells: the paragraphs of slides are not list items")
+		return fmt.Errorf("kells: the paragraphs of slides and of text boxes are not list items")
 	case list == nil || list.doc != p.doc:
 		return fmt.Errorf("kells: a list of another document")
 	case level < 1 || level > model.ListLevels:

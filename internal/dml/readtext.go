@@ -11,10 +11,15 @@ import (
 )
 
 // TextReader reads the text of DrawingML: its colors and fonts from Theme,
-// and the targets of its hyperlinks by their relationships with Link.
+// the targets of its hyperlinks by their relationships with Link, and the pictures
+// of its bullets with Pictures.
 type TextReader struct {
-	Theme *Theme
-	Link  func(id string) string
+	Theme    *Theme
+	Link     func(id string) string
+	Pictures Pictures
+	// Levels are the formats that its paragraphs take where neither they nor the
+	// list style of their body set any.
+	Levels model.TextLevels
 }
 
 // numberOK returns the attribute local of se as an integer, and whether it
@@ -22,50 +27,6 @@ type TextReader struct {
 func numberOK(se xml.StartElement, local string) (int64, bool) {
 	v, err := strconv.ParseInt(attr(se, local), 10, 64)
 	return v, err == nil
-}
-
-// ListStyle is what a list style, a:lstStyle or the default text style of a
-// presentation, gives the paragraphs of each level that set none: their
-// alignment and the color of their text.
-type ListStyle [model.ListLevels]listLevel
-
-type listLevel struct {
-	align model.Opt[model.Align]
-	color model.Opt[model.Color]
-}
-
-// or returns l with what other gives where l gives nothing.
-func (l listLevel) or(other listLevel) listLevel {
-	if !l.align.Set {
-		l.align = other.align
-	}
-	if !l.color.Set {
-		l.color = other.color
-	}
-	return l
-}
-
-// ReadListStyle reads a list style into ls.
-func (t TextReader) ReadListStyle(x *xmlx.Reader, ls *ListStyle) error {
-	return x.Children(func(se xml.StartElement) error {
-		// a:lvl1pPr to a:lvl9pPr
-		level, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(se.Name.Local, "lvl"), "pPr")) // 0 when it is none
-		if se.Name.Space != opc.NSDrawing || level < 1 || level > len(ls) {
-			return nil
-		}
-		l := &ls[level-1]
-		if a, ok := alignKinds[attr(se, "algn")]; ok {
-			l.align = model.Some(a)
-		}
-		return x.Children(func(se xml.StartElement) error {
-			if se.Name != an("defRPr") {
-				return nil
-			}
-			f, _, err := t.readRunFormat(x, se)
-			l.color = f.Color
-			return err
-		})
-	})
 }
 
 // ReadTextBody reads a text body, p:txBody, xdr:txBody or another, into sh:
@@ -76,15 +37,18 @@ func (t TextReader) ReadListStyle(x *xmlx.Reader, ls *ListStyle) error {
 // its text go to look.
 func (t TextReader) ReadTextBody(x *xmlx.Reader, sh *model.Shape, look *Look) error {
 	scale, reduction := int64(HundredPercent), int64(0)
-	look.list = &ListStyle{}
+	look.text = true
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("bodyPr"):
 			var err error
-			scale, reduction, err = t.Theme.ReadBodyProperties(x, se, &sh.Text, &look.Text3D)
+			scale, reduction, err = t.Theme.ReadBodyProperties(x, se, sh, &look.Text3D)
 			return err
 		case an("lstStyle"):
-			return t.ReadListStyle(x, look.list)
+			var err error
+			look.Levels, err = t.ReadLevels(x, t.Levels)
+			t.Levels = t.Levels.Overlay(look.Levels)
+			return err
 		case an("p"):
 			para, err := t.ReadParagraph(x)
 			sh.Paragraphs = append(sh.Paragraphs, para)
@@ -100,9 +64,11 @@ func (t TextReader) ReadTextBody(x *xmlx.Reader, sh *model.Shape, look *Look) er
 	}
 	for _, p := range sh.Paragraphs {
 		for i := range p.Runs {
-			if s := &p.Runs[i].Format.Size; s.Set {
-				s.Value = s.Value * scale / HundredPercent / model.HundredthPoint * model.HundredthPoint // whole hundredths of a point
+			s := &p.Runs[i].Format.Size
+			if !s.Set {
+				*s = t.Levels.At(p.ListLevel).Run.Size
 			}
+			s.Value = s.Value * scale / HundredPercent / model.HundredthPoint * model.HundredthPoint // whole hundredths of a point
 		}
 		if reduction > 0 {
 			ls := &p.Format.LineSpacing
@@ -119,7 +85,7 @@ func (t TextReader) ReadTextBody(x *xmlx.Reader, sh *model.Shape, look *Look) er
 
 // IsEmpty reports whether p is a paragraph without text nor formatting.
 func IsEmpty(p *model.Paragraph) bool {
-	return len(p.Runs) == 0 && p.Format == (model.ParagraphFormat{}) && p.ListLevel == 0
+	return len(p.Runs) == 0 && p.Format == (model.ParagraphFormat{}) && p.ListLevel == 0 && p.Label == nil
 }
 
 // ReadParagraph reads a:p: its format and level, then its runs, line
@@ -139,7 +105,15 @@ func (t TextReader) ReadParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case an("pPr"):
-			return readParagraphFormat(x, se, para)
+			if v, ok := numberOK(se, "lvl"); ok && v > 0 && v < model.ListLevels {
+				para.ListLevel = int(v)
+			}
+			p := paragraphReader{TextReader: t, format: &para.Format, level: para.ListLevel, under: t.Levels.At(para.ListLevel)}
+			err := p.read(x, se, func(xml.StartElement) error { return nil })
+			if p.settle() {
+				para.Label = &p.label
+			}
+			return err
 		case an("r"), an("fld"), an("br"):
 			var f model.RunFormat
 			var link, text string
@@ -168,67 +142,6 @@ func (t TextReader) ReadParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 }
 
 var alignKinds = map[string]model.Align{"l": model.AlignLeft, "ctr": model.AlignCenter, "r": model.AlignRight, "just": model.AlignJustify, "dist": model.AlignJustify}
-
-// readParagraphFormat reads a:pPr, se, into para.
-func readParagraphFormat(x *xmlx.Reader, se xml.StartElement, para *model.Paragraph) error {
-	f := &para.Format
-	if v, ok := numberOK(se, "lvl"); ok && v > 0 && v < 9 {
-		para.ListLevel = int(v)
-	}
-	if v, ok := numberOK(se, "marL"); ok {
-		f.IndentLeft = model.Some(v)
-	}
-	if v, ok := numberOK(se, "marR"); ok {
-		f.IndentRight = model.Some(v)
-	}
-	if v, ok := numberOK(se, "indent"); ok {
-		f.FirstLine = model.Some(v)
-	}
-	if v, ok := alignKinds[attr(se, "algn")]; ok {
-		f.Align = model.Some(v)
-	}
-	if v := attr(se, "rtl"); v != "" {
-		f.RightToLeft = model.Some(on(v))
-	}
-	return x.Children(func(se xml.StartElement) error {
-		var spacing func(pct, pts int64, isPct bool)
-		switch se.Name {
-		case an("lnSpc"):
-			spacing = func(pct, pts int64, isPct bool) {
-				if isPct {
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(pct) / HundredPercent})
-				} else {
-					f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: pts * model.HundredthPoint})
-				}
-			}
-		case an("spcBef"), an("spcAft"):
-			o := &f.SpaceBefore
-			if se.Name == an("spcAft") {
-				o = &f.SpaceAfter
-			}
-			spacing = func(_, pts int64, isPct bool) {
-				if !isPct { // a percentage of the size of the text, which kells does not know here
-					*o = model.Some(pts * model.HundredthPoint)
-				}
-			}
-		default:
-			return nil
-		}
-		return x.Children(func(se xml.StartElement) error {
-			v, ok := numberOK(se, "val")
-			if !ok {
-				return nil
-			}
-			switch se.Name {
-			case an("spcPct"):
-				spacing(v, 0, true)
-			case an("spcPts"):
-				spacing(0, v, false)
-			}
-			return nil
-		})
-	})
-}
 
 var underlineKinds = map[string]model.Underline{
 	"none": model.UnderlineNone, "sng": model.UnderlineSingle, "dbl": model.UnderlineDouble,
@@ -267,9 +180,9 @@ func (t TextReader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.Ru
 	}
 	switch attr(se, "cap") {
 	case "all":
-		f.Caps = model.Some(true)
+		f.Caps, f.SmallCaps = model.Some(true), model.Some(false)
 	case "small":
-		f.SmallCaps = model.Some(true)
+		f.Caps, f.SmallCaps = model.Some(false), model.Some(true)
 	case "none":
 		f.Caps, f.SmallCaps = model.Some(false), model.Some(false)
 	}

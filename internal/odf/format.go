@@ -172,6 +172,10 @@ func FontFamily(name string) string {
 	return name
 }
 
+// AddFonts adds the fonts f names, those of a named style, to the ones that
+// WriteFontFaces writes.
+func (s *Styles) AddFonts(f model.RunFormat) { s.fonts.Add(f) }
+
 // WriteFontFaces writes office:font-face-decls, the fonts the automatic
 // styles name.
 func (s *Styles) WriteFontFaces(x *xmlx.Writer) { s.fonts.Write(x) }
@@ -321,13 +325,13 @@ func WriteTextProperties(x *xmlx.Writer, t *model.Theme, f model.RunFormat, attr
 	onOff(x, f.Bold, "bold", "normal", "fo:font-weight", "style:font-weight-asian", "style:font-weight-complex")
 	onOff(x, f.Italic, "italic", "normal", "fo:font-style", "style:font-style-asian", "style:font-style-complex")
 	onOff(x, f.Strike, "solid", "none", "style:text-line-through-style")
-	// LibreOffice takes the last of these two alone: capitals, when on.
-	if !f.Caps.Value {
+	// These two are one to LibreOffice, which takes any of them when both are there: what
+	// is on is alone, capitals first.
+	if f.Caps.Value || !f.SmallCaps.Value {
 		onOff(x, f.Caps, "uppercase", "none", "fo:text-transform")
 	}
-	onOff(x, f.SmallCaps, "small-caps", "normal", "fo:font-variant")
-	if f.Caps.Value {
-		onOff(x, f.Caps, "uppercase", "none", "fo:text-transform")
+	if !f.Caps.Value {
+		onOff(x, f.SmallCaps, "small-caps", "normal", "fo:font-variant")
 	}
 	if f.Underline.Set {
 		style, typ, width := "solid", "single", "auto"

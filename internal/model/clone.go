@@ -10,14 +10,20 @@ import (
 // and tables, its notes.
 func (s *Slide) Clone() *Slide {
 	c := *s
-	c.Shapes = make([]*Shape, len(s.Shapes))
-	for i, sh := range s.Shapes {
-		c.Shapes[i] = sh.Clone()
-	}
-	Reconnect(s.Shapes, c.Shapes)
+	c.Shapes = cloneShapes(s.Shapes)
 	c.Notes = cloneParagraphs(s.Notes)
 	c.Background = s.Background.Clone()
 	return &c
+}
+
+// cloneShapes returns copies of shapes, whose connectors join the copies.
+func cloneShapes(shapes []*Shape) []*Shape {
+	c := make([]*Shape, len(shapes))
+	for i, sh := range shapes {
+		c[i] = sh.Clone()
+	}
+	Reconnect(shapes, c)
+	return c
 }
 
 // Reconnect makes the connectors of copy, the shapes of shapes cloned,
@@ -56,6 +62,7 @@ func (sh *Shape) Clone() *Shape {
 	c.Geometry.Path = sh.Geometry.Path.Clone()
 	c.Filling = sh.Filling.Clone()
 	c.Paragraphs = cloneParagraphs(sh.Paragraphs)
+	c.Levels = slices.Clone(sh.Levels)
 	if sh.Table != nil {
 		c.Table = sh.Table.Clone()
 	}

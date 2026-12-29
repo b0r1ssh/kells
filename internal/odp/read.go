@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/xml"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/codec"
@@ -28,14 +29,27 @@ type reader struct {
 	fonts    map[string]string // the family of each font face, by its name
 	text     odf.TextStyles
 	graphics *odf.GraphicStyles
-	// layouts gives the size of the pages of each page layout, and masters
-	// the page layout of each master page.
-	layouts map[string][2]int64
-	masters map[string]string
-	// pageMaster is the master page of the slide read, and behind the
-	// background it shows.
-	pageMaster string
-	behind     model.Filling
+	// papers gives the size of the pages of each page layout, and pageStyles the look
+	// of each style of pages.
+	papers     map[string][2]int64
+	pageStyles map[string]*pageStyle
+	// pageLayouts are the presentation page layouts, in their order, and layoutNamed the
+	// same by their names; pages and pageOf the master pages.
+	pageLayouts []*pageLayout
+	layoutNamed map[string]*pageLayout
+	pages       []*pageMaster
+	pageOf      map[string]*pageMaster
+	masters     map[string]*pageMaster // those of masters, by the names people know them by
+	// on is the master page read, or that of the slide read, behind the background that
+	// the page shows, and held its placeholders.
+	on     *pageMaster
+	slide  bool // whether it is a slide
+	behind model.Filling
+	held   []*placeholder
+	paper  string // the page layout of the first slide
+	// even counts the shapes whose lines have the height that evenLines says, and uneven
+	// those of text that do not say so.
+	even, uneven int
 	// columns gives the width of each style of table columns, cells what
 	// each style of table cells sets, templates the table templates, and
 	// tables the table styles they stand for; cellLooks the looks worked out.
@@ -44,27 +58,16 @@ type reader struct {
 	templates map[string]*templateStyles
 	tables    model.TableIndex
 	cellLooks map[[2]string]model.CellLook
-	// pages gives the look of each style of slides; pageLayouts the
-	// classes of the placeholders of each presentation page layout;
-	// masterFrames the frames of the placeholders of each master page by
-	// class.
-	pages        map[string]*pageStyle
-	pageLayouts  map[string][]string
-	masterFrames map[string]map[string]model.Rect
-	// masterStyles gives the style of each master page, which holds its
-	// background, and themes the theme of each that has one.
-	masterStyles map[string]string
-	themes       map[string]*model.Theme
 	// shapeText is the style that gives the cells of tables the color of
 	// their text.
 	shapeText odf.GraphicStyle
 }
 
-// pageStyle is what the style of a slide sets: whether the slide show
-// skips it, and its background.
+// pageStyle is what the style of a page sets: whether the slide show skips it, whether it
+// hides the shapes, or the background, of its master page, and its own background.
 type pageStyle struct {
-	hidden bool
-	fill   odf.GraphicStyle // that of its background
+	hidden, bare, blank bool
+	fill                odf.GraphicStyle
 }
 
 // Read reads the presentation of the package of src, an odp file: its
@@ -73,13 +76,11 @@ type pageStyle struct {
 func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	zr := src.Zip
 	r := &reader{
-		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, text: odf.TextStyles{},
-		graphics: odf.NewGraphicStyles(zr), layouts: map[string][2]int64{}, masters: map[string]string{},
-		columns: map[string]int64{}, cells: map[string]*cellStyle{}, cellLooks: map[[2]string]model.CellLook{},
-		templates:   map[string]*templateStyles{},
-		pages:       map[string]*pageStyle{},
-		pageLayouts: map[string][]string{}, masterFrames: map[string]map[string]model.Rect{},
-		masterStyles: map[string]string{}, themes: map[string]*model.Theme{}, jumps: map[*model.Shape]string{}, pageNames: map[string]*model.Slide{},
+		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, graphics: odf.NewGraphicStyles(zr),
+		papers: map[string][2]int64{}, pageStyles: map[string]*pageStyle{}, layoutNamed: map[string]*pageLayout{},
+		pageOf: map[string]*pageMaster{}, masters: map[string]*pageMaster{},
+		columns: map[string]int64{}, cells: map[string]*cellStyle{}, cellLooks: map[[2]string]model.CellLook{}, templates: map[string]*templateStyles{},
+		jumps: map[*model.Shape]string{}, pageNames: map[string]*model.Slide{},
 	}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
@@ -93,6 +94,11 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 			return nil, err
 		}
 	}
+	if len(r.pages) == 0 {
+		theme := model.DefaultTheme
+		r.begin(&pageMaster{theme: &theme, made: map[string]*model.Layout{}}, nil)
+	}
+	r.arrange()
 	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
@@ -101,39 +107,32 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 			sh.Action = model.Action{Kind: model.SlideAction, Slide: s}
 		}
 	}
-	if len(r.p.Slides) == 0 {
-		r.readMaster("")
+	paper := r.pages[0].paper
+	if len(r.p.Slides) > 0 {
+		paper = r.paper
+	}
+	if w, h := r.papers[paper][0], r.papers[paper][1]; w > 0 && h > 0 && (!near(w, model.DefaultSlideWidth) || !near(h, model.DefaultSlideHeight)) {
+		r.p.SlideWidth, r.p.SlideHeight = w, h
 	}
 	odf.SettleLinks(r.p)
 	r.p.Original = odf.Keep(zr, formatName)
+	// The height of the lines goes as in most shapes, unless the file says it for all.
+	if r.even <= r.uneven && (r.graphics.Default == nil || !r.graphics.Default.EvenLines) {
+		if r.p.Original == nil {
+			r.p.Original = &model.Original{Format: formatName}
+		}
+		r.p.Original.Fragments = map[string][]byte{evenLines: []byte("false")}
+	}
 	r.p.ModifyPassword = odf.ReadModifyPassword(zr)
 	return r.p, nil
 }
 
-// readMaster gives the presentation what it has of the master page called
-// master, that of its first slide, or else of the first one by name: the size
-// of its slides, its theme and, over the fonts of this one, its table styles.
-func (r *reader) readMaster(master string) {
-	if master == "" {
-		for name := range r.masters {
-			if master == "" || name < master {
-				master = name
-			}
-		}
-	}
-	if size, ok := r.layouts[r.masters[master]]; ok && size[0] > 0 && size[1] > 0 &&
-		(size[0] != model.DefaultSlideWidth || size[1] != model.DefaultSlideHeight) {
-		r.p.SlideWidth, r.p.SlideHeight = size[0], size[1]
-	}
-	// ODF has no fonts for themes: they are those of the titles and of the
-	// content of the master.
-	t := *r.themes[master].OrDefault()
-	t.Fonts[model.HeadingFont] = cmp.Or(r.graphics.Font(master+"-title"), t.Fonts[model.HeadingFont])
-	t.Fonts[model.BodyFont] = cmp.Or(r.graphics.Font(master+"-outline1"), t.Fonts[model.BodyFont])
-	r.p.SetTheme(t)
+// startTables gives the table styles of the presentation, whose theme is read, their
+// formats, and makes them ready to read tables.
+func (r *reader) startTables() {
 	r.shapeText = r.graphics.Look(shapeStyle)
-	text := model.SlideTableText(&t)
-	text.Run.Font = t.Font(text.Run.Font)
+	text := model.SlideTableText(r.p.Theme)
+	text.Run.Font = r.p.Theme.Font(text.Run.Font)
 	for _, s := range r.p.TableStyles {
 		r.tableStyle(s, text)
 	}
@@ -166,23 +165,7 @@ func (r *reader) readStylesPart(x *xmlx.Reader) error {
 				if se.Name != name(odf.NSStyle, "master-page") {
 					return nil
 				}
-				n := attr(se, odf.NSStyle, "name")
-				r.masters[n] = attr(se, odf.NSStyle, "page-layout-name")
-				r.masterStyles[n] = attr(se, odf.NSDraw, "style-name")
-				frames := map[string]model.Rect{}
-				r.masterFrames[n] = frames
-				return x.Children(func(se xml.StartElement) error {
-					if se.Name == name(odf.NSLoext, "theme") {
-						t := model.DefaultTheme
-						r.themes[n] = &t
-						return odf.ReadTheme(x, &t)
-					}
-					if class := attr(se, odf.NSPresentation, "class"); se.Name == name(odf.NSDraw, "frame") && class != "" {
-						frames[class] = model.Rect{X: length(se, nsSVG, "x"), Y: length(se, nsSVG, "y"),
-							Width: max(length(se, nsSVG, "width"), 0), Height: max(length(se, nsSVG, "height"), 0)}
-					}
-					return nil
-				})
+				return r.readMasterPage(x, se)
 			})
 		}
 		return nil
@@ -197,7 +180,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 		case name(odf.NSStyle, "default-style"):
 			if attr(se, odf.NSStyle, "family") == "graphic" {
 				r.graphics.Default = &odf.GraphicStyle{}
-				return odf.ReadGraphicStyle(x, r.fonts, r.graphics.Default)
+				return r.graphics.Read(x, r.fonts, r.graphics.Default)
 			}
 		case name(odf.NSDraw, "fill-image"):
 			r.graphics.AddFillImage(se)
@@ -210,28 +193,26 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 		case name(odf.NSTable, "table-template"):
 			return r.readTemplate(x, se)
 		case name(odf.NSStyle, "presentation-page-layout"):
-			n := attr(se, odf.NSStyle, "name")
-			return x.Children(func(se xml.StartElement) error {
-				if se.Name == name(odf.NSPresentation, "placeholder") {
-					r.pageLayouts[n] = append(r.pageLayouts[n], attr(se, odf.NSPresentation, "object"))
-				}
-				return nil
-			})
+			return r.readPageLayout(x, se)
+		case name(odf.NSText, "list-style"):
+			return r.text.Read(x, se, r.fonts, r.graphics.Picture)
 		case name(odf.NSStyle, "style"):
 			n := attr(se, odf.NSStyle, "name")
 			switch attr(se, odf.NSStyle, "family") {
 			case "graphic", "presentation":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(n, g)
-				return odf.ReadGraphicStyle(x, r.fonts, g)
+				return r.graphics.Read(x, r.fonts, g)
 			case "drawing-page":
 				ps := &pageStyle{}
-				r.pages[n] = ps
+				r.pageStyles[n] = ps
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name != name(odf.NSStyle, "drawing-page-properties") {
 						return nil
 					}
 					ps.hidden = attr(se, odf.NSPresentation, "visibility") == "hidden"
+					ps.bare = attr(se, odf.NSPresentation, "background-objects-visible") == "false"
+					ps.blank = attr(se, odf.NSPresentation, "background-visible") == "false"
 					return ps.fill.ReadProperties(x, se, nil)
 				})
 			case "table-column":
@@ -246,13 +227,13 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 				r.cells[n] = s
 				return r.readCellStyle(x, s)
 			case "paragraph", "text":
-				return r.text.Read(x, se, r.fonts)
+				return r.text.Read(x, se, r.fonts, r.graphics.Picture)
 			}
 		case name(odf.NSStyle, "page-layout"):
 			n := attr(se, odf.NSStyle, "name")
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == name(odf.NSStyle, "page-layout-properties") {
-					r.layouts[n] = [2]int64{length(se, odf.NSFO, "page-width"), length(se, odf.NSFO, "page-height")}
+					r.papers[n] = [2]int64{length(se, odf.NSFO, "page-width"), length(se, odf.NSFO, "page-height")}
 				}
 				return nil
 			})
@@ -279,15 +260,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 					if se.Name != name(odf.NSDraw, "page") {
 						return nil
 					}
-					if len(r.p.Slides) == 0 {
-						r.readMaster(attr(se, odf.NSDraw, "master-page-name"))
-					}
-					s := &model.Slide{}
-					r.p.Slides = append(r.p.Slides, s)
-					if page := attr(se, odf.NSDraw, "name"); page != "" {
-						r.pageNames[page] = s
-					}
-					return r.readPage(x, se, s)
+					return r.readPage(x, se)
 				})
 			})
 		}
@@ -350,23 +323,23 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, shapes *[]*mod
 	if !ok {
 		return nil
 	}
-	sh, err := r.readShape(x, se, kind)
+	sh, err := r.readShape(x, se, kind, depth)
 	if sh != nil {
 		*shapes = append(*shapes, sh)
 	}
 	return err
 }
 
-// readShape reads the shape se of kind: its frame, or its points for a
-// line, its look, its alternative text and its paragraphs. A frame is a
-// text box when it holds a draw:text-box; kells reads no other frames yet.
-func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind) (*model.Shape, error) {
-	style := attr(se, odf.NSDraw, "style-name")
-	if style == "" {
-		style = attr(se, odf.NSPresentation, "style-name")
-	}
-	look := r.graphics.Look(style)
-	class := attr(se, odf.NSPresentation, "class")
+// readShape reads the shape se of kind, at depth among groups: its frame, or its points
+// for a line, its look, its alternative text and its paragraphs. A frame is a text box
+// when it holds a draw:text-box; kells reads no other frames yet, but for those of the
+// placeholders of pages, which hold nothing when they are empty. What these set beside
+// those that they take after is known when the page is read.
+func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, depth int) (*model.Shape, error) {
+	ph := &placeholder{style: cmp.Or(attr(se, odf.NSDraw, "style-name"), attr(se, odf.NSPresentation, "style-name")),
+		textStyle: attr(se, odf.NSDraw, "text-style-name"), class: attr(se, odf.NSPresentation, "class"),
+		moved: attr(se, odf.NSPresentation, "user-transformed") == "true"}
+	empty := attr(se, odf.NSPresentation, "placeholder") == "true"
 	sh, textBox, err := odf.ReadShape(x, se, kind,
 		func(sh *model.Shape, se xml.StartElement) error { return r.text.ShapeText(x, sh, se) },
 		func(sh *model.Shape, se xml.StartElement) error {
@@ -378,51 +351,47 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	if err != nil {
 		return nil, err
 	}
+	ph.Shape = sh
 	r.conns.Read(se, sh)
-	if sh.Frame.Width == 0 && sh.Frame.Height == 0 && class != "" {
-		sh.Frame = r.masterFrames[r.pageMaster][class] // a placeholder where its master has it
+	if r.text.EvenLines(ph.textStyle) {
+		r.even++
+	} else if hasText(sh.Paragraphs) {
+		r.uneven++
 	}
-	if kind == model.TextBoxShape && !textBox && sh.Kind == model.TextBoxShape {
+	if frame := kind == model.TextBoxShape; frame && depth == 0 {
+		sh.Placeholder = roleOf(ph.class)
+		if known := sh.Placeholder != model.NoPlaceholder || ph.class == "" || ph.class == "text"; !known && sh.Kind == model.TextBoxShape {
+			return nil, nil // the notes, or a page
+		}
+		if r.slide && sh.Placeholder.Footer() {
+			if !hasText(sh.Paragraphs) {
+				return nil, nil // a placeholder that its master page fills
+			}
+			sh.Placeholder = model.NoPlaceholder
+		}
+	}
+	if kind == model.TextBoxShape && !textBox && sh.Kind == model.TextBoxShape && (!empty || sh.Placeholder == model.NoPlaceholder) {
 		return nil, nil // an object or a picture kells does not take
 	}
-	if sh.Kind == model.TextBoxShape && kind == model.TextBoxShape {
-		switch class {
-		case "", "text":
-		case "title":
-			sh.Placeholder = model.TitlePlaceholder
-		case "subtitle":
-			sh.Placeholder = model.SubtitlePlaceholder
-		case "outline":
-			sh.Placeholder = model.ContentPlaceholder
-		case "header", "footer", "date-time", "page-number":
-			if len(sh.Paragraphs) == 0 {
-				return nil, nil // a placeholder its master fills
-			}
-		default:
-			return nil, nil // the notes, or an object to insert
-		}
-	}
-	if sh.Placeholder != model.ContentPlaceholder {
-		for _, p := range sh.Paragraphs {
-			p.ListLevel = 0 // the level of content only
-		}
-	}
-	if sh.Kind == model.PictureShape || sh.Kind == model.TableShape {
+	if sh.Kind != model.TextBoxShape && sh.Kind != model.DrawnShape {
 		sh.Paragraphs = nil
 	}
-	look.Apply(sh)
-	model.SettleText(sh)
-	align, color := look.Text(sh, r.behind)
-	for _, p := range sh.Paragraphs {
-		model.SettleParagraph(sh, p, align, color)
-	}
+	r.graphics.Look(ph.style).Apply(sh)
+	sh.EachColor(r.settle)
 	if sh.Placeholder != model.NoPlaceholder {
-		sh.Text = model.TextFrame{} // a placeholder takes that of its master, which its presentation style holds
+		r.held = append(r.held, ph)
+		return sh, nil
 	}
-	if sh.Kind == model.LineShape {
-		sh.Paragraphs = nil
-	}
+	model.SettleText(sh)
+	odf.SettleShapeText(sh, r.on.theme, r.behind, model.SlideTableText(r.on.theme).Run, func(level int) odf.TextLook { return r.words(ph, level) })
 	return sh, nil
+}
+
+// hasText reports whether ps have any text.
+func hasText(ps []*model.Paragraph) bool {
+	return slices.ContainsFunc(ps, func(p *model.Paragraph) bool {
+		return slices.ContainsFunc(p.Runs, func(r *model.Run) bool { return r.Text != "" })
+	})
 }
 
 // readShapeObject reads what the frame sh holds besides text: a picture or

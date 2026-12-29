@@ -240,7 +240,9 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 		Frame: model.Rect{X: left * model.Twip, Y: top * model.Twip, Width: max(right-left, 0) * model.Twip, Height: max(bottom-top, 0) * model.Twip},
 		Wrap:  model.WrapSquare,
 	}
-	sh.Frame, sh.Rotation = msbin.Unturned(sh.Frame, props), msbin.Rotation(props)
+	sh.Frame = msbin.Unturned(sh.Frame, props)
+	_, fsp, _ := msbin.ShapeType(sp)
+	sh.Rotation, sh.FlipH, sh.FlipV = msbin.Turns(props, fsp)
 	sh.Action = msbin.Click(props, ansi)
 	// The flags of the FSPA: what it is placed from, horizontally at its
 	// bit 1 and vertically at its bit 3, 1 for the page; its wrap from its
@@ -298,6 +300,8 @@ func (rd *reader) floating(cp int) (*model.Shape, string) {
 func (rd *reader) member(sp msbin.Record, drawing int) *model.Shape {
 	props := msbin.ShapeProps(sp)
 	sh := &model.Shape{Kind: model.PictureShape, Action: msbin.Click(props, ansi)}
+	_, flags, _ := msbin.ShapeType(sp)
+	sh.Rotation, sh.FlipH, sh.FlipV = msbin.Turns(props, flags)
 	if pib, ok := props[msbin.PropPib]; ok {
 		sh.Picture = rd.storePicture(int(pib.Value))
 		return msbin.FinishPicture(sh, props, "")
@@ -307,16 +311,14 @@ func (rd *reader) member(sp msbin.Record, drawing int) *model.Shape {
 
 // drawn gives sh, of the shape of the SpContainer sp of props in drawing 0
 // or 1, what draws it: its kind, a line, a text box or a shape of the
-// preset geometry of its type, a rectangle for a type of none; its flips,
-// its fill, its outline and its arrowheads; and the paragraphs of its text
-// box. It returns nil for a shape of no type and no vertex, such as a
-// group.
+// preset geometry of its type, a rectangle for a type of none; its fill,
+// its outline and its arrowheads; and the paragraphs of its text box. It
+// returns nil for a shape of no type and no vertex, such as a group.
 func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin.Prop, drawing int) *model.Shape {
 	typ, flags, ok := msbin.ShapeType(sp)
 	if !ok || !msbin.Drawn(int(typ), props) {
 		return nil
 	}
-	sh.FlipH, sh.FlipV = flags&msbin.FSPFlipH != 0, flags&msbin.FSPFlipV != 0
 	sh.Alt = props[msbin.PropDescription].Text()
 	if id, ok := msbin.ShapeID(sp); ok && drawing >= 0 && drawing <= 1 {
 		if rd.spids[drawing] == nil {

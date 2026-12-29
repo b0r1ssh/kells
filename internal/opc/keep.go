@@ -1,6 +1,7 @@
 package opc
 
 import (
+	"cmp"
 	"io"
 	"path"
 	"strconv"
@@ -109,15 +110,27 @@ func (k *Keeper) read(name string) {
 	if f == nil || typ == "" || k.skip != nil && k.skip(typ) {
 		return
 	}
-	data, err := k.zr.ReadFile(name)
-	if err != nil {
+	part, ok := ReadPart(k.zr, name)
+	if !ok {
 		return
 	}
-	rels, err := ReadRels(k.zr, name)
+	part.MediaType = typ
+	k.kept[key] = part.Name
+	k.o.Parts = append(k.o.Parts, *part)
+}
+
+// ReadPart reads the part called name of zr, which has it, and its relationships,
+// their targets by name; false when it cannot be read.
+func ReadPart(zr *zipx.Reader, name string) (*model.OriginalPart, bool) {
+	data, err := zr.ReadFile(name)
 	if err != nil {
-		return
+		return nil, false
 	}
-	part := model.OriginalPart{Name: strings.TrimPrefix(f.Name, "/"), MediaType: typ, Data: data}
+	rels, err := ReadRels(zr, name)
+	if err != nil {
+		return nil, false
+	}
+	part := &model.OriginalPart{Name: strings.TrimPrefix(zr.File(name).Name, "/"), Data: data}
 	for _, pr := range rels {
 		r := model.OriginalLink{ID: pr.ID, Kind: pr.Type, Target: pr.Target, External: pr.External}
 		if r.ToPart() {
@@ -125,8 +138,7 @@ func (k *Keeper) read(name string) {
 		}
 		part.Links = append(part.Links, r)
 	}
-	k.kept[key] = part.Name
-	k.o.Parts = append(k.o.Parts, part)
+	return part, true
 }
 
 // Kept returns the parts of o, kept from a file of format, for the writer
@@ -164,8 +176,8 @@ func Kept(o *model.Original, format, main string, parts []Part) ([]Part, []Rel, 
 				case !r.ToPart():
 				case r.Target == o.Main:
 					rels[j].Target = RelTarget(name, main)
-				default:
-					rels[j].Target = RelTarget(name, names[r.Target])
+				default: // to a part kept, or else to one of those written
+					rels[j].Target = RelTarget(name, cmp.Or(names[r.Target], r.Target))
 				}
 			}
 			kept = append(kept, RelsPart(name, rels))

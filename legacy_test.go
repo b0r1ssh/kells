@@ -531,8 +531,8 @@ func TestOpenPptNotes(t *testing.T) {
 	}
 	title, _ := slides[0].Title()
 	subtitle, _ := slides[0].Subtitle()
-	if slides[0].Layout() != TitleLayout || title != "Kells" || subtitle != "Notes and layouts" || slides[0].Notes() != "Say hello\nThen go on" {
-		t.Errorf("title slide %v %q %q, notes %q", slides[0].Layout(), title, subtitle, slides[0].Notes())
+	if slides[0].Layout().Kind() != TitleLayout || title != "Kells" || subtitle != "Notes and layouts" || slides[0].Notes() != "Say hello\nThen go on" {
+		t.Errorf("title slide %v %q %q, notes %q", slides[0].Layout().Kind(), title, subtitle, slides[0].Notes())
 	}
 	if c, ok := slides[1].BackgroundColor(); !slides[1].Hidden() || !ok || c != RGB(0xCC, 0, 0) {
 		t.Errorf("hidden slide %v, background %v %v", slides[1].Hidden(), c, ok)

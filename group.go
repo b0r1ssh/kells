@@ -8,8 +8,8 @@ import (
 )
 
 // members returns the shapes of the list in, in its order, back to front,
-// and their places in it. It fails for fewer than two shapes, and for a
-// shape that is not in the list.
+// and their places in it. It fails for fewer than two shapes, for a shape
+// that is not in the list and for a placeholder.
 func members(in []*model.Shape, shapes []*Shape) ([]*model.Shape, []int, error) {
 	if len(shapes) < 2 {
 		return nil, nil, fmt.Errorf("kells: a group of %d shapes, which needs two at least", len(shapes))
@@ -22,6 +22,9 @@ func members(in []*model.Shape, shapes []*Shape) ([]*model.Shape, []int, error) 
 		}
 		if i < 0 {
 			return nil, nil, fmt.Errorf("kells: a shape to group that is not one of those it is grouped with")
+		}
+		if sh.model.Placeholder != model.NoPlaceholder {
+			return nil, nil, fmt.Errorf("kells: a %v to group, a placeholder", sh.Placeholder())
 		}
 		if !slices.Contains(places, i) {
 			places = append(places, i)
@@ -55,12 +58,13 @@ func regroup(in *[]*model.Shape, places []int, g *model.Shape) {
 	*in = slices.Insert(*in, at, g)
 }
 
-// GroupShapes groups shapes of the slide, two at least, which then move
-// as one: the group goes where the frontmost of them was, over the
-// rectangle they span, and they keep their order. It fails for fewer than
-// two shapes, and for a shape that is not one of the slide.
-func (s *Slide) GroupShapes(shapes ...*Shape) (*Shape, error) {
-	ms, places, err := members(s.model.Shapes, shapes)
+// GroupShapes groups shapes of the slide, of the layout or of the master, two at
+// least, which then move as one: the group goes where the frontmost of them was, over
+// the rectangle they span, and they keep their order. It fails for fewer than two
+// shapes, for a shape that is not one of those Shapes returns, and for a placeholder,
+// which PowerPoint keeps out of groups.
+func (pg page) GroupShapes(shapes ...*Shape) (*Shape, error) {
+	ms, places, err := members(*pg.shapes(), shapes)
 	if err != nil {
 		return nil, err
 	}
@@ -69,8 +73,8 @@ func (s *Slide) GroupShapes(shapes ...*Shape) (*Shape, error) {
 		frames[i] = sh.Frame
 	}
 	g := newGroup(ms, frames)
-	regroup(&s.model.Shapes, places, g)
-	return s.shape(g), nil
+	regroup(pg.shapes(), places, g)
+	return pg.shape(g), nil
 }
 
 // GroupShapes groups drawings of the sheet, two at least, as

@@ -2,6 +2,9 @@ package pptx
 
 import (
 	"bytes"
+	"encoding/xml"
+	"errors"
+	"io"
 	"maps"
 	"regexp"
 	"strings"
@@ -13,7 +16,20 @@ import (
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
-// partsOf returns the parts of the file p is written in, by name.
+// The parts of the presentations kells makes: its master, its blank layout, that of a
+// title and that of a title and content, its theme, and the notes'.
+const (
+	masterName        = "ppt/slideMasters/slideMaster1.xml"
+	titleLayoutName   = "ppt/slideLayouts/slideLayout1.xml"
+	contentLayoutName = "ppt/slideLayouts/slideLayout2.xml"
+	layoutName        = "ppt/slideLayouts/slideLayout6.xml"
+	themeName         = "ppt/theme/theme1.xml"
+	notesThemeName    = "ppt/theme/theme2.xml"
+	notesMasterName   = "ppt/notesMasters/notesMaster1.xml"
+	tableStylesName   = "ppt/tableStyles.xml"
+)
+
+// partsOf returns the parts of the file p is written in, by name, each one well formed.
 func partsOf(t *testing.T, p *model.Presentation) map[string]string {
 	t.Helper()
 
@@ -32,6 +48,14 @@ func partsOf(t *testing.T, p *model.Presentation) map[string]string {
 			t.Fatal(err)
 		}
 		parts[f.Name] = string(data)
+		if strings.HasSuffix(f.Name, ".xml") || strings.HasSuffix(f.Name, ".rels") {
+			for d := xml.NewDecoder(bytes.NewReader(data)); err == nil; {
+				_, err = d.Token()
+			}
+			if !errors.Is(err, io.EOF) {
+				t.Errorf("%s is written with an error: %v", f.Name, err)
+			}
+		}
 	}
 	return parts
 }
@@ -126,17 +150,19 @@ func TestThemeLinks(t *testing.T) {
 	if again := partsOf(t, got); again[themeName] != parts[themeName] {
 		t.Errorf("the theme is written back as\n%s", again[themeName])
 	}
-	model.SetThemeColor(got, model.Accent1, 0xC0504D)
+	model.ChangeTheme(got, got.Theme.WithColor(model.Accent1, 0xC0504D))
 	th := *got.Theme
 	th.Fonts[model.HeadingFont] = "Georgia"
-	got.SetTheme(th)
+	model.ChangeTheme(got, th)
 	again := partsOf(t, got)
 	holds(t, again, themeName, `<a:clrScheme name="Own">`, `<a:accent1><a:srgbClr val="C0504D"/></a:accent1><a:accent2><a:srgbClr val="ED7D31"/>`, `<a:majorFont><a:latin typeface="Georgia"/>`)
 	if again[slideName(0)] != parts[slideName(0)] {
 		t.Errorf("the slide is written as\n%s", again[slideName(0)])
 	}
-	if kept := partsByName(got.Original)[themeName]; string(kept.Data) != parts[themeName] {
-		t.Errorf("writing the presentation changes the theme it keeps to\n%s", kept.Data)
+	for _, kept := range got.Original.Parts {
+		if kept.Name == themeName && string(kept.Data) != parts[themeName] {
+			t.Errorf("writing the presentation changes the theme it keeps to\n%s", kept.Data)
+		}
 	}
 	reread := presentationOf(t, again)
 	wantColors, _ = looks(got.Slides[0])
@@ -180,14 +206,14 @@ func TestSlideOfOwnTheme(t *testing.T) {
 	got := presentationOf(t, parts)
 	want := themedSlide(&other)
 	wantColors, _ := looks(want)
-	if s := got.Slides[1]; got.Theme != nil || got.Slides[0].Theme != nil || s.Theme == nil || *s.Theme != other {
-		t.Fatalf("the themes read as %+v, %+v and %+v", got.Theme, got.Slides[0].Theme, s.Theme)
+	if of := got.ThemeOf(got.Slides[1]); got.Theme != nil || got.ThemeOf(got.Slides[0]) != nil || of == nil || *of != other || got.Slides[1].Theme != nil {
+		t.Fatalf("the themes read as %+v, %+v and %+v", got.Theme, got.ThemeOf(got.Slides[0]), of)
 	}
 	if colors, _ := looks(got.Slides[1]); colors != wantColors {
 		t.Errorf("the slide of its own theme reads as %X, want %X", colors, wantColors)
 	}
 
-	model.SetThemeColor(got, model.Accent1, 0xC0504D)
+	model.ChangeTheme(got, got.Theme.WithColor(model.Accent1, 0xC0504D))
 	got.Slides = append(got.Slides, themedSlide(got.Theme))
 	again := partsOf(t, got)
 	if again["ppt/theme/theme9.xml"] != parts["ppt/theme/theme9.xml"] {
@@ -199,7 +225,7 @@ func TestSlideOfOwnTheme(t *testing.T) {
 		}
 	}
 	holds(t, again, themeName, `<a:accent1><a:srgbClr val="C0504D"/>`)
-	holds(t, again, "ppt/slides/_rels/slide3.xml.rels", "slideLayouts/slideLayout1.xml")
+	holds(t, again, "ppt/slides/_rels/slide3.xml.rels", "slideLayouts/slideLayout6.xml")
 	reread := presentationOf(t, again)
 	if colors, _ := looks(reread.Slides[1]); colors != wantColors {
 		t.Errorf("the slide of its own theme becomes %X, want %X", colors, wantColors)
@@ -251,66 +277,6 @@ func TestTableStyleOfOwnTheme(t *testing.T) {
 	}
 }
 
-// A new slide takes a layout of its theme, that of its kind when there is one.
-func TestLayoutOfTheme(t *testing.T) {
-	t.Parallel()
-
-	const rels, first, second = "ppt/slides/_rels/slide3.xml.rels", "slideLayouts/slideLayout1.xml", "slideLayouts/slideLayout9.xml"
-	other := model.DefaultTheme
-	other.Colors[model.Accent1] = 0x156082
-	parts := partsOf(t, &model.Presentation{SlideWidth: 9144000, SlideHeight: 6858000, Slides: []*model.Slide{themedSlide(nil), themedSlide(nil)}})
-	secondMaster(t, parts, &other, 1)
-	for _, tt := range []struct {
-		name   string
-		theme  *model.Theme
-		layout model.Layout
-		want   string
-	}{
-		{"of the presentation", nil, model.BlankLayout, first},
-		{"of the other", &other, model.BlankLayout, second},
-		{"of the other, of a kind it has not", &other, model.TitleLayout, second},
-		{"of the presentation, a title", nil, model.TitleLayout, "slideLayouts/slideLayout2.xml"},
-	} {
-		p := presentationOf(t, parts)
-		s := themedSlide(tt.theme)
-		s.Theme, s.Layout = tt.theme, tt.layout
-		p.Slides = append(p.Slides, s)
-		if again := partsOf(t, p); !strings.Contains(again[rels], tt.want) {
-			t.Errorf("a slide %s is on\n%s\nwant %s", tt.name, again[rels], tt.want)
-		}
-	}
-
-	// Of several of its kind, the best one, wherever it is.
-	kinds := partsOf(t, &model.Presentation{Slides: []*model.Slide{{Layout: model.TitleLayout}}})
-	change(t, kinds, layoutName, `type="blank"`, `type="obj"`)
-	change(t, kinds, contentLayoutName, `type="obj"`, `type="twoObj"`)
-	p := presentationOf(t, kinds)
-	p.Slides = append(p.Slides, &model.Slide{Layout: model.TitleContentLayout})
-	if again := partsOf(t, p); !strings.Contains(again["ppt/slides/_rels/slide2.xml.rels"], first) {
-		t.Errorf("a slide of a title and a content is on\n%s", again["ppt/slides/_rels/slide2.xml.rels"])
-	}
-
-	// The first one where the master has no theme to change.
-	none := maps.Clone(parts)
-	delete(none, themeName)
-	p = presentationOf(t, none)
-	model.SetThemeColor(p, model.Accent1, 0xC0504D)
-	p.Slides = append(p.Slides, &model.Slide{Layout: model.TitleContentLayout})
-	if again := partsOf(t, p); !strings.Contains(again[rels], first) {
-		t.Errorf("a slide without a theme is on\n%s", again[rels])
-	}
-
-	// Without the masters it was read with, it shows the same on that of kells.
-	p = presentationOf(t, parts)
-	p.Original = nil
-	want, _ := looks(p.Slides[1])
-	want[1], want[2] = want[1].RGB(), want[2].RGB()
-	got := presentationOf(t, partsOf(t, p)).Slides[1]
-	if colors, _ := looks(got); got.Theme != nil || colors != want {
-		t.Errorf("without its master, the slide shows %x, want %x", colors, want)
-	}
-}
-
 // Notes show the theme of their master: in the model as one of that of the
 // presentation shows it, and back in the file.
 func TestThemeOfNotes(t *testing.T) {
@@ -329,7 +295,7 @@ func TestThemeOfNotes(t *testing.T) {
 
 	// They follow that of the presentation when it is the same.
 	got := presentationOf(t, parts)
-	model.SetThemeColor(got, model.Accent1, 0xC0504D)
+	model.ChangeTheme(got, got.Theme.WithColor(model.Accent1, 0xC0504D))
 	again := partsOf(t, got)
 	holds(t, again, notesThemeName, `<a:accent1><a:srgbClr val="C0504D"/>`)
 	holds(t, again, notesName(0), `<a:schemeClr val="accent1"/></a:solidFill><a:latin typeface="+mn-lt"/>`)
@@ -361,7 +327,7 @@ func TestColorMapOfMaster(t *testing.T) {
 	if c := got.Slides[0].Background.Fill; got.Theme.At(model.Background1).RGB() != 0 || c != got.Theme.At(model.Background2) || c.RGB() != 0x44546A {
 		t.Errorf("the background reads as %s in %+v", c.Hex(), got.Theme)
 	}
-	model.SetThemeColor(got, model.Background2, 0x203040)
+	model.ChangeTheme(got, got.Theme.WithColor(model.Background2, 0x203040))
 	again := partsOf(t, got)
 	holds(t, again, themeName, `<a:dk2><a:srgbClr val="203040"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>`)
 	if maps.Equal(again, parts) || again[masterName] != parts[masterName] {
@@ -369,8 +335,8 @@ func TestColorMapOfMaster(t *testing.T) {
 	}
 }
 
-// What sets no color shows those of the theme: a slide its background, and
-// its text its text color.
+// What sets no color shows those of the theme: a master its background, and
+// the text of its slides its text color.
 func TestThemeDefaults(t *testing.T) {
 	t.Parallel()
 
@@ -378,17 +344,16 @@ func TestThemeDefaults(t *testing.T) {
 	th.Colors[model.Background1], th.Colors[model.Text1] = 0x203040, 0xFFC0A0
 	parts := partsOf(t, &model.Presentation{File: model.File{Theme: &th}, Slides: []*model.Slide{{}}})
 	holds(t, parts, presentationName, `<p:defaultTextStyle><a:defPPr>`, `<a:lvl1pPr marL="0"`, `<a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/>`, `</a:lvl9pPr></p:defaultTextStyle></p:presentation>`)
-	background := func() model.Filling { return presentationOf(t, parts).Slides[0].Background }
+	background := func() model.Filling { return presentationOf(t, parts).Masters[0].Background }
 	if b := background(); b.HasFill {
-		t.Errorf("a slide on the background of its theme sets %+v", b)
+		t.Errorf("a master on the background of its theme sets %+v", b)
 	}
 	change(t, parts, masterName, `<p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef>`, `<p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr>`)
 	if b := background(); !b.Plain(0xFFFFFF) {
-		t.Errorf("a slide on a white background shows %+v", b)
+		t.Errorf("a master on a white background shows %+v", b)
 	}
-	change(t, parts, themeName, `<a:dk1><a:srgbClr val="203040"/>`, `<a:dk1><a:srgbClr val="FFFFFF"/>`)
-	if b := background(); b.HasFill {
-		t.Errorf("a slide on the white of its theme sets %+v", b)
+	if s := presentationOf(t, parts).Slides[0]; s.Background.HasFill {
+		t.Errorf("a slide on the background of its master sets %+v", s.Background)
 	}
 }
 

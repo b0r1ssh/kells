@@ -107,7 +107,8 @@ const MaxGradientStops = 256
 type Gradient struct {
 	Kind GradientKind
 	// Angle turns a linear gradient clockwise from left to right, in the
-	// units of Shape.Rotation: a quarter turn runs from top to bottom.
+	// units of Shape.Rotation: a quarter turn runs from top to bottom. The
+	// shape mirrors and turns its gradient with it.
 	Angle int32
 	// FocusX and FocusY place where a gradient other than linear starts,
 	// from the left and the top of the shape, in proportion to its width
@@ -133,6 +134,80 @@ func (g *Gradient) Clone() *Gradient {
 	c := *g
 	c.Stops = slices.Clone(g.Stops)
 	return &c
+}
+
+// Turned returns g, the gradient of the shape sh, as it runs on the page, where ODF and the
+// binary formats have theirs: mirrored and turned as sh is, its focus in proportion to the
+// box of sh once turned.
+func (g *Gradient) Turned(sh *Shape) *Gradient {
+	if g == nil || sh.Rotation == 0 && !sh.FlipH && !sh.FlipV {
+		return g
+	}
+	t := g.Clone()
+	if g.Kind == LinearGradient {
+		t.Angle = Turn(mirroredAngle(g.Angle, sh), sh.Rotation)
+		return t
+	}
+	t.Angle = sh.Rotation // that of the rectangles
+	sin, cos := math.Sincos(float64(sh.Rotation) / 60000 * math.Pi / 180)
+	w, h := float64(sh.Frame.Width), float64(sh.Frame.Height)
+	x, y := (g.FocusX-0.5)*w, (g.FocusY-0.5)*h
+	if sh.FlipH {
+		x = -x
+	}
+	if sh.FlipV {
+		y = -y
+	}
+	x, y = x*cos-y*sin, x*sin+y*cos
+	t.FocusX = focusAt(x, w*math.Abs(cos)+h*math.Abs(sin))
+	t.FocusY = focusAt(y, w*math.Abs(sin)+h*math.Abs(cos))
+	return t
+}
+
+// Unturned returns the gradient of the shape sh of which Turned returns g.
+func (g *Gradient) Unturned(sh *Shape) *Gradient {
+	if g == nil || sh.Rotation == 0 && !sh.FlipH && !sh.FlipV {
+		return g
+	}
+	u := g.Clone()
+	if g.Kind == LinearGradient {
+		u.Angle = mirroredAngle(Turn(g.Angle, -sh.Rotation), sh)
+		return u
+	}
+	u.Angle = 0
+	sin, cos := math.Sincos(float64(sh.Rotation) / 60000 * math.Pi / 180)
+	w, h := float64(sh.Frame.Width), float64(sh.Frame.Height)
+	x := (g.FocusX - 0.5) * (w*math.Abs(cos) + h*math.Abs(sin))
+	y := (g.FocusY - 0.5) * (w*math.Abs(sin) + h*math.Abs(cos))
+	x, y = x*cos+y*sin, y*cos-x*sin
+	if sh.FlipH {
+		x = -x
+	}
+	if sh.FlipV {
+		y = -y
+	}
+	u.FocusX, u.FocusY = focusAt(x, w), focusAt(y, h)
+	return u
+}
+
+// mirroredAngle returns the angle a of a linear gradient mirrored as sh is.
+func mirroredAngle(a int32, sh *Shape) int32 {
+	if sh.FlipH {
+		a = Turn(FullTurn/2, -a)
+	}
+	if sh.FlipV {
+		a = Turn(0, -a)
+	}
+	return a
+}
+
+// focusAt returns the focus of a gradient at from the middle of a side of the given length,
+// in proportion to it, within the side.
+func focusAt(at, side float64) float64 {
+	if side <= 0 {
+		return 0.5
+	}
+	return min(max(math.Round((0.5+at/side)*1e6)/1e6, 0), 1)
 }
 
 // SettleGradient leaves g as readers keep it: its stops sorted, at most

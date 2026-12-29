@@ -109,3 +109,18 @@ func TestKeeper(t *testing.T) {
 		}
 	}
 }
+
+// A part whose relationships cannot be read is none.
+func TestReadPart(t *testing.T) {
+	t.Parallel()
+
+	zr := packageOf(t, "pages/1.xml", "<p/>", "pages/_rels/1.xml.rels", relsOf("a", "pivot", "../pivot.xml", "b", "link", "#top"),
+		"broken.xml", "<p/>", "_rels/broken.xml.rels", "<Relationships")
+	part, ok := ReadPart(zr, "/pages/1.xml")
+	if !ok || part.Name != "pages/1.xml" || string(part.Data) != "<p/>" || len(part.Links) != 2 || part.Links[0].Target != "pivot.xml" || part.Links[1].Target != "#top" {
+		t.Errorf("the page reads as %+v, %v", part, ok)
+	}
+	if part, ok := ReadPart(zr, "broken.xml"); ok {
+		t.Errorf("a part of broken relationships reads as %+v", part)
+	}
+}

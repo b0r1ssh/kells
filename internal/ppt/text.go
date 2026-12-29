@@ -6,6 +6,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/b0r1ssh/kells/internal/binx"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/lcid"
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -13,8 +14,9 @@ import (
 // textGroup is the text of a shape: the records that follow a
 // TextHeaderAtom, up to the next one.
 type textGroup struct {
-	typ  uint16 // of the TextHeaderAtom: title, body, notes…
-	recs []record
+	typ   uint16 // of the TextHeaderAtom: title, body, notes…
+	recs  []record
+	prop9 []byte // its StyleTextProp9Atom: see readPF9
 }
 
 // textGroups splits the records recs into text groups.
@@ -50,9 +52,14 @@ func (g *textGroup) chars() []uint16 {
 	return nil
 }
 
-// The masks of a TextPFException.
+// The masks of a TextPFException; the bits of bulletFlags are also those of its flags.
 const (
-	pfBulletFlags = 0x000F // the masks for which bulletFlags is stored
+	pfHasBullet      = 1 << 0
+	pfBulletHasFont  = 1 << 1 // else its bullet has the font of the text
+	pfBulletHasColor = 1 << 2
+	pfBulletHasSize  = 1 << 3
+	pfBulletFlags    = 0x000F // the masks for which bulletFlags is stored
+
 	pfBulletFont  = 1 << 4
 	pfBulletColor = 1 << 5
 	pfBulletSize  = 1 << 6
@@ -93,11 +100,18 @@ const (
 	cfPP11Ext  = 1 << 26
 )
 
-// pfRun is a run of paragraphs of a StyleTextPropAtom.
+// pfRun is a run of paragraphs of a StyleTextPropAtom, or the format that a style gives the
+// paragraphs of a level.
 type pfRun struct {
 	count     int
 	level     uint16
+	at        int // where its TextPFException is in the atom
 	mask      uint32
+	bullet    uint16  // bulletFlags
+	char      uint16  // the bullet, a UTF-16 code unit
+	font      uint16  // of the bullet
+	size      int16   // of the bullet: a percentage of that of the text, or minus points
+	color     [4]byte // of the bullet, a ColorIndexStruct
 	align     uint16
 	lineSpace int16 // lineSpacing, spaceBefore and spaceAfter: a percentage, or minus master units
 	before    int16
@@ -107,7 +121,8 @@ type pfRun struct {
 	dir       uint16
 }
 
-// cfRun is a run of characters of a StyleTextPropAtom.
+// cfRun is a run of characters of a StyleTextPropAtom, or the format that a style gives
+// those of a level.
 type cfRun struct {
 	count int
 	mask  uint32
@@ -126,52 +141,55 @@ type siRun struct {
 	lang  uint16 // an LCID, 0 when not stated
 }
 
-// readSI reads the runs of a TextSpecialInfoAtom, at most limit. It stops
-// at a field whose size it does not know.
-func readSI(b []byte, limit int) []siRun {
+// readSI reads the TextSIException at off of b into r, and returns where it ends: false for
+// one with a field whose size kells does not know, or cut short.
+func readSI(b []byte, off int, r *siRun) (int, bool) {
+	if off > len(b)-4 {
+		return off, false
+	}
+	m := binx.U32(b, off)
+	off += 4
+	if m&0x1 != 0 { // spellInfo
+		off += 2
+	}
+	if m&0x2 != 0 {
+		r.lang = binx.U16(b, off)
+		off += 2
+	}
+	for _, f := range []struct {
+		mask uint32
+		size int
+	}{{0x4, 2}, {0x40, 2}, {0x20, 4}} { // altLang, bidi, pp10ext
+		if m&f.mask != 0 {
+			off += f.size
+		}
+	}
+	if m&0x200 != 0 { // smart tags: a count, then their indexes
+		off += 4 + 4*int(min(binx.U32(b, off), uint32(len(b))))
+	}
+	return off, off <= len(b) && m&^0x267 == 0
+}
+
+// readSIs reads the runs of a TextSpecialInfoAtom, at most limit, up to one that it cannot.
+func readSIs(b []byte, limit int) []siRun {
 	var out []siRun
-	for off := 0; off+8 <= len(b) && len(out) < limit; {
+	for off, ok := 0, true; ok && off+8 <= len(b) && len(out) < limit; {
 		r := siRun{count: int(min(binx.U32(b, off), uint32(limit)))}
-		m := binx.U32(b, off+4)
-		off += 8
-		if m&0x1 != 0 { // spellInfo
-			off += 2
-		}
-		if m&0x2 != 0 {
-			r.lang = binx.U16(b, off)
-			off += 2
-		}
-		for _, f := range []struct {
-			mask uint32
-			size int
-		}{{0x4, 2}, {0x40, 2}, {0x20, 4}} { // altLang, bidi, pp10ext
-			if m&f.mask != 0 {
-				off += f.size
-			}
-		}
-		if m&0x200 != 0 { // smart tags: a count, then their indexes
-			off += 4 + 4*int(min(binx.U32(b, off), uint32(len(b))))
-		}
-		if off > len(b) {
-			break
-		}
-		out = append(out, r)
-		if m&^0x267 != 0 {
-			break
+		if off, ok = readSI(b, off+4, &r); off <= len(b) {
+			out = append(out, r)
 		}
 	}
 	return out
 }
 
-// readPF reads the TextPFException at off of b into r, and returns where
-// it ends.
+// readPF reads what the TextPFException at off of b sets into r, and returns where it ends.
 func readPF(b []byte, off int, r *pfRun) (int, bool) {
 	if off > len(b)-4 {
 		return off, false
 	}
 	m := binx.U32(b, off)
 	off += 4
-	r.mask = m
+	r.mask |= m
 	skip := func(mask uint32, n int) {
 		if m&mask != 0 {
 			off += n
@@ -189,11 +207,14 @@ func readPF(b []byte, off int, r *pfRun) (int, bool) {
 			off += 2
 		}
 	}
-	skip(pfBulletFlags, 2)
-	skip(pfBulletChar, 2)
-	skip(pfBulletFont, 2)
-	skip(pfBulletSize, 2)
-	skip(pfBulletColor, 4)
+	if flags := uint16(m & pfBulletFlags); flags != 0 {
+		r.bullet = r.bullet&^flags | binx.U16(b, off)&flags
+		off += 2
+	}
+	read(pfBulletChar, &r.char)
+	read(pfBulletFont, &r.font)
+	signed(pfBulletSize, &r.size)
+	off = readColor(b, off, m&pfBulletColor != 0, &r.color)
 	read(pfAlign, &r.align)
 	signed(pfLineSpacing, &r.lineSpace)
 	signed(pfSpaceBefore, &r.before)
@@ -210,22 +231,35 @@ func readPF(b []byte, off int, r *pfRun) (int, bool) {
 	return off, off <= len(b)
 }
 
-// readCF reads the TextCFException at off of b into r, and returns where
-// it ends.
+// readColor reads the ColorIndexStruct at off of b into c when set, and returns where it ends.
+func readColor(b []byte, off int, set bool, c *[4]byte) int {
+	if !set {
+		return off
+	}
+	if off <= len(b)-4 {
+		copy(c[:], b[off:off+4])
+	}
+	return off + 4
+}
+
+// readCF reads what the TextCFException at off of b sets into r, and returns where it ends.
 func readCF(b []byte, off int, r *cfRun) (int, bool) {
 	if off > len(b)-4 {
 		return off, false
 	}
 	m := binx.U32(b, off)
 	off += 4
-	r.mask = m
+	r.mask |= m
 	read := func(mask uint32, dst *uint16) {
 		if m&mask != 0 {
 			*dst = binx.U16(b, off)
 			off += 2
 		}
 	}
-	read(cfStyle, &r.style)
+	if style := uint16(m & cfStyle); style != 0 {
+		r.style = r.style&^style | binx.U16(b, off)&style
+		off += 2
+	}
 	read(cfTypeface, &r.font)
 	read(cfOldEA, &r.ea)
 	read(cfANSI, new(uint16))
@@ -234,12 +268,7 @@ func readCF(b []byte, off int, r *cfRun) (int, bool) {
 		r.size = binx.I16(b, off)
 		off += 2
 	}
-	if m&cfColor != 0 {
-		if off <= len(b)-4 {
-			copy(r.color[:], b[off:off+4])
-		}
-		off += 4
-	}
+	off = readColor(b, off, m&cfColor != 0, &r.color)
 	if m&cfPosition != 0 {
 		r.pos = binx.I16(b, off)
 		off += 2
@@ -286,7 +315,7 @@ func parseStyles(b []byte, n int) ([]pfRun, []cfRun) {
 func parseRuns(b []byte, want int) (pfs []pfRun, cfs []cfRun, covered bool, end int) {
 	off, pfTotal, cfTotal := 0, 0, 0
 	for pfTotal < want && off+6 <= len(b) {
-		r := pfRun{count: int(binx.U32(b, off)), level: binx.U16(b, off+4)}
+		r := pfRun{count: int(binx.U32(b, off)), level: binx.U16(b, off+4), at: off + 6}
 		next, ok := readPF(b, off+6, &r)
 		if !ok {
 			return pfs, cfs, false, off
@@ -383,6 +412,9 @@ type span struct {
 type textWriter struct {
 	sc             *scope
 	text           []uint16
+	levels         *[maxLevels]levelStyle // those of the style of its type
+	styles, prop9  []byte                 // its StyleTextPropAtom, and its StyleTextProp9Atom
+	prop9At        []int                  // see prop9Of
 	pfs            []pfRun
 	cfs            []cfRun
 	sis            []siRun
@@ -393,17 +425,17 @@ type textWriter struct {
 	ruler          ruler
 }
 
-// paragraphs returns the paragraphs of the text group g, nil for one
-// empty paragraph.
-func (sc *scope) paragraphs(g *textGroup) []*model.Paragraph {
-	w := &textWriter{sc: sc, text: g.chars(), fields: map[int]uint16{}, ruler: rulerOf(g)}
+// textWriter returns what turns the text group g into paragraphs.
+func (sc *scope) textWriter(g *textGroup) *textWriter {
+	w := &textWriter{sc: sc, text: g.chars(), levels: &sc.styles[styleType(g.typ)], prop9: g.prop9, fields: map[int]uint16{}, ruler: rulerOf(g)}
 	link := ""
 	for _, r := range g.recs {
 		switch r.Type {
 		case rtStyleTextPropAtom:
+			w.styles = r.Data
 			w.pfs, w.cfs = parseStyles(r.Data, len(w.text))
 		case rtTextSpecialInfoAtom:
-			w.sis = readSI(r.Data, len(w.text)+1)
+			w.sis = readSIs(r.Data, len(w.text)+1)
 		case rtInteractiveInfo:
 			link = ""
 			if a, ok := r.Child(rtInteractiveInfoAtom); ok && r.Instance == 0 && binx.U8(a.Data, 8) == actionHyperlink {
@@ -426,9 +458,26 @@ func (sc *scope) paragraphs(g *textGroup) []*model.Paragraph {
 		}
 		return ends(out)
 	}
+	w.prop9At = prop9Of(w.prop9, w.cfs)
 	w.pfEnds = counts(len(w.pfs), func(i int) int { return w.pfs[i].count })
 	w.cfEnds = counts(len(w.cfs), func(i int) int { return w.cfs[i].count })
 	w.siEnds = counts(len(w.sis), func(i int) int { return w.sis[i].count })
+	return w
+}
+
+// lead returns the formats that the first paragraph of the text group g states.
+func (sc *scope) lead(g *textGroup) model.TextLevel {
+	w := sc.textWriter(g)
+	l := model.TextLevel{Paragraph: w.paragraph(0, 0).Format, Run: w.runFormat(0)}
+	l.Run.Language = ""
+	return l
+}
+
+// paragraphs returns the paragraphs of the text group g, nil for one
+// empty paragraph: with the formats that they state, and their whole labels,
+// which settle settles.
+func (sc *scope) paragraphs(g *textGroup) []*model.Paragraph {
+	w := sc.textWriter(g)
 	var out []*model.Paragraph
 	start := 0
 	for i := 0; i <= len(w.text); i++ {
@@ -444,14 +493,32 @@ func (sc *scope) paragraphs(g *textGroup) []*model.Paragraph {
 }
 
 // paragraph returns the paragraph of the characters [start, end): its
-// format and level, then its runs, adjacent runs of the same format and
-// link merged.
+// format, its level and its label, then its runs, adjacent runs of the same
+// format and link merged. The indents of its level on the ruler of the text go
+// before its own, as LibreOffice reads them.
 func (w *textWriter) paragraph(start, end int) *model.Paragraph {
 	p := &model.Paragraph{}
-	if k := runAt(w.pfEnds, start); k >= 0 {
-		p.Format = w.paragraphFormat(w.pfs[k])
-		p.ListLevel = min(int(w.pfs[k].level), 8)
+	k, set := runAt(w.pfEnds, start), uint32(0)
+	if k >= 0 {
+		p.ListLevel, set = min(int(w.pfs[k].level), model.ListLevels-1), w.pfs[k].mask
 	}
+	s := w.levels[min(p.ListLevel, maxLevels-1)]
+	if k >= 0 {
+		readPF(w.styles, w.pfs[k].at, &s.pf)
+	}
+	readPF9(w.prop9, w.prop9At[max(runAt(w.cfEnds, start), 0)], &s.pf9)
+	if i := p.ListLevel; i < maxLevels {
+		if w.ruler.hasMargin[i] {
+			s.pf.margin, set = w.ruler.margin[i], set|pfLeftMargin
+		}
+		if w.ruler.hasIndent[i] {
+			s.pf.indent, set = w.ruler.indent[i], set|pfIndent
+		}
+	}
+	text := w.sc.runFormat(&s.cf)
+	p.Format = paragraphFormat(&s.pf, set, text.Size.Value)
+	label := w.sc.label(&s, p.ListLevel, text.Overlay(w.runFormat(start)))
+	p.Label = &label
 	add := func(text string, i int) {
 		if text == "" {
 			return
@@ -519,6 +586,9 @@ func (w *textWriter) linkAt(i int) string {
 func (w *textWriter) fieldText(typ uint16) string {
 	switch typ {
 	case rtSlideNumberMetaCharAtom:
+		if w.sc.number == 0 {
+			return "‹#›" // on a master, as PowerPoint shows it
+		}
 		return strconv.Itoa(w.sc.number)
 	case rtHeaderMetaCharAtom:
 		return w.sc.hf.header
@@ -535,43 +605,37 @@ func (w *textWriter) fieldText(typ uint16) string {
 var aligns = []model.Align{model.AlignLeft, model.AlignCenter, model.AlignRight,
 	model.AlignJustify, model.AlignJustify, model.AlignJustify, model.AlignJustify}
 
-// paragraphFormat returns the format the run of paragraphs r states, the
-// indents of its level on the ruler of the text in place of its own, as
-// LibreOffice reads them. Spaces given as a percentage of the size of the
-// text, which kells does not know here, are left out, as in pptx.
-func (w *textWriter) paragraphFormat(r pfRun) model.ParagraphFormat {
-	if lvl := int(r.level); lvl < 5 {
-		if w.ruler.hasMargin[lvl] {
-			r.margin, r.mask = w.ruler.margin[lvl], r.mask|pfLeftMargin
-		}
-		if w.ruler.hasIndent[lvl] {
-			r.indent, r.mask = w.ruler.indent[lvl], r.mask|pfIndent
-		}
-	}
+// paragraphFormat returns what set, a mask of a TextPFException, says of the format r of
+// paragraphs whose text is of size.
+func paragraphFormat(r *pfRun, set uint32, size int64) model.ParagraphFormat {
 	var f model.ParagraphFormat
-	if r.mask&pfAlign != 0 && int(r.align) < len(aligns) {
+	if set&pfAlign != 0 && int(r.align) < len(aligns) {
 		f.Align = model.Some(aligns[r.align])
 	}
-	if r.mask&pfLineSpacing != 0 {
+	if set&pfLineSpacing != 0 {
 		if r.lineSpace >= 0 {
 			f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineMultiple, Multiple: float64(r.lineSpace) / 100})
 		} else {
 			f.LineSpacing = model.Some(model.LineSpacing{Rule: model.LineExact, Height: masterToEMU(-int64(r.lineSpace))})
 		}
 	}
-	if r.mask&pfSpaceBefore != 0 && r.before < 0 {
-		f.SpaceBefore = model.Some(masterToEMU(-int64(r.before)))
-	}
-	if r.mask&pfSpaceAfter != 0 && r.after < 0 {
-		f.SpaceAfter = model.Some(masterToEMU(-int64(r.after)))
-	}
-	if r.mask&pfLeftMargin != 0 {
-		f.IndentLeft = model.Some(masterToEMU(int64(r.margin)))
-		if r.mask&pfIndent != 0 {
-			f.FirstLine = model.Some(masterToEMU(int64(r.indent)) - masterToEMU(int64(r.margin)))
+	space := func(v int16) model.Opt[int64] {
+		if v < 0 {
+			return model.Some(masterToEMU(-int64(v)))
 		}
+		return model.Some(dml.Spacing(float64(v)/100, size))
 	}
-	if r.mask&pfTextDir != 0 {
+	if set&pfSpaceBefore != 0 {
+		f.SpaceBefore = space(r.before)
+	}
+	if set&pfSpaceAfter != 0 {
+		f.SpaceAfter = space(r.after)
+	}
+	if set&(pfLeftMargin|pfIndent) != 0 {
+		margin := masterToEMU(int64(r.margin))
+		f.IndentLeft, f.FirstLine = model.Some(margin), model.Some(masterToEMU(int64(r.indent))-margin)
+	}
+	if set&pfTextDir != 0 {
 		f.RightToLeft = model.Some(r.dir == 1)
 	}
 	return f
@@ -582,14 +646,18 @@ func (w *textWriter) paragraphFormat(r pfRun) model.ParagraphFormat {
 // its language.
 func (w *textWriter) runFormat(i int) model.RunFormat {
 	var f model.RunFormat
+	if k := runAt(w.cfEnds, i); k >= 0 {
+		f = w.sc.runFormat(&w.cfs[k])
+	}
 	if k := runAt(w.siEnds, i); k >= 0 && w.sis[k].lang != 0 {
 		f.Language = lcid.Tag(w.sis[k].lang)
 	}
-	k := runAt(w.cfEnds, i)
-	if k < 0 {
-		return f
-	}
-	r := w.cfs[k]
+	return f
+}
+
+// runFormat returns the format r of characters.
+func (lk *look) runFormat(r *cfRun) model.RunFormat {
+	var f model.RunFormat
 	if r.mask&cfBold != 0 {
 		f.Bold = model.Some(r.style&cfBold != 0)
 	}
@@ -603,21 +671,20 @@ func (w *textWriter) runFormat(i int) model.RunFormat {
 		}
 		f.Underline = model.Some(u)
 	}
-	fonts := w.sc.rd.fonts
-	font := func(set bool, i uint16) string {
-		if set && int(i) < len(fonts) {
-			return fonts[i]
-		}
-		return ""
+	if r.mask&cfTypeface != 0 {
+		f.Font = lk.rd.font(r.font)
 	}
-	f.Font = font(r.mask&cfTypeface != 0, r.font)
-	f.EastAsianFont = font(r.mask&(cfOldEA|cfNewEA) != 0, r.ea)
-	f.ComplexFont = font(r.mask&cfCS != 0, r.cs)
+	if r.mask&(cfOldEA|cfNewEA) != 0 {
+		f.EastAsianFont = lk.rd.font(r.ea)
+	}
+	if r.mask&cfCS != 0 {
+		f.ComplexFont = lk.rd.font(r.cs)
+	}
 	if r.mask&cfSize != 0 && r.size > 0 {
 		f.Size = model.Some(int64(r.size) * model.Point)
 	}
 	if r.mask&cfColor != 0 {
-		if c, ok := w.sc.color(r.color); ok {
+		if c, ok := lk.color(r.color); ok {
 			f.Color = model.Some(c)
 		}
 	}
@@ -635,13 +702,13 @@ func (w *textWriter) runFormat(i int) model.RunFormat {
 }
 
 // color returns the color of the ColorIndexStruct c: an RGB value, or an
-// index in the color scheme of the slide.
-func (sc *scope) color(c [4]byte) (model.Color, bool) {
+// index in the color scheme of the page.
+func (lk *look) color(c [4]byte) (model.Color, bool) {
 	switch idx := int(c[3]); {
 	case idx == 0xFE:
 		return model.Color(c[0])<<16 | model.Color(c[1])<<8 | model.Color(c[2]), true
-	case idx < len(sc.scheme):
-		return sc.scheme[idx], true
+	case idx < len(lk.scheme):
+		return lk.scheme[idx], true
 	}
 	return 0, false
 }

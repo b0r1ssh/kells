@@ -17,25 +17,25 @@ var shapeNames = [...]string{
 // the shapes it joins by their IDs, the others
 // as shapes holding their text, wrapped in their frame; that of a text box
 // from its top, that of the others white and centered both ways.
-func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
+func writeShape(x *xmlx.Writer, sh *model.Shape, id int, pl *pageLinks) {
 	name := dml.ShapeName(shapeNames[:], sh) + " " + strconv.Itoa(id-1)
 	if sh.Kind == model.LineShape {
 		x.Start("p:cxnSp")
 		x.Start("p:nvCxnSpPr")
-		writeNonVisual(x, id, name, sh, sl)
+		writeNonVisual(x, id, name, sh, pl)
 		x.Start("p:cNvCxnSpPr")
-		dml.WriteEnds(x, sh, sl.ids)
+		dml.WriteEnds(x, sh, pl.ids)
 		x.End()
 		x.Start("p:nvPr")
 		x.End()
 		x.End()
-		dml.WriteShapeProperties(x, "p:spPr", sh, sl.fills[sh])
+		dml.WriteShapeProperties(x, "p:spPr", sh, pl.fills[sh])
 		x.End()
 		return
 	}
 	x.Start("p:sp")
 	x.Start("p:nvSpPr")
-	writeNonVisual(x, id, name, sh, sl)
+	writeNonVisual(x, id, name, sh, pl)
 	x.Start("p:cNvSpPr")
 	if sh.Kind == model.TextBoxShape {
 		x.Attr("txBox", "1")
@@ -44,7 +44,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 	x.Start("p:nvPr")
 	x.End()
 	x.End()
-	dml.WriteShapeProperties(x, "p:spPr", sh, sl.fills[sh])
+	dml.WriteShapeProperties(x, "p:spPr", sh, pl.fills[sh])
 	x.Start("p:txBody")
 	dml.WriteBodyProperties(x, "a:bodyPr", sh)
 	if sh.Kind == model.TextBoxShape {
@@ -59,7 +59,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 		if p.ListLevel > 0 {
 			p = model.ShapeParagraph(sh, p)
 		}
-		dml.WriteParagraph(x, p, sl.text)
+		dml.WriteParagraph(x, p, pl.text)
 	}
 	if len(sh.Paragraphs) == 0 {
 		x.Start("a:p") // a text body holds a paragraph at least
@@ -70,15 +70,15 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 }
 
 // writeNonVisual writes p:cNvPr: the ID and the name of the shape sh, its
-// alternative text and what a click on it does, its relationship in sl.
-func writeNonVisual(x *xmlx.Writer, id int, name string, sh *model.Shape, sl *slideLinks) {
+// alternative text and what a click on it does, its relationship in pl.
+func writeNonVisual(x *xmlx.Writer, id int, name string, sh *model.Shape, pl *pageLinks) {
 	x.Start("p:cNvPr")
 	x.AttrInt("id", int64(id))
 	x.Attr("name", name)
 	if sh.Alt != "" {
 		x.Attr("descr", sh.Alt)
 	}
-	if rel, ok := sl.clicks[sh]; ok {
+	if rel, ok := pl.clicks[sh]; ok {
 		dml.WriteClick(x, sh.Action, rel)
 	}
 	x.End()

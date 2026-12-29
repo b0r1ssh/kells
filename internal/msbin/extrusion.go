@@ -88,7 +88,7 @@ func readThreeD(sh *model.Shape, props map[uint16]Prop, scheme []model.Color) {
 	if x.Depth > 0 {
 		x.Fraction = fore / float64(x.Depth)
 	}
-	sh.ThreeD = x.ThreeD(Rotation(props))
+	sh.ThreeD = x.ThreeD(sh.Rotation)
 	if _, ok := props[prop3DColor]; ok && bools&ownColor != 0 {
 		sh.ThreeD.DepthColor = model.Some(Color(val(prop3DColor, 0), props, scheme))
 	}

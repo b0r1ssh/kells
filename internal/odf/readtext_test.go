@@ -13,7 +13,8 @@ import (
 // readIn calls read on each of the elements of s, of the namespaces of ODF.
 func readIn(t *testing.T, s string, read func(x *xmlx.Reader, se xml.StartElement) error) {
 	t.Helper()
-	x := xmlx.NewReader(strings.NewReader(`<r xmlns:loext="` + NSLoext + `" xmlns:style="` + NSStyle + `" xmlns:draw="` + NSDraw + `" xmlns:svg="` + NSSVG + `" xmlns:fo="` + NSFO + `">` + s + `</r>`))
+	x := xmlx.NewReader(strings.NewReader(`<r xmlns:loext="` + NSLoext + `" xmlns:style="` + NSStyle + `" xmlns:draw="` + NSDraw + `" xmlns:svg="` + NSSVG + `" xmlns:fo="` + NSFO + `" xmlns:text="` + NSText +
+		`" xmlns:xlink="` + NSXLink + `" xmlns:office="` + NSOffice + `" xmlns:presentation="` + NSPresentation + `">` + s + `</r>`))
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
 	}
@@ -50,9 +51,10 @@ func TestTextStyles(t *testing.T) {
 
 	styles := TextStyles{}
 	readIn(t, `<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/><style:text-properties fo:font-style="italic"/><style:other/></style:style>`+
-		`<style:style style:name="T1" style:family="text"><style:text-properties style:font-name="F" fo:font-weight="bold"/></style:style>`,
+		`<style:style style:name="T1" style:family="text"><style:text-properties style:font-name="F" fo:font-weight="bold"/></style:style>`+
+		`<text:list-style style:name="L1"><text:list-level-style-number text:level="1" style:num-format="1"/></text:list-style>`,
 		func(x *xmlx.Reader, se xml.StartElement) error {
-			return styles.Read(x, se, map[string]string{"F": "Georgia"})
+			return styles.Read(x, se, map[string]string{"F": "Georgia"}, nil)
 		})
 
 	italic := model.RunFormat{Italic: model.Some(true)}
@@ -69,10 +71,15 @@ func TestTextStyles(t *testing.T) {
 		// Styles of another family than the text that names them give nothing.
 		{`<text:p text:style-name="T1"><text:span text:style-name="P1">a</text:span></text:p>`, []*model.Paragraph{{Runs: []*model.Run{{Text: "a"}}}}},
 		{`<text:p/>`, []*model.Paragraph{{}}},
+		// A field that the page gives its text has the format it shows in.
+		{`<text:p text:style-name="P1"><text:span text:style-name="T1"><presentation:footer/></text:span></text:p>`, []*model.Paragraph{{Format: centered, Runs: []*model.Run{{Format: bold}}}}},
+		// The items of a list are numbered on from where they say.
+		{`<text:list text:style-name="L1"><text:list-item text:start-value="3"><text:p>a</text:p></text:list-item><text:list-item><text:p>b</text:p></text:list-item><text:list-item text:start-value="x"/></text:list>`,
+			[]*model.Paragraph{{Runs: []*model.Run{{Text: "a"}}, Label: &model.ListLevel{Style: model.NumDecimal, Text: "%1", Start: 3}}, {Runs: []*model.Run{{Text: "b"}}, Label: &model.ListLevel{Style: model.NumDecimal, Text: "%1", Start: 3}}}},
 		{`<text:box><text:p>a</text:p><text:list><text:list-header><text:p>b</text:p></text:list-header><text:list-item><text:h>c</text:h><text:list><text:list-item><text:p>d</text:p></text:list-item></text:list></text:list-item></text:list><text:other/></text:box>`,
 			[]*model.Paragraph{{Runs: []*model.Run{{Text: "a"}}}, {Runs: []*model.Run{{Text: "b"}}}, {Runs: []*model.Run{{Text: "c"}}}, {Runs: []*model.Run{{Text: "d"}}, ListLevel: 1}}},
 	} {
-		x := xmlx.NewReader(strings.NewReader(`<r xmlns:text="` + NSText + `" xmlns:xlink="` + NSXLink + `" xmlns:office="` + NSOffice + `">` + test.xml + `</r>`))
+		x := xmlx.NewReader(strings.NewReader(`<r xmlns:text="` + NSText + `" xmlns:xlink="` + NSXLink + `" xmlns:office="` + NSOffice + `" xmlns:presentation="` + NSPresentation + `">` + test.xml + `</r>`))
 		if _, err := x.Root(); err != nil {
 			t.Fatal(err)
 		}
@@ -80,6 +87,7 @@ func TestTextStyles(t *testing.T) {
 		if err := x.Children(func(se xml.StartElement) error { return styles.ShapeText(x, &sh, se) }); err != nil {
 			t.Fatal(err)
 		}
+		SettleText(sh.Paragraphs, nil, 0, nil)
 		if !reflect.DeepEqual(sh.Paragraphs, test.want) {
 			t.Errorf("%s reads as", test.xml)
 			for _, p := range sh.Paragraphs {

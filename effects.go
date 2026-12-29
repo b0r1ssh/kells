@@ -54,13 +54,14 @@ func (sh *Shape) SetGlow(g Glow) error {
 	if err := unitRange("glow transparency", g.Transparency); err != nil {
 		return err
 	}
-	sh.model.Glow = model.Glow{Radius: int64(g.Radius), Color: sh.own(g.Color), Transparency: g.Transparency}
+	glow := model.Glow{Radius: int64(g.Radius), Color: sh.own(g.Color), Transparency: g.Transparency}
+	sh.restyle(model.ClearsEffects, func(m *model.Shape) { m.Glow = glow })
 	return nil
 }
 
 // Glow returns the glow of the shape, and false when it has none.
 func (sh *Shape) Glow() (Glow, bool) {
-	m := sh.model.Glow
+	m := sh.shown().Glow
 	if m.Radius <= 0 {
 		return Glow{}, false
 	}
@@ -68,7 +69,9 @@ func (sh *Shape) Glow() (Glow, bool) {
 }
 
 // RemoveGlow leaves the shape without glow.
-func (sh *Shape) RemoveGlow() { sh.model.Glow = model.Glow{} }
+func (sh *Shape) RemoveGlow() {
+	sh.restyle(model.ClearsEffects, func(m *model.Shape) { m.Glow = model.Glow{} })
+}
 
 // SetSoftEdges makes the edges of the shape fade out over radius, 0 for
 // sharp edges. It fails for a negative radius, and for a table or a
@@ -80,13 +83,13 @@ func (sh *Shape) SetSoftEdges(radius Length) error {
 	if radius < 0 {
 		return fmt.Errorf("kells: soft edges of radius %d, negative", radius)
 	}
-	sh.model.SoftEdges = int64(radius)
+	sh.restyle(model.ClearsEffects, func(m *model.Shape) { m.SoftEdges = int64(radius) })
 	return nil
 }
 
 // SoftEdges returns the radius over which the edges of the shape fade out,
 // 0 for sharp edges.
-func (sh *Shape) SoftEdges() Length { return Length(sh.model.SoftEdges) }
+func (sh *Shape) SoftEdges() Length { return Length(sh.shown().SoftEdges) }
 
 // SetReflection gives the shape the reflection r, in place of the one it
 // has. It fails for a size out of the range 0 to 1 or of 0, a
@@ -105,14 +108,15 @@ func (sh *Shape) SetReflection(r Reflection) error {
 	if r.Distance < 0 || r.Blur < 0 {
 		return fmt.Errorf("kells: a reflection of distance %d and blur %d, negative", r.Distance, r.Blur)
 	}
-	sh.model.Reflection = model.Reflection{Size: r.Size, Transparency: r.Transparency, Distance: int64(r.Distance), Blur: int64(r.Blur)}
+	reflection := model.Reflection{Size: r.Size, Transparency: r.Transparency, Distance: int64(r.Distance), Blur: int64(r.Blur)}
+	sh.restyle(model.ClearsEffects, func(m *model.Shape) { m.Reflection = reflection })
 	return nil
 }
 
 // Reflection returns the reflection of the shape, and false when it has
 // none.
 func (sh *Shape) Reflection() (Reflection, bool) {
-	m := sh.model.Reflection
+	m := sh.shown().Reflection
 	if m.Size <= 0 {
 		return Reflection{}, false
 	}
@@ -120,7 +124,9 @@ func (sh *Shape) Reflection() (Reflection, bool) {
 }
 
 // RemoveReflection leaves the shape without reflection.
-func (sh *Shape) RemoveReflection() { sh.model.Reflection = model.Reflection{} }
+func (sh *Shape) RemoveReflection() {
+	sh.restyle(model.ClearsEffects, func(m *model.Shape) { m.Reflection = model.Reflection{} })
+}
 
 // ThreeD is the 3D look of a shape, as Office's 3-D Format and 3-D
 // Rotation set it: bevels on its edges, a depth and a contour, the
@@ -238,13 +244,13 @@ func (sh *Shape) SetThreeD(t ThreeD) error {
 		m.ContourColor = model.Some(sh.own(*t.ContourColor))
 	}
 	model.SettleThreeD(&m)
-	sh.model.ThreeD = m
+	sh.restyle(model.ClearsEffects, func(of *model.Shape) { of.ThreeD = m })
 	return nil
 }
 
 // ThreeD returns the 3D look of the shape, and false when it is flat.
 func (sh *Shape) ThreeD() (ThreeD, bool) {
-	m := sh.model.ThreeD
+	m := sh.shown().ThreeD
 	if m == (model.ThreeD{}) {
 		return ThreeD{}, false
 	}
@@ -273,4 +279,6 @@ func (sh *Shape) ThreeD() (ThreeD, bool) {
 }
 
 // RemoveThreeD leaves the shape flat.
-func (sh *Shape) RemoveThreeD() { sh.model.ThreeD = model.ThreeD{} }
+func (sh *Shape) RemoveThreeD() {
+	sh.restyle(model.ClearsEffects, func(m *model.Shape) { m.ThreeD = model.ThreeD{} })
+}

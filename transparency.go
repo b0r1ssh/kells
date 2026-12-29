@@ -25,25 +25,28 @@ func (sh *Shape) SetFillTransparency(t float64) error {
 	if err := sh.filled("a fill transparency"); err != nil {
 		return err
 	}
-	sh.model.FillTransparency = t
-	if g := sh.model.Gradient; g != nil {
-		for i := range g.Stops {
-			g.Stops[i].Transparency = t
+	sh.restyle(model.ClearsFill, func(m *model.Shape) {
+		m.FillTransparency = t
+		if g := m.Gradient; g != nil {
+			for i := range g.Stops {
+				g.Stops[i].Transparency = t
+			}
 		}
-	}
+	})
 	return nil
 }
 
 // FillTransparency returns the transparency of the fill of the shape, that
 // of the first stop of a gradient, 0 for an opaque fill or none.
 func (sh *Shape) FillTransparency() float64 {
+	f := sh.shown().Filling
 	switch {
-	case !sh.model.HasFill:
+	case !f.HasFill:
 		return 0
-	case sh.model.Gradient != nil:
-		return sh.model.Gradient.Stops[0].Transparency
+	case f.Gradient != nil:
+		return f.Gradient.Stops[0].Transparency
 	}
-	return sh.model.FillTransparency
+	return f.FillTransparency
 }
 
 // SetOutlineTransparency makes the outline of the shape, or a line, show
@@ -56,17 +59,18 @@ func (sh *Shape) SetOutlineTransparency(t float64) error {
 	if err := sh.outlined("an outline transparency"); err != nil {
 		return err
 	}
-	sh.model.LineTransparency = t
+	sh.restyle(model.ClearsLine, func(m *model.Shape) { m.LineTransparency = t })
 	return nil
 }
 
 // OutlineTransparency returns the transparency of the outline of the
 // shape, or a line, 0 for none.
 func (sh *Shape) OutlineTransparency() float64 {
-	if !sh.model.HasLine {
+	m := sh.shown()
+	if !m.HasLine {
 		return 0
 	}
-	return sh.model.LineTransparency
+	return m.LineTransparency
 }
 
 // SetPictureTransparency makes a picture show what is behind it, from 0,

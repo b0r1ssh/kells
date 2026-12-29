@@ -180,11 +180,13 @@ func (r *reader) setPicture(s *model.Shape, id string) bool {
 // and flipped as it is.
 func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
 	var gs dml.GroupSpace
+	outer := r.groupFill
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case wpg("grpSpPr"):
 			var err error
-			gs, err = dml.ReadGroupProperties(x, r.theme)
+			gs, err = dml.ReadGroupProperties(x, r.theme, dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}, GroupFill: outer})
+			r.groupFill = gs.Fill
 			return err
 		case wps("wsp"):
 			sh := &model.Shape{}
@@ -210,6 +212,7 @@ func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
 		}
 		return nil
 	})
+	r.groupFill = outer
 	gs.Settle(g)
 	return err
 }
@@ -219,7 +222,7 @@ func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
 // its alternative text and the paragraphs of its text, those of the cells
 // of its tables included.
 func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
-	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}}
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}, GroupFill: r.groupFill}
 	textBox, connector := false, false
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -243,7 +246,7 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 				return r.readTextBox(x, sh)
 			})
 		case wps("bodyPr"):
-			_, _, err := r.theme.ReadBodyProperties(x, se, &sh.Text, &look.Text3D)
+			_, _, err := r.theme.ReadBodyProperties(x, se, sh, &look.Text3D)
 			return err
 		}
 		return nil

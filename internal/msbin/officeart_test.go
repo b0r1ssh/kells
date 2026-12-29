@@ -300,3 +300,69 @@ func FuzzBlip(f *testing.F) {
 		_ = Blip(Record{Type: typ, Data: data})
 	})
 }
+
+// A shape takes from the one of its master the look and the text that it does not set, each
+// boolean for itself, not its picture, its geometry nor its names.
+func TestInherited(t *testing.T) {
+	t.Parallel()
+
+	own := simple(PropFillColor, 1, PropFillBools, Filled<<16) // which says that it is not filled
+	of := simple(PropFillColor, 2, PropFillBools, Filled<<16|Filled|1<<16|1, PropLineColor, 3, PropRotation, 4, PropTextLeft, 5,
+		PropPib, 6, PropGeoRight, 7, PropDescription, 8, PropGText, 9)
+	want := simple(PropFillColor, 1, PropFillBools, Filled<<16|1<<16|1, PropLineColor, 3, PropRotation, 4, PropTextLeft, 5)
+	if got := Inherited(own, of); !reflect.DeepEqual(got, want) {
+		t.Errorf("the properties are %v, want %v", got, want)
+	}
+	if !reflect.DeepEqual(own, simple(PropFillColor, 1, PropFillBools, Filled<<16)) {
+		t.Errorf("those of the shape become %v", own)
+	}
+}
+
+// Some writers leave the header of an array out of its size: the data after it are where
+// they are.
+func TestSizesOfArrays(t *testing.T) {
+	t.Parallel()
+
+	array := msoArrayOf(8, []byte("vertex 1"), []byte("vertex 2"), []byte("vertex 3"))
+	for _, header := range []uint32{0, 6} {
+		body := fopt(PropVertices, array, PropDescription, utf16z("name"))
+		le.PutUint32(body[2:], uint32(len(array))-header)
+		r, _, _ := ReadRecord(rec(0, RecSpContainer, rec(2, RecFOPT, body)), 0)
+		props := ShapeProps(r)
+		if got := props[PropVertices].Complex; !bytes.Equal(got, array) || props[PropDescription].Text() != "name" {
+			t.Errorf("%d bytes left out: the array %q, the name %q", header, got, props[PropDescription].Text())
+		}
+	}
+}
+
+// A group turned and mirrored has its shapes where Office shows them, which mirrors it once
+// turned.
+func TestGroupTurned(t *testing.T) {
+	t.Parallel()
+
+	u32s := func(vs ...uint32) (b []byte) {
+		for _, v := range vs {
+			b = le.AppendUint32(b, v)
+		}
+		return b
+	}
+	member := rec(0, RecSpContainer, rec(1, RecFSP, u32s(2, 0)), rec(0, RecChildAnchor, u32s(10, 10, 30, 50)))
+	self := rec(0, RecSpContainer, rec(0, RecFSPGR, u32s(0, 0, 100, 100)), rec(0, RecFSP, u32s(1, FSPFlipH)), rec(1, RecFOPT, fopt(PropRotation, uint32(30<<16))))
+	r, _, _ := ReadRecord(rec(0, RecSpgrContainer, self, member), 0)
+	g := Group(r, model.Rect{Width: 10000, Height: 10000}, func(_ Record, self bool) *model.Shape {
+		if self {
+			return nil
+		}
+		return &model.Shape{Kind: model.DrawnShape}
+	})
+	if g == nil || len(g.Shapes) != 1 {
+		t.Fatalf("the group reads as %+v", g)
+	}
+	// Its center, 3000 left of that of the group and 2000 above, turned by 30 degrees then
+	// mirrored.
+	sh := g.Shapes[0]
+	x, y := g.Frame.X+sh.Frame.X+sh.Frame.Width/2, g.Frame.Y+sh.Frame.Y+sh.Frame.Height/2
+	if near := func(a, b int64) bool { return a-b <= 2 && b-a <= 2 }; !near(x, 5000+1598) || !near(y, 5000-3232) || sh.Rotation != 330*60000 || !sh.FlipH || sh.FlipV {
+		t.Errorf("the shape is at %d, %d, turned by %d, %v %v", x, y, sh.Rotation/60000, sh.FlipH, sh.FlipV)
+	}
+}

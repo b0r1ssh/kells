@@ -155,8 +155,8 @@ func TestODFGeometries(t *testing.T) {
 	at := `svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"`
 	edit(t, parts, "content.xml", "</draw:page>",
 		`<draw:path `+at+` svg:viewBox="0 0 100 100" svg:d="M0 100 L50 0 L100 100 Z"/>`+
-			`<draw:polygon `+at+` svg:viewBox="0 0 10 10" draw:points="0,0 10,0 5,10" svg:points="0,0 10,0 5,10"/>`+
-			`<draw:polyline `+at+` svg:points="0,0 10,10 20,0"/>`+
+			`<draw:polygon `+at+` svg:viewBox="0 0 10 10" draw:points="0,0 10,0 5,10"/>`+
+			`<draw:polyline `+at+` draw:points="0,0 10,10 20,0"/>`+
 			`<draw:regular-polygon `+at+` draw:corners="5" draw:concave="true" draw:sharpness="50%"/>`+
 			`<draw:rect `+at+` draw:corner-radius="0.5cm"/>`+
 			`<draw:ellipse `+at+` draw:kind="section" draw:start-angle="0" draw:end-angle="90"/>`+

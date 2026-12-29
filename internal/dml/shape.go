@@ -31,12 +31,16 @@ type Look struct {
 	styleLineColor    model.Color
 	styleEffectsColor model.Color
 	bareGradient      *model.Gradient // an a:gradFill of no stops, which takes those of the style
-	list              *ListStyle      // that of its text, when it is text of DrawingML
+	text              bool            // whether it has text of DrawingML
+	// Levels are those of the list style of its text.
+	Levels model.TextLevels
 	// FontColor is the color the style gives the text.
 	FontColor model.Opt[model.Color]
 	// Pictures gives the pictures of the part of the shape, those of its
 	// picture fill.
 	Pictures Pictures
+	// GroupFill is the fill of the group of the shape, which it may take.
+	GroupFill model.Filling
 	// Text3D is the 3D look of its text, that of its body properties,
 	// which WordArt takes but where its own properties set one.
 	Text3D model.ThreeD
@@ -133,6 +137,8 @@ func ReadShapeProperties(x *xmlx.Reader, sh *model.Shape, look *Look, t *Theme) 
 				}
 				return nil
 			})
+		case an("grpFill"):
+			look.fillSet, sh.Filling = true, look.GroupFill.Clone()
 		default:
 			known, bare := t.ReadFilling(x, se, &sh.Filling, look.Pictures)
 			switch {
@@ -216,7 +222,7 @@ func ReadStyle(x *xmlx.Reader, look *Look, t *Theme) error {
 // Apply gives sh its effects, and the fill, the outline, the effects and
 // the color of the text of the style of t that l names, where its own
 // properties, and the styles of the paragraphs and the runs of a
-// document, set none.
+// document, set none. A placeholder clears those that they set to none.
 func (l *Look) Apply(sh *model.Shape, t *Theme) {
 	// Its own effects, and its own 3D look, take the place of those of
 	// the style.
@@ -256,6 +262,18 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 		sh.LineWidth = model.Pixel // the outline PowerPoint draws when it gives no width
 	}
 	model.SettleOutline(sh)
+	if sh.Placeholder == model.NoPlaceholder {
+		return
+	}
+	if l.fillSet && !sh.HasFill {
+		sh.Clears |= model.ClearsFill
+	}
+	if l.lineFill && !sh.HasLine {
+		sh.Clears |= model.ClearsLine
+	}
+	if l.effectsSet && sh.Effects == (model.Effects{}) {
+		sh.Clears |= model.ClearsEffects
+	}
 }
 
 // applyText gives the text of sh the color of the style that l names, where
@@ -263,20 +281,20 @@ func (l *Look) Apply(sh *model.Shape, t *Theme) {
 // what that list style, or the default text style of t, gives them.
 func (l *Look) applyText(sh *model.Shape, t *Theme) {
 	for _, p := range sh.Paragraphs {
-		var own listLevel
-		if l.list != nil {
-			own = l.list[p.ListLevel]
-		}
-		if l.FontColor.Set && !own.color.Set && p.Style == "" {
+		own := l.Levels.At(p.ListLevel)
+		if l.FontColor.Set && !own.Run.Color.Set && p.Style == "" {
 			for i := range p.Runs {
 				if !p.Runs[i].Format.Color.Set && p.Runs[i].Style == "" {
 					p.Runs[i].Format.Color = l.FontColor
 				}
 			}
 		}
-		if l.list != nil {
-			own = own.or(t.Text[p.ListLevel]).or(listLevel{color: model.Some(t.colors["tx1"])})
-			model.SettleParagraph(sh, p, own.align.Value, own.color.Value)
+		if l.text {
+			own = t.Text.At(p.ListLevel).Overlay(own)
+			if !own.Run.Color.Set {
+				own.Run.Color.Value = t.colors["tx1"]
+			}
+			model.SettleParagraph(sh, p, own.Paragraph.Align.Value, own.Run.Color.Value)
 		}
 	}
 }
@@ -333,6 +351,24 @@ var arrowheads = [...]string{
 // fill nor outline it lacks, as PowerPoint does.
 func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape, fillRel string) {
 	x.Start(element)
+	WriteFrame(x, sh)
+	WriteGeometry(x, sh)
+	if sh.Kind != model.LineShape && (sh.HasFill || sh.Kind != model.PictureShape) {
+		WriteFill(x, &sh.Filling, fillRel)
+	}
+	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
+		WriteOutline(x, sh)
+	}
+	effects := sh.Effects
+	if WordArt(sh) {
+		effects.ThreeD = model.ThreeD{} // that of its text, in its body properties
+	}
+	WriteEffects(x, &effects)
+	x.End()
+}
+
+// WriteFrame writes the a:xfrm of sh: its frame, turned and flipped as it is.
+func WriteFrame(x *xmlx.Writer, sh *model.Shape) {
 	x.Start("a:xfrm")
 	if sh.Rotation != 0 {
 		x.AttrInt("rot", int64(sh.Rotation))
@@ -351,19 +387,6 @@ func WriteShapeProperties(x *xmlx.Writer, element string, sh *model.Shape, fillR
 	x.AttrInt("cx", sh.Frame.Width)
 	x.AttrInt("cy", sh.Frame.Height)
 	x.End()
-	x.End()
-	writeGeometry(x, sh)
-	if sh.Kind != model.LineShape && (sh.HasFill || sh.Kind != model.PictureShape) {
-		WriteFill(x, &sh.Filling, fillRel)
-	}
-	if sh.HasLine || sh.Kind != model.TextBoxShape && sh.Kind != model.PictureShape {
-		WriteOutline(x, sh)
-	}
-	effects := sh.Effects
-	if WordArt(sh) {
-		effects.ThreeD = model.ThreeD{} // that of its text, in its body properties
-	}
-	WriteEffects(x, &effects)
 	x.End()
 }
 
@@ -453,13 +476,13 @@ func ShapeName(names []string, sh *model.Shape) string {
 	return strings.ToUpper(sh.Geometry.Preset[:1]) + sh.Geometry.Preset[1:]
 }
 
-// writeGeometry writes the custom geometry of a freeform shape sh, or its
+// WriteGeometry writes the custom geometry of a freeform shape sh, or its
 // preset geometry, with the adjust values of a shape of a preset geometry
 // that sets some, in the order of its
 // definition: all of them, the defaults it leaves included, as PowerPoint
 // writes them, which takes a star5 or a hexagon missing its hf or its vf
 // for a damaged file.
-func writeGeometry(x *xmlx.Writer, sh *model.Shape) {
+func WriteGeometry(x *xmlx.Writer, sh *model.Shape) {
 	if sh.Kind == model.DrawnShape && sh.Geometry.Path != nil {
 		writeCustomGeometry(x, sh.Geometry.Path)
 		return

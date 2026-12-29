@@ -18,7 +18,8 @@ func schemeAtom(cs ...model.Color) []byte {
 
 // The first master gives the theme: the colors of its scheme, with the accents
 // that PowerPoint 2007 makes of them, or the theme it keeps, and the fonts of
-// its text. The slides of another scheme show its colors all the same.
+// its text. A master of another scheme has a theme of its own, and so has a
+// slide: the same but for its colors.
 func TestReadTheme(t *testing.T) {
 	t.Parallel()
 
@@ -59,10 +60,9 @@ func TestReadTheme(t *testing.T) {
 		}
 		return p
 	}
-	// shown returns what a slide shows: its background, the fill and the text of
-	// the first box, the text of the second, of the text box, of the title and
-	// of the cell.
-	shown := func(s *model.Slide) (background model.Filling, fill model.Color, texts [5]model.Opt[model.Color]) {
+	// shown returns what a slide shows: the fill and the text of the first box,
+	// the text of the second, of the text box, of the title and of the cell.
+	shown := func(s *model.Slide) (fill model.Color, texts [5]model.Opt[model.Color]) {
 		for i := range texts {
 			sh := s.Shapes[i]
 			if sh.Table != nil {
@@ -71,7 +71,7 @@ func TestReadTheme(t *testing.T) {
 				texts[i] = sh.Paragraphs[0].Runs[0].Format.Color
 			}
 		}
-		return s.Background, s.Shapes[0].Fill, texts
+		return s.Shapes[0].Fill, texts
 	}
 	unset := model.Opt[model.Color]{}
 	check := func(name string, p *model.Presentation, want model.Theme) {
@@ -79,16 +79,30 @@ func TestReadTheme(t *testing.T) {
 		if *p.Theme != want {
 			t.Fatalf("%s: the theme reads as %+v, want %+v", name, *p.Theme, want)
 		}
-		background, fill, texts := shown(p.Slides[0])
-		if background != (model.Filling{}) || fill != want.At(model.Accent1) || texts != [5]model.Opt[model.Color]{model.Some(want.At(model.Accent2)), unset, unset, unset, unset} {
-			t.Errorf("%s: the slide of the theme shows %+v, %s and %+v", name, background, fill.Hex(), texts)
-		}
-		for i, s := range p.Slides[1:] {
-			background, fill, texts := shown(s)
-			dark, title := model.Some[model.Color](0x202020), model.Some[model.Color](0x800000)
-			if !background.Plain(0xFFFFFF) || fill != want.At(model.Accent1) || texts != [5]model.Opt[model.Color]{model.Some[model.Color](0xFF8000), dark, dark, title, dark} {
-				t.Errorf("%s: slide %d, of another scheme, shows %+v, %s and %+v", name, i+2, background, fill.Hex(), texts)
+		// The colors of the other scheme, and the accents they give.
+		second := model.DefaultTheme
+		second.Fonts[model.HeadingFont] = "Georgia"
+		second.Colors = [model.ThemeColors]model.Color{0xFFFFFF, 0x202020, 0x808080, 0x800000, 0xBBE0E3, 0xFF8000, 0xFFFFFF, 0x1A1A1A, 0xDAEDEF, 0xE77300, 0x009999, 0x99CC00}
+		third := want
+		third.Colors = second.Colors
+		for i, th := range []*model.Theme{&want, &second, &third} {
+			s := p.Slides[i]
+			if got := p.ThemeOf(s).OrDefault(); *got != *th {
+				t.Errorf("%s: slide %d has the theme %+v, want %+v", name, i+1, *got, *th)
 			}
+			fill, texts := shown(s)
+			if fill != th.At(model.Accent1) || texts != [5]model.Opt[model.Color]{model.Some(th.At(model.Accent2)), model.Some(th.At(model.Text1)), unset, unset, unset} {
+				t.Errorf("%s: slide %d shows %s and %+v", name, i+1, fill.Hex(), texts)
+			}
+			if bg := p.Backdrop(s); bg.HasFill && !bg.Plain(th.At(model.Background1)) {
+				t.Errorf("%s: slide %d is on %+v", name, i+1, bg)
+			}
+			if own := s.Theme != nil; own != (i == 2) || s.Background.HasFill != own {
+				t.Errorf("%s: slide %d has a theme of its own %v, and the background %+v", name, i+1, own, s.Background)
+			}
+		}
+		if title := p.Masters[0].Titles[0].Run; len(p.Masters) != 2 || p.Masters[0].Theme != nil || p.Masters[1].Theme == nil || title.Color != model.Some(want.At(model.Text2)) || title.Font != "+mj-lt" {
+			t.Errorf("%s: the masters read as %+v, the titles of the first as %+v", name, p.Masters, title)
 		}
 	}
 
@@ -128,7 +142,6 @@ func TestFontsOfTableStyle(t *testing.T) {
 	t.Parallel()
 
 	const (
-		main   = 0x80000000
 		ns     = ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"`
 		styles = `<a:tblStyleLst` + ns + ` def=""><a:tblStyle styleId="{0A1B2C3D-0000-4000-8000-000000000001}" styleName="House">` +
 			`<a:firstRow><a:tcTxStyle><a:fontRef idx="major"/></a:tcTxStyle><a:tcStyle><a:tcBdr/></a:tcStyle></a:firstRow></a:tblStyle></a:tblStyleLst>`
@@ -159,15 +172,13 @@ func TestFontsOfTableStyle(t *testing.T) {
 func TestReadNoTheme(t *testing.T) {
 	t.Parallel()
 
-	const main = 0x80000000
 	for _, tt := range []struct {
 		name   string
 		master []byte
-		want   model.Color
 	}{
-		{"no scheme", rec(rtMainMaster, 0), 0xBBE0E3},
-		{"a scheme cut short", rec(rtMainMaster, 0, schemeAtom(0xFFFFFF, 0)), 0xBBE0E3},
-		{"no master", rec(rtSlide, 0), model.DefaultTheme.Colors[model.Accent1]},
+		{"no scheme", rec(rtMainMaster, 0)},
+		{"a scheme cut short", rec(rtMainMaster, 0, schemeAtom(0xFFFFFF, 0))},
+		{"no master", rec(rtNotes, 0)},
 	} {
 		doc := document(4320, 1, slideListOf(0, persistAtom(2, 256)), slideListOf(1, persistAtom(3, main)))
 		box := shape(1, 0, anchor(0, 0, 100, 100), props(0x0181, 0x08000004))
@@ -176,8 +187,8 @@ func TestReadNoTheme(t *testing.T) {
 			t.Fatal(err)
 		}
 		accent := p.Theme.At(model.Accent1)
-		if fill := p.Slides[0].Shapes[0].Fill; accent.RGB() != tt.want || fill.RGB() != 0xBBE0E3 || (fill == accent) != (tt.want == 0xBBE0E3) {
-			t.Errorf("%s: the first accent reads as %s, and the shape as %s", tt.name, accent.Hex(), fill.Hex())
+		if fill := p.Slides[0].Shapes[0].Fill; accent.RGB() != 0xBBE0E3 || fill != accent || len(p.Masters) != 1 {
+			t.Errorf("%s: %d masters, the first accent reads as %s, and the shape as %s", tt.name, len(p.Masters), accent.Hex(), fill.Hex())
 		}
 	}
 }

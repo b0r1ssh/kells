@@ -26,25 +26,38 @@ var patternNames = [model.Patterns]string{
 type Pictures struct {
 	Zip  *zipx.Reader
 	Rels map[string]opc.Rel
+	// Seen, when it is not nil, keeps the pictures read by the names of their
+	// parts in lower case, for a picture shown several times to be read once.
+	Seen map[string]*model.Picture
 }
 
-// Picture returns the picture of the relationship id, held in the
-// package: PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or PICT; nil for
-// another.
+// Picture is Read, nil for a picture that cannot be read.
 func (p Pictures) Picture(id string) *model.Picture {
+	pic, _ := p.Read(id)
+	return pic
+}
+
+// Read returns the picture of the relationship id, held in the package: PNG,
+// JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or PICT; nil for another.
+func (p Pictures) Read(id string) (*model.Picture, error) {
 	rel, ok := p.Rels[strings.TrimSpace(id)]
 	if !ok || rel.External || p.Zip == nil || p.Zip.File(rel.Target) == nil {
-		return nil
+		return nil, nil
+	}
+	name := strings.ToLower(rel.Target)
+	pic, seen := p.Seen[name]
+	if seen {
+		return pic, nil
 	}
 	data, err := p.Zip.ReadFile(rel.Target)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	pic, err := model.DecodePicture(data)
-	if err != nil {
-		return nil
+	pic, _ = model.DecodePicture(data) // nil for one of another format
+	if p.Seen != nil {
+		p.Seen[name] = pic
 	}
-	return pic
+	return pic, nil
 }
 
 // readPattern reads the a:pattFill se: its preset, a 5% of black over

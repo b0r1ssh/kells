@@ -54,7 +54,7 @@ func (sh *Shape) SetTextInsets(left, top, right, bottom Length) error {
 // TextInsets returns the margins between the edges of the shape and its
 // text, and false when it sets none and takes those of office suites.
 func (sh *Shape) TextInsets() (left, top, right, bottom Length, set bool) {
-	i := sh.model.Text.Insets
+	i := sh.shown().Text.Insets
 	in := model.DefaultInsets
 	if i.Set {
 		in = i.Value
@@ -80,8 +80,9 @@ func (sh *Shape) SetVerticalAlignment(v VerticalAlignment) error {
 // bottom, and false when it sets none: then a text box from its top, the
 // other shapes in their middle.
 func (sh *Shape) VerticalAlignment() (VerticalAlignment, bool) {
-	_, a := model.TextLayout(sh.model)
-	return VerticalAlignment(a), sh.model.Text.Anchor.Set
+	m := sh.shown()
+	_, a := model.TextLayout(m)
+	return VerticalAlignment(a), m.Text.Anchor.Set
 }
 
 // SetTextWrap sets whether the lines of the text of the shape wrap at its
@@ -91,13 +92,13 @@ func (sh *Shape) SetTextWrap(wrap bool) error {
 	if err := sh.holdsText("a text wrap"); err != nil {
 		return err
 	}
-	sh.model.Text.NoWrap = !wrap
+	sh.restyle(model.ClearsNoWrap, func(m *model.Shape) { m.Text.NoWrap = !wrap })
 	return nil
 }
 
 // TextWraps reports whether the lines of the text of the shape wrap at its
 // sides.
-func (sh *Shape) TextWraps() bool { return !sh.model.Text.NoWrap }
+func (sh *Shape) TextWraps() bool { return !sh.shown().Text.NoWrap }
 
 // SetAutoFit sets what happens when the text of the shape overflows it.
 // LibreOffice shrinks the text at once; PowerPoint, which reckons how much
@@ -110,12 +111,12 @@ func (sh *Shape) SetAutoFit(f AutoFit) error {
 	if f < NoAutoFit || f > ResizeShapeToFitText {
 		return fmt.Errorf("kells: unknown auto fit %d", f)
 	}
-	sh.model.Text.AutoFit = model.AutoFit(f)
+	sh.restyle(model.ClearsAutoFit, func(m *model.Shape) { m.Text.AutoFit = model.AutoFit(f) })
 	return nil
 }
 
 // AutoFit returns what happens when the text of the shape overflows it.
-func (sh *Shape) AutoFit() AutoFit { return AutoFit(sh.model.Text.AutoFit) }
+func (sh *Shape) AutoFit() AutoFit { return AutoFit(sh.shown().Text.AutoFit) }
 
 // SetTextDirection sets the way the lines of the text of the shape run.
 // It fails for a direction kells does not know and for a shape that holds
@@ -127,9 +128,9 @@ func (sh *Shape) SetTextDirection(d TextDirection) error {
 	if d < HorizontalText || d > VerticalText270 {
 		return fmt.Errorf("kells: unknown text direction %d", d)
 	}
-	sh.model.Text.Direction = model.TextDirection(d)
+	sh.restyle(model.ClearsDirection, func(m *model.Shape) { m.Text.Direction = model.TextDirection(d) })
 	return nil
 }
 
 // TextDirection returns the way the lines of the text of the shape run.
-func (sh *Shape) TextDirection() TextDirection { return TextDirection(sh.model.Text.Direction) }
+func (sh *Shape) TextDirection() TextDirection { return TextDirection(sh.shown().Text.Direction) }

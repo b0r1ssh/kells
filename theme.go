@@ -42,25 +42,34 @@ func (c ThemeColor) String() string {
 // text, the fills and the lines it is set to follow SetThemeColor, as do those
 // of its Lighter and Darker variants. It returns black for a color kells does
 // not know.
-func (f *file[M]) ThemeColor(c ThemeColor) Color {
-	if c < Background1 || c > FollowedHyperlink {
+func (f *file[M]) ThemeColor(c ThemeColor) Color { return themeColorOf(f.shared().Theme, c) }
+
+func themeColorOf(th *model.Theme, c ThemeColor) Color {
+	if c.check() != nil {
 		return Color{}
 	}
-	return colorOf(f.shared().Theme.At(model.ThemeColor(c)))
+	return colorOf(th.At(model.ThemeColor(c)))
 }
 
 // SetThemeColor makes color the color c of the theme of the file, and changes
 // with it all that is linked to it: what ThemeColor gave its color, new shapes
 // and links, table styles, and, in a file read, what an office suite linked to
 // its theme. The text and the background of a presentation, and the text of a
-// workbook, are Text1 and Background1 where they set no color. The slides that a
-// presentation read has in another theme keep theirs. It fails for a color of
-// the theme kells does not know.
+// workbook, are Text1 and Background1 where they set no color. The masters of a
+// presentation that have another theme keep theirs, which Master.SetThemeColor
+// changes. It fails for a color of the theme kells does not know.
 func (f *file[M]) SetThemeColor(c ThemeColor, color Color) error {
+	if err := c.check(); err != nil {
+		return err
+	}
+	model.ChangeTheme(f.model, f.shared().Theme.WithColor(model.ThemeColor(c), color.model()))
+	return nil
+}
+
+func (c ThemeColor) check() error {
 	if c < Background1 || c > FollowedHyperlink {
 		return fmt.Errorf("kells: unknown %v", c)
 	}
-	model.SetThemeColor(f.model, model.ThemeColor(c), color.model())
 	return nil
 }
 
@@ -110,37 +119,44 @@ func themeFontOf(name string) (ThemeFont, bool) {
 // the body, which the rest of the text takes, unless they set their own. It
 // fails for an empty font name, or one with control characters.
 func (f *file[M]) SetThemeFonts(headings, body string) error {
-	for _, font := range []string{headings, body} {
+	if err := checkThemeFonts(headings, body); err != nil {
+		return err
+	}
+	model.ChangeTheme(f.model, f.shared().Theme.WithFonts(headings, body))
+	return nil
+}
+
+func checkThemeFonts(fonts ...string) error {
+	for _, font := range fonts {
 		if _, ok := model.ThemeFontNamed(font); ok || strings.TrimSpace(font) == "" || strings.IndexFunc(font, unicode.IsControl) >= 0 {
 			return fmt.Errorf("kells: theme font %q, not the name of a font", font)
 		}
 	}
-	shared := f.shared()
-	theme := *shared.Theme.OrDefault()
-	theme.Fonts[model.HeadingFont], theme.Fonts[model.BodyFont] = headings, body
-	shared.SetTheme(theme)
 	return nil
 }
 
 // ThemeFonts returns the fonts of the theme of the file. Those of a new file are
 // those of Office: Calibri Light for the headings, but Calibri in a document,
 // and Calibri for the body.
-func (f *file[M]) ThemeFonts() (headings, body string) {
-	fonts := f.shared().Theme.OrDefault().Fonts
+func (f *file[M]) ThemeFonts() (headings, body string) { return themeFontsOf(f.shared().Theme) }
+
+func themeFontsOf(th *model.Theme) (headings, body string) {
+	fonts := th.OrDefault().Fonts
 	return fonts[model.HeadingFont], fonts[model.BodyFont]
 }
 
 // themed is where a text or a shape is, which tells its theme: a file, or a
-// slide, whose theme may be another than that of its presentation.
+// slide, a layout or a master, whose theme may be another than that of its
+// presentation.
 type themed struct {
-	file  *model.File
-	slide *model.Slide // nil out of slides, and for their notes
+	file *model.File
+	page model.Page // nil out of them, and for the notes of slides
 }
 
 // themed returns the file as the place of what it holds.
 func (f *file[M]) themed() themed { return themed{file: f.shared()} }
 
-func (t themed) theme() *model.Theme { return t.file.ThemeOf(t.slide) }
+func (t themed) theme() *model.Theme { return t.file.ThemeOf(t.page) }
 
 // own returns c as what is there takes it: linked only if its theme gives it.
 func (t themed) own(c Color) model.Color { return t.theme().Own(c.model()) }

@@ -29,8 +29,7 @@ var unfilledTypes = map[uint16]bool{sptArc: true, 85: true, 86: true, 87: true, 
 const (
 	fspDeleted    = 0x0008
 	fspOLE        = 0x0010
-	fspFlipH      = 0x0040
-	fspFlipV      = 0x0080
+	fspHaveMaster = 0x0020 // the shape takes after one of its master
 	fspConnector  = 0x0100
 	fspBackground = 0x0400
 )
@@ -53,79 +52,108 @@ const (
 	ptSubTitle          = 0x10
 	ptVerticalTitle     = 0x11
 	ptVerticalBody      = 0x12
-	ptObject            = 0x13
+	ptObject            = 0x13 // of any kind
+	ptGraph             = 0x14
+	ptTable             = 0x15
+	ptClipArt           = 0x16
+	ptOrgChart          = 0x17
+	ptMedia             = 0x18
 	ptVerticalObject    = 0x19
+	ptPicture           = 0x1A
 )
 
-// roleOf returns the role of the placeholders of type pt in the model:
-// none for those of footers and of objects to insert.
-func roleOf(pt int) model.Placeholder {
-	switch pt {
-	case ptTitle, ptCenterTitle, ptVerticalTitle, ptMasterTitle, ptMasterCenterTitle:
-		return model.TitlePlaceholder
-	case ptSubTitle, ptMasterSubTitle:
-		return model.SubtitlePlaceholder
-	case ptBody, ptVerticalBody, ptObject, ptVerticalObject, ptMasterBody:
-		return model.ContentPlaceholder
-	}
-	return model.NoPlaceholder
+// The sizes of a PlaceholderAtom, which tell the style of the text of a body.
+const (
+	sizeFull    = 0
+	sizeHalf    = 1
+	sizeQuarter = 2
+)
+
+// roles are the roles in the model of the placeholders of each type: none for those of
+// headers and of notes.
+var roles = map[int]model.Placeholder{
+	ptMasterTitle: model.TitlePlaceholder, ptMasterCenterTitle: model.TitlePlaceholder,
+	ptTitle: model.TitlePlaceholder, ptCenterTitle: model.TitlePlaceholder, ptVerticalTitle: model.TitlePlaceholder,
+	ptMasterSubTitle: model.SubtitlePlaceholder, ptSubTitle: model.SubtitlePlaceholder,
+	ptMasterBody: model.ContentPlaceholder, ptBody: model.ContentPlaceholder, ptVerticalBody: model.ContentPlaceholder,
+	ptObject: model.ContentPlaceholder, ptVerticalObject: model.ContentPlaceholder,
+	ptGraph: model.ChartPlaceholder, ptTable: model.TablePlaceholder, ptOrgChart: model.DiagramPlaceholder,
+	ptMedia: model.MediaPlaceholder, ptClipArt: model.PicturePlaceholder, ptPicture: model.PicturePlaceholder,
+	ptMasterDate: model.DatePlaceholder, ptMasterFooter: model.FooterPlaceholder, ptMasterSlideNumber: model.NumberPlaceholder,
 }
 
-// scope is what the shapes of a slide are read with.
+// textType returns the type of the text of a placeholder of type pt, and of size, which has
+// none to tell.
+func textType(pt int, size uint8) uint16 {
+	switch role := roles[pt]; {
+	case role.Footer():
+		return txOther
+	case pt == ptCenterTitle, pt == ptMasterCenterTitle:
+		return txCenterTitle
+	case role == model.TitlePlaceholder:
+		return txTitle
+	case role == model.SubtitlePlaceholder:
+		return txCenterBody
+	case size == sizeHalf:
+		return txHalfBody
+	case size == sizeQuarter:
+		return txQuarterBody
+	}
+	return txBody
+}
+
+// vertical reports whether the text of a placeholder of type pt runs down.
+func vertical(pt int) bool {
+	return pt == ptVerticalTitle || pt == ptVerticalBody || pt == ptVerticalObject
+}
+
+// follows returns the types of the placeholders of a master that one of type pt takes after,
+// the one to look for first before the other.
+func follows(pt int) [2]int {
+	switch roles[pt] {
+	case model.TitlePlaceholder:
+		if pt == ptCenterTitle || pt == ptMasterCenterTitle {
+			return [2]int{ptMasterCenterTitle, ptMasterTitle}
+		}
+		return [2]int{ptMasterTitle, ptMasterCenterTitle}
+	case model.SubtitlePlaceholder:
+		return [2]int{ptMasterSubTitle, ptMasterBody}
+	case model.DatePlaceholder, model.FooterPlaceholder, model.NumberPlaceholder:
+		return [2]int{pt, pt}
+	}
+	return [2]int{ptMasterBody, ptMasterSubTitle}
+}
+
+// scope is what the shapes of a page, a slide or a master, are read with.
 type scope struct {
-	rd     *reader
-	number int           // the number of the slide, for the fields of slide numbers
-	scheme []model.Color // the color scheme, of the colors given by index
-	texts  []textGroup   // the text of the placeholders of PowerPoint 97
-	used   map[int]bool  // the texts of texts read, each by one placeholder
-	master uint32        // the slide id of the master, and the styles of texts read of it, by type
-	styles map[uint16]*textStyle
+	*look
+	number int          // the number of the slide, for the fields of slide numbers, 0 for a master
+	texts  []textGroup  // the text of the placeholders of PowerPoint 97
+	used   map[int]bool // the texts of texts read, each by one placeholder
 	hf     headerFooter // the headers and footers, for their fields
-	// The placeholders read: of a title, centered or not, of a subtitle,
-	// of content, which give the layout of the slide.
-	title, centered, subtitle, content bool
+	from   *master      // the master of the page, nil for a main master
+	into   *master      // the master that the page is, nil for a slide
+	held   []*held      // its placeholders, but those of the footer of a slide
 	// spids gives the shapes of the drawing read by their IDs, which the
 	// rules of its connectors join them by.
 	spids map[uint32]*model.Shape
 }
 
-// layout returns the layout of the slide of the placeholders read and of
-// the SlideLayoutType geom, as pptx gives it: content makes the layout of
-// a title and content, whatever the type of the title; a subtitle, a
-// centered title or the layout of a title slide that of a title slide.
-func (sc *scope) layout(geom uint32) model.Layout {
-	switch {
-	case sc.content:
-		return model.TitleContentLayout
-	case sc.subtitle || sc.centered || geom == slTitleSlide:
-		return model.TitleLayout
-	case sc.title:
-		return model.TitleContentLayout
-	}
-	return model.BlankLayout
-}
-
-// background gives slide s the background of the drawing dr, the fill of
-// its shape of background. It reports whether the drawing has one.
-func (sc *scope) background(dr record, s *model.Slide) bool {
-	dg, ok := dr.Child(msbin.RecDgContainer)
-	if !ok {
-		return false
-	}
+// background returns the background of the drawing dr, the fill of its shape of
+// background, none for a drawing without.
+func (sc *scope) background(dr record) model.Filling {
+	dg, _ := dr.Child(msbin.RecDgContainer)
 	for _, c := range dg.Children() {
 		if c.Type != msbin.RecSpContainer {
 			continue
 		}
-		bg := parseSp(c)
-		if bg.flags&fspBackground == 0 {
-			continue
+		if bg := parseSp(c); bg.flags&fspBackground != 0 {
+			var sh model.Shape
+			msbin.Paint(&sh, bg.props, sc.scheme, sc.rd.picture, true, false)
+			return sh.Filling
 		}
-		var look model.Shape
-		msbin.Paint(&look, bg.props, sc.scheme, sc.rd.picture, true, false)
-		s.Background = look.Filling
-		return true
 	}
-	return false
+	return model.Filling{}
 }
 
 // sp is a shape, an OfficeArtSpContainer, decoded.
@@ -138,11 +166,13 @@ type sp struct {
 	group, client, child          [4]int32
 	hasGroup, hasClient, hasChild bool
 	props                         map[uint16]msbin.Prop
-	ph                            int // the PlaceholderEnum of a placeholder, -1 for none
+	ph                            int   // the PlaceholderEnum of a placeholder, -1 for none
+	position                      int   // of a placeholder, among those of its page
+	size                          uint8 // of a placeholder: see sizeFull
 	ole                           bool
 	textbox                       []record // the records of its OfficeArtClientTextbox
-	hasTextbox                    bool
-	click                         record // its InteractiveInfo of a click
+	tags                          []record // those of its tags: see tagged
+	click                         record   // its InteractiveInfo of a click
 	hasClick                      bool
 }
 
@@ -167,11 +197,12 @@ func parseSp(c record) *sp {
 				s.hasClient = true
 			}
 		case msbin.RecClientData:
+			s.tags = tagged(r)
 			for _, d := range r.Children() {
 				switch d.Type {
 				case rtPlaceholderAtom:
 					if pt := int(binx.U8(d.Data, 4)); pt != 0 {
-						s.ph = pt
+						s.ph, s.position, s.size = pt, int(binx.I32(d.Data, 0)), binx.U8(d.Data, 5)
 					}
 				case rtRoundTripHFPlaceholder:
 					// PowerPoint 2007 writes the date, the footer, the
@@ -192,7 +223,7 @@ func parseSp(c record) *sp {
 				}
 			}
 		case msbin.RecClientTextbox:
-			s.textbox, s.hasTextbox = r.Children(), true
+			s.textbox = r.Children()
 		}
 	}
 	if s.flags&fspOLE != 0 {
@@ -202,6 +233,52 @@ func parseSp(c record) *sp {
 		s.ph = hfph
 	}
 	return s
+}
+
+// parse decodes the shape of the OfficeArtSpContainer c, with what it takes from the one of
+// the master that it takes after: the shape that it names, or else the placeholder that one
+// of its type does.
+func (sc *scope) parse(c record) *sp {
+	s := parseSp(c)
+	for m := sc.from; m != nil && s.flags&fspHaveMaster != 0; m = m.main {
+		of := m.props[s.props[msbin.PropMaster].Value]
+		if of == nil && s.ph != -1 {
+			types := follows(s.ph)
+			if of = m.types[types[0]]; of == nil {
+				of = m.types[types[1]]
+			}
+		}
+		if of != nil {
+			s.props = msbin.Inherited(s.props, of)
+			break
+		}
+		if m == m.main {
+			break
+		}
+	}
+	if m := sc.into; m != nil {
+		if id, ok := msbin.ShapeID(c); ok {
+			m.props[id] = s.props
+		}
+		if s.ph != -1 {
+			m.types[s.ph] = s.props
+		}
+	}
+	return s
+}
+
+// hold holds sh, that of the shape s, when s is a placeholder of the page: of a role in the
+// model, in no group, which has none, and not of the footer of a slide, which is a text box
+// of what it shows. It returns nil for another.
+func (sc *scope) hold(s *sp, sh *model.Shape) *held {
+	role := roles[s.ph]
+	if role == model.NoPlaceholder || s.hasChild || role.Footer() && sc.into == nil {
+		return nil
+	}
+	sh.Placeholder = role
+	h := &held{Shape: sh, of: s.ph, position: s.position, typ: textType(s.ph, s.size)}
+	sc.held = append(sc.held, h)
+	return h
 }
 
 // ltrb returns the four int32 of b of the indexes l, t, r and bt, as the
@@ -314,8 +391,8 @@ func (sc *scope) members(g record, m space, depth int) []*model.Shape {
 		switch {
 		case i == 0 && c.Type == msbin.RecSpContainer:
 		case c.Type == msbin.RecSpContainer:
-			if sh := sc.shape(parseSp(c), m); sh != nil {
-				if id, ok := msbin.ShapeID(c); ok && sc.spids != nil {
+			if sh := sc.shape(sc.parse(c), m); sh != nil {
+				if id, ok := msbin.ShapeID(c); ok {
 					sc.spids[id] = sh
 				}
 				out = append(out, sh)
@@ -337,7 +414,7 @@ func (sc *scope) group(g record, m space, depth int) *model.Shape {
 	if len(kids) == 0 || kids[0].Type != msbin.RecSpContainer {
 		return nil
 	}
-	self := parseSp(kids[0])
+	self := sc.parse(kids[0])
 	frame, ok := self.frame(m)
 	if !ok && self.hasGroup {
 		// A group without an anchor: its space is its place, as
@@ -354,6 +431,7 @@ func (sc *scope) group(g record, m space, depth int) *model.Shape {
 	}
 	if p, ok := self.props[propTableProperties]; ok && p.Complex == nil && p.Value&1 != 0 {
 		if t := sc.table(self, kids[1:], frame, inner); t != nil {
+			sc.hold(self, t)
 			return t
 		}
 	}
@@ -364,26 +442,23 @@ func (sc *scope) group(g record, m space, depth int) *model.Shape {
 	grp := model.GroupAt(frame, members)
 	grp.Alt = self.props[msbin.PropDescription].Text()
 	sc.click(self, grp)
-	model.TurnShapes(grp, msbin.Rotation(self.props), self.flags&fspFlipH != 0, self.flags&fspFlipV != 0)
+	rotation, flipH, flipV := msbin.Turns(self.props, self.flags)
+	model.TurnShapes(grp, rotation, flipH, flipV)
 	return grp
 }
 
 // shape returns the shape s, placed in the space m: a picture, a line, a
 // text box, a placeholder among them, an ellipse, or a rectangle, which
 // the shapes the model does not draw are, with their text. It returns nil
-// for what shows nothing, deleted shapes, empty footers and placeholders
-// of objects to insert, for pictures in a format kells does not take, and
-// for embedded objects.
+// for what shows nothing, deleted shapes and empty footers, for pictures in a
+// format kells does not take, and for embedded objects.
 func (sc *scope) shape(s *sp, m space) *model.Shape {
 	frame, ok := s.frame(m)
 	if !ok || s.flags&(fspDeleted|fspBackground) != 0 || s.ole || s.ph == ptNotesImage || s.ph == ptMasterNotesImage {
 		return nil
 	}
-	sh := &model.Shape{
-		Frame: msbin.Unturned(frame, s.props), Rotation: msbin.Rotation(s.props),
-		FlipH: s.flags&fspFlipH != 0, FlipV: s.flags&fspFlipV != 0,
-		Alt: s.props[msbin.PropDescription].Text(),
-	}
+	sh := &model.Shape{Frame: msbin.Unturned(frame, s.props), Alt: s.props[msbin.PropDescription].Text()}
+	sh.Rotation, sh.FlipH, sh.FlipV = msbin.Turns(s.props, s.flags)
 	sc.click(s, sh)
 	if pib, picture := s.props[msbin.PropPib]; picture || s.typ == sptPictureFrame {
 		// A picture, held in the file or linked to, with its outline.
@@ -392,40 +467,47 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 			sh.Picture = sc.rd.picture(int(pib.Value))
 		}
 		msbin.Paint(sh, s.props, sc.scheme, nil, false, false)
-		return msbin.FinishPicture(sh, s.props, "")
+		if sh = msbin.FinishPicture(sh, s.props, ""); sh != nil {
+			sc.hold(s, sh)
+		}
+		return sh
 	}
-	paras, typ := sc.textOf(s)
-	gtext := s.props[msbin.PropGText].Text()
-	filled, lined := false, false
-	switch {
-	case s.typ == sptLine || s.flags&fspConnector != 0 || s.typ >= sptStraightConnector && s.typ <= sptCurvedConnector5:
+	if s.typ == sptLine || s.flags&fspConnector != 0 || s.typ >= sptStraightConnector && s.typ <= sptCurvedConnector5 {
 		sh.Kind = model.LineShape
 		sh.Geometry = msbin.LineGeometry(int(s.typ), s.props, sh.Frame)
 		msbin.Paint(sh, s.props, sc.scheme, nil, false, true)
 		sh.HasFill, sh.Fill = false, 0
 		return sh
-	case s.ph != -1:
-		switch role := roleOf(s.ph); {
-		case role != model.NoPlaceholder:
-			// A placeholder of the layout, empty or not, as pptx reads it.
-			sh.Kind, sh.Placeholder = model.TextBoxShape, role
-			sc.title = sc.title || role == model.TitlePlaceholder
-			sc.centered = sc.centered || s.ph == ptCenterTitle || s.ph == ptMasterCenterTitle
-			sc.subtitle = sc.subtitle || role == model.SubtitlePlaceholder
-			sc.content = sc.content || role == model.ContentPlaceholder
-			if role != model.ContentPlaceholder {
-				for _, p := range paras {
-					p.ListLevel = 0 // the level of content only
-				}
-			}
-		case len(paras) == 0:
-			return nil // a footer left empty, or an object to insert, shows only while editing
-		default:
-			sh.Kind = model.TextBoxShape // a footer: a text box of the text it shows
+	}
+	g, typ := sc.textOf(s), uint16(txOther)
+	if g != nil {
+		sh.Paragraphs, typ = sc.paragraphs(g), g.typ
+	}
+	if h := sc.hold(s, sh); h != nil {
+		sh.Kind, sh.Text = model.TextBoxShape, msbin.TextFrame(s.props)
+		msbin.Paint(sh, s.props, sc.scheme, sc.rd.picture, false, false)
+		if g != nil {
+			h.typ = typ
 		}
+		if sc.into != nil { // the text of a master is there to give it a format
+			if sh.Paragraphs = nil; g != nil {
+				h.lead = sc.lead(g)
+			}
+		}
+		return sh
+	}
+	gtext := s.props[msbin.PropGText].Text()
+	warped := gtext != "" && len(sh.Paragraphs) == 0
+	filled, lined := false, false
+	switch {
+	case roles[s.ph].Footer() || s.ph == ptMasterHeader:
+		if len(sh.Paragraphs) == 0 {
+			return nil // left empty, it shows only while editing
+		}
+		sh.Kind = model.TextBoxShape
 	case s.typ == sptTextBox:
 		sh.Kind = model.TextBoxShape
-	case gtext != "" && len(paras) == 0:
+	case warped:
 		// WordArt: its text, whose letters take its fill, warped to the
 		// preset of its type.
 		sh.Kind = model.TextBoxShape
@@ -434,52 +516,46 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 			if line != "" {
 				p.Runs = []*model.Run{{Text: line}}
 			}
-			paras = append(paras, p)
+			sh.Paragraphs = append(sh.Paragraphs, p)
 		}
 	default:
 		sh.Kind, filled, lined = model.DrawnShape, !unfilledTypes[s.typ], true
 		sh.Geometry = msbin.Geometry(int(s.typ), s.props, sh.Frame)
 	}
 	msbin.Paint(sh, s.props, sc.scheme, sc.rd.picture, filled, lined)
-	sh.Paragraphs = paras
-	if sh.Kind != model.DrawnShape {
-		sc.ownColor(paras, typ)
+	sc.settle(sh.Paragraphs, typ, sc.shapeText(sh.Kind))
+	sh.Text = msbin.TextFrame(s.props)
+	if gtext != "" && len(sh.Paragraphs) > 0 && model.WarpOfShapeType(int(s.typ)) != "" {
+		msbin.WordArt(sh, int(s.typ), s.props)
 	}
-	for _, p := range paras {
-		style := sc.textStyle(typ)[min(p.ListLevel, 4)]
-		model.SettleParagraph(sh, p, style.align, style.color)
-	}
-	if sh.Placeholder == model.NoPlaceholder { // a placeholder takes that of its master
-		sh.Text = msbin.TextFrame(s.props)
-		if gtext != "" && len(paras) > 0 && model.WarpOfShapeType(int(s.typ)) != "" {
-			msbin.WordArt(sh, int(s.typ), s.props)
-		}
-		model.SettleText(sh)
-	}
+	model.SettleText(sh)
 	return sh
 }
 
-// textOf returns the paragraphs of the text of the shape s and its type: in
-// its text box, or in the list of slides for a placeholder of PowerPoint
-// 97. A text of the list is that of one placeholder: another that refers to
-// it has none, rather than a copy for each.
-func (sc *scope) textOf(s *sp) ([]*model.Paragraph, uint16) {
-	if !s.hasTextbox {
-		return nil, txOther
-	}
+// textOf returns the text of the shape s, nil for none: in its text box, or in the list of
+// slides for a placeholder of PowerPoint 97. A text of the list is that of one placeholder:
+// another that refers to it has none, rather than a copy for each.
+func (sc *scope) textOf(s *sp) *textGroup {
 	for _, r := range s.textbox {
 		if r.Type == rtOutlineTextRefAtom {
 			if i := int(binx.I32(r.Data, 0)); i >= 0 && i < len(sc.texts) && !sc.used[i] {
+				if sc.used == nil {
+					sc.used = map[int]bool{}
+				}
 				sc.used[i] = true
-				return sc.paragraphs(&sc.texts[i]), sc.texts[i].typ
+				return &sc.texts[i]
 			}
-			return nil, txOther
+			return nil
 		}
 	}
-	if gs := textGroups(s.textbox); len(gs) > 0 {
-		return sc.paragraphs(&gs[0]), gs[0].typ
+	gs := textGroups(s.textbox)
+	if len(gs) == 0 {
+		return nil
 	}
-	return nil, txOther
+	if p, ok := ofType(s.tags, rtStyleTextProp9Atom, 0); ok {
+		gs[0].prop9 = p.Data
+	}
+	return &gs[0]
 }
 
 // click gives sh what a click on the shape s does, a jump to a slide

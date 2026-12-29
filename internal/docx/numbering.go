@@ -109,6 +109,7 @@ func (n *numbering) parts() []opc.Part {
 var numFmts = [...]string{
 	model.NumBullet: "bullet", model.NumDecimal: "decimal", model.NumLowerLetter: "lowerLetter",
 	model.NumUpperLetter: "upperLetter", model.NumLowerRoman: "lowerRoman", model.NumUpperRoman: "upperRoman",
+	model.NoLabel: "none",
 }
 
 // shapeType is the VML shape type of pictures, which Word writes before
@@ -199,6 +200,6 @@ func (n *numbering) writeLevel(x *xmlx.Writer, level int, lv model.ListLevel) {
 	x.Attr("w:hanging", twips(lv.Hanging))
 	x.End()
 	x.End()
-	writeRunFormat(x, "", model.RunFormat{Font: lv.Font})
+	writeRunFormat(x, "", model.RunFormat{Font: lv.Font, Color: lv.Color})
 	x.End()
 }

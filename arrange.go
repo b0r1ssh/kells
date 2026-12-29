@@ -20,7 +20,9 @@ func (sh *Shape) SetRotation(degrees float64) {
 		model.TurnShapes(sh.model, r, false, false)
 		return
 	}
-	sh.model.Rotation = r
+	to := sh.model.Place()
+	to.Rotation = r
+	sh.put(to)
 }
 
 // Rotation returns the clockwise turn of the shape about the center of its
@@ -37,7 +39,9 @@ func (sh *Shape) SetFlipped(horizontal, vertical bool) {
 		model.TurnShapes(sh.model, 0, horizontal, vertical)
 		return
 	}
-	sh.model.FlipH, sh.model.FlipV = horizontal, vertical
+	to := sh.model.Place()
+	to.FlipH, to.FlipV = horizontal, vertical
+	sh.put(to)
 }
 
 // Flipped reports whether the shape is mirrored across and down; neither

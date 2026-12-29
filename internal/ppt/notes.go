@@ -28,8 +28,8 @@ func (rd *reader) listNotes(list []listEntry) {
 // notes returns the paragraphs of the notes of the slide of id slideID,
 // whose notes are of id notesID, read in the scope sc of the slide: the
 // text of the placeholder of their body, without its levels, as pptx reads
-// them. Their other text, headers, footers, dates and numbers, is left
-// out.
+// them, with the formats that it sets. Their other text, headers, footers, dates
+// and numbers, is left out.
 func (rd *reader) notes(slideID, notesID uint32, sc *scope) []*model.Paragraph {
 	e, ok := rd.notesByID[notesID]
 	if !ok || notesID == 0 {
@@ -42,24 +42,17 @@ func (rd *reader) notes(slideID, notesID uint32, sc *scope) []*model.Paragraph {
 		return nil
 	}
 	rd.read[e.ref] = true
-	ns := &scope{rd: rd, number: sc.number, scheme: sc.scheme, texts: e.texts, hf: sc.hf, used: map[int]bool{}}
+	scheme := sc.scheme
 	if c, ok := childInstance(rec, rtColorSchemeAtom, 1); ok {
 		if s := schemeOf(c); s != nil {
-			ns.scheme = rd.link(s)
+			scheme = s
 		}
 	}
-	dr, ok := rec.Child(rtDrawing)
-	if !ok {
-		return nil
-	}
-	dg, ok := dr.Child(msbin.RecDgContainer)
-	if !ok {
-		return nil
-	}
-	g, ok := dg.Child(msbin.RecSpgrContainer)
-	if !ok {
-		return nil
-	}
+	// They are of the theme of the presentation.
+	ns := &scope{look: newLook(rd, rd.p.Theme.OrDefault(), scheme, sc.styles), number: sc.number, texts: e.texts, hf: sc.hf}
+	dr, _ := rec.Child(rtDrawing)
+	dg, _ := dr.Child(msbin.RecDgContainer)
+	g, _ := dg.Child(msbin.RecSpgrContainer)
 	var out []*model.Paragraph
 	for _, c := range shapesOf(g) {
 		if c.Type != msbin.RecSpContainer {
@@ -69,10 +62,13 @@ func (rd *reader) notes(slideID, notesID uint32, sc *scope) []*model.Paragraph {
 		if s.ph != ptNotesBody && s.ph != ptMasterNotesBody || s.flags&fspDeleted != 0 {
 			continue
 		}
-		paras, _ := ns.textOf(s)
-		for _, p := range paras {
-			p.ListLevel = 0
-			out = append(out, p)
+		if text := ns.textOf(s); text != nil {
+			for _, p := range ns.paragraphs(text) {
+				if p.ListLevel = 0; p.Label.Style == model.NoLabel {
+					p.Label = nil
+				}
+				out = append(out, p)
+			}
 		}
 	}
 	return out

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
 )
 
 func TestSlideLayouts(t *testing.T) {
@@ -24,7 +26,7 @@ func TestSlideLayouts(t *testing.T) {
 	}
 
 	blank := pres.AddSlide()
-	if blank.Layout() != BlankLayout || len(blank.Shapes()) != 0 || blank.SetTitle("x") == nil || blank.ContentParagraphs() != nil {
+	if blank.Layout().Kind() != BlankLayout || len(blank.Shapes()) != 0 || blank.SetTitle("x") == nil || blank.ContentParagraphs() != nil {
 		t.Error("a blank slide has placeholders")
 	}
 	if _, ok := blank.Title(); ok {
@@ -33,8 +35,8 @@ func TestSlideLayouts(t *testing.T) {
 
 	title, err := pres.AddSlideWithLayout(TitleLayout)
 	check(t, err)
-	if title.Layout() != TitleLayout || len(title.Shapes()) != 2 {
-		t.Fatalf("title slide: %v, %d shapes", title.Layout(), len(title.Shapes()))
+	if title.Layout().Kind() != TitleLayout || len(title.Shapes()) != 2 {
+		t.Fatalf("title slide: %v, %d shapes", title.Layout().Kind(), len(title.Shapes()))
 	}
 	check(t, title.SetTitle("Report\r\n2026"))
 	check(t, title.SetSubtitle("kells"))
@@ -80,7 +82,7 @@ func TestSlideLayouts(t *testing.T) {
 		"level 0":           func() error { _, err := content.AddContentParagraph("x", 0); return err }(),
 		"level 10":          func() error { _, err := content.AddContentParagraph("x", 10); return err }(),
 		"SetLevel 10":       ps[0].SetLevel(10),
-		"unknown layout":    func() error { _, err := pres.AddSlideWithLayout(Layout(3)); return err }(),
+		"unknown layout":    func() error { _, err := pres.AddSlideWithLayout(OtherLayout + 1); return err }(),
 		"document SetLevel": func() error { doc, _ := NewDocument(Docx); return doc.AddParagraph("x").SetLevel(2) }(),
 	} {
 		if err == nil {
@@ -95,12 +97,13 @@ func TestSlideLayouts(t *testing.T) {
 		t.Errorf("4:3 content frame %+v", sh.Frame())
 	}
 
-	for v, want := range map[Layout]string{BlankLayout: "blank", TitleLayout: "title", TitleContentLayout: "title and content", 7: "Layout(7)"} {
+	for v, want := range map[LayoutKind]string{BlankLayout: "blank", TitleLayout: "title", TitleContentLayout: "title and content", TitleOnlyLayout: "title only",
+		SectionHeaderLayout: "section header", TwoContentLayout: "two content", OtherLayout: "other", 7: "LayoutKind(7)"} {
 		if v.String() != want {
 			t.Errorf("%d: %q", int(v), v.String())
 		}
 	}
-	for v, want := range map[Placeholder]string{NoPlaceholder: "no placeholder", TitlePlaceholder: "title", SubtitlePlaceholder: "subtitle", ContentPlaceholder: "content", 7: "Placeholder(7)"} {
+	for v, want := range map[Placeholder]string{NoPlaceholder: "no placeholder", TitlePlaceholder: "title", SubtitlePlaceholder: "subtitle", ContentPlaceholder: "content", TextPlaceholder: "text", NumberPlaceholder: "slide number", 13: "Placeholder(13)"} {
 		if v.String() != want {
 			t.Errorf("%d: %q", int(v), v.String())
 		}
@@ -130,48 +133,54 @@ func TestLayoutsWritten(t *testing.T) {
 
 	wants := map[Format]map[string][]string{
 		Pptx: {
-			"ppt/slides/_rels/slide1.xml.rels": {`Target="../slideLayouts/slideLayout2.xml"`},
-			"ppt/slides/_rels/slide2.xml.rels": {`Target="../slideLayouts/slideLayout3.xml"`},
+			"ppt/slides/_rels/slide1.xml.rels": {`Target="../slideLayouts/slideLayout1.xml"`},
+			"ppt/slides/_rels/slide2.xml.rels": {`Target="../slideLayouts/slideLayout2.xml"`},
 			"ppt/slides/slide1.xml": {
 				`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr>` +
-					`<p:spPr><a:xfrm><a:off x="1524000" y="1122363"/><a:ext cx="9144000" cy="2387600"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Title</a:t></a:r></a:p></p:txBody></p:sp>`,
-				`<p:nvPr><p:ph type="subTitle" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="1524000" y="3602038"/><a:ext cx="9144000" cy="1655762"/></a:xfrm></p:spPr>` +
-					`<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>`,
+					`<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Title</a:t></a:r></a:p></p:txBody></p:sp>`, // where its layout has it
+				`<p:nvPr><p:ph type="subTitle" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>`,
 			},
 			"ppt/slides/slide2.xml": {`<p:ph type="title"/>`, `<p:cNvPr id="3" name="Content Placeholder 2"/>`, `<p:ph idx="1"/>`,
 				`<a:p><a:r><a:t>one</a:t></a:r></a:p><a:p><a:pPr lvl="1"/><a:r><a:t>two</a:t></a:r></a:p>`},
 			"ppt/slideMasters/slideMaster1.xml": {
-				`<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/><p:sldLayoutId id="2147483651" r:id="rId3"/></p:sldLayoutIdLst>`,
-				`<p:titleStyle><a:lvl1pPr algn="l"`, `<a:defRPr sz="4400" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/>`,
-				`<a:lvl1pPr marL="228600" indent="-228600"`, `<a:buChar char="&#8226;"/><a:defRPr sz="2800"`, `<p:otherStyle>`,
+				`<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/>`,
+				`<p:sldLayoutId id="2147483654" r:id="rId6"/></p:sldLayoutIdLst>`,
+				`<p:titleStyle><a:lvl1pPr algn="l"`, `<a:defRPr kern="1200" sz="4400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/>`,
+				`<a:lvl1pPr marL="228600" indent="-228600"`, `<a:buFont typeface="Arial"/><a:buChar char="•"/><a:defRPr kern="1200" sz="2800"`, `<p:otherStyle>`,
 			},
-			"ppt/slideMasters/_rels/slideMaster1.xml.rels": {`Target="../slideLayouts/slideLayout2.xml"`, `Target="../slideLayouts/slideLayout3.xml"`},
-			"ppt/slideLayouts/slideLayout2.xml":            {`type="title" preserve="1"><p:cSld name="Title Slide">`, `<a:lvl1pPr algn="ctr"><a:defRPr sz="6000"/>`, `<a:buNone/><a:defRPr sz="2400"/>`},
-			"ppt/slideLayouts/slideLayout3.xml":            {`type="obj" preserve="1"><p:cSld name="Title and Content">`},
-			"ppt/theme/theme1.xml":                         {`<a:majorFont><a:latin typeface="Georgia"/>`, `<a:minorFont><a:latin typeface="Verdana"/>`},
-			"[Content_Types].xml":                          {`<Override PartName="/ppt/slideLayouts/slideLayout3.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>`},
+			"ppt/slideMasters/_rels/slideMaster1.xml.rels": {`Target="../slideLayouts/slideLayout1.xml"`, `Target="../slideLayouts/slideLayout6.xml"`},
+			"ppt/slideLayouts/slideLayout1.xml": {`type="title" preserve="1"><p:cSld name="Title Slide">`,
+				`<a:off x="1524000" y="1122363"/><a:ext cx="9144000" cy="2387600"/>`, `<a:bodyPr anchor="b"/><a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="6000"/>`,
+				`<a:off x="1524000" y="3602038"/><a:ext cx="9144000" cy="1655762"/>`, `<a:buNone/><a:defRPr sz="2400"/>`},
+			"ppt/slideLayouts/slideLayout2.xml": {`type="obj" preserve="1"><p:cSld name="Title and Content">`},
+			"ppt/slideLayouts/slideLayout6.xml": {`type="blank" preserve="1"><p:cSld name="Blank">`},
+			"ppt/theme/theme1.xml":              {`<a:majorFont><a:latin typeface="Georgia"/>`, `<a:minorFont><a:latin typeface="Verdana"/>`},
+			"[Content_Types].xml":               {`<Override PartName="/ppt/slideLayouts/slideLayout3.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>`},
 		},
 		Odp: {
 			"styles.xml": {
-				`<style:default-style style:family="graphic"><style:text-properties fo:font-family="Verdana" style:font-family-asian="Verdana" style:font-family-complex="Verdana" fo:font-size="18pt"`,
-				`<style:style style:name="Default-title" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none" draw:textarea-vertical-align="middle"/>` +
-					`<style:paragraph-properties fo:line-height="90%" fo:text-align="start"/><style:text-properties fo:font-family="Georgia"`,
-				`<style:style style:name="Default-outline2" style:family="presentation" style:parent-style-name="Default-outline1">`,
-				`<style:presentation-page-layout style:name="AL1T0"><presentation:placeholder presentation:object="title" svg:x="4.2333cm" svg:y="3.1177cm" svg:width="25.4cm" svg:height="6.6322cm"/>`,
-				`<style:presentation-page-layout style:name="AL2T1">`,
-				`<style:master-page style:name="Default" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `,
-				`</loext:theme><draw:frame presentation:style-name="Default-title"`,
+				`<style:text-properties style:font-name="Verdana" style:font-name-asian="Verdana" style:font-name-complex="Verdana" fo:font-size="18pt"`,
+				`<style:style style:name="Kells-title" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none" draw:auto-grow-height="false" ` +
+					`draw:auto-grow-width="false" draw:textarea-vertical-align="middle" style:shrink-to-fit="true"`,
+				`fo:line-height="90%" style:writing-mode="lr-tb"/><style:text-properties style:font-name="Georgia"`,
+				`<style:style style:name="Kells-outline2" style:family="presentation" style:parent-style-name="Kells-outline1">`,
+				`<style:presentation-page-layout style:name="AL1T0" style:display-name="Kells: Title Slide"><presentation:placeholder presentation:object="title" ` +
+					`svg:x="4.2333cm" svg:y="3.1177cm" svg:width="25.4cm" svg:height="6.6322cm"/>`,
+				`<style:presentation-page-layout style:name="AL2T1" `,
+				`<style:master-page style:name="Kells" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `,
+				`<style:master-page style:name="Kells_3a__20_Title_20_Slide" style:display-name="Kells: Title Slide" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `,
+				`</loext:theme><draw:frame presentation:style-name="Kells-title"`,
 				`presentation:class="outline" presentation:placeholder="true"><draw:text-box/></draw:frame>`,
 			},
 			"content.xml": {
-				`<style:style style:name="pr1" style:family="presentation" style:parent-style-name="Default-title"><style:graphic-properties draw:stroke="none" draw:fill="none" draw:textarea-vertical-align="bottom"/></style:style>`,
-				`<text:list-style style:name="Lcontent"><text:list-level-style-bullet text:level="1" text:bullet-char="•"><style:list-level-properties text:space-before="0cm" text:min-label-width="0.635cm"/>`,
-				`<draw:page draw:name="page1" draw:master-page-name="Default" presentation:presentation-page-layout-name="AL1T0"><draw:frame presentation:style-name="pr1"`,
-				`presentation:class="title"><draw:text-box><text:p text:style-name="P1"><text:span text:style-name="T1">Title</text:span></text:p></draw:text-box></draw:frame>`,
-				`presentation:class="subtitle" presentation:placeholder="true"><draw:text-box/></draw:frame>`,
-				`presentation:presentation-page-layout-name="AL2T1"`,
-				`presentation:class="outline"><draw:text-box><text:list text:style-name="Lcontent"><text:list-item><text:p>one</text:p></text:list-item></text:list>` +
-					`<text:list text:style-name="Lcontent"><text:list-item><text:list><text:list-item><text:p>two</text:p></text:list-item></text:list></text:list-item></text:list></draw:text-box>`,
+				`<text:list-style style:name="L1"><text:list-level-style-bullet text:level="1" text:bullet-char="•"><style:list-level-properties text:space-before="0cm" text:min-label-width="0.635cm"/>`,
+				`<draw:page draw:name="page1" draw:master-page-name="Kells_3a__20_Title_20_Slide" presentation:presentation-page-layout-name="AL1T0">` +
+					`<draw:frame presentation:style-name="Kells_3a__20_Title_20_Slide-title"`,
+				`presentation:class="title"><draw:text-box><text:p>Title</text:p></draw:text-box></draw:frame>`,
+				`presentation:class="subtitle" presentation:placeholder="true" presentation:user-transformed="true"><draw:text-box/></draw:frame>`,
+				`<draw:page draw:name="page2" draw:master-page-name="Kells" presentation:presentation-page-layout-name="AL2T1">`,
+				`presentation:class="outline"><draw:text-box><text:list text:style-name="L1"><text:list-item><text:p>one</text:p>` +
+					`<text:list><text:list-item><text:p>two</text:p></text:list-item></text:list></text:list-item></text:list></draw:text-box>`,
 			},
 		},
 	}
@@ -185,6 +194,36 @@ func TestLayoutsWritten(t *testing.T) {
 					t.Errorf("%v: %s lacks\n%s\nin\n%s", format, name, w, got[name])
 				}
 			}
+		}
+	}
+}
+
+// The content of a slide is that of a placeholder which holds text, not a picture.
+func TestContentBesidePicture(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Pptx, Odp} {
+		pres, _ := NewPresentation(format)
+		s, err := pres.AddSlideWithLayout(TwoContentLayout)
+		check(t, err)
+		pic, err := decodePicture(testPNG(t, 8, 8))
+		check(t, err)
+		hold := func(sh *model.Shape) { sh.Kind, sh.Picture = model.PictureShape, pic }
+		hold(s.model.Shapes[1])
+
+		s = rereadPresentation(t, pres).Slides()[0]
+		phs := s.Placeholders()
+		if len(phs) != 3 || phs[1].Kind() != Picture || phs[1].Placeholder() != ContentPlaceholder {
+			t.Fatalf("%v: %d placeholders are read, the second a %v", format, len(phs), phs[1].Kind())
+		}
+		p, err := s.AddContentParagraph("beside", 1)
+		check(t, err)
+		if ps := phs[2].Paragraphs(); len(ps) != 1 || ps[0].model != p.model || len(s.ContentParagraphs()) != 1 {
+			t.Errorf("%v: the text is not beside the picture", format)
+		}
+		hold(s.model.Shapes[2])
+		if _, err := s.AddContentParagraph("nowhere", 1); err == nil || len(s.ContentParagraphs()) != 0 {
+			t.Errorf("%v: text is added to a picture", format)
 		}
 	}
 }

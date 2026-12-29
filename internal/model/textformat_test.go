@@ -22,8 +22,9 @@ func TestUnlike(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
 		}
 	}
-	plain := RunFormat{Italic: Some(true), Strike: Some(true)}
-	if got := (RunFormat{}).Unlike(plain); got != (RunFormat{Italic: Some(false), Strike: Some(false)}) {
-		t.Errorf("against italic and struck through: %+v", got)
+	plain := RunFormat{Italic: Some(true), Strike: Some(true), VertAlign: Some(Superscript), LetterSpacing: Some[int64](5)}
+	want := RunFormat{Italic: Some(false), Strike: Some(false), VertAlign: Some(Baseline), LetterSpacing: Some[int64](0)}
+	if got := (RunFormat{}).Unlike(plain); got != want {
+		t.Errorf("against italic, struck through, raised and spaced: %+v", got)
 	}
 }

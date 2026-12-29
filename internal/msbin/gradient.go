@@ -31,7 +31,7 @@ const (
 // LibreOffice reads it: its colors run from the back
 // color to the fill color, which the focus swaps, or from the middle to the
 // edges; the angle turns it counterclockwise from top to bottom, on the
-// page, where the gradient of the model turns with its shape.
+// page.
 func shade(typ uint32, val func(uint16, uint32) uint32, props map[uint16]Prop, scheme []model.Color, fill model.Color, t1, t2 float64) *model.Gradient {
 	fix := func(id uint16) float64 { return float64(int32(val(id, 0))) / 65536 }
 	c1, c2 := fill, Color(val(PropFillBackColor, 0xFFFFFF), props, scheme)
@@ -63,7 +63,7 @@ func shade(typ uint32, val func(uint16, uint32) uint32, props map[uint16]Prop, s
 	if swap {
 		c1, c2, t1, t2 = c2, c1, t2, t1
 	}
-	turn := model.Turn(model.FullTurn/4, -int32(math.Round(math.Mod(angle+fix(PropRotation), 360)*60000)))
+	turn := model.Turn(model.FullTurn/4, -int32(math.Round(math.Mod(angle, 360)*60000)))
 	switch {
 	case g.Kind != model.LinearGradient:
 		g.Stops = shadeColors(props, scheme, !swap, fillT, backT,

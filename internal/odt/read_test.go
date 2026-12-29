@@ -104,3 +104,40 @@ func TestFillsBehindCells(t *testing.T) {
 		t.Errorf("fills\n%+v\nwant\n%+v", got, want)
 	}
 }
+
+// The bullets of lists that are pictures keep them, but not a size; one whose file is missing
+// is a plain bullet.
+func TestPictureBullets(t *testing.T) {
+	t.Parallel()
+
+	l := &model.List{}
+	for i := range l.Levels {
+		l.Levels[i] = model.ListLevel{Style: model.NumBullet, Text: "•", Start: 1, Indent: 720 * model.Twip, Hanging: 360 * model.Twip}
+	}
+	l.Levels[0].Picture = seedPicture()
+	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{List: l, Runs: []*model.Run{{Text: "item"}}}}})
+	level := func(t *testing.T) model.ListLevel {
+		t.Helper()
+		p, ok := documentOf(t, parts).Body[0].(*model.Paragraph)
+		if !ok || p.List == nil {
+			t.Fatalf("the document starts with %+v", p)
+		}
+		return p.List.Levels[0]
+	}
+	if got := level(t); got.Picture == nil || got.Picture.PixelWidth != l.Levels[0].Picture.PixelWidth || got.Size != 0 || got.Style != model.NumBullet {
+		t.Errorf("the bullet reads as %+v", got)
+	}
+	n := 0
+	for name := range parts {
+		if strings.HasPrefix(name, "Pictures/") {
+			delete(parts, name)
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d pictures are written", n)
+	}
+	if got := level(t); got.Picture != nil || got.Style != model.NumBullet || got.Text == "" {
+		t.Errorf("a bullet without its picture reads as %+v", got)
+	}
+}
