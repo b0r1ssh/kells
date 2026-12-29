@@ -160,6 +160,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 		}
 	}
 	r.readTheme(parts[opc.RelTheme]) // the styles name its colors
+	r.readPalette(parts[opc.RelStyles])
 	for _, p := range []struct {
 		rel  string
 		read func(x *xmlx.Reader, root xml.StartElement) error

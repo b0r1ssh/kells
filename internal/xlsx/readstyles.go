@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"bytes"
 	"encoding/xml"
 	"math"
 	"regexp"
@@ -145,6 +146,19 @@ func (cs *colors) readPalette(element []byte) {
 	}
 }
 
+// readPalette reads the palette that styles.xml, the part called part, may state.
+// It comes after the fonts, the fills and the borders that name its colors, so
+// that it is looked for before they are read.
+func (r *reader) readPalette(part string) {
+	data, err := r.zr.ReadFile(part)
+	if err != nil {
+		return // there are no styles, or readStyles fails too
+	}
+	if i := bytes.Index(data, []byte("indexedColors")); i >= 0 {
+		r.colors.readPalette(data[i:])
+	}
+}
+
 // readStyles reads styles.xml: each cell format of cellXfs, with its font
 // as far as it differs from the default one, the first, its fill, its
 // borders, its alignment and its number format.
@@ -162,8 +176,8 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 	var tableStyles []string
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
-		case name("extLst"):
-			return r.styles.Raw(x, "extLst")
+		case name("colors"), name("extLst"):
+			return r.styles.Raw(x, se.Name.Local)
 		case name("dxfs"):
 			count := 0
 			err := x.Children(func(se xml.StartElement) error {
@@ -181,11 +195,6 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 			var err error
 			tableStyles, err = r.keepTableStyles(x, se)
 			return err
-		case name("colors"):
-			if err := r.styles.Raw(x, "colors"); err != nil {
-				return err
-			}
-			r.colors.readPalette(r.styles.M["colors"])
 		case name("numFmts"):
 			return x.Children(func(se xml.StartElement) error {
 				if id, ok := parseInt(attr(se, "numFmtId")); ok && se.Name == name("numFmt") {
