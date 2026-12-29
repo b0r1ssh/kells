@@ -20,21 +20,16 @@ const (
 // hold paragraphs. Rows and columns count from 1.
 type Table struct {
 	tableParts
+	themed
 	model *model.Table
-	file  anyModel
-	doc   *model.Document // file, when it is a document
+	owner anyModel        // its document or its presentation
+	doc   *model.Document // its document, nil on a slide
 	shape *model.Shape    // the shape of the table of a slide
 }
 
 // wrapTable returns t, a table of doc.
 func wrapTable(t *model.Table, doc *model.Document) *Table {
-	return &Table{tableParts: tableParts{&t.Style, &t.Look}, model: t, file: doc, doc: doc}
-}
-
-// wrapSlideTable returns the table of sh, a shape of pres.
-func wrapSlideTable(sh *model.Shape, pres *model.Presentation) *Table {
-	t := sh.Table
-	return &Table{tableParts: tableParts{&t.Style, &t.Look}, model: t, file: pres, shape: sh}
+	return &Table{tableParts: tableParts{&t.Style, &t.Look}, themed: themed{file: &doc.File}, model: t, owner: doc, doc: doc}
 }
 
 // TableCell is a cell of a table.
@@ -86,7 +81,13 @@ func (s *Slide) AddTable(frame Rect, rows, columns int) (*Table, error) {
 	}
 	sh := &model.Shape{Kind: model.TableShape, Frame: modelRect(frame), Table: t}
 	s.model.Shapes = append(s.model.Shapes, sh)
-	return wrapSlideTable(sh, s.pres), nil
+	return s.shape(sh).table(), nil
+}
+
+// table returns the table of the shape, a table of a slide.
+func (sh *Shape) table() *Table {
+	t := sh.model.Table
+	return &Table{tableParts: tableParts{&t.Style, &t.Look}, themed: sh.themed, model: t, owner: sh.pres, shape: sh.model}
 }
 
 // Table returns the table of a table shape, and false for other shapes.
@@ -94,7 +95,7 @@ func (sh *Shape) Table() (*Table, bool) {
 	if sh.model.Table == nil {
 		return nil, false
 	}
-	return wrapSlideTable(sh.model, sh.pres), true
+	return sh.table(), true
 }
 
 // Tables returns the tables of the document, in order.
@@ -183,7 +184,7 @@ func (t *Table) ColumnWidths() []Length {
 // with BorderInsideHorizontal and BorderInsideVertical the lines inside it.
 // Style BorderNone removes them.
 func (t *Table) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
-	b, err := borderOf(sides, style, c)
+	b, err := borderOf(sides, style, t.own(c))
 	if err != nil {
 		return err
 	}
@@ -290,14 +291,14 @@ func (t *Table) CellSpan(row, column int) (rows, columns int) {
 func (c *TableCell) AddParagraph(text string) *Paragraph {
 	p := newParagraph(text)
 	c.model.Paragraphs = append(c.model.Paragraphs, p)
-	return wrapParagraph(p, c.table.doc)
+	return c.table.paragraph(p, c.table.doc)
 }
 
 // Paragraphs returns the paragraphs of the cell.
 func (c *TableCell) Paragraphs() []*Paragraph {
 	ps := make([]*Paragraph, len(c.model.Paragraphs))
 	for i, p := range c.model.Paragraphs {
-		ps[i] = wrapParagraph(p, c.table.doc)
+		ps[i] = c.table.paragraph(p, c.table.doc)
 	}
 	return ps
 }
@@ -313,12 +314,12 @@ func (c *TableCell) Text() string {
 
 // SetFillColor fills the cell with color c, behind its text, whatever the
 // style of the table says.
-func (c *TableCell) SetFillColor(col Color) { setCellFill(&c.model.Fill, col) }
+func (c *TableCell) SetFillColor(col Color) { setCellFill(&c.model.Fill, c.table.own(col)) }
 
 // setCellFill fills a cell or the cells of a part with color c, in place of
 // another fill, of the transparency it had.
-func setCellFill(fill *model.Opt[model.CellFill], c Color) {
-	*fill = model.Some(model.CellFill{Filled: true, Color: model.Color(c.rgb()), Transparency: fill.Value.Transparency})
+func setCellFill(fill *model.Opt[model.CellFill], c model.Color) {
+	*fill = model.Some(model.CellFill{Filled: true, Color: c, Transparency: fill.Value.Transparency})
 }
 
 // cellFillColor returns the color of f, and false when it fills with none.
@@ -337,7 +338,7 @@ func (c *TableCell) RemoveFill() {
 // to 1, invisible. It fails out of that range, for a cell without fill, and
 // for a document, whose cells have opaque fills.
 func (c *TableCell) SetFillTransparency(t float64) error {
-	return setCellTransparency(&c.model.Fill, c.table.look(c.row, c.col).Fill, t, c.table.file)
+	return setCellTransparency(&c.model.Fill, c.table.look(c.row, c.col).Fill, t, c.table.owner)
 }
 
 // setCellTransparency gives a cell, or the cells of a part, which show the
@@ -367,9 +368,9 @@ func (c *TableCell) FillTransparency() float64 { return c.table.look(c.row, c.co
 func (t *Table) look(row, col int) model.CellLook {
 	var styled model.CellLook
 	if t.model.Style != "" {
-		styles := t.file.Shared().TableStyles
+		styles := t.file.TableStyles
 		index := styles.Index()
-		if _, ok := t.file.(*model.Presentation); ok {
+		if t.doc == nil {
 			index = styles.SlideIndex()
 		}
 		styled = index.Look(t.model, row, col)
@@ -399,7 +400,7 @@ func (c *TableCell) span() model.CellRange {
 // which office suites draw from both cells: SetBorder sets the side of the
 // other cell too.
 func (c *TableCell) SetBorder(sides BorderSides, style BorderStyle, col Color) error {
-	b, err := borderOf(sides, style, col)
+	b, err := borderOf(sides, style, c.table.own(col))
 	if err != nil {
 		return err
 	}

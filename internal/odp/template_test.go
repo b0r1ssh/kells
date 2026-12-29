@@ -1,6 +1,7 @@
 package odp
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -38,5 +39,24 @@ func TestTemplateOf(t *testing.T) {
 	}
 	if tt.has[firstRow] || tt.has[firstColumn] || !tt.has[lastRow] {
 		t.Errorf("a template without a first row and a first column has the parts %v", tt.has)
+	}
+}
+
+// A table style of the font of the body, which its cells name, sets none.
+func TestFontOfTableStyle(t *testing.T) {
+	t.Parallel()
+
+	s := &model.TableStyle{Name: "House"}
+	s.Parts[model.WholeTable].Run.Font, s.Parts[model.HeaderRow].Run.Font = "Arial", "Georgia"
+	p := &model.Presentation{Slides: []*model.Slide{{Shapes: []*model.Shape{{Kind: model.TableShape, Frame: model.Rect{Width: 3600000, Height: 720000},
+		Table: &model.Table{Style: "House", Look: model.TableLook{HeaderRow: true}, Cells: [][]model.TableCell{{{}}, {{}}}}}}}}}
+	p.TableStyles = model.TableStyles{s}
+	parts := partsOf(t, p)
+	for _, tt := range []struct{ font, body, header string }{{"Arial", "Arial", "Georgia"}, {"Calibri", "", "Georgia"}} {
+		parts["styles.xml"] = strings.ReplaceAll(parts["styles.xml"], "Arial", tt.font)
+		got := presentationOf(t, parts).TableStyles[0]
+		if body, header := got.Parts[model.WholeTable].Run.Font, got.Parts[model.HeaderRow].Run.Font; body != tt.body || header != tt.header {
+			t.Errorf("a style of %s reads as of %q, its header row of %q", tt.font, body, header)
+		}
 	}
 }

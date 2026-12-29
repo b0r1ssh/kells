@@ -54,10 +54,28 @@ func pageStylesOf(p *model.Presentation) *pageStyles {
 	return ps
 }
 
-// writeNotesStyle writes the style of the notes, in office:styles.
+// masterStyle is the style of the master Default.
+const masterStyle = "Mdp1"
+
+// writeMasterStyle writes the style of the master, whose background is the
+// color background.
+func writeMasterStyle(x *xmlx.Writer, background model.Color) {
+	x.Start("style:style")
+	x.Attr("style:name", masterStyle)
+	x.Attr("style:family", "drawing-page")
+	x.Start("style:drawing-page-properties")
+	x.Attr("draw:fill", "solid")
+	x.Attr("draw:fill-color", odf.Color(background))
+	odf.WriteLink(x, "fill", background)
+	x.End()
+	x.End()
+}
+
+// writeNotesStyle writes the style of the notes, in office:styles: their text in
+// the color of Impress, on the white page it shows them on.
 func writeNotesStyle(x *xmlx.Writer) {
 	x.Raw(`<style:style style:name="` + notesStyle + `" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/>` +
-		`<style:text-properties fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style>`)
+		`<style:text-properties style:use-window-font-color="true" fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style>`)
 }
 
 // write writes the styles of the slides, their backgrounds the fills
@@ -75,6 +93,7 @@ func (ps *pageStyles) write(x *xmlx.Writer, graphics *odf.Graphics) {
 			x.Attr("presentation:background-visible", "true")
 			x.Attr("presentation:background-objects-visible", "true")
 			graphics.WriteFill(x, l.background)
+			graphics.WriteLinks(x, l.background)
 		}
 		x.End()
 		x.End()

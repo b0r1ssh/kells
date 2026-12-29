@@ -317,7 +317,8 @@ func (r *reader) styleTable(t *model.Table, props dml.TableProperties, d *dml.Ta
 	if first == r.theme {
 		return t
 	}
-	return r.p.Fit(t, looks.Cell, d.Index(first).Looks(t).Cell)
+	own := r.theme.Model()
+	return model.FitSlideTable(t, &own, looks.Cell, d.Index(first).Looks(t).Cell)
 }
 
 // readCell reads a:tc, se: its spans, its paragraphs, its borders and its

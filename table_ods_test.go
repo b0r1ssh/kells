@@ -27,18 +27,21 @@ func TestOdsTables(t *testing.T) {
 		t.Errorf("read again, %+v", s.model.Tables)
 	}
 	for _, tt := range []struct {
-		ref  string
-		fill Color
-		bold bool
-		line BorderStyle // at the bottom
+		ref    string
+		fill   string
+		linked bool // the fill, to the first accent color
+		bold   bool
+		line   BorderStyle // at the bottom
 	}{
-		{"B2", RGB(0x44, 0x72, 0xC4), true, BorderThin}, {"B3", RGB(0xD9, 0xE1, 0xF2), false, BorderThin}, {"C3", RGB(255, 255, 0), false, BorderThin},
-		{"D4", Color{}, false, BorderThin}, {"D5", RGB(0xD9, 0xE1, 0xF2), false, BorderDouble}, {"D6", Color{}, true, BorderThin}, {"E3", Color{}, false, BorderNone},
+		{"B2", "4472C4", true, true, BorderThin}, {"B3", "D9E1F2", true, false, BorderThin}, {"C3", "FFFF00", false, false, BorderThin},
+		{"D4", "000000", false, false, BorderThin}, {"D5", "D9E1F2", true, false, BorderDouble}, {"D6", "000000", false, true, BorderThin},
+		{"E3", "000000", false, false, BorderNone},
 	} {
 		cell, _ := s.Range(tt.ref)
 		fill, _ := cell.FillColor()
+		to, linked := fill.Theme()
 		bold, _ := cell.Bold()
-		if line, _ := cell.Border(BorderBottom); fill != tt.fill || bold != tt.bold || line != tt.line {
+		if line, _ := cell.Border(BorderBottom); fill.Hex() != tt.fill || linked != tt.linked || linked && to != Accent1 || bold != tt.bold || line != tt.line {
 			t.Errorf("%s shows as %v, bold %v, line %v, want %+v", tt.ref, fill, bold, line, tt)
 		}
 	}
@@ -109,5 +112,5 @@ func TestConvertSheetTables(t *testing.T) {
 	got := written(t, ods)
 	wantIn(t, got, "xl/tables/table1.xml", `displayName="Sales" ref="B2:D6" totalsRowCount="1"><autoFilter ref="B2:D5"/>`, `name="Qty" totalsRowFunction="sum"/>`, `<tableStyleInfo showFirstColumn="0"`)
 	wantIn(t, got, "xl/worksheets/sheet1.xml", `<c r="C6" s="`, `<f>SUBTOTAL(109,Sales[Qty])</f>`)
-	wantIn(t, got, "xl/styles.xml", `<fgColor rgb="FF4472C4"/>`)
+	wantIn(t, got, "xl/styles.xml", `<fgColor theme="4"/>`, `<fgColor theme="4" tint="0.7999816888943144"/>`)
 }

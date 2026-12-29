@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"slices"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/zipx"
@@ -32,9 +33,16 @@ func kept(relType string) bool {
 
 // keep returns the parts of zr, whose main part is main of relationships
 // rels, that the writer copies, with fragments, the elements kept of the
-// parts it writes again.
-func keep(zr *zipx.Reader, main string, rels []opc.Rel, fragments map[string][]byte) *model.Original {
+// parts it writes again; and with the theme colorMap, the map of its colors.
+func keep(zr *zipx.Reader, main string, rels []opc.Rel, fragments map[string][]byte, colorMap dml.ColorMap) *model.Original {
 	o := opc.Keep(zr, formatName, main, rels, kept, nil)
+	if o != nil {
+		for i, part := range o.Parts {
+			if link, ok := o.Link(part.Name); ok && link.Kind == opc.RelTheme {
+				o.Parts[i].Props = colorMap
+			}
+		}
+	}
 	if len(fragments) > 0 {
 		if o == nil {
 			o = &model.Original{Format: formatName, Main: main}

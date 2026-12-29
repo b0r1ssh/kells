@@ -69,8 +69,8 @@ func shownLooks(m *model.Table, styles model.TableStyles) [][]model.CellLook {
 // has the line of the first of its cells.
 func shownCells(tb *Table) [][]model.CellLook {
 	m := tb.model
-	shown := shownLooks(m, tb.file.Shared().TableStyles)
-	text := tb.file.(*model.Presentation).TableText()
+	shown := shownLooks(m, tb.file.TableStyles)
+	text := model.SlideTableText(tb.file.Theme)
 	cells := make([][]model.CellLook, len(m.Cells))
 	for r, row := range m.Cells {
 		cells[r] = make([]model.CellLook, len(row))
@@ -99,6 +99,9 @@ func shownCells(tb *Table) [][]model.CellLook {
 				on.Set = on.Value
 			}
 			got.Run.Color.Set = got.Run.Color.Value != 0
+			for _, font := range []*string{&got.Run.Font, &got.Run.EastAsianFont, &got.Run.ComplexFont} {
+				*font = tb.theme().Font(*font) // odp has the names of the fonts of the theme
+			}
 		}
 	}
 	return cells
@@ -364,7 +367,7 @@ func TestSlideTableStylesWritten(t *testing.T) {
 	wantIn(t, parts, "ppt/slides/slide1.xml",
 		`<a:tbl><a:tblPr firstRow="1" firstCol="1" bandRow="1"><a:tableStyleId>`+medium+`</a:tableStyleId></a:tblPr>`,
 		`<a:tr h="360000"><a:tc>`+empty+`<a:tc>`+empty+`<a:tc>`+empty+`</a:tr>`,
-		`<a:tcPr><a:solidFill><a:srgbClr val="4472C4"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:tcPr></a:tc>`+
+		`<a:tcPr><a:solidFill><a:schemeClr val="accent1"><a:alpha val="50000"/></a:schemeClr></a:solidFill></a:tcPr></a:tc>`+
 			`<a:tc rowSpan="2" gridSpan="2">`+empty+`<a:tc rowSpan="2" hMerge="1">`+empty+`</a:tr>`,
 		`<a:tr h="360000"><a:tc>`+empty+`<a:tc gridSpan="2" vMerge="1">`+empty+`<a:tc hMerge="1" vMerge="1">`+empty+`</a:tr></a:tbl>`)
 	wantIn(t, parts, "ppt/slides/slide2.xml", `<a:tbl><a:tblPr lastRow="1"><a:tableStyleId>`+house+`</a:tableStyleId></a:tblPr>`,
@@ -383,28 +386,43 @@ func TestSlideTableStylesWritten(t *testing.T) {
 	wantIn(t, parts, "[Content_Types].xml", `<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>`)
 
 	// Impress keeps in each cell half of the line between two.
-	look := func(name, fill, borders, text string) string {
-		return `<style:style style:name="` + name + `" style:family="table-cell"><loext:graphic-properties draw:fill="solid" draw:fill-color="` + fill +
-			` draw:textarea-vertical-align="top" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"/>` +
-			`<style:paragraph-properties ` + borders + `/><style:text-properties ` + text + `/></style:style>`
+	properties := func(name, attrs, links string) string {
+		if links == "" {
+			return `<` + name + `-properties ` + attrs + `/>`
+		}
+		return `<` + name + `-properties ` + attrs + `>` + links + `</` + name + `-properties>`
+	}
+	look := func(name, fill, fillLink, borders, borderLinks, text string) string {
+		return `<style:style style:name="` + name + `" style:family="table-cell">` + properties("loext:graphic", `draw:fill="solid" draw:fill-color="`+fill+
+			` draw:textarea-vertical-align="top" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"`, fillLink) +
+			properties("style:paragraph", borders, borderLinks) + text + `</style:style>`
 	}
 	const (
-		bold = `fo:font-weight="bold" style:font-weight-asian="bold" style:font-weight-complex="bold" `
+		bold = `fo:font-weight="bold" style:font-weight-asian="bold" style:font-weight-complex="bold"`
 		thin = `0.25pt solid #FFFFFF`
 	)
+	lines := ""
+	for _, side := range []string{"top", "left", "bottom", "right"} {
+		lines += odfLink("border-"+side, "light1")
+	}
 	parts = written(Odp)
 	wantIn(t, parts, "styles.xml",
-		look("table1.first-row", `#4472C4"`, `fo:border-top="`+thin+`" fo:border-left="`+thin+`" fo:border-bottom="1.125pt solid #FFFFFF" fo:border-right="`+thin+`"`, bold+`fo:color="#FFFFFF"`),
-		look("table1.odd-rows", `#CFD5EA"`, `fo:border-top="`+thin+`" fo:border-left="`+thin+`" fo:border-bottom="`+thin+`" fo:border-right="`+thin+`"`, `fo:color="#000000"`),
+		look("table1.first-row", `#4472C4"`, odfLink("fill", "accent1"),
+			`fo:border-top="`+thin+`" fo:border-left="`+thin+`" fo:border-bottom="1.125pt solid #FFFFFF" fo:border-right="`+thin+`"`, lines,
+			properties("style:text", bold+` fo:color="#FFFFFF"`, odfLink("char", "light1"))),
+		look("table1.odd-rows", `#CFD5EA"`, odfLink("fill", "accent1", "tint", "4000"),
+			`fo:border-top="`+thin+`" fo:border-left="`+thin+`" fo:border-bottom="`+thin+`" fo:border-right="`+thin+`"`, lines,
+			properties("style:text", `fo:color="#000000"`, odfLink("char", "dark1"))),
 		`<table:table-template table:name="Medium Style 2 - Accent 1"><table:first-row table:style-name="table1.first-row"/><table:last-row table:style-name="table1.last-row"/>`+
 			`<table:first-column table:style-name="table1.first-column"/><table:last-column table:style-name="table1.last-column"/><table:odd-rows table:style-name="table1.odd-rows"/>`+
 			`<table:odd-columns table:style-name="table1.odd-columns"/><table:body table:style-name="table1.body"/></table:table-template>`,
-		look("table2.last-row", `#002060" draw:opacity="75%"`, `fo:border-top="0.75pt double #C00000" fo:border-left="none" fo:border-bottom="none" fo:border-right="none"`, bold+`fo:color="#000000"`),
-		look("table2.body", `#002060" draw:opacity="75%"`, `fo:border-top="none" fo:border-left="none" fo:border-bottom="none" fo:border-right="none"`, `fo:color="#000000"`),
+		look("table2.last-row", `#002060" draw:opacity="75%"`, "",
+			`fo:border-top="0.75pt double #C00000" fo:border-left="none" fo:border-bottom="none" fo:border-right="none"`, "", properties("style:text", bold, "")),
+		look("table2.body", `#002060" draw:opacity="75%"`, "", `fo:border-top="none" fo:border-left="none" fo:border-bottom="none" fo:border-right="none"`, "", ""),
 		`<table:table-template table:name="House"><table:last-row table:style-name="table2.last-row"/><table:body table:style-name="table2.body"/></table:table-template>`,
 		`</office:styles>`)
 	wantIn(t, parts, "content.xml",
-		`<style:style style:name="ce1" style:family="table-cell"><loext:graphic-properties draw:fill="solid" draw:fill-color="#4472C4" draw:opacity="50%"/></style:style>`,
+		`<style:style style:name="ce1" style:family="table-cell">`+properties("loext:graphic", `draw:fill="solid" draw:fill-color="#4472C4" draw:opacity="50%"`, odfLink("fill", "accent1"))+`</style:style>`,
 		`<style:style style:name="ce2" style:family="table-cell"><loext:graphic-properties draw:fill="none"/></style:style></office:automatic-styles>`,
 		`<table:table table:template-name="Medium Style 2 - Accent 1" table:use-first-row-styles="true" table:use-first-column-styles="true" table:use-banding-rows-styles="true">`,
 		`<table:table-row table:style-name="ro1"><table:table-cell/><table:table-cell/><table:table-cell/></table:table-row>`+
@@ -470,7 +488,7 @@ func themedPptx(t *testing.T, styles string, shapes ...string) []byte {
 		add("ppt/slideLayouts/slideLayout"+n, "presentationml.slideLayout", `<p:sldLayout`+ns+tree("")+`</p:sldLayout>`, "slideMaster", "../slideMasters/slideMaster"+n)
 		add("ppt/slideMasters/slideMaster"+n, "presentationml.slideMaster", `<p:sldMaster`+ns+tree("")+
 			`<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>`+
-			`<p:sldLayoutIdLst><p:sldLayoutId id="`+strconv.Itoa(2147483649+12*i)+`" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>`,
+			`<p:sldLayoutIdLst><p:sldLayoutId id="`+strconv.FormatInt(2147483649+12*int64(i), 10)+`" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>`,
 			"slideLayout", "../slideLayouts/slideLayout"+n, "theme", "../theme/theme"+n)
 		add("ppt/theme/theme"+n, "theme", `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements><a:clrScheme name="T">`+
 			`<a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="`+accent+`"/></a:accent1>`+

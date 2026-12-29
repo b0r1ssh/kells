@@ -209,7 +209,7 @@ func (t *styleTable) nameStyles() {
 	index := t.book.TableStyles.Index()
 	var taken map[string]bool // by the styles no table shows
 	for _, s := range t.book.TableStyles {
-		if ready := model.ExcelTableStyle(s.Name, &t.theme); ready == nil || *ready == *s {
+		if ready := model.ExcelTableStyle(s.Name, t.book.Theme); ready == nil || *ready == *s {
 			continue
 		}
 		if taken == nil {
@@ -240,7 +240,7 @@ func (t *styleTable) nameOf(name string) string { return cmp.Or(t.names[name], n
 // theirs no more.
 func (t *styleTable) writeTableStyles(x *xmlx.Writer) {
 	kept := func(key string) []byte { return t.kept[stylesPrefix+key] }
-	cs := colors{theme: t.theme}
+	cs := colors{theme: t.book.Theme}
 	cs.readPalette(kept("colors"))
 	var names []string // of those the file defines
 	for _, s := range t.book.TableStyles {
@@ -288,7 +288,7 @@ func (t *styleTable) writeTableStyles(x *xmlx.Writer) {
 		x.AttrInt("count", int64(n))
 		x.Raw(string(kept(dxfsKey)))
 		for i := range formats {
-			writeDxf(x, &formats[i])
+			t.writeDxf(x, &formats[i])
 		}
 		x.End()
 	}
@@ -319,18 +319,18 @@ func (t *styleTable) writeTableStyles(x *xmlx.Writer) {
 }
 
 // writeDxf writes f, the format of a part of a table.
-func writeDxf(x *xmlx.Writer, f *model.PartFormat) {
+func (t *styleTable) writeDxf(x *xmlx.Writer, f *model.PartFormat) {
 	x.Start("dxf")
 	if f.Run != (model.RunFormat{}) {
-		writeFont(x, f.Run)
+		t.writeFont(x, f.Run)
 	}
 	if f.Fill.Set {
 		x.Start("fill")
 		x.Start("patternFill")
 		if f.Fill.Value.Filled {
 			x.Attr("patternType", "solid")
-			c := argb(f.Fill.Value.Color)
-			x.Raw(`<fgColor rgb="` + c + `"/><bgColor rgb="` + c + `"/>`)
+			writeColor(x, "fgColor", f.Fill.Value.Color)
+			writeColor(x, "bgColor", f.Fill.Value.Color)
 		} else {
 			x.Attr("patternType", "none")
 		}

@@ -12,9 +12,10 @@ import (
 // dark header row and banded rows, those of PowerPoint, white lines between
 // filled cells, a dark header row and banded rows, and those Excel gives its
 // tables, a dark header row and banded rows between thin lines. They come in
-// black or in a color, for files of every kind alike. SetStyle takes the names
-// of all the styles of Excel: "TableStyleLight1" to 21, "TableStyleMedium1" to
-// 28 and "TableStyleDark1" to 11.
+// black or in an accent color of the theme of the file, which is at first the
+// color given here, for files of every kind alike. SetStyle takes the names of
+// all the styles of Excel: "TableStyleLight1" to 21, "TableStyleMedium1" to 28
+// and "TableStyleDark1" to 11.
 const (
 	StyleTableGrid           StyleName = model.TableGridStyle
 	StyleGridTable4          StyleName = "Grid Table 4"
@@ -32,12 +33,12 @@ const (
 	StyleMediumStyle2Accent5 StyleName = "Medium Style 2 - Accent 5" // light blue
 	StyleMediumStyle2Accent6 StyleName = "Medium Style 2 - Accent 6" // green
 	StyleTableMedium1        StyleName = "TableStyleMedium1"
-	StyleTableMedium2        StyleName = "TableStyleMedium2" // the first accent color of the theme of the file, blue at first
-	StyleTableMedium3        StyleName = "TableStyleMedium3" // the second one, and so on
-	StyleTableMedium4        StyleName = "TableStyleMedium4"
-	StyleTableMedium5        StyleName = "TableStyleMedium5"
-	StyleTableMedium6        StyleName = "TableStyleMedium6"
-	StyleTableMedium7        StyleName = "TableStyleMedium7"
+	StyleTableMedium2        StyleName = "TableStyleMedium2" // blue
+	StyleTableMedium3        StyleName = "TableStyleMedium3" // orange
+	StyleTableMedium4        StyleName = "TableStyleMedium4" // gray
+	StyleTableMedium5        StyleName = "TableStyleMedium5" // gold
+	StyleTableMedium6        StyleName = "TableStyleMedium6" // light blue
+	StyleTableMedium7        StyleName = "TableStyleMedium7" // green
 )
 
 // TablePart is a part of a table that a table style formats.
@@ -86,7 +87,7 @@ func (p TablePart) String() string {
 // an xlsx file, "TableStyleMedium2 2" for TableStyleMedium2: Excel shows its own
 // under theirs, whatever the file defines.
 type TableStyle struct {
-	file  anyModel
+	owner anyModel // the model of its file
 	model *model.TableStyle
 }
 
@@ -105,7 +106,7 @@ func (s *TableStyle) SetBasedOn(name StyleName) error {
 		s.model.BasedOn = ""
 		return nil
 	}
-	styles := s.file.Shared().TableStyles
+	styles := s.owner.Shared().TableStyles
 	index := styles.Index()
 	base := index.Style(string(name))
 	if base == nil {
@@ -132,7 +133,7 @@ func (s *TableStyle) SetBasedOn(name StyleName) error {
 type TableStylePart struct {
 	paragraphFormatting
 	runFormatting
-	file  anyModel
+	owner anyModel // the model of its file
 	model *model.PartFormat
 }
 
@@ -145,8 +146,8 @@ func (s *TableStyle) Part(part TablePart) (*TableStylePart, error) {
 	f := &s.model.Parts[part]
 	return &TableStylePart{
 		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &f.Paragraph }},
-		runFormatting:       runFormatting{format: func() *model.RunFormat { return &f.Run }},
-		file:                s.file, model: f,
+		runFormatting:       runFormatting{themed: themed{file: s.owner.Shared()}, format: func() *model.RunFormat { return &f.Run }},
+		owner:               s.owner, model: f,
 	}, nil
 }
 
@@ -172,7 +173,7 @@ func (s *TableStyle) BandSizes() (rows, columns int) {
 }
 
 // SetFillColor fills the cells of the part with color c.
-func (p *TableStylePart) SetFillColor(c Color) { setCellFill(&p.model.Fill, c) }
+func (p *TableStylePart) SetFillColor(c Color) { setCellFill(&p.model.Fill, p.own(c)) }
 
 // RemoveFill leaves the cells of the part without fill, even that of the
 // parts under it: banded rows, for a header row.
@@ -187,7 +188,7 @@ func (p *TableStylePart) FillColor() (Color, bool) { return cellFillColor(p.mode
 // part that fills its cells with none, and for the style of a document, whose
 // cells have opaque fills.
 func (p *TableStylePart) SetFillTransparency(t float64) error {
-	return setCellTransparency(&p.model.Fill, p.model.Fill.Value, t, p.file)
+	return setCellTransparency(&p.model.Fill, p.model.Fill.Value, t, p.owner)
 }
 
 // FillTransparency returns the transparency of the fill of the part, 0 for an
@@ -207,7 +208,7 @@ var partLines = [model.PartLines]BorderSides{
 // the lines between its rows and between its columns, and BorderAll all of
 // them. Style BorderNone removes them, even those of the parts under it.
 func (p *TableStylePart) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
-	b, err := borderOf(sides, style, c)
+	b, err := borderOf(sides, style, p.own(c))
 	if err != nil {
 		return err
 	}
@@ -242,7 +243,7 @@ func (f *file[M]) AddTableStyle(name StyleName) (*TableStyle, error) {
 	}
 	s := &model.TableStyle{Name: string(name)}
 	f.shared().TableStyles = append(f.shared().TableStyles, s)
-	return &TableStyle{file: f.model, model: s}, nil
+	return &TableStyle{owner: f.model, model: s}, nil
 }
 
 // TableStyle returns the table style of the file called name, whatever the
@@ -253,14 +254,14 @@ func (f *file[M]) TableStyle(name StyleName) (*TableStyle, bool) {
 	if s == nil {
 		return nil, false
 	}
-	return &TableStyle{file: f.model, model: s}, true
+	return &TableStyle{owner: f.model, model: s}, true
 }
 
 // TableStyles returns the table styles of the file.
 func (f *file[M]) TableStyles() []*TableStyle {
 	styles := make([]*TableStyle, len(f.shared().TableStyles))
 	for i, s := range f.shared().TableStyles {
-		styles[i] = &TableStyle{file: f.model, model: s}
+		styles[i] = &TableStyle{owner: f.model, model: s}
 	}
 	return styles
 }
@@ -288,11 +289,7 @@ func tableStyleOf(m anyModel, name StyleName) (StyleName, error) {
 	f := m.Shared()
 	s := f.TableStyles.Index().Style(string(name))
 	if s == nil {
-		var theme *model.Theme
-		if wb, ok := m.(*model.Workbook); ok {
-			theme = wb.Theme
-		}
-		if s = model.BuiltinTableStyle(string(name), theme); s == nil {
+		if s = model.BuiltinTableStyle(string(name), f.Theme); s == nil {
 			return "", fmt.Errorf("kells: no table style %q", name)
 		}
 		if err := checkNewStyle(m, s.Name); err != nil {
@@ -355,7 +352,7 @@ func (t tableParts) BandedColumns() bool { return t.shown.BandedColumns }
 // header row and its banded rows; SetHeaderRow, SetTotalRow and so on
 // change that. "" takes the style off. It fails when there is no such style.
 func (t *Table) SetStyle(name StyleName) error {
-	name, err := tableStyleOf(t.file, name)
+	name, err := tableStyleOf(t.owner, name)
 	if err != nil {
 		return err
 	}

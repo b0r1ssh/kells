@@ -359,7 +359,7 @@ func TestReadFormatsBuilt(t *testing.T) {
 		{Font: "Verdana", Italic: model.Some(true), Align: model.Some(model.AlignJustify), VAlign: model.Some(model.VAlignTop), Wrap: model.Some(true)},
 		{Left: model.Border{Style: model.BorderDashed, Color: 0xFF0000}, Right: model.Border{Style: model.BorderDouble},
 			Top: model.Border{Style: model.BorderThick}, Bottom: model.Border{Style: model.BorderMedium}},
-		{Color: model.Some(model.Color(0x4F81BD)), Fill: model.Some(model.Color(0xAABBCC)), Bottom: model.Border{Style: model.BorderThin, Color: 0xFF0000}},
+		{Color: model.Some(officeTheme.At(model.Accent1)), Fill: model.Some(model.Color(0xAABBCC)), Bottom: model.Border{Style: model.BorderThin, Color: 0xFF0000}},
 		{},
 		{Color: model.Some(model.Color(0))},
 	} {

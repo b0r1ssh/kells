@@ -28,7 +28,7 @@ func (s TextStyles) Read(x *xmlx.Reader, se xml.StartElement, fonts map[string]s
 		case xml.Name{Space: NSStyle, Local: "paragraph-properties"}:
 			ReadParagraphProperties(se, &t.para)
 		case xml.Name{Space: NSStyle, Local: "text-properties"}:
-			ReadTextProperties(se, fonts, &t.text)
+			return ReadTextProperties(x, se, fonts, &t.text)
 		}
 		return nil
 	})

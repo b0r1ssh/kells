@@ -1,5 +1,7 @@
 package model
 
+import "cmp"
+
 // Workbook is a spreadsheet.
 type Workbook struct {
 	File
@@ -12,25 +14,14 @@ type Workbook struct {
 	Formats   []CellFormat
 	formatIDs map[CellFormat]uint32
 	// Font is the text formatting of the cells, which their formats change:
-	// what it leaves unset is that of Calibri of 11 points, black.
+	// what it leaves unset is that of the body of the theme, of 11 points, in
+	// the color Text 1 of the theme.
 	Font RunFormat
 	// Active is the sheet shown when the workbook opens, from 0.
 	Active int
 	// Names are the names its formulas may refer to.
 	Names []Name
-	// Theme are the colors of its theme, nil for DefaultTheme.
-	Theme *Theme
 }
-
-// Theme are the colors of a theme, in the order workbooks number them: light
-// 1, dark 1, light 2, dark 2, the six accents, hyperlink and followed
-// hyperlink.
-type Theme [12]Color
-
-// DefaultTheme are the colors of the theme of the files kells makes, those of
-// Office 2013 to 2021.
-var DefaultTheme = Theme{0xFFFFFF, 0x000000, 0xE7E6E6, 0x44546A, 0x4472C4, 0xED7D31,
-	0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72}
 
 // DefaultSheetName is the name of the sheet a workbook without sheets gets
 // when written: office suites open no workbook without one.
@@ -107,16 +98,14 @@ func (wb *Workbook) Shown(c *Cell) CellFormat {
 	return f
 }
 
-// The font of the cells of a workbook that sets none, that of Excel.
-const (
-	DefaultCellFont = "Calibri"
-	DefaultCellSize = 11 * Point
-)
+// DefaultCellSize is the size of the text of the cells of a workbook that sets
+// none, that of Excel.
+const DefaultCellSize = 11 * Point
 
 // SetFont makes f the text formatting of the cells of wb, leaving unset
 // what is that of a workbook that sets none.
 func (wb *Workbook) SetFont(f RunFormat) {
-	if f.Font == DefaultCellFont {
+	if f.Font == BodyFont.Name() {
 		f.Font = ""
 	}
 	if f.Size.Value == DefaultCellSize {
@@ -133,42 +122,28 @@ func (wb *Workbook) SetFont(f RunFormat) {
 	if f.Underline.Value == UnderlineNone {
 		f.Underline = Opt[Underline]{}
 	}
-	if f.Color.Value == 0 {
+	if text := wb.Theme.At(Text1); f.Color.Value == text || f.Color.Value == 0 && text.RGB() == 0 {
 		f.Color = Opt[Color]{}
+	} else {
+		f.Color.Set = true
 	}
 	wb.Font = RunFormat{Font: f.Font, Size: f.Size, Bold: f.Bold, Italic: f.Italic, Strike: f.Strike, Underline: f.Underline, Color: f.Color}
 }
 
 // CellText returns the text formatting f of a cell over that of the cells
-// of wb: whole, its font and its size always set.
+// of wb: whole, its font, its size and its color always set, but for the
+// black of most themes, which leaves the color to office suites.
 func (wb *Workbook) CellText(f RunFormat) RunFormat {
 	d := wb.Font
-	if f.Font == "" {
-		f.Font = d.Font
-	}
-	if f.Font == "" {
-		f.Font = DefaultCellFont
-	}
-	if !f.Size.Set {
-		f.Size = d.Size
-	}
-	if !f.Size.Set {
-		f.Size = Some[int64](DefaultCellSize)
-	}
-	if !f.Bold.Set {
-		f.Bold = d.Bold
-	}
-	if !f.Italic.Set {
-		f.Italic = d.Italic
-	}
-	if !f.Strike.Set {
-		f.Strike = d.Strike
-	}
-	if !f.Underline.Set {
-		f.Underline = d.Underline
-	}
-	if !f.Color.Set {
-		f.Color = d.Color
+	f.Font = cmp.Or(f.Font, d.Font, BodyFont.Name())
+	f.Size = over(over(Some[int64](DefaultCellSize), d.Size), f.Size)
+	f.Bold = over(d.Bold, f.Bold)
+	f.Italic = over(d.Italic, f.Italic)
+	f.Strike = over(d.Strike, f.Strike)
+	f.Underline = over(d.Underline, f.Underline)
+	f.Color = over(d.Color, f.Color)
+	if text := wb.Theme.At(Text1); !f.Color.Set && text.RGB() != 0 {
+		f.Color = Some(text)
 	}
 	return f
 }

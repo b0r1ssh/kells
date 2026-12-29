@@ -230,7 +230,7 @@ func (p *Paragraph) insertText(r *Run, text string, after int) (*Run, error) {
 		return nil, err
 	}
 	p.model.Runs = slices.Insert(p.model.Runs, i+after, model.Run{Text: normalizeNewlines(text)})
-	return newRun(p.model, i+after, p.doc), nil
+	return p.runAt(i + after), nil
 }
 
 // RemoveRun removes run r from the paragraph: text, a field or a drawing.

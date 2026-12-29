@@ -34,11 +34,12 @@ type drawings struct {
 	ids map[*model.Shape]string
 }
 
-// drawingsOf gathers what the drawings of sheets need.
-func drawingsOf(sheets []*model.Sheet) *drawings {
-	d := &drawings{text: odf.NewStyles(""), pictures: &odf.Pictures{Base: "image"},
+// drawingsOf gathers what the drawings of sheets, of a workbook of theme t,
+// need.
+func drawingsOf(t *model.Theme, sheets []*model.Sheet) *drawings {
+	d := &drawings{text: odf.NewStyles(t, ""), pictures: &odf.Pictures{Base: "image"},
 		z: map[*model.Shape]int{}, ids: map[*model.Shape]string{}}
-	d.graphics = odf.NewGraphics("", false, d.pictures)
+	d.graphics = odf.NewGraphics(t, "", false, d.pictures)
 	for i, sh := range sheets {
 		maps.Copy(d.ids, odf.ConnectionIDs(sh.Drawings, "t"+strconv.Itoa(i+1)+"c"))
 		for i, s := range sh.Drawings {

@@ -162,10 +162,9 @@ var underlineStyles = map[string]model.Underline{
 	"dot-dot-dash": model.UnderlineDotted, "wave": model.UnderlineWavy,
 }
 
-// ReadTextProperties reads the attributes of a style:text-properties into
-// f, over what it sets. fonts gives the family of each font face by its
-// name.
-func ReadTextProperties(se xml.StartElement, fonts map[string]string, f *model.RunFormat) {
+// ReadTextProperties reads the style:text-properties se into f, over what it
+// sets. fonts gives the family of each font face by its name.
+func ReadTextProperties(x *xmlx.Reader, se xml.StartElement, fonts map[string]string, f *model.RunFormat) error {
 	font := func(name, family string) string {
 		if n := attr(se, NSStyle, name); n != "" {
 			if fam, ok := fonts[n]; ok {
@@ -269,6 +268,17 @@ func ReadTextProperties(se xml.StartElement, fonts map[string]string, f *model.R
 		}
 		f.Language = tag
 	}
+	return x.Children(func(se xml.StartElement) error {
+		return ReadLink(x, se, func(name string) *model.Color {
+			switch {
+			case name == "char" && f.Color.Set:
+				return &f.Color.Value
+			case name == "background" && f.Highlight.Set:
+				return &f.Highlight.Value
+			}
+			return nil
+		})
+	})
 }
 
 // unquote returns a CSS font family without its quotes.

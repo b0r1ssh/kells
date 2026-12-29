@@ -256,16 +256,30 @@ func (b Border) weight() int {
 	return [...]int{NoBorder: 0, BorderThin: 1, BorderDashed: 1, BorderDotted: 1, BorderDouble: 2, BorderMedium: 3, BorderThick: 4}[b.Style]
 }
 
-// Fit returns t, a table of p, for a program that gives its cells the looks
-// of have where they should have those of want: a copy that shares all but
-// its cells, which show over have as they do over want. They set, as do their
-// paragraphs and runs, what have does not give them, and no more what they
-// set for want alone, which gives them another. Two cells both set the line
-// that shows between them, all along the side of a merged range.
-func (p *Presentation) Fit(t *Table, want, have func(row, col int) CellLook) *Table {
+// SlideTableText returns the formats of the text of a table of a slide of theme
+// th that sets none.
+func SlideTableText(th *Theme) CellLook {
+	return CellLook{
+		Paragraph: ParagraphFormat{
+			Align: Some(AlignLeft), SpaceBefore: Some(int64(0)), SpaceAfter: Some(int64(0)),
+			IndentLeft: Some(int64(0)), IndentRight: Some(int64(0)), FirstLine: Some(int64(0)),
+			LineSpacing: Some(LineSpacing{Rule: LineMultiple, Multiple: 1}), RightToLeft: Some(false),
+		},
+		Run: RunFormat{Font: BodyFont.Name(), Size: Some(int64(18 * Point)), Color: Some(th.At(Text1))},
+	}
+}
+
+// FitSlideTable returns t, a table of a slide of theme th, for a program that
+// gives its cells the looks of have where they should have those of want: a
+// copy that shares all but its cells, which show over have as they do over
+// want. They set, as do their paragraphs and runs, what have does not give
+// them, and no more what they set for want alone, which gives them another. Two
+// cells both set the line that shows between them, all along the side of a
+// merged range.
+func FitSlideTable(t *Table, th *Theme, want, have func(row, col int) CellLook) *Table {
 	l := &TableLooks{t: t, rows: len(t.Cells), columns: t.Columns()}
 	l.indexMerges()
-	text := p.TableText()
+	text := SlideTableText(th)
 	wanted, had, shown := l.newBorders(), l.newBorders(), l.newBorders()
 	fitted := t.withCells(func(row, col int, c *TableCell) {
 		want, have := want(row, col), have(row, col)
@@ -282,6 +296,9 @@ func (p *Presentation) Fit(t *Table, want, have func(row, col int) CellLook) *Ta
 		if want.Paragraph != have.Paragraph || want.Run != have.Run {
 			want.Paragraph, want.Run = text.Paragraph.Overlay(want.Paragraph), text.Run.Overlay(want.Run)
 			have.Paragraph, have.Run = text.Paragraph.Overlay(have.Paragraph), text.Run.Overlay(have.Run)
+			if th.Font(want.Run.Font) == th.Font(have.Run.Font) {
+				want.Run.Font = have.Run.Font // the same, be it by its name or as that of the theme
+			}
 			c.fitText(want, have)
 		}
 		c.Top, c.Left, c.Bottom, c.Right = Opt[Border]{}, Opt[Border]{}, Opt[Border]{}, Opt[Border]{}

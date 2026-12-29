@@ -133,14 +133,21 @@ func (sr *sheetReader) txoText(r *record) ([]*model.Paragraph, [][]byte) {
 			p.Runs = append(p.Runs, model.Run{Text: string(utf16.Decode(u[from:end])), Format: f})
 		}
 	}
-	at, font := 0, sr.font(0)
+	fontOf := func(i int) model.RunFormat {
+		f := sr.font(&xf{font: i})
+		if !f.Color.Set {
+			f.Color = model.Some[model.Color](0) // automatic: black
+		}
+		return f
+	}
+	at, font := 0, fontOf(0)
 	for i := 0; i+8 <= len(runs); i += 8 {
 		ich := min(int(binx.U16(runs, i)), len(u))
 		if ich > at {
 			add(at, ich, font)
 			at = ich
 		}
-		font = sr.font(int(binx.U16(runs, i+2)))
+		font = fontOf(int(binx.U16(runs, i+2)))
 	}
 	add(at, len(u), font)
 	return paras, more

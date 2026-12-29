@@ -158,13 +158,14 @@ func (d *TableStyle) copy() *TableStyle {
 }
 
 // Define returns the definitions of styles, the table styles of a
-// presentation, for the part its writer writes in place of that of ts. A
-// style keeps its definition of ts, or takes that of PowerPoint of its name,
-// both in colors of the theme, as long as it shows as styles has it with one
-// of the themes of the slides that use it, which themes gives by its name;
-// the others get one of their own colors. New tables take the style of
-// PowerPoint when styles has theirs no more.
-func (ts *TableStyles) Define(styles model.TableStyles, themes func(name string) []*Theme) *TableStyles {
+// presentation of theme file, for the part its writer writes in place of that
+// of ts. A style keeps its definition of ts, or takes that of PowerPoint of its
+// name, as long as it shows as styles has it with one of the themes of the
+// slides that use it, which themes gives by its name; the others get one of
+// their own, whose colors are linked to the theme when it is right for all
+// these slides. New tables take the style of PowerPoint when styles has theirs
+// no more.
+func (ts *TableStyles) Define(styles model.TableStyles, file *model.Theme, themes func(name string) []*Theme) *TableStyles {
 	out := &TableStyles{New: cmp.Or(ts.New, newTableStyle), namespaces: ts.namespaces}
 	index := styles.Index()
 	for _, s := range styles {
@@ -175,8 +176,8 @@ func (ts *TableStyles) Define(styles model.TableStyles, themes func(name string)
 		} else if d != nil && builtinTableStyles().ids[d.ID] == nil {
 			id = d.ID
 		}
-		if d == nil || !d.shows(s, themes(s.Name)) {
-			d = defineTableStyle(id, s, index)
+		if using := themes(s.Name); d == nil || !d.shows(s, file, using) {
+			d = defineTableStyle(id, s, index, file, using)
 		}
 		out.add(d)
 	}
@@ -186,10 +187,11 @@ func (ts *TableStyles) Define(styles model.TableStyles, themes func(name string)
 	return out
 }
 
-// shows reports whether d shows as s with one of themes.
-func (d *TableStyle) shows(s *model.TableStyle, themes []*Theme) bool {
+// shows reports whether d shows as s, a style of a file of theme file, with one
+// of themes.
+func (d *TableStyle) shows(s *model.TableStyle, file *model.Theme, themes []*Theme) bool {
 	for _, t := range themes {
-		if *d.Style(t) == *s {
+		if *file.OwnStyle(d.Style(t), &t.own) == *s {
 			return true
 		}
 	}
@@ -263,15 +265,16 @@ func (d *TableStyle) First(t *Theme) *Theme {
 	return d.first
 }
 
-// Shown returns the styles of ts as the presentation has them: those no slide
-// uses as the theme t shows them.
+// Shown returns the styles of ts as the presentation, of theme t, has them:
+// those no slide uses as t shows them.
 func (ts *TableStyles) Shown(t *Theme) model.TableStyles {
 	if len(ts.Styles) == 0 {
 		return nil
 	}
 	styles := make(model.TableStyles, len(ts.Styles))
 	for i, d := range ts.Styles {
-		styles[i] = d.Style(d.First(t))
+		first := d.First(t)
+		styles[i] = t.own.OwnStyle(d.Style(first), &first.own)
 	}
 	return styles
 }
@@ -373,7 +376,7 @@ func (t *Theme) readTableText(x *xmlx.Reader, se xml.StartElement, f *model.RunF
 		switch se.Name {
 		case an("fontRef"):
 			if attr(se, "idx") == "major" {
-				f.Font, f.EastAsianFont, f.ComplexFont = t.major[0], t.major[1], t.major[2]
+				f.Font, f.EastAsianFont, f.ComplexFont = model.HeadingFont.Name(), model.HeadingEastAsianFont.Name(), model.HeadingComplexFont.Name()
 			}
 			if c, ok := t.readSolid(x); ok {
 				f.Color = model.Some(c.resolve(0))
@@ -382,11 +385,11 @@ func (t *Theme) readTableText(x *xmlx.Reader, se xml.StartElement, f *model.RunF
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case an("latin"):
-					f.Font = t.Font(attr(se, "typeface"))
+					f.Font = attr(se, "typeface")
 				case an("ea"):
-					f.EastAsianFont = t.Font(attr(se, "typeface"))
+					f.EastAsianFont = attr(se, "typeface")
 				case an("cs"):
-					f.ComplexFont = t.Font(attr(se, "typeface"))
+					f.ComplexFont = attr(se, "typeface")
 				}
 				return nil
 			})
@@ -564,20 +567,24 @@ func WriteBorder(x *xmlx.Writer, name string, b model.Border) {
 	x.End()
 }
 
-// defineTableStyle returns a definition, of ID id, of s, a style of index: of
-// its text, the emphasis, the fonts and the color, all that definitions hold.
-// The whole table says which lines it has not, for PowerPoint not to draw them,
-// and the rows and the columns at the ends of the table are there, for it to
-// tell them from the others, but those s lacks.
-func defineTableStyle(id string, s *model.TableStyle, index model.TableIndex) *TableStyle {
+// defineTableStyle returns a definition, of ID id, of s, a style of index, of a
+// file of theme file, for slides of themes: of its text, the emphasis, the
+// fonts and the color, all that definitions hold. The whole table says which
+// lines it has not, for PowerPoint not to draw them, and the rows and the
+// columns at the ends of the table are there, for it to tell them from the
+// others, but those s lacks.
+func defineTableStyle(id string, s *model.TableStyle, index model.TableIndex, file *model.Theme, themes []*Theme) *TableStyle {
 	var b strings.Builder
 	x := xmlx.NewWriter(&b)
 	x.Start("a:tblStyle")
 	x.Attr("styleId", id)
 	x.Attr("styleName", s.Name)
-	parts := index.Parts(s)
+	shown := &model.TableStyle{Parts: *index.Parts(s)}
+	for _, t := range themes {
+		shown = t.own.OwnStyle(shown, file)
+	}
 	for _, p := range tableParts {
-		f := &parts[p.part]
+		f := &shown.Parts[p.part]
 		text := model.RunFormat{Bold: f.Run.Bold, Italic: f.Run.Italic, Color: f.Run.Color,
 			Font: f.Run.Font, EastAsianFont: f.Run.EastAsianFont, ComplexFont: f.Run.ComplexFont}
 		whole, end := p.part == model.WholeTable, p.part >= model.FirstColumn && p.part <= model.TotalRow && !index.Lacks(s, p.part)

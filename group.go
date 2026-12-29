@@ -70,7 +70,7 @@ func (s *Slide) GroupShapes(shapes ...*Shape) (*Shape, error) {
 	}
 	g := newGroup(ms, frames)
 	regroup(&s.model.Shapes, places, g)
-	return &Shape{model: g, in: &s.model.Shapes, pres: s.pres}, nil
+	return s.shape(g), nil
 }
 
 // GroupShapes groups drawings of the sheet, two at least, as
@@ -94,7 +94,7 @@ func (s *Sheet) GroupShapes(shapes ...*Shape) (*Shape, error) {
 		To:   s.model.PointAt(g.Frame.X+g.Frame.Width, g.Frame.Y+g.Frame.Height, model.ExcelColumnWidth, model.ExcelRowHeight),
 	}
 	regroup(&s.model.Drawings, places, g)
-	return &Shape{model: g, sheet: s.model, in: &s.model.Drawings}, nil
+	return s.shape(g), nil
 }
 
 // GroupShapes groups floating drawings of the paragraph, two at least,
@@ -143,7 +143,7 @@ func (p *Paragraph) GroupShapes(shapes ...*Shape) (*Shape, error) {
 			p.model.Runs[i].Shape = g
 		}
 	}
-	return &Shape{model: g, doc: p.doc}, nil
+	return drawingOf(g, p.doc), nil
 }
 
 // Shapes returns the shapes of a group, from back to front, their frames
@@ -155,7 +155,7 @@ func (sh *Shape) Shapes() []*Shape {
 	}
 	shapes := make([]*Shape, len(sh.model.Shapes))
 	for i, m := range sh.model.Shapes {
-		shapes[i] = &Shape{model: m, doc: sh.doc, sheet: sh.sheet, in: &sh.model.Shapes, group: sh.model, pres: sh.pres}
+		shapes[i] = &Shape{themed: sh.themed, model: m, doc: sh.doc, sheet: sh.sheet, in: &sh.model.Shapes, group: sh.model, pres: sh.pres}
 	}
 	return shapes
 }
@@ -177,7 +177,7 @@ func (sh *Shape) Ungroup() ([]*Shape, error) {
 	for i, m := range ms {
 		m.Frame.X += origin.X
 		m.Frame.Y += origin.Y
-		shapes[i] = &Shape{model: m, doc: sh.doc, sheet: sh.sheet, in: sh.in, group: sh.group, pres: sh.pres}
+		shapes[i] = &Shape{themed: sh.themed, model: m, doc: sh.doc, sheet: sh.sheet, in: sh.in, group: sh.group, pres: sh.pres}
 	}
 	undo := func() {
 		for _, m := range ms {

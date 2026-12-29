@@ -43,14 +43,14 @@ func TestExcelTableStyles(t *testing.T) {
 	t.Parallel()
 
 	// A theme whose colors, and their tints, are all others.
-	th := &Theme{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x103050, 0x301050, 0x503010, 0x105030, 0x305010, 0x501030}
+	th := &Theme{Colors: [...]Color{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x103050, 0x301050, 0x503010, 0x105030, 0x305010, 0x501030, 0, 0}}
 	names := map[Color]string{}
 	for i := range 10 {
 		for percent, tint := range map[string]float64{
 			"": 0, "+80": lighter80, "+60": lighter60, "+45": lighter45, "+40": lighter40, "+25": lighter25, "+15": lighter15,
 			"-15": darker15, "-25": darker25, "-35": darker35, "-50": darker50,
 		} {
-			if c := Tint(th[i], tint); names[c] == "" || percent == "" {
+			if c := Tint(th.At(ThemeColor(i)), tint); names[c] == "" || percent == "" {
 				names[c] = "t" + strconv.Itoa(i) + percent
 			}
 		}
@@ -88,7 +88,7 @@ func TestExcelTableStyles(t *testing.T) {
 			t.Errorf("%q is a style of Excel, %q", name, s.Name)
 		}
 	}
-	if s := BuiltinTableStyle("tablestylemedium2", nil); s == nil || s.Parts[HeaderRow].Fill != fill(0x4472C4) {
+	if s := BuiltinTableStyle("tablestylemedium2", nil); s == nil || s.Parts[HeaderRow].Fill != fill((*Theme)(nil).At(Accent1)) {
 		t.Errorf("in the theme of kells, TableStyleMedium2 is %+v", s)
 	}
 }

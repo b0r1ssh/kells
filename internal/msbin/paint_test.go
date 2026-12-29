@@ -51,6 +51,13 @@ func TestColor(t *testing.T) {
 			t.Errorf("Color(%#x) = %06X, want %06X", tt.v, uint32(got), uint32(tt.want))
 		}
 	}
+	// Changed, a color of the theme is linked to it no more.
+	accent := (*model.Theme)(nil).At(model.Accent1)
+	for v, want := range map[uint32]model.Color{0x100000F0: accent, 0x108001F0: 0x223962, 0x100080F0: 0x6D6D6D, 0x100040F0: 0xBB8D3B} {
+		if got := Color(v, props, []model.Color{4: accent}); got != want {
+			t.Errorf("Color(%#x) of the theme = %x, want %x", v, got, want)
+		}
+	}
 	// A color that refers to itself ends.
 	loop := simple(PropFillColor, 0x100000F0)
 	if got := Color(0x100000F0, loop, scheme); got != 0 {

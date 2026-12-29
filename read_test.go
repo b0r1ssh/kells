@@ -553,21 +553,18 @@ func TestReadThemeFonts(t *testing.T) {
 	var b bytes.Buffer
 	check(t, doc.Write(&b))
 	parts, names := readZip(t, b.Bytes())
-	edit(t, parts, "word/_rels/document.xml.rels", "</Relationships>",
-		`<Relationship Id="rT" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/></Relationships>`)
-	edit(t, parts, "[Content_Types].xml", "</Types>",
-		`<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>`)
-	edit(t, parts, "word/styles.xml", `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>`,
+	edit(t, parts, "word/styles.xml", `<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:eastAsiaTheme="minorHAnsi" w:cstheme="minorHAnsi"/>`,
 		`<w:rFonts w:ascii="Calibri" w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/>`)
 	edit(t, parts, "word/document.xml", "<w:t", `<w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="minorEastAsia" w:cs="Gautami"/></w:rPr><w:t`)
-	src := rebuild(t, parts, names, "word/theme/theme1.xml", testTheme)
+	parts["word/theme/theme1.xml"] = []byte(testTheme)
+	src := rebuild(t, parts, names)
 	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
-	run := read.model.Body[0].(*model.Paragraph).Runs[0].Format
-	if run.Font != "Aptos Display" || run.EastAsianFont != "" || run.ComplexFont != "Gautami" {
-		t.Errorf("run fonts %q, %q, %q", run.Font, run.EastAsianFont, run.ComplexFont)
+	run := read.Paragraphs()[0].Runs()[0]
+	if run.Font() != "Aptos Display" || run.EastAsianFont() != "" || run.ComplexScriptFont() != "Gautami" {
+		t.Errorf("run fonts %q, %q, %q", run.Font(), run.EastAsianFont(), run.ComplexScriptFont())
 	}
-	if def := read.model.DefaultRun; def.Font != "Aptos" || def.ComplexFont != "Arial" || def.EastAsianFont != "" {
+	if def, th := read.model.DefaultRun, read.model.Theme; th.Font(def.Font) != "Aptos" || th.Font(def.ComplexFont) != "Arial" || def.EastAsianFont != "" {
 		t.Errorf("default fonts %q, %q, %q", def.Font, def.EastAsianFont, def.ComplexFont)
 	}
 }

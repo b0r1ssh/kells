@@ -141,6 +141,17 @@ func (r *Range) drawn() model.CellFormat {
 // SetFont sets the font of the text of the cells, such as "Arial".
 func (r *Range) SetFont(name string) { r.each(func(f *model.CellFormat, _ edges) { f.Font = name }) }
 
+// SetThemeFont gives the text of the cells the font font of the theme of the
+// workbook, which SetThemeFonts changes: they have that of the body at first,
+// see SetDefaultFont. It fails for a font of the theme kells does not know.
+func (r *Range) SetThemeFont(font ThemeFont) error {
+	name, err := font.name()
+	if err == nil {
+		r.SetFont(name)
+	}
+	return err
+}
+
 // SetSize sets the size of the font of the cells, from 1 to 409 points, as
 // Excel allows.
 func (r *Range) SetSize(size Length) error {
@@ -179,12 +190,14 @@ func (r *Range) SetUnderline(u Underline) error {
 
 // SetFontColor sets the color of the text of the cells.
 func (r *Range) SetFontColor(c Color) {
-	r.each(func(f *model.CellFormat, _ edges) { f.Color = model.Some(model.Color(c.rgb())) })
+	own := model.Some(r.sheet.themed().own(c))
+	r.each(func(f *model.CellFormat, _ edges) { f.Color = own })
 }
 
 // SetFillColor fills the cells with color c.
 func (r *Range) SetFillColor(c Color) {
-	r.each(func(f *model.CellFormat, _ edges) { f.Fill = model.Some(model.Color(c.rgb())) })
+	own := model.Some(r.sheet.themed().own(c))
+	r.each(func(f *model.CellFormat, _ edges) { f.Fill = own })
 }
 
 // RemoveFill leaves the cells without fill: those of a table show that of its
@@ -227,7 +240,7 @@ const (
 
 // borderOf returns the border of style and color c for sides, after
 // checking them, those of ranges and tables alike.
-func borderOf(sides BorderSides, style BorderStyle, c Color) (model.Border, error) {
+func borderOf(sides BorderSides, style BorderStyle, c model.Color) (model.Border, error) {
 	if style < BorderNone || style > BorderDouble {
 		return model.Border{}, fmt.Errorf("kells: unknown border style %d", style)
 	}
@@ -237,7 +250,7 @@ func borderOf(sides BorderSides, style BorderStyle, c Color) (model.Border, erro
 	if style == BorderNone {
 		return model.Border{}, nil
 	}
-	return model.Border{Style: model.BorderStyle(style), Color: model.Color(c.rgb())}, nil
+	return model.Border{Style: model.BorderStyle(style), Color: c}, nil
 }
 
 // borderStyle returns the style and the color of b, black for BorderNone.
@@ -245,8 +258,7 @@ func borderStyle(b model.Border) (BorderStyle, Color) {
 	if b.Style == model.NoBorder {
 		return BorderNone, Color{}
 	}
-	c, _ := color(model.Some(b.Color))
-	return BorderStyle(b.Style), c
+	return BorderStyle(b.Style), colorOf(b.Color)
 }
 
 // on returns the sides of a cell, BorderTop, BorderBottom, BorderLeft and
@@ -271,7 +283,7 @@ func (sides BorderSides) on(e edges) BorderSides {
 // BorderNone removes them: the cells of a table show those of its style, which
 // a cell cannot take off.
 func (r *Range) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
-	b, err := borderOf(sides, style, c)
+	b, err := borderOf(sides, style, r.sheet.themed().own(c))
 	if err != nil {
 		return err
 	}
@@ -348,8 +360,13 @@ func (r *Range) SetNumberFormat(code string) error {
 // The getters read the format of the first cell of the range: a value,
 // and whether the cell sets it (true) or leaves the default (false).
 
-// Font returns the font of the text of the first cell, "" for the default.
-func (r *Range) Font() string { return r.first().Font }
+// Font returns the font of the text of the first cell, by its name, "" for the
+// default: see ThemeFont.
+func (r *Range) Font() string { return r.sheet.book.Theme.Font(r.first().Font) }
+
+// ThemeFont returns the font of the theme that Font names, and false when the
+// first cell sets a font of its own or none.
+func (r *Range) ThemeFont() (ThemeFont, bool) { return themeFontOf(r.first().Font) }
 
 // Size returns the size of the font of the first cell.
 func (r *Range) Size() (Length, bool) {

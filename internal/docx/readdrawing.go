@@ -137,10 +137,8 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 					return nil
 				}
 				return x.Children(func(se xml.StartElement) error {
-					if se.Name == a("srgbClr") {
-						if c, ok := model.ParseHex(attrNS(se, "val")); ok {
-							s.Line, s.HasLine = c, true
-						}
+					if c, ok := r.theme.Color(x, se); ok {
+						s.Line, s.HasLine = c, true
 					}
 					return nil
 				})

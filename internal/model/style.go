@@ -115,12 +115,17 @@ const (
 // from 1 to 9: "Heading 1".
 func HeadingStyle(level int) string { return "Heading " + strconv.Itoa(level) }
 
-// The defaults of a new document, the same in Word and LibreOffice:
-// Calibri of 11 points, which LibreOffice shows with Carlito, of the same
-// size; 6 points after each paragraph, and lines spaced by 1.1.
+// The defaults of a new document, the same in Word and LibreOffice: its text
+// in the font of the body of its theme, Calibri, and 11 points, which
+// LibreOffice shows with Carlito, of the same size; 6 points after each
+// paragraph, and lines spaced by 1.1.
 var (
+	DocumentTheme = Theme{
+		Colors: DefaultTheme.Colors,
+		Fonts:  [ThemeFonts]string{HeadingFont: "Calibri", BodyFont: "Calibri"},
+	}
 	DefaultRun = RunFormat{
-		Font: "Calibri", EastAsianFont: "Calibri", ComplexFont: "Calibri",
+		Font: BodyFont.Name(), EastAsianFont: BodyFont.Name(), ComplexFont: BodyFont.Name(),
 		Size: Some(int64(11 * Point)),
 	}
 	DefaultParagraph = ParagraphFormat{
@@ -131,8 +136,13 @@ var (
 )
 
 // BuiltinStyles returns the styles of a new document: Normal, Heading 1
-// to 9, Title and Subtitle.
+// to 9, Title and Subtitle, of the font of the headings of its theme but the
+// first and the last.
 func BuiltinStyles() []*Style {
+	heading := func(size int64) RunFormat {
+		font := HeadingFont.Name()
+		return RunFormat{Font: font, EastAsianFont: font, ComplexFont: font, Size: Some(size), Bold: Some(true)}
+	}
 	styles := []*Style{{Name: NormalStyle, Kind: ParagraphStyle}}
 	for level := 1; level <= 9; level++ {
 		size, before := int64(11*Point), int64(12*Point)
@@ -150,7 +160,7 @@ func BuiltinStyles() []*Style {
 				SpaceBefore: Some(before), SpaceAfter: Some(int64(6 * Point)),
 				KeepWithNext: Some(true), KeepTogether: Some(true),
 			},
-			Run: RunFormat{Size: Some(size), Bold: Some(true)},
+			Run: heading(size),
 		}
 		if level >= 4 && level%2 == 0 {
 			h.Run.Italic = Some(true)
@@ -161,12 +171,14 @@ func BuiltinStyles() []*Style {
 		&Style{
 			Name: TitleStyle, Kind: ParagraphStyle, BasedOn: NormalStyle, Next: NormalStyle,
 			Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(12 * Point))},
-			Run:       RunFormat{Size: Some(int64(28 * Point)), Bold: Some(true)},
+			Run:       heading(28 * Point),
 		},
 		&Style{
 			Name: SubtitleStyle, Kind: ParagraphStyle, BasedOn: NormalStyle, Next: NormalStyle,
 			Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(12 * Point))},
-			Run:       RunFormat{Size: Some(int64(15 * Point)), Color: Some(Color(0x595959))},
+			Run: RunFormat{
+				Size: Some(int64(15 * Point)), Color: Some(DefaultTheme.At(Text1).Changed(Lighter, Whole*35/100)),
+			},
 		},
 	)
 }

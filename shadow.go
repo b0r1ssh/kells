@@ -92,7 +92,7 @@ func (sh *Shape) SetShadow(s Shadow) error {
 	}
 	degrees := func(v float64) int32 { return int32(math.Round(math.Mod(v, 360) * 60000)) }
 	m := model.Shadow{
-		Kind: model.OuterShadow, Color: model.Color(s.Color.rgb()), Transparency: s.Transparency,
+		Kind: model.OuterShadow, Color: sh.own(s.Color), Transparency: s.Transparency,
 		Blur: int64(s.Blur), Distance: int64(s.Distance), Angle: degrees(s.Angle),
 		ScaleX: s.ScaleX, ScaleY: s.ScaleY, SkewX: degrees(s.SkewX), SkewY: degrees(s.SkewY), Align: model.FramePoint(s.Align),
 	}
@@ -110,9 +110,8 @@ func (sh *Shape) Shadow() (Shadow, bool) {
 	if m.Kind == model.NoShadow {
 		return Shadow{}, false
 	}
-	c, _ := color(model.Some(m.Color))
 	s := Shadow{
-		Color: c, Transparency: m.Transparency, Blur: Length(m.Blur), Distance: Length(m.Distance),
+		Color: colorOf(m.Color), Transparency: m.Transparency, Blur: Length(m.Blur), Distance: Length(m.Distance),
 		Angle: float64(m.Angle) / 60000, ScaleX: m.ScaleX, ScaleY: m.ScaleY,
 		SkewX: float64(m.SkewX) / 60000, SkewY: float64(m.SkewY) / 60000, Align: FramePoint(m.Align),
 	}

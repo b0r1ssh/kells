@@ -1,6 +1,7 @@
 package odp
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"strings"
@@ -31,9 +32,10 @@ type reader struct {
 	// the page layout of each master page.
 	layouts map[string][2]int64
 	masters map[string]string
-	// slide is the slide read, and pageMaster its master page.
-	slide      *model.Slide
+	// pageMaster is the master page of the slide read, and behind the
+	// background it shows.
 	pageMaster string
+	behind     model.Filling
 	// columns gives the width of each style of table columns, cells what
 	// each style of table cells sets, templates the table templates, and
 	// tables the table styles they stand for; cellLooks the looks worked out.
@@ -45,14 +47,17 @@ type reader struct {
 	// pages gives the look of each style of slides; pageLayouts the
 	// classes of the placeholders of each presentation page layout;
 	// masterFrames the frames of the placeholders of each master page by
-	// class; fonts of styles the font of each presentation style.
+	// class.
 	pages        map[string]*pageStyle
 	pageLayouts  map[string][]string
 	masterFrames map[string]map[string]model.Rect
-	styleFonts   map[string]string
 	// masterStyles gives the style of each master page, which holds its
-	// background.
+	// background, and themes the theme of each that has one.
 	masterStyles map[string]string
+	themes       map[string]*model.Theme
+	// shapeText is the style that gives the cells of tables the color of
+	// their text.
+	shapeText odf.GraphicStyle
 }
 
 // pageStyle is what the style of a slide sets: whether the slide show
@@ -73,8 +78,8 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 		columns: map[string]int64{}, cells: map[string]*cellStyle{}, cellLooks: map[[2]string]model.CellLook{},
 		templates:   map[string]*templateStyles{},
 		pages:       map[string]*pageStyle{},
-		pageLayouts: map[string][]string{}, masterFrames: map[string]map[string]model.Rect{}, styleFonts: map[string]string{},
-		masterStyles: map[string]string{}, jumps: map[*model.Shape]string{}, pageNames: map[string]*model.Slide{},
+		pageLayouts: map[string][]string{}, masterFrames: map[string]map[string]model.Rect{},
+		masterStyles: map[string]string{}, themes: map[string]*model.Theme{}, jumps: map[*model.Shape]string{}, pageNames: map[string]*model.Slide{},
 	}
 	// Properties damaged do not keep the presentation from being read, as
 	// office suites open it.
@@ -99,6 +104,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 	if len(r.p.Slides) == 0 {
 		r.readMaster("")
 	}
+	odf.SettleLinks(r.p)
 	r.p.Original = odf.Keep(zr, formatName)
 	r.p.ModifyPassword = odf.ReadModifyPassword(zr)
 	return r.p, nil
@@ -106,7 +112,7 @@ func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
 
 // readMaster gives the presentation what it has of the master page called
 // master, that of its first slide, or else of the first one by name: the size
-// of its slides, the fonts of its theme and, over these, its table styles.
+// of its slides, its theme and, over the fonts of this one, its table styles.
 func (r *reader) readMaster(master string) {
 	if master == "" {
 		for name := range r.masters {
@@ -119,15 +125,15 @@ func (r *reader) readMaster(master string) {
 		(size[0] != model.DefaultSlideWidth || size[1] != model.DefaultSlideHeight) {
 		r.p.SlideWidth, r.p.SlideHeight = size[0], size[1]
 	}
-	// The fonts of the theme, of the titles and of the content of the
-	// master, as the writer writes them.
-	if f := r.styleFonts[master+"-title"]; f != model.DefaultHeadingFont {
-		r.p.HeadingFont = f
-	}
-	if f := r.styleFonts[master+"-outline1"]; f != model.DefaultBodyFont {
-		r.p.BodyFont = f
-	}
-	text := r.p.TableText()
+	// ODF has no fonts for themes: they are those of the titles and of the
+	// content of the master.
+	t := *r.themes[master].OrDefault()
+	t.Fonts[model.HeadingFont] = cmp.Or(r.graphics.Font(master+"-title"), t.Fonts[model.HeadingFont])
+	t.Fonts[model.BodyFont] = cmp.Or(r.graphics.Font(master+"-outline1"), t.Fonts[model.BodyFont])
+	r.p.SetTheme(t)
+	r.shapeText = r.graphics.Look(shapeStyle)
+	text := model.SlideTableText(&t)
+	text.Run.Font = t.Font(text.Run.Font)
 	for _, s := range r.p.TableStyles {
 		r.tableStyle(s, text)
 	}
@@ -166,6 +172,11 @@ func (r *reader) readStylesPart(x *xmlx.Reader) error {
 				frames := map[string]model.Rect{}
 				r.masterFrames[n] = frames
 				return x.Children(func(se xml.StartElement) error {
+					if se.Name == name(odf.NSLoext, "theme") {
+						t := model.DefaultTheme
+						r.themes[n] = &t
+						return odf.ReadTheme(x, &t)
+					}
 					if class := attr(se, odf.NSPresentation, "class"); se.Name == name(odf.NSDraw, "frame") && class != "" {
 						frames[class] = model.Rect{X: length(se, nsSVG, "x"), Y: length(se, nsSVG, "y"),
 							Width: max(length(se, nsSVG, "width"), 0), Height: max(length(se, nsSVG, "height"), 0)}
@@ -185,9 +196,8 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 		switch se.Name {
 		case name(odf.NSStyle, "default-style"):
 			if attr(se, odf.NSStyle, "family") == "graphic" {
-				g := &odf.GraphicStyle{}
-				r.graphics.Default = g
-				return r.readGraphicProperties(x, g, "")
+				r.graphics.Default = &odf.GraphicStyle{}
+				return odf.ReadGraphicStyle(x, r.fonts, r.graphics.Default)
 			}
 		case name(odf.NSDraw, "fill-image"):
 			r.graphics.AddFillImage(se)
@@ -213,7 +223,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 			case "graphic", "presentation":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(n, g)
-				return r.readGraphicProperties(x, g, n)
+				return odf.ReadGraphicStyle(x, r.fonts, g)
 			case "drawing-page":
 				ps := &pageStyle{}
 				r.pages[n] = ps
@@ -222,8 +232,7 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 						return nil
 					}
 					ps.hidden = attr(se, odf.NSPresentation, "visibility") == "hidden"
-					ps.fill.ReadProperties(se)
-					return nil
+					return ps.fill.ReadProperties(x, se, nil)
 				})
 			case "table-column":
 				return x.Children(func(se xml.StartElement) error {
@@ -247,22 +256,6 @@ func (r *reader) readStyles(x *xmlx.Reader) error {
 				}
 				return nil
 			})
-		}
-		return nil
-	})
-}
-
-// readGraphicProperties reads the properties of a graphic or presentation
-// style, called n, into g, and the font of its text.
-func (r *reader) readGraphicProperties(x *xmlx.Reader, g *odf.GraphicStyle, n string) error {
-	return x.Children(func(se xml.StartElement) error {
-		g.Read(se)
-		if se.Name == name(odf.NSStyle, "text-properties") {
-			var f model.RunFormat
-			odf.ReadTextProperties(se, r.fonts, &f)
-			if f.Font != "" {
-				r.styleFonts[n] = f.Font
-			}
 		}
 		return nil
 	})
@@ -419,7 +412,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, kind model.Shape
 	}
 	look.Apply(sh)
 	model.SettleText(sh)
-	align, color := look.Text(sh, r.slide.Background)
+	align, color := look.Text(sh, r.behind)
 	for _, p := range sh.Paragraphs {
 		model.SettleParagraph(sh, p, align, color)
 	}

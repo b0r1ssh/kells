@@ -28,27 +28,33 @@ var palette = func() (p [64]model.Color) {
 	return p
 }()
 
-// excelTheme are the colors of the theme Excel gives a workbook without one,
-// that of Office since 2023.
-var excelTheme = model.Theme{0xFFFFFF, 0x000000, 0xE8E8E8, 0x0E2841, 0x156082, 0xE97132,
-	0x196B24, 0x0F9ED5, 0xA02B93, 0x4EA72E, 0x467886, 0x96607D}
+// excelTheme is the theme Excel gives a workbook without one, that of Office
+// since 2023.
+var excelTheme = model.Theme{
+	Colors: [model.ThemeColors]model.Color{0xFFFFFF, 0x000000, 0xE8E8E8, 0x0E2841, 0x156082, 0xE97132,
+		0x196B24, 0x0F9ED5, 0xA02B93, 0x4EA72E, 0x467886, 0x96607D},
+	Fonts: [model.ThemeFonts]string{model.HeadingFont: "Aptos Display", model.BodyFont: "Aptos Narrow"},
+}
 
 // colors resolves the colors of styles.xml: those of the theme, and of
 // the palette the workbook states.
 type colors struct {
-	theme   model.Theme
+	theme   *model.Theme
 	palette []model.Color // the colors 0 to 63 the file states, if any
 }
 
-// readTheme reads the theme part called name: the colors cells name by
-// their index, and those shapes take by their names.
-func (cs *colors) readTheme(r *reader, part string) error {
-	t := dml.NewTheme()
-	err := opc.ReadXML(r.zr, part, t.Read)
-	th := t.Workbook()
-	t.MapColors(dml.DefaultColorMap)
-	cs.theme, r.theme, r.wb.Theme = *th, t, th
-	return err
+// readTheme reads the theme part called name, "" for that of Excel: the colors
+// and the fonts that cells and shapes take.
+func (r *reader) readTheme(name string) {
+	if name == "" {
+		r.theme = dml.ThemeOf([]byte(dml.ThemeXML(&excelTheme, dml.DefaultColorMap)), dml.DefaultColorMap)
+	} else {
+		// What a theme damaged does not give is that of kells.
+		r.theme = dml.NewTheme()
+		_ = opc.ReadXML(r.zr, name, func(x *xmlx.Reader) error { return r.theme.Read(x, dml.DefaultColorMap) })
+	}
+	r.wb.SetTheme(r.theme.Model())
+	r.colors.theme = r.wb.Theme
 }
 
 // parseRGB returns the color of a value of six hexadecimal digits, or of
@@ -60,9 +66,9 @@ func parseRGB(v string) (model.Color, bool) {
 	return model.ParseHex(v)
 }
 
-// color returns the color an element of type CT_Color states, and whether
-// it states one: an automatic color or one of the system is the default of
-// what it colors.
+// color returns the color an element of type CT_Color states, linked to the
+// theme when it is one of it, and whether it states one: an automatic color or
+// one of the system is the default of what it colors.
 func (cs *colors) color(se xml.StartElement) (model.Color, bool) {
 	if on(attr(se, "auto")) {
 		return 0, false
@@ -75,10 +81,10 @@ func (cs *colors) color(se xml.StartElement) (model.Color, bool) {
 		}
 	} else if v := attr(se, "theme"); v != "" {
 		i, ok := parseInt(v)
-		if !ok || i < 0 || i >= len(cs.theme) {
+		if !ok || i < 0 || i >= int(model.ThemeColors) {
 			return 0, false
 		}
-		c = cs.theme[i]
+		c = cs.theme.At(model.ThemeColor(i))
 	} else if v := attr(se, "indexed"); v != "" {
 		i, ok := parseInt(v)
 		switch {
@@ -293,10 +299,15 @@ type font struct {
 	color [4]string
 }
 
+// schemeFonts are the fonts of the theme by the scheme of a font of styles.xml.
+var schemeFonts = map[string]model.ThemeFont{"major": model.HeadingFont, "minor": model.BodyFont}
+
 // readFont reads a font of styles.xml: what it states, each element of
-// b, i, strike and u set when present.
+// b, i, strike and u set when present. Its font is that of the theme that its
+// scheme names, as long as it is the one its name says.
 func (cs *colors) readFont(x *xmlx.Reader) (font, error) {
 	var f font
+	var scheme string
 	err := x.Children(func(se xml.StartElement) error {
 		if se.Name.Space != nsMain {
 			return nil
@@ -307,6 +318,8 @@ func (cs *colors) readFont(x *xmlx.Reader) (font, error) {
 		switch se.Name.Local {
 		case "name":
 			f.Font = val
+		case "scheme":
+			scheme = val
 		case "sz":
 			if v, ok := parseFloat(val); ok && v >= 1 && v <= 4096 {
 				f.Size = model.Some(int64(math.Round(v * model.Point)))
@@ -334,6 +347,9 @@ func (cs *colors) readFont(x *xmlx.Reader) (font, error) {
 		}
 		return nil
 	})
+	if own, ok := schemeFonts[scheme]; ok && cs.theme.Font(own.Name()) == f.Font {
+		f.Font = own.Name()
+	}
 	return f, err
 }
 

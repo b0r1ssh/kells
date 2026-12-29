@@ -17,8 +17,17 @@ const (
 	bodyLevel = ` indent="-228600" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:lnSpc><a:spcPct val="90000"/></a:lnSpc>`
 	bullet    = `<a:buFont typeface="Arial" panose="020B0604020202020204"/><a:buChar char="&#8226;"/>`
 	bodyFont  = `<a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr>`
-	// otherLevel is a level of the other text, as PowerPoint writes it.
-	otherLevel = ` algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200">` + bodyFont
+	// otherLevel is a level of the other text, as PowerPoint writes it, and
+	// otherLevels are all of them.
+	otherLevel  = ` algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200">` + bodyFont
+	otherLevels = `<a:defPPr><a:defRPr lang="en-US"/></a:defPPr>` +
+		`<a:lvl1pPr marL="0"` + otherLevel + `</a:lvl1pPr><a:lvl2pPr marL="457200"` + otherLevel + `</a:lvl2pPr><a:lvl3pPr marL="914400"` + otherLevel + `</a:lvl3pPr>` +
+		`<a:lvl4pPr marL="1371600"` + otherLevel + `</a:lvl4pPr><a:lvl5pPr marL="1828800"` + otherLevel + `</a:lvl5pPr><a:lvl6pPr marL="2286000"` + otherLevel + `</a:lvl6pPr>` +
+		`<a:lvl7pPr marL="2743200"` + otherLevel + `</a:lvl7pPr><a:lvl8pPr marL="3200400"` + otherLevel + `</a:lvl8pPr><a:lvl9pPr marL="3657600"` + otherLevel + `</a:lvl9pPr>`
+
+	// defaultTextStyle is the style of the text of shapes and of tables that
+	// sets none, for the presentation to have it too: Impress takes it there.
+	defaultTextStyle = `<p:defaultTextStyle>` + otherLevels + `</p:defaultTextStyle>`
 
 	// txStyles are the text styles of the master, those of PowerPoint: the
 	// titles in the heading font of the theme, 44 points; the content in
@@ -36,11 +45,7 @@ const (
 		`<a:lvl7pPr marL="2971800"` + bodyLevel + `<a:spcBef><a:spcPts val="500"/></a:spcBef>` + bullet + `<a:defRPr sz="1800" kern="1200">` + bodyFont + `</a:lvl7pPr>` +
 		`<a:lvl8pPr marL="3429000"` + bodyLevel + `<a:spcBef><a:spcPts val="500"/></a:spcBef>` + bullet + `<a:defRPr sz="1800" kern="1200">` + bodyFont + `</a:lvl8pPr>` +
 		`<a:lvl9pPr marL="3886200"` + bodyLevel + `<a:spcBef><a:spcPts val="500"/></a:spcBef>` + bullet + `<a:defRPr sz="1800" kern="1200">` + bodyFont + `</a:lvl9pPr>` +
-		`</p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr>` +
-		`<a:lvl1pPr marL="0"` + otherLevel + `</a:lvl1pPr><a:lvl2pPr marL="457200"` + otherLevel + `</a:lvl2pPr><a:lvl3pPr marL="914400"` + otherLevel + `</a:lvl3pPr>` +
-		`<a:lvl4pPr marL="1371600"` + otherLevel + `</a:lvl4pPr><a:lvl5pPr marL="1828800"` + otherLevel + `</a:lvl5pPr><a:lvl6pPr marL="2286000"` + otherLevel + `</a:lvl6pPr>` +
-		`<a:lvl7pPr marL="2743200"` + otherLevel + `</a:lvl7pPr><a:lvl8pPr marL="3200400"` + otherLevel + `</a:lvl8pPr><a:lvl9pPr marL="3657600"` + otherLevel + `</a:lvl9pPr>` +
-		`</p:otherStyle></p:txStyles>`
+		`</p:bodyStyle><p:otherStyle>` + otherLevels + `</p:otherStyle></p:txStyles>`
 
 	// placeholderBody is the text body of a placeholder of the master: its
 	// insets, its text fitting it.
@@ -64,10 +69,10 @@ func writeFrame(x *xmlx.Writer, r model.Rect) {
 	x.End()
 }
 
-// writeMaster writes the slide master: its white background, the
-// placeholders of the title and of the content, its three layouts, then
-// its text styles.
-func writeMaster(x *xmlx.Writer, p *model.Presentation) {
+// writeMaster writes the slide master: the background of its theme, the
+// placeholders of the title and of the content, colorMap, its three layouts,
+// then its text styles.
+func writeMaster(x *xmlx.Writer, p *model.Presentation, colorMap dml.ColorMap) {
 	x.Raw(`<p:sldMaster` + namespaces + `><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>` +
 		`<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
 		`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr>`)
@@ -76,9 +81,9 @@ func writeMaster(x *xmlx.Writer, p *model.Presentation) {
 		`<p:sp><p:nvSpPr><p:cNvPr id="3" name="Text Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr>`)
 	writeFrame(x, p.PlaceholderFrame(model.TitleContentLayout, model.ContentPlaceholder))
 	x.Raw(`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody>` + placeholderBody + `><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr lvl="0"/><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>` +
-		`</p:spTree></p:cSld>` +
-		`<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>` +
-		`<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/><p:sldLayoutId id="2147483651" r:id="rId3"/></p:sldLayoutIdLst>` +
+		`</p:spTree></p:cSld>`)
+	colorMap.Write(x)
+	x.Raw(`<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/><p:sldLayoutId id="2147483651" r:id="rId3"/></p:sldLayoutIdLst>` +
 		txStyles + `</p:sldMaster>`)
 }
 
@@ -106,12 +111,6 @@ const contentLayoutXML = xmlx.Declaration + `<p:sldLayout` + namespaces + ` type
 	`<p:sp><p:nvSpPr><p:cNvPr id="3" name="Content Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>` +
 	`<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr lvl="0"/><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>` +
 	`</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`
-
-// theme returns the theme of p: that of kells with the fonts of p.
-func theme(p *model.Presentation) string {
-	heading, body := p.ThemeFonts()
-	return dml.ThemeXML(nil, heading, body)
-}
 
 // placeholderNames are the names PowerPoint gives placeholders, before
 // their number.

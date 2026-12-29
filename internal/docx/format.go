@@ -72,16 +72,10 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 	}
 	if f.Font != "" || f.EastAsianFont != "" || f.ComplexFont != "" {
 		x.Start("w:rFonts")
-		if f.Font != "" {
-			x.Attr("w:ascii", f.Font)
-			x.Attr("w:hAnsi", f.Font)
-		}
-		if f.EastAsianFont != "" {
-			x.Attr("w:eastAsia", f.EastAsianFont)
-		}
-		if f.ComplexFont != "" {
-			x.Attr("w:cs", f.ComplexFont)
-		}
+		writeFont(x, "w:ascii", "w:asciiTheme", f.Font)
+		writeFont(x, "w:hAnsi", "w:hAnsiTheme", f.Font)
+		writeFont(x, "w:eastAsia", "w:eastAsiaTheme", f.EastAsianFont)
+		writeFont(x, "w:cs", "w:cstheme", f.ComplexFont)
 		x.End()
 	}
 	toggle(x, f.Bold, "w:b", "w:bCs")
@@ -90,7 +84,9 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 	toggle(x, f.SmallCaps, "w:smallCaps", "")
 	toggle(x, f.Strike, "w:strike", "")
 	if f.Color.Set {
-		val(x, "w:color", f.Color.Value.Hex())
+		x.Start("w:color")
+		writeColor(x, "w:val", linkOfColor, f.Color.Value)
+		x.End()
 	}
 	if f.LetterSpacing.Set {
 		val(x, "w:spacing", twips(f.LetterSpacing.Value))
@@ -107,11 +103,7 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 		val(x, "w:u", underlines[f.Underline.Value])
 	}
 	if f.Highlight.Set && !named {
-		x.Start("w:shd")
-		x.Attr("w:val", "clear")
-		x.Attr("w:color", "auto")
-		x.Attr("w:fill", f.Highlight.Value.Hex())
-		x.End()
+		writeShade(x, model.FillOf(f.Highlight))
 	}
 	if f.VertAlign.Set {
 		val(x, "w:vertAlign", vertAligns[f.VertAlign.Value])

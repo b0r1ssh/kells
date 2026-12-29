@@ -101,7 +101,7 @@ func TestNotesWritten(t *testing.T) {
 			"ppt/notesSlides/notesSlide1.xml": {
 				`<p:ph type="sldImg"/>`,
 				`<p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr sz="1200"/></a:lvl1pPr></a:lstStyle>` +
-					`<a:p><a:r><a:t>one</a:t></a:r></a:p><a:p><a:r><a:rPr u="sng"><a:solidFill><a:srgbClr val="0563C1"/></a:solidFill><a:hlinkClick r:id="rId3"/></a:rPr><a:t>link</a:t></a:r></a:p></p:txBody>`,
+					`<a:p><a:r><a:t>one</a:t></a:r></a:p><a:p><a:r><a:rPr u="sng"><a:solidFill><a:schemeClr val="hlink"/></a:solidFill><a:hlinkClick r:id="rId3"/></a:rPr><a:t>link</a:t></a:r></a:p></p:txBody>`,
 			},
 			"ppt/notesSlides/_rels/notesSlide1.xml.rels": {
 				`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/>` +
@@ -128,9 +128,10 @@ func TestNotesWritten(t *testing.T) {
 			},
 			"styles.xml": {
 				`<office:styles><draw:fill-image draw:name="Bitmap_20_1" draw:display-name="Bitmap 1" xlink:href="Pictures/image1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>` +
-					`<style:style style:name="Default-notes" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/><style:text-properties fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style><style:default-style`,
+					`<style:style style:name="Default-notes" style:family="presentation"><style:graphic-properties draw:stroke="none" draw:fill="none"/><style:text-properties style:use-window-font-color="true" fo:font-size="12pt" style:font-size-asian="12pt" style:font-size-complex="12pt"/></style:style><style:default-style`,
 				`<style:page-layout style:name="PM2"><style:page-layout-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm" fo:page-width="19.05cm" fo:page-height="25.4cm" style:print-orientation="portrait"/></style:page-layout>`,
-				`<style:master-page style:name="Default" style:page-layout-name="PM1"><presentation:notes style:page-layout-name="PM2"><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" presentation:class="page"/>` +
+				`<style:master-page style:name="Default" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `,
+				`</loext:theme><presentation:notes style:page-layout-name="PM2"><draw:page-thumbnail draw:layer="layout" svg:width="15.24cm" svg:height="8.5725cm" svg:x="1.905cm" svg:y="3.175cm" presentation:class="page"/>` +
 					`<draw:frame presentation:style-name="Default-notes" draw:layer="layout" svg:width="15.24cm" svg:height="10.0013cm" svg:x="1.905cm" svg:y="12.2238cm" presentation:class="notes" presentation:placeholder="true"><draw:text-box/></draw:frame></presentation:notes></style:master-page>`,
 			},
 			"META-INF/manifest.xml": {`<manifest:file-entry manifest:full-path="Pictures/image1.png" manifest:media-type="image/png"/>`},

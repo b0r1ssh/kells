@@ -26,6 +26,9 @@ const (
 	// an automatic style of content.xml: Impress takes none from the
 	// presentation styles or styles.xml.
 	bulletsStyle = "Lcontent"
+	// shapeStyle is the style that Impress gives the shapes and the tables
+	// whose own has no parent.
+	shapeStyle = "standard"
 	// titleSlideSize is the size of the title of a slide of the title
 	// layout, 60 points, in EMU.
 	titleSlideSize = 762000
@@ -40,8 +43,8 @@ func fontFamily(name string) string {
 	return name
 }
 
-// writeFonts writes text properties of font name and size.
-func writeFont(x *xmlx.Writer, name, size string) {
+// writeText writes text properties of font name, size and color.
+func writeText(x *xmlx.Writer, name, size string, color model.Color) {
 	x.Start("style:text-properties")
 	x.Attr("fo:font-family", fontFamily(name))
 	x.Attr("style:font-family-asian", fontFamily(name))
@@ -49,21 +52,29 @@ func writeFont(x *xmlx.Writer, name, size string) {
 	x.Attr("fo:font-size", size)
 	x.Attr("style:font-size-asian", size)
 	x.Attr("style:font-size-complex", size)
+	x.Attr("fo:color", odf.Color(color))
+	odf.WriteLink(x, "char", color)
 	x.End()
 }
 
 // writeThemeStyles writes, in office:styles, the default style of the
-// shapes, their text in the body font of the theme, 18 points as in
-// PowerPoint, and the presentation styles of the placeholders of the
-// master: the title in the heading font, 44 points; the subtitle in the
-// body font, 24 points, centered; the content in the body font with Arial
-// bullets, 28 points at its first level down to 18, indented as
-// PowerPoint indents it.
+// shapes, their text in the body font and the text color of the theme, 18
+// points as in PowerPoint, and the one Impress takes for it; and the
+// presentation styles of the placeholders of the master: the title in the
+// heading font, 44 points; the subtitle in the body font, 24 points, centered;
+// the content in the body font with Arial bullets, 28 points at its first level
+// down to 18, indented as PowerPoint indents it.
 func writeThemeStyles(x *xmlx.Writer, p *model.Presentation) {
-	heading, body := p.ThemeFonts()
+	heading, body := p.Theme.Font(model.HeadingFont.Name()), p.Theme.Font(model.BodyFont.Name())
+	color := p.Theme.At(model.Text1)
 	x.Start("style:default-style")
 	x.Attr("style:family", "graphic")
-	writeFont(x, body, "18pt")
+	writeText(x, body, "18pt", color)
+	x.End()
+	x.Start("style:style")
+	x.Attr("style:name", shapeStyle)
+	x.Attr("style:family", "graphic")
+	writeText(x, body, "18pt", color)
 	x.End()
 
 	x.Start("style:style")
@@ -71,7 +82,7 @@ func writeThemeStyles(x *xmlx.Writer, p *model.Presentation) {
 	x.Attr("style:family", "presentation")
 	x.Raw(`<style:graphic-properties draw:stroke="none" draw:fill="none" draw:textarea-vertical-align="middle"/>` +
 		`<style:paragraph-properties fo:line-height="90%" fo:text-align="start"/>`)
-	writeFont(x, heading, "44pt")
+	writeText(x, heading, "44pt", color)
 	x.End()
 
 	x.Start("style:style")
@@ -79,7 +90,7 @@ func writeThemeStyles(x *xmlx.Writer, p *model.Presentation) {
 	x.Attr("style:family", "presentation")
 	x.Raw(`<style:graphic-properties draw:stroke="none" draw:fill="none" draw:textarea-vertical-align="top"/>` +
 		`<style:paragraph-properties fo:line-height="90%" fo:margin-top="0.3528cm" fo:text-align="center"/>`)
-	writeFont(x, body, "24pt")
+	writeText(x, body, "24pt", color)
 	x.End()
 
 	for i, size := range outlineSizes {
@@ -89,7 +100,7 @@ func writeThemeStyles(x *xmlx.Writer, p *model.Presentation) {
 		if i == 0 {
 			x.Raw(`<style:graphic-properties draw:stroke="none" draw:fill="none" draw:textarea-vertical-align="top"/>` +
 				`<style:paragraph-properties fo:line-height="90%" fo:margin-top="0.3528cm" fo:margin-bottom="0cm" fo:text-align="start"/>`)
-			writeFont(x, body, size)
+			writeText(x, body, size, color)
 		} else { // the bullets are those of bulletsStyle
 			x.Attr("style:parent-style-name", "Default-outline"+strconv.Itoa(i))
 			x.Raw(`<style:paragraph-properties fo:margin-top="0.1764cm"/>`)
@@ -103,9 +114,10 @@ func writeThemeStyles(x *xmlx.Writer, p *model.Presentation) {
 	}
 }
 
-// writeBullets writes the list style of the content: an Arial bullet at
-// each level, its text 0.635 cm further, the levels 1.27 cm apart.
-func writeBullets(x *xmlx.Writer) {
+// writeBullets writes the list style of the content: an Arial bullet of the
+// color color at each level, its text 0.635 cm further, the levels 1.27 cm
+// apart.
+func writeBullets(x *xmlx.Writer, color model.Color) {
 	x.Start("text:list-style")
 	x.Attr("style:name", bulletsStyle)
 	for i := range model.ListLevels {
@@ -116,7 +128,7 @@ func writeBullets(x *xmlx.Writer) {
 		x.Attr("text:space-before", odf.Length(int64(i)*model.Inch/2))
 		x.Attr("text:min-label-width", "0.635cm")
 		x.End()
-		x.Raw(`<style:text-properties fo:font-family="Arial" style:use-window-font-color="true" fo:font-size="100%"/>`)
+		x.Raw(`<style:text-properties fo:font-family="Arial" fo:color="` + odf.Color(color) + `" fo:font-size="100%"/>`)
 		x.End()
 	}
 	x.End()
@@ -214,16 +226,6 @@ func placeholderStylesOf(p *model.Presentation) *placeholderStyles {
 	return ps
 }
 
-// extended reports whether the styles use the effects of LibreOffice.
-func (ps *placeholderStyles) extended() bool {
-	for _, l := range ps.order {
-		if odf.Extended(l.effects) {
-			return true
-		}
-	}
-	return false
-}
-
 // name returns the presentation style of sh, on a slide of layout l.
 func (ps *placeholderStyles) name(sh *model.Shape, l model.Layout) string {
 	if name := ps.names[lookOfPlaceholder(sh, l)]; name != "" {
@@ -246,6 +248,7 @@ func (ps *placeholderStyles) write(x *xmlx.Writer, graphics *odf.Graphics) {
 		if l.titleSlide {
 			x.Attr("draw:textarea-vertical-align", "bottom")
 		}
+		graphics.WriteLinks(x, l.paint)
 		x.End()
 		x.End()
 	}

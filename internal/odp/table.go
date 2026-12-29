@@ -74,13 +74,9 @@ func tableStylesOf(p *model.Presentation) *tableStyles {
 			}
 			w := &writtenTable{template: tt, looks: looks, cells: make([][]string, len(t.Cells))}
 			ts.tables[t] = w
-			w.Table = p.Fit(t, looks.Cell, func(row, col int) model.CellLook {
+			w.Table = model.FitSlideTable(t, p.Theme, looks.Cell, func(row, col int) model.CellLook {
 				m := looks.Span(row, col)
-				look := tt.looks[partOf(t, m.Top, m.Left, &tt.has)]
-				if !look.Run.Color.Set {
-					look.Run.Color = autoColor(t.Cells[m.Top][m.Left].Show(looks.Cell(m.Top, m.Left)).Fill, s.Background)
-				}
-				return look.In(m, row, col)
+				return tt.looks[partOf(t, m.Top, m.Left, &tt.has)].In(m, row, col)
 			})
 			for r := range t.Cells {
 				w.cells[r] = make([]string, len(t.Cells[r]))
@@ -163,8 +159,9 @@ var borderLines = [...]string{
 	model.BorderDashed: "0.25pt dashed", model.BorderDotted: "0.25pt dotted", model.BorderDouble: "0.75pt double",
 }
 
-// write writes the styles of the columns, the rows and the cells.
-func (ts *tableStyles) write(x *xmlx.Writer) {
+// write writes the styles of the columns, the rows and the cells, of a
+// presentation of theme t.
+func (ts *tableStyles) write(x *xmlx.Writer, t *model.Theme) {
 	for _, w := range ts.colOf {
 		x.Start("style:style")
 		x.Attr("style:name", ts.columns[w])
@@ -186,15 +183,15 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 		x.End()
 	}
 	for _, l := range ts.cellOf {
-		writeCellStyle(x, ts.cells[l], l, model.ParagraphFormat{}, model.RunFormat{})
+		writeCellStyle(x, t, ts.cells[l], l, model.ParagraphFormat{}, model.RunFormat{})
 	}
 }
 
-// writeCellStyle writes the style of table cells called name: their look l,
-// and the formats of their text. But over that of a template, it has the
-// margins of PowerPoint, 0.1 inch on either side and 0.05 inch above and
-// below, and the text from the top.
-func writeCellStyle(x *xmlx.Writer, name string, l cellLook, para model.ParagraphFormat, run model.RunFormat) {
+// writeCellStyle writes the style of table cells called name, of a presentation
+// of theme t: their look l, and the formats of their text. But over that of a
+// template, it has the margins of PowerPoint, 0.1 inch on either side and 0.05
+// inch above and below, and the text from the top.
+func writeCellStyle(x *xmlx.Writer, t *model.Theme, name string, l cellLook, para model.ParagraphFormat, run model.RunFormat) {
 	x.Start("style:style")
 	x.Attr("style:name", name)
 	x.Attr("style:family", "table-cell")
@@ -216,6 +213,9 @@ func writeCellStyle(x *xmlx.Writer, name string, l cellLook, para model.Paragrap
 			x.Attr("fo:padding-left", "0.254cm")
 			x.Attr("fo:padding-right", "0.254cm")
 		}
+		if f := l.fill.Value; f.Filled {
+			odf.WriteLink(x, "fill", f.Color)
+		}
 		x.End()
 	}
 	var borders []string
@@ -229,10 +229,12 @@ func writeCellStyle(x *xmlx.Writer, name string, l cellLook, para model.Paragrap
 		}
 	}
 	if borders != nil || para != (model.ParagraphFormat{}) {
-		odf.WriteParagraphProperties(x, para, borders...)
+		odf.StartParagraphProperties(x, para, borders...)
+		odf.WriteBorderLinks(x, l.sides)
+		x.End()
 	}
 	if run != (model.RunFormat{}) {
-		odf.WriteTextProperties(x, run)
+		odf.WriteTextProperties(x, t, run)
 	}
 	x.End()
 }

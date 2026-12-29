@@ -58,10 +58,17 @@ func (sh *Shape) placeCells() {
 	c.To = sh.sheet.PointAt(f.X+f.Width, f.Y+f.Height, model.ExcelColumnWidth, model.ExcelRowHeight)
 }
 
+// shape returns sh, a drawing of the sheet out of its groups.
+func (s *Sheet) shape(sh *model.Shape) *Shape {
+	return &Shape{themed: s.themed(), model: sh, sheet: s.model, in: &s.model.Drawings}
+}
+
+func (s *Sheet) themed() themed { return themed{file: &s.book.File} }
+
 // addDrawing adds sh at the front of the drawings of the sheet.
 func (s *Sheet) addDrawing(sh *model.Shape) *Shape {
 	s.model.Drawings = append(s.model.Drawings, sh)
-	return &Shape{model: sh, sheet: s.model, in: &s.model.Drawings}
+	return s.shape(sh)
 }
 
 // AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or
@@ -88,22 +95,19 @@ func (s *Sheet) AddPicture(ref string, picture []byte) (*Shape, error) {
 // AddShape adds a shape of kind over the cells of rng, one cell, such as
 // "B2", or a rectangle given by two of them, such as "B2:D5", in front of
 // the other drawings of the sheet, as Excel adds one: a rectangle, an
-// ellipse or another shape of a preset geometry, filled in blue with a
-// darker outline, their text white and centered; a text box, white with a
-// black outline; or a line across the cells, from their top left to their
-// bottom right. It moves with its cells and keeps their size as they change
-// theirs. A kind kells does not know adds a rectangle, as do Picture and
-// TableFrame.
+// ellipse or another shape of a preset geometry, filled in the first accent
+// color of the theme, blue at first, with a darker outline, their text white
+// and centered; a text box, in the first background color of the theme, white
+// at first, with a black outline; or a line across the cells, from their top
+// left to their bottom right. It moves with its cells and keeps their size as
+// they change theirs. A kind kells does not know adds a rectangle, as do
+// Picture and TableFrame.
 func (s *Sheet) AddShape(kind ShapeKind, rng string) (*Shape, error) {
 	from, to, err := cellCorners(rng)
 	if err != nil {
 		return nil, err
 	}
-	sh := newShape(kind, Rect{})
-	if sh.Kind == model.TextBoxShape {
-		sh.Fill, sh.HasFill = 0xFFFFFF, true
-		sh.Line, sh.LineWidth, sh.HasLine = 0, int64(Pt(0.5)), true
-	}
+	sh := newDrawing(kind, Rect{}, s.book.Theme)
 	sh.Cells = model.CellAnchor{From: from, To: to}
 	return s.addDrawing(sh), nil
 }
@@ -130,7 +134,7 @@ func (s *Sheet) AddLine(from, to string) (*Shape, error) {
 	if err != nil {
 		return nil, err
 	}
-	sh := newShape(Line, Rect{})
+	sh := newShape(Line, Rect{}, s.book.Theme)
 	sh.Cells = model.CellAnchor{
 		From: model.CellPoint{Col: min(start.Col, end.Col), Row: min(start.Row, end.Row)},
 		To:   model.CellPoint{Col: max(start.Col, end.Col), Row: max(start.Row, end.Row)},
@@ -144,7 +148,7 @@ func (s *Sheet) AddLine(from, to string) (*Shape, error) {
 func (s *Sheet) Shapes() []*Shape {
 	shapes := make([]*Shape, len(s.model.Drawings))
 	for i, sh := range s.model.Drawings {
-		shapes[i] = &Shape{model: sh, sheet: s.model, in: &s.model.Drawings}
+		shapes[i] = s.shape(sh)
 	}
 	return shapes
 }

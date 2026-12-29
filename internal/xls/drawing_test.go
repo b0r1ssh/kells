@@ -256,4 +256,7 @@ func TestReadDrawingsBuilt(t *testing.T) {
 	if shapeText(got[4]) != "Oval" {
 		t.Errorf("ellipse text %q", shapeText(got[4]))
 	}
+	if c := got[4].Paragraphs[0].Runs[0].Format.Color; c != model.Some[model.Color](0) { // that of a shape is white without one
+		t.Errorf("the automatic color of the text of the ellipse is %+v", c)
+	}
 }

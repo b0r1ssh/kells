@@ -19,11 +19,12 @@ type Run struct {
 	doc       *model.Document // nil for the text of a text box
 }
 
-// newRun returns run i of paragraph p of document doc.
-func newRun(p *model.Paragraph, i int, doc *model.Document) *Run {
+// runAt returns run i of the paragraph.
+func (p *Paragraph) runAt(i int) *Run {
+	m := p.model
 	return &Run{
-		runFormatting: runFormatting{format: func() *model.RunFormat { return &p.Runs[i].Format }},
-		paragraph:     p, index: i, doc: doc,
+		runFormatting: runFormatting{themed: p.themed, format: func() *model.RunFormat { return &m.Runs[i].Format }},
+		paragraph:     m, index: i, doc: p.doc,
 	}
 }
 

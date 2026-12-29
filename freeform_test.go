@@ -47,7 +47,7 @@ func TestFreeforms(t *testing.T) {
 		if sh.Kind() != Freeform || sh.Text() != "free" || !samePath(sh.Path(), want) {
 			t.Errorf("%v: %v %q of path\n%v, want\n%v", format, sh.Kind(), sh.Text(), sh.Path(), want)
 		}
-		if c, ok := sh.FillColor(); !ok || c != RGB(0x44, 0x72, 0xC4) {
+		if c, ok := sh.FillColor(); !ok || c != accent {
 			t.Errorf("%v: fill %v %v", format, c, ok)
 		}
 	}

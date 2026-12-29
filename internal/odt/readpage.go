@@ -36,11 +36,10 @@ func (r *reader) readPageLayout(x *xmlx.Reader, se xml.StartElement) error {
 			pl.width, pl.height = length(se, "page-width"), length(se, "page-height")
 			pl.top, pl.bottom = length(se, "margin-top"), length(se, "margin-bottom")
 			pl.left, pl.right = length(se, "margin-left"), length(se, "margin-right")
-			pl.fill.ReadProperties(se)
 			if c, ok := odf.ParseColor(attr(se, odf.NSFO, "background-color")); ok {
 				pl.color = model.Some(c)
 			}
-			return x.Children(func(se xml.StartElement) error {
+			return pl.fill.ReadProperties(x, se, func(se xml.StartElement) error {
 				if se.Name == name(odf.NSStyle, "columns") {
 					if n, err := strconv.Atoi(attr(se, odf.NSFO, "column-count")); err == nil && n > 1 {
 						pl.columns = min(n, 45)

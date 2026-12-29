@@ -266,14 +266,14 @@ func TestReadBuilt(t *testing.T) {
 	}
 	para := got[1].Paragraphs[0]
 	if f := para.Runs[0].Format; len(para.Runs) != 1 || !f.Bold.Value || f.Size != model.Some(int64(20*model.Point)) ||
-		f.Color != model.Some(model.Color(0x0000FF)) || f.Language != "en-US" || para.Format.Align != model.Some(model.AlignCenter) {
+		f.Color != model.Some(model.Color(0x0000FF).Linked(model.ColorLink{To: model.HyperlinkColor})) || f.Language != "en-US" || para.Format.Align != model.Some(model.AlignCenter) {
 		t.Errorf("formats of the fields %+v", para)
 	}
 	// Turned a quarter turn, its anchor the box of the line turned.
 	if l := got[6]; l.Kind != model.LineShape || l.FlipH || l.Rotation != 90*60000 || l.Frame != (model.Rect{X: 222250, Y: 95250, Width: 31750, Height: 158750}) {
 		t.Errorf("turned connector %+v", l)
 	}
-	if r := got[7]; r.Kind != model.DrawnShape || !r.HasFill || r.Fill != 0x00FF00 || r.HasLine {
+	if r := got[7]; r.Kind != model.DrawnShape || !r.HasFill || r.Fill != model.Color(0x00FF00).Linked(model.ColorLink{To: model.Accent1}) || r.HasLine {
 		t.Errorf("shape of the scheme %+v", r)
 	}
 }
@@ -560,8 +560,8 @@ func TestReadNotes(t *testing.T) {
 	t.Parallel()
 
 	p := readFile(t, "testdata/notes.ppt")
-	if p.HeadingFont != "Arial" || p.BodyFont != "Arial" || len(p.Slides) != 3 {
-		t.Fatalf("fonts %q %q, %d slides", p.HeadingFont, p.BodyFont, len(p.Slides))
+	if heading, body := p.Theme.Font("+mj-lt"), p.Theme.Font("+mn-lt"); heading != "Arial" || body != "Arial" || len(p.Slides) != 3 {
+		t.Fatalf("fonts %q %q, %d slides", heading, body, len(p.Slides))
 	}
 	title, hidden, blank := p.Slides[0], p.Slides[1], p.Slides[2]
 	notes := make([]string, 0, len(title.Notes))
@@ -589,11 +589,6 @@ func TestReadMasters(t *testing.T) {
 	t.Parallel()
 
 	const main, titles = 0x80000000, 0x80000001
-	font := func(name string) []byte {
-		b := make([]byte, 68)
-		copy(b, utf16le(name))
-		return rec(rtFontEntityAtom, 0, b)
-	}
 	style := func(inst uint16, font uint16) []byte {
 		return rec(rtTxMasterStyleAtom, inst, le16(1), le32(0), le32(cfTypeface), le16(font))
 	}
@@ -602,7 +597,7 @@ func TestReadMasters(t *testing.T) {
 		return rec(rtNotes, 0, rec(rtNotesAtom, 0, le32(slideID, 0)), drawing(shapes...))
 	}
 	doc := document(4320, 1,
-		rec(rtEnvironment, 0, rec(rtFontCollection, 0, font("Calibri"), font("Georgia"))),
+		rec(rtEnvironment, 0, rec(rtFontCollection, 0, fontAtom("Calibri"), fontAtom("Georgia"))),
 		slideListOf(0, persistAtom(2, 256), persistAtom(3, 257), persistAtom(4, 258)),
 		slideListOf(1, persistAtom(7, main), persistAtom(8, titles)),
 		slideListOf(2, persistAtom(5, 0x100), persistAtom(6, 0x101), persistAtom(5, 0x102)))
@@ -632,8 +627,8 @@ func TestReadMasters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.HeadingFont != "Georgia" || p.BodyFont != "" {
-		t.Errorf("fonts %q %q", p.HeadingFont, p.BodyFont)
+	if heading, body := p.Theme.Font("+mj-lt"), p.Theme.Font("+mn-lt"); heading != "Georgia" || body != "Calibri" {
+		t.Errorf("fonts %q %q", heading, body)
 	}
 	notesOf := func(s *model.Slide) []string {
 		out := make([]string, 0, len(s.Notes))

@@ -54,7 +54,7 @@ func (sh *Shape) SetGlow(g Glow) error {
 	if err := unitRange("glow transparency", g.Transparency); err != nil {
 		return err
 	}
-	sh.model.Glow = model.Glow{Radius: int64(g.Radius), Color: model.Color(g.Color.rgb()), Transparency: g.Transparency}
+	sh.model.Glow = model.Glow{Radius: int64(g.Radius), Color: sh.own(g.Color), Transparency: g.Transparency}
 	return nil
 }
 
@@ -64,8 +64,7 @@ func (sh *Shape) Glow() (Glow, bool) {
 	if m.Radius <= 0 {
 		return Glow{}, false
 	}
-	c, _ := color(model.Some(m.Color))
-	return Glow{Radius: Length(m.Radius), Color: c, Transparency: m.Transparency}, true
+	return Glow{Radius: Length(m.Radius), Color: colorOf(m.Color), Transparency: m.Transparency}, true
 }
 
 // RemoveGlow leaves the shape without glow.
@@ -233,10 +232,10 @@ func (sh *Shape) SetThreeD(t ThreeD) error {
 		return err
 	}
 	if t.DepthColor != nil {
-		m.DepthColor = model.Some(model.Color(t.DepthColor.rgb()))
+		m.DepthColor = model.Some(sh.own(*t.DepthColor))
 	}
 	if t.ContourColor != nil {
-		m.ContourColor = model.Some(model.Color(t.ContourColor.rgb()))
+		m.ContourColor = model.Some(sh.own(*t.ContourColor))
 	}
 	model.SettleThreeD(&m)
 	sh.model.ThreeD = m
@@ -256,7 +255,7 @@ func (sh *Shape) ThreeD() (ThreeD, bool) {
 		return &Rotation3D{Latitude: float64(r.Value.Latitude) / 60000, Longitude: float64(r.Value.Longitude) / 60000,
 			Revolution: float64(r.Value.Revolution) / 60000}
 	}
-	colorOf := func(o model.Opt[model.Color]) *Color {
+	pointed := func(o model.Opt[model.Color]) *Color {
 		c, ok := color(o)
 		if !ok {
 			return nil
@@ -266,8 +265,8 @@ func (sh *Shape) ThreeD() (ThreeD, bool) {
 	return ThreeD{
 		Camera: m.Camera, Rotation: rotation(m.Rotation), FieldOfView: float64(m.FieldOfView) / 60000,
 		LightRig: m.LightRig, LightDirection: m.LightDirection, LightRotation: rotation(m.LightRotation),
-		Material: m.Material, Depth: Length(m.Depth), DepthColor: colorOf(m.DepthColor),
-		Contour: Length(m.Contour), ContourColor: colorOf(m.ContourColor),
+		Material: m.Material, Depth: Length(m.Depth), DepthColor: pointed(m.DepthColor),
+		Contour: Length(m.Contour), ContourColor: pointed(m.ContourColor),
 		BevelTop:    Bevel3D{Kind: m.BevelTop.Kind, Width: Length(m.BevelTop.Width), Height: Length(m.BevelTop.Height)},
 		BevelBottom: Bevel3D{Kind: m.BevelBottom.Kind, Width: Length(m.BevelBottom.Width), Height: Length(m.BevelBottom.Height)},
 	}, true

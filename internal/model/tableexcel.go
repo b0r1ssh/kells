@@ -61,11 +61,8 @@ func ExcelTableStyle(name string, th *Theme) *TableStyle {
 		medium
 		dark
 	)
-	if th == nil {
-		th = &DefaultTheme
-	}
-	white, black := th[0], th[1]
-	accent := func(k int) Color { return th[3+k] }
+	white, black := th.At(Background1), th.At(Text1)
+	accent := func(k int) Color { return th.At(Text2 + ThemeColor(k)) } // from 1
 	color, line, band, strong := black, black, Tint(white, darker15), Tint(white, darker35)
 	if k := (n - 1) % 7; k > 0 {
 		color = accent(k)

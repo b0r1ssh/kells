@@ -174,7 +174,7 @@ func (s *Sheet) FrozenPanes() (rows, columns int) {
 }
 
 // SetTabColor colors the tab of the sheet with c.
-func (s *Sheet) SetTabColor(c Color) { s.model.TabColor = model.Some(model.Color(c.rgb())) }
+func (s *Sheet) SetTabColor(c Color) { s.model.TabColor = model.Some(s.themed().own(c)) }
 
 // RemoveTabColor gives the tab of the sheet the color of the others.
 func (s *Sheet) RemoveTabColor() { s.model.TabColor = model.Opt[model.Color]{} }

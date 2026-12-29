@@ -13,18 +13,24 @@ import (
 // its layout, from the placeholders of its presentation page layout, or of
 // the slide; and its notes.
 func (r *reader) readPage(x *xmlx.Reader, se xml.StartElement, s *model.Slide) error {
-	r.slide, r.pageMaster = s, attr(se, odf.NSDraw, "master-page-name")
+	r.pageMaster = attr(se, odf.NSDraw, "master-page-name")
 	if ps := r.pages[attr(se, odf.NSDraw, "style-name")]; ps != nil {
 		s.Hidden = ps.hidden
 		r.background(s, ps)
 	}
-	// A slide without a background of its own takes that of its master,
-	// but a white one: it then looks as it did with a master of kells.
-	if ps := r.pages[r.masterStyles[r.pageMaster]]; ps != nil && !s.Background.HasFill {
+	// A slide without a background of its own takes that of its master, white
+	// when this one has none, but for the color of the theme: it then looks as
+	// it did with a master of kells.
+	own := s.Background.HasFill
+	if ps := r.pages[r.masterStyles[r.pageMaster]]; ps != nil && !own {
 		r.background(s, ps)
-		if s.Background.White() {
-			s.Background = model.Filling{}
-		}
+	}
+	if !s.Background.HasFill {
+		s.Background = model.Filling{HasFill: true, Fill: 0xFFFFFF}
+	}
+	r.behind = s.Background
+	if !own && s.Background.Plain(r.p.Theme.At(model.Background1)) {
+		s.Background = model.Filling{}
 	}
 	err := x.Children(func(se xml.StartElement) error {
 		if se.Name == name(odf.NSPresentation, "notes") {

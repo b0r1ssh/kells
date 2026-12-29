@@ -110,7 +110,7 @@ func (rd *reader) readBackground(dg msbin.Record) {
 	}
 	var look model.Shape
 	msbin.Paint(&look, msbin.ShapeProps(sp), nil, rd.storePicture, true, false)
-	if look.HasFill && !look.White() {
+	if look.HasFill && !look.Plain(0xFFFFFF) {
 		rd.d.Background = look.Filling
 	}
 }

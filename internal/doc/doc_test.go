@@ -165,7 +165,7 @@ func TestReadStyles(t *testing.T) {
 
 	d := readTextDoc(t)
 	normal := d.Style(model.NormalStyle, model.ParagraphStyle)
-	if normal == nil || normal.Run.Font != "Calibri" || normal.Run.Size != model.Some(int64(11*model.Point)) ||
+	if normal == nil || normal.Run.Font != "+mn-lt" || normal.Run.Size != model.Some(int64(11*model.Point)) ||
 		normal.Paragraph.SpaceAfter != model.Some(int64(6*model.Point)) {
 		t.Fatalf("Normal %+v", normal)
 	}
@@ -197,6 +197,13 @@ func TestReadStyles(t *testing.T) {
 	}
 	if d.DefaultRun.Size != model.Some(int64(10*model.Point)) || d.DefaultParagraph.SpaceAfter != model.Some(int64(0)) {
 		t.Errorf("defaults %+v, %+v", d.DefaultRun, d.DefaultParagraph)
+	}
+	// The fonts of its theme, which the format does not hold, are those of its
+	// text and of its headings; the colors are those of the default one.
+	th := model.DefaultTheme
+	th.Fonts = [model.ThemeFonts]string{model.HeadingFont: "Calibri", model.BodyFont: "Calibri"}
+	if d.Theme == nil || *d.Theme != th {
+		t.Errorf("theme %+v, want %+v", d.Theme, th)
 	}
 }
 

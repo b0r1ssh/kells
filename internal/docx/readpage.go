@@ -93,6 +93,9 @@ func (r *reader) readSettings(name string) error {
 				r.evenPages = on(se)
 			case w(newTextStyle), w(newTableStyle):
 				r.settingStyles[se.Name.Local] = attr(se, "val")
+			case w(colorMapping):
+				r.colorMap = readColorMapping(se)
+				return r.keptSettings.Raw(x, colorMapping)
 			default:
 				if key := settingKey(se.Name); key != "" {
 					return r.keptSettings.Raw(x, key)

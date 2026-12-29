@@ -54,7 +54,7 @@ type text struct {
 // of d, or those of the headers and footers, with names of their own, as
 // LibreOffice names them, apart from those of content.xml.
 func newText(d *model.Document, blocks []model.Block, headers bool, sh *shared) *text {
-	styles, prefix := odf.NewStyles(odf.StyleName(model.NormalStyle)).WithFields(), ""
+	styles, prefix := odf.NewStyles(d.Theme, odf.StyleName(model.NormalStyle)).WithFields(), ""
 	if headers {
 		styles, prefix = styles.ForHeaders(), "M"
 	}
@@ -84,9 +84,6 @@ func (t *text) writeNamespaces(x *xmlx.Writer) {
 	}
 	if t.dr.graphics.Extruded() {
 		x.Attr("xmlns:dr3d", odf.NSDR3D)
-	}
-	if len(t.ls.order) > 0 || t.dr.graphics.Extended() {
-		x.Attr("xmlns:loext", odf.NSLoext)
 	}
 }
 
@@ -148,6 +145,7 @@ func writeContent(x *xmlx.Writer, d *model.Document, t *text) {
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
+	x.Attr("xmlns:loext", odf.NSLoext)
 	t.writeNamespaces(x)
 	x.Attr("office:version", odf.Version)
 	t.styles.WriteFontFaces(x)
@@ -221,7 +219,7 @@ func writeStyle(x *xmlx.Writer, d *model.Document, s *model.Style) {
 		odf.WriteParagraphProperties(x, s.Paragraph)
 	}
 	if s.Run != (model.RunFormat{}) {
-		odf.WriteTextProperties(x, s.Run)
+		odf.WriteTextProperties(x, d.Theme, s.Run)
 	}
 	x.End()
 }

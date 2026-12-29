@@ -48,30 +48,6 @@ func (rd *reader) readPackaged(b []byte, name string, newReader func(io.Reader) 
 	rd.unpacked = maxPackaged - part.N
 }
 
-// theme returns the theme of the master whose slide id is id, read once: nil
-// when the file keeps none with it, or with the main master it follows.
-func (rd *reader) theme(id uint32) *dml.Theme {
-	if t, ok := rd.themes[id]; ok {
-		return t
-	}
-	var t *dml.Theme
-	if m, ok := rd.mainMaster(id); ok {
-		if pkg, ok := m.Child(rtRoundTripTheme); ok {
-			t = dml.NewTheme()
-			rd.readPackaged(pkg.Data, themePart, xmlx.NewReader, func(x *xmlx.Reader, _ xml.StartElement) error { return t.Read(x) })
-			colorMap := dml.DefaultColorMap
-			if c, ok := m.Child(rtRoundTripColorMap); ok {
-				if root, err := xmlx.NewReader(bytes.NewReader(c.Data)).Root(); err == nil {
-					colorMap = dml.ReadColorMap(root)
-				}
-			}
-			t.MapColors(colorMap)
-		}
-	}
-	rd.themes[id] = t
-	return t
-}
-
 // styleTable gives t, the table of the group self, whose cells have all that
 // they show, the style PowerPoint keeps for it, and leaves to that style what
 // it gives them alike, the formats their runs state among it.
@@ -106,7 +82,33 @@ func (sc *scope) styleTable(t *model.Table, self *sp) *model.Table {
 			t.Cells[r][c].Paragraphs = row[c].Paragraphs
 		}
 	}
-	return sc.rd.p.Fit(t, func(row, col int) model.CellLook {
-		return drawn[row][col].Show(model.CellLook{}) // the formats of its text are those stated
-	}, d.Index(d.First(theme)).Looks(t).Cell)
+	styled := d.Index(d.First(theme)).Looks(t)
+	// The colors stated are linked to none of the theme but those of the scheme:
+	// linked returns to, that of the style, where c shows the same.
+	linked := func(c, to model.Color) model.Color {
+		if c.Near(to) {
+			return to
+		}
+		return c
+	}
+	for r, row := range t.Cells {
+		for c := range row {
+			color := styled.Cell(r, c).Run.Color
+			for _, p := range row[c].Paragraphs {
+				for i := range p.Runs {
+					if f := &p.Runs[i].Format; f.Color.Set && color.Set {
+						f.Color.Value = linked(f.Color.Value, color.Value)
+					}
+				}
+			}
+		}
+	}
+	return model.FitSlideTable(t, sc.rd.p.Theme, func(row, col int) model.CellLook {
+		shown, style := drawn[row][col].Show(model.CellLook{}), styled.Cell(row, col) // the formats of its text are those stated
+		shown.Fill.Color = linked(shown.Fill.Color, style.Fill.Color)
+		for i := range shown.Sides {
+			shown.Sides[i].Color = linked(shown.Sides[i].Color, style.Sides[i].Color)
+		}
+		return shown
+	}, styled.Cell)
 }

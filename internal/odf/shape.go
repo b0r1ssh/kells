@@ -140,6 +140,7 @@ func lookOf(sh *model.Shape, inText bool) look {
 // one per look, and the markers their arrowheads need. Those of the
 // drawings of a text document place them in its text.
 type Graphics struct {
+	theme   *model.Theme
 	prefix  string
 	inText  bool
 	names   map[look]string
@@ -165,10 +166,10 @@ type namedGradient struct {
 	gradient *model.Gradient
 }
 
-// NewGraphics returns the graphic styles of the shapes of a presentation,
+// NewGraphics returns the graphic styles of the shapes of a file of theme t,
 // or of the drawings of a text document when inText, named after prefix.
-func NewGraphics(prefix string, inText bool, pictures *Pictures) *Graphics {
-	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{},
+func NewGraphics(t *model.Theme, prefix string, inText bool, pictures *Pictures) *Graphics {
+	return &Graphics{theme: t, prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{},
 		gradientNames: map[string]string{}, opacityNames: map[string]string{}, pictures: pictures, imageNames: map[string]string{}, tiles: map[model.PatternFill]*model.Picture{}}
 }
 
@@ -237,7 +238,8 @@ func (g *Graphics) fillImage(p Paint) string {
 }
 
 // WritePaint writes the outline and the fill p sets, or none, those of a
-// line but its fill, the gradients and dashes AddPaint kept.
+// line but its fill, the gradients and dashes AddPaint kept: WriteLinks
+// writes the links of their colors.
 func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 	if p.hasLine {
 		if p.dash != model.SolidLine {
@@ -266,7 +268,7 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 }
 
 // WriteFill writes the fill p sets, or none, and its transparency, the
-// gradients and pictures AddFill kept.
+// gradients and pictures AddFill kept: WriteLinks writes the link of its color.
 func (g *Graphics) WriteFill(x *xmlx.Writer, p Paint) {
 	href := g.fillImage(p)
 	switch {
@@ -300,6 +302,17 @@ func (g *Graphics) WriteFill(x *xmlx.Writer, p Paint) {
 		x.Attr("draw:opacity-name", g.opacityNames[p.opacity])
 	case p.fillTransparency > 0:
 		x.Attr("draw:opacity", Opacity(p.fillTransparency))
+	}
+}
+
+// WriteLinks writes, after the attributes of the properties that WritePaint or
+// WriteFill wrote p in, the links of its colors to the theme.
+func (g *Graphics) WriteLinks(x *xmlx.Writer, p Paint) {
+	if p.hasLine {
+		WriteLink(x, "stroke", p.stroke)
+	}
+	if p.hasFill && p.gradient == "" && (p.patterned || g.fillImage(p) == "") {
+		WriteLink(x, "fill", p.fill)
 	}
 }
 
@@ -344,9 +357,10 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		if l.inText {
 			WritePlace(x, l.wrap, l.across, l.down)
 		}
+		g.WriteLinks(x, l.paint)
 		x.End()
 		if l.fontwork {
-			writeLetters(x, l.letters)
+			g.writeLetters(x, l.letters)
 		}
 		x.End()
 	}
@@ -477,19 +491,6 @@ func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
 	}
 }
 
-// Extended reports whether the graphic styles use the extensions of
-// LibreOffice, whose namespace, loext, the part then declares: the
-// directions of vertical text, the effects of LibreOffice and the metals
-// of Office of extrusions.
-func (g *Graphics) Extended() bool {
-	for _, l := range g.order {
-		if l.text.Direction != model.Horizontal || Extended(l.effects) || l.msMetal {
-			return true
-		}
-	}
-	return false
-}
-
 // Extruded reports whether the graphic styles are those of extruded
 // custom shapes, whose geometries take attributes of the namespace dr3d,
 // which the part then declares.
@@ -497,19 +498,6 @@ func (g *Graphics) Extruded() bool {
 	for _, l := range g.order {
 		if l.extruded {
 			return true
-		}
-	}
-	return false
-}
-
-// Gradiented reports whether the gradients of gs need the stops of
-// LibreOffice 7.6, whose namespace, loext, office:styles then declares.
-func Gradiented(gs ...*Graphics) bool {
-	for _, g := range gs {
-		for _, n := range append(g.gradients, g.opacities...) {
-			if !bordered(odfStops(n.gradient)) {
-				return true
-			}
 		}
 	}
 	return false

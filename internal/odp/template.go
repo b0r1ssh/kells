@@ -105,32 +105,21 @@ func templateOf(s *model.TableStyle, index model.TableIndex) *template {
 	for i, e := range templateElements {
 		if templatePart(i) == bodyCells || single.Parts[e.part] != (model.PartFormat{}) {
 			sample.Look = e.look
-			look := index.Look(sample, e.row, e.col)
-			if !look.Run.Color.Set && autoColor(look.Fill, model.Filling{}).Set {
-				look.Run.Color = model.Some[model.Color](0) // black all the same
-			}
-			tt.has[i], tt.looks[i] = true, look
+			tt.has[i], tt.looks[i] = true, index.Look(sample, e.row, e.col)
 		}
 	}
 	return tt
 }
 
-// autoColor returns the color Impress gives the text of a cell of fill that
-// sets none, on a slide of the given background: not set for black.
-func autoColor(fill model.CellFill, background model.Filling) model.Opt[model.Color] {
-	c := model.AutoColor(model.Filling{HasFill: fill.Filled, Fill: fill.Color, FillTransparency: fill.Transparency}, background)
-	return model.Opt[model.Color]{Value: c, Set: c != 0}
-}
-
-// writeTemplates writes templates in office:styles, each after the styles of
-// the cells of its parts.
-func writeTemplates(x *xmlx.Writer, templates []*template) {
+// writeTemplates writes templates, of a presentation of theme t, in
+// office:styles, each after the styles of the cells of its parts.
+func writeTemplates(x *xmlx.Writer, t *model.Theme, templates []*template) {
 	for i, tt := range templates {
 		prefix := "table" + strconv.Itoa(i+1) + "."
 		for part, e := range templateElements {
 			if tt.has[part] {
 				l := &tt.looks[part]
-				writeCellStyle(x, prefix+e.name, cellLook{fill: model.Some(l.Fill), lined: true, sides: l.Sides}, l.Paragraph, l.Run)
+				writeCellStyle(x, t, prefix+e.name, cellLook{fill: model.Some(l.Fill), lined: true, sides: l.Sides}, l.Paragraph, l.Run)
 			}
 		}
 		x.Start("table:table-template")
@@ -215,9 +204,16 @@ func (r *reader) cellLook(part, own string, background model.Filling) model.Cell
 		r.cellLooks[key] = look
 	}
 	if !look.Run.Color.Set {
-		look.Run.Color = autoColor(look.Fill, background)
+		look.Run.Color = r.textColor(look.Fill, background)
 	}
 	return look
+}
+
+// textColor returns the color Impress gives the text of a cell of fill that
+// sets none, on a slide of the given background: not set for that of the theme.
+func (r *reader) textColor(fill model.CellFill, background model.Filling) model.Opt[model.Color] {
+	_, c := r.shapeText.Text(&model.Shape{Filling: model.Filling{HasFill: fill.Filled, Fill: fill.Color, FillTransparency: fill.Transparency}}, background)
+	return model.Opt[model.Color]{Value: c, Set: c.RGB() != r.p.Theme.At(model.Text1).RGB()}
 }
 
 // tableStyle gives s the formats of the template of its name: what its body

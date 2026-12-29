@@ -281,12 +281,15 @@ func TestReadWorkbookStyles(t *testing.T) {
 			`<c r="C1" s="2"/><c r="D1" s="3"/><c r="E1" s="4"/><c r="F1" s="99"/><c r="G1" s="0"/><c r="H1" s="5"/><c r="I1" s="6"/></row></sheetData></worksheet>`)
 	read, err := ReadWorkbook(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
+	accent := model.DefaultTheme.At(model.Accent1)
+	lighter := model.Color(0x8EA9DB).Linked(model.ColorLink{To: model.Accent1, Change: model.Lighter, Amount: 40000})
+	darker := model.Color(0xBFBFBF).Linked(model.ColorLink{To: model.Background1, Change: model.Darker, Amount: 25000})
 	want := []formatted{
 		{0, model.Cell{Col: 0, Type: model.NumberCell, Number: 1}, model.CellFormat{}},
 		{0, model.Cell{Col: 1, Type: model.NumberCell, Number: 2}, model.CellFormat{
-			Bold: model.Some(true), Color: model.Some[model.Color](0x8EA9DB), Fill: model.Some[model.Color](0xBFBFBF),
+			Bold: model.Some(true), Color: model.Some(lighter), Fill: model.Some(darker),
 			Left: model.Border{Style: model.BorderThin}, Right: model.Border{Style: model.BorderDashed},
-			Top: model.Border{Style: model.BorderDashed}, Bottom: model.Border{Style: model.BorderMedium, Color: 0x4472C4},
+			Top: model.Border{Style: model.BorderDashed}, Bottom: model.Border{Style: model.BorderMedium, Color: accent},
 			Align: model.Some(model.AlignCenter), VAlign: model.Some(model.VAlignTop), Wrap: model.Some(false),
 		}},
 		{0, model.Cell{Col: 2}, model.CellFormat{Size: model.Some[int64](14 * 12700), Italic: model.Some(false),

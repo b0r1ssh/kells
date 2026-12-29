@@ -1,24 +1,30 @@
 package dml
 
 import (
+	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/xml"
+	"maps"
 	"math"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// Theme is what DrawingML shapes take from a theme: the colors of its
-// color scheme, by their own names (dk1, accent1...) and by those a color
-// map gives them (bg1, tx1...), the fonts of the headings and of the body,
+// Theme is what DrawingML shapes take from a theme: its colors and its fonts,
 // and the widths of the lines of its format scheme.
 type Theme struct {
+	own model.Theme
+	// colors are those of own by the names shapes give them, linked to it:
+	// bg1, tx1 and the like, which a color map gives the colors of the color
+	// scheme, and dk1, lt1, dk2 and lt2, their names there.
 	colors     map[string]model.Color
-	major      [3]string // the Latin, East Asian and complex fonts of the headings
-	minor      [3]string // those of the body
 	lineWidths []int64
 	// The fills of the format scheme, those of backgrounds, and its
 	// effects.
@@ -42,87 +48,225 @@ type fillStyle struct {
 	picture  *model.PictureFill
 }
 
-// NewTheme returns an empty theme, which knows no color.
-func NewTheme() *Theme { return &Theme{colors: map[string]model.Color{}} }
+// themeColors are the names shapes use for the colors of a theme, those of a
+// color map, and schemeColors those the default map gives them, in the order
+// workbooks number them: Excel puts the light color of each of the first two
+// pairs first, whatever [ECMA-376] says.
+var (
+	themeColors  = [model.ThemeColors]string{"bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"}
+	schemeColors = [model.ThemeColors]string{"lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"}
+)
 
-// DefaultColorMap maps the names shapes use to those of the color scheme,
-// as PowerPoint masters and Word settings do.
-var DefaultColorMap = map[string]string{
-	"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2",
-	"accent1": "accent1", "accent2": "accent2", "accent3": "accent3", "accent4": "accent4",
-	"accent5": "accent5", "accent6": "accent6", "hlink": "hlink", "folHlink": "folHlink",
-}
+// ColorMap gives the names shapes use for the colors of a theme those they
+// have in its color scheme.
+type ColorMap map[string]string
 
-// schemeColors are the names of the colors of a scheme, in the order workbooks
-// number them: Excel puts the light color of each of the first two pairs first,
-// whatever [ECMA-376] says.
-var schemeColors = [len(model.Theme{})]string{"lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3",
-	"accent4", "accent5", "accent6", "hlink", "folHlink"}
+// DefaultColorMap is the map of PowerPoint masters and of Word settings.
+var DefaultColorMap = func() ColorMap {
+	m := ColorMap{}
+	for i, name := range themeColors {
+		m[name] = schemeColors[i]
+	}
+	return m
+}()
 
-// Workbook returns the colors of the scheme of t as a workbook has them, those of
-// model.DefaultTheme for the ones t lacks.
-func (t *Theme) Workbook() *model.Theme {
-	th := model.DefaultTheme
-	for i, name := range schemeColors {
-		if c, ok := t.colors[name]; ok {
-			th[i] = c
+// MapOf returns the color map of a master of theme th. The first two colors of
+// a scheme are a dark one and a light one, as the next two: in a dark theme,
+// the background has the dark one, as in those of PowerPoint, whose table
+// styles count on it.
+func MapOf(th *model.Theme) ColorMap {
+	m := maps.Clone(DefaultColorMap)
+	for i := model.Background1; i < model.Accent1; i += 2 {
+		if background, text := themeColors[i], themeColors[i+1]; th.Dark(i) {
+			m[background], m[text] = m[text], m[background]
 		}
 	}
-	return &th
+	return m
 }
 
-//go:embed theme1.xml
-var themeXML string
-
-// ThemeXML returns a theme part of the colors th, nil for model.DefaultTheme, and
-// of the fonts heading and body.
-func ThemeXML(th *model.Theme, heading, body string) string {
-	s := strings.NewReplacer(`<a:latin typeface="Calibri Light"/>`, `<a:latin typeface="`+xmlx.Escape(heading)+`"/>`,
-		`<a:latin typeface="Calibri"/>`, `<a:latin typeface="`+xmlx.Escape(body)+`"/>`).Replace(themeXML)
-	if th == nil {
-		return s
+// Write writes m as the element p:clrMap of a master.
+func (m ColorMap) Write(x *xmlx.Writer) {
+	x.Start("p:clrMap")
+	for _, name := range themeColors {
+		x.Attr(name, m[name])
 	}
-	const end = "</a:clrScheme>"
-	colors := s[strings.Index(s, "<a:dk1>"):strings.Index(s, end)]
-	var b strings.Builder
-	for i := range schemeColors {
-		if i < 4 {
-			i ^= 1 // the dark color of each pair first
-		}
-		b.WriteString(`<a:` + schemeColors[i] + `><a:srgbClr val="` + th[i].Hex() + `"/></a:` + schemeColors[i] + `>`)
-	}
-	return strings.Replace(s, colors, b.String(), 1)
+	x.End()
 }
 
 // ReadColorMap returns the color map of se, the p:clrMap of a master or
-// another element of its attributes, for MapColors.
-func ReadColorMap(se xml.StartElement) map[string]string {
-	colorMap := make(map[string]string, len(se.Attr))
+// another element of its attributes.
+func ReadColorMap(se xml.StartElement) ColorMap {
+	colorMap := make(ColorMap, len(se.Attr))
 	for _, at := range se.Attr {
 		colorMap[at.Name.Local] = strings.TrimSpace(at.Value)
 	}
 	return colorMap
 }
 
-// Scheme returns the color of the scheme called name: dk1, accent1 and the
-// like, or a name MapColors gave it.
-func (t *Theme) Scheme(name string) (model.Color, bool) {
-	c, ok := t.colors[name]
-	return c, ok
+// NewTheme returns the theme of a file without any, of the colors and the
+// fonts of model.DefaultTheme.
+func NewTheme() *Theme {
+	t := &Theme{own: model.DefaultTheme}
+	t.mapColors(nil, DefaultColorMap)
+	return t
 }
 
-// MapColors gives each name of colorMap the color of the scheme it maps.
-func (t *Theme) MapColors(colorMap map[string]string) {
-	for from, to := range colorMap {
-		if c, ok := t.colors[to]; ok {
-			t.colors[from] = c
+// Model returns the colors and the fonts of t, for a model.
+func (t *Theme) Model() model.Theme { return t.own }
+
+//go:embed theme1.xml
+var themeXML string
+
+// ThemeXML returns a theme part of the colors of th, by the names that colorMap
+// gives them, and of its fonts.
+func ThemeXML(th *model.Theme, colorMap ColorMap) string {
+	th = th.OrDefault()
+	if *th == model.DefaultTheme {
+		return themeXML
+	}
+	var b strings.Builder
+	x := xmlx.NewWriter(&b)
+	for i := range schemeColors {
+		if i < 4 {
+			i ^= 1 // the dark color of each pair first
+		}
+		own := schemeColors[i]
+		x.Start("a:" + own)
+		switch c := th.Colors[slices.IndexFunc(themeColors[:], func(name string) bool { return colorMap[name] == own })]; {
+		case own == "lt1" && c == 0xFFFFFF:
+			x.Raw(`<a:sysClr val="window" lastClr="FFFFFF"/>`)
+		case own == "dk1" && c == 0:
+			x.Raw(`<a:sysClr val="windowText" lastClr="000000"/>`)
+		default:
+			writeColor(x, c, 0)
+		}
+		x.End()
+	}
+	_ = x.Flush() // a strings.Builder fails no write
+	s := within(themeXML, `<a:clrScheme name="Kells">`, "</a:clrScheme>", b.String())
+	for i, name := range []string{"majorFont", "minorFont"} {
+		b.Reset()
+		for j, script := range []string{"latin", "ea", "cs"} {
+			x.Start("a:" + script)
+			x.Attr("typeface", th.Fonts[3*i+j])
+			x.End()
+		}
+		_ = x.Flush()
+		s = within(s, "<a:"+name+">", "</a:"+name+">", b.String())
+	}
+	return s
+}
+
+// within returns s with inner between start and end, which it has.
+func within(s, start, end, inner string) string {
+	before, rest, _ := strings.Cut(s, start)
+	_, after, _ := strings.Cut(rest, end)
+	return before + start + inner + end + after
+}
+
+// ThemeOf returns the theme of part, a theme part read already whose colors
+// shapes name by colorMap.
+func ThemeOf(part []byte, colorMap ColorMap) *Theme {
+	t := NewTheme()
+	x := xmlx.NewReader(bytes.NewReader(part))
+	if _, err := x.Root(); err == nil {
+		_ = t.Read(x, colorMap) // without an error the first time
+	}
+	return t
+}
+
+// WithTheme returns o, the parts kept of a file whose main part links to its
+// theme, with the theme to in it when it has another, o itself left as it is;
+// and whether it holds a theme part at all. The properties of that part are the
+// map of its colors, none for the default one.
+func WithTheme(o *model.Original, to *model.Theme) (*model.Original, bool) {
+	if o == nil {
+		return nil, false
+	}
+	for i, part := range o.Parts {
+		if link, ok := o.Link(part.Name); !ok || link.Kind != opc.RelTheme {
+			continue
+		}
+		colorMap := ColorMap(part.Props)
+		if colorMap == nil {
+			colorMap = DefaultColorMap
+		}
+		if from, to := ThemeOf(part.Data, colorMap).Model(), *to.OrDefault(); from != to {
+			changed := *o
+			changed.Parts = slices.Clone(o.Parts)
+			changed.Parts[i].Data = ChangeTheme(part.Data, colorMap, from, to)
+			o = &changed
+		}
+		return o, true
+	}
+	return o, false
+}
+
+// Expressions of the colors of a scheme, and of the fonts of the headings and
+// of the body, in a theme part, whatever its prefix, which the first group is.
+var (
+	colorExprs = func() map[string]*regexp.Regexp {
+		exprs := map[string]*regexp.Regexp{}
+		for _, name := range schemeColors {
+			exprs[name] = regexp.MustCompile(`(?s)<((?:[\w.-]+:)?)` + name + `(?:\s[^>]*)?>.*?</(?:[\w.-]+:)?` + name + `\s*>`)
+		}
+		return exprs
+	}()
+	fontExprs = [...]*regexp.Regexp{
+		regexp.MustCompile(`(?s)<(?:[\w.-]+:)?majorFont\b.*?</(?:[\w.-]+:)?majorFont\s*>`),
+		regexp.MustCompile(`(?s)<(?:[\w.-]+:)?minorFont\b.*?</(?:[\w.-]+:)?minorFont\s*>`),
+	}
+	typefaceExprs = [...]*regexp.Regexp{
+		regexp.MustCompile(`(?s)<((?:[\w.-]+:)?)latin\b[^>]*?(?:/>|>.*?</(?:[\w.-]+:)?latin\s*>)`),
+		regexp.MustCompile(`(?s)<((?:[\w.-]+:)?)ea\b[^>]*?(?:/>|>.*?</(?:[\w.-]+:)?ea\s*>)`),
+		regexp.MustCompile(`(?s)<((?:[\w.-]+:)?)cs\b[^>]*?(?:/>|>.*?</(?:[\w.-]+:)?cs\s*>)`),
+	}
+)
+
+// ChangeTheme returns part, a theme part whose colors shapes name by colorMap
+// and which reads as the theme from, with the colors and the fonts that the
+// theme to has in place of its own. It leaves the rest of the part as it is.
+func ChangeTheme(part []byte, colorMap ColorMap, from, to model.Theme) []byte {
+	for i, name := range themeColors {
+		if expr := colorExprs[colorMap[name]]; expr != nil && from.Colors[i] != to.Colors[i] {
+			own := colorMap[name]
+			part = replaceFirst(part, expr, func(prefix string) string {
+				return "<" + prefix + own + "><" + prefix + `srgbClr val="` + to.Colors[i].Hex() + `"/></` + prefix + own + ">"
+			})
 		}
 	}
+	for i, font := range to.Fonts {
+		if font == from.Fonts[i] {
+			continue
+		}
+		fonts := fontExprs[i/3].FindIndex(part)
+		if fonts == nil {
+			continue
+		}
+		script := [...]string{"latin", "ea", "cs"}[i%3]
+		changed := replaceFirst(part[fonts[0]:fonts[1]], typefaceExprs[i%3], func(prefix string) string {
+			return "<" + prefix + script + ` typeface="` + xmlx.Escape(font) + `"/>`
+		})
+		part = slices.Concat(part[:fonts[0]], changed, part[fonts[1]:])
+	}
+	return part
 }
 
-// Read reads a theme part: its color scheme, its font scheme and the
-// widths of the lines of its format scheme.
-func (t *Theme) Read(x *xmlx.Reader) error {
+// replaceFirst returns data with the first match of expr replaced by what with
+// returns for its first group.
+func replaceFirst(data []byte, expr *regexp.Regexp, with func(prefix string) string) []byte {
+	m := expr.FindSubmatchIndex(data)
+	if m == nil {
+		return data
+	}
+	return slices.Concat(data[:m[0]], []byte(with(string(data[m[2]:m[3]]))), data[m[1]:])
+}
+
+// Read reads a theme part: its color scheme, whose colors shapes name by
+// colorMap, its font scheme and the widths of the lines of its format scheme.
+// Of the colors, and of the Latin fonts, those of model.DefaultTheme stand for
+// the ones it lacks.
+func (t *Theme) Read(x *xmlx.Reader, colorMap ColorMap) error {
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != an("themeElements") {
 			return nil
@@ -130,34 +274,37 @@ func (t *Theme) Read(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			switch se.Name {
 			case an("clrScheme"):
-				return x.Children(func(se xml.StartElement) error {
+				scheme := map[string]model.Color{}
+				err := x.Children(func(se xml.StartElement) error {
 					name := se.Name.Local
 					return x.Children(func(se xml.StartElement) error {
 						if c, ok := t.Color(x, se); ok {
-							t.colors[name] = c
+							scheme[name] = c.RGB()
 						}
 						return nil
 					})
 				})
+				t.mapColors(scheme, colorMap)
+				return err
 			case an("fontScheme"):
 				return x.Children(func(se xml.StartElement) error {
-					var fonts *[3]string
+					latin := model.HeadingFont
 					switch se.Name {
 					case an("majorFont"):
-						fonts = &t.major
 					case an("minorFont"):
-						fonts = &t.minor
+						latin = model.BodyFont
 					default:
 						return nil
 					}
 					return x.Children(func(se xml.StartElement) error {
+						typeface := attr(se, "typeface")
 						switch se.Name {
 						case an("latin"):
-							fonts[0] = attr(se, "typeface")
+							t.own.Fonts[latin] = cmp.Or(typeface, model.DefaultTheme.Fonts[latin])
 						case an("ea"):
-							fonts[1] = attr(se, "typeface")
+							t.own.Fonts[latin+1] = typeface
 						case an("cs"):
-							fonts[2] = attr(se, "typeface")
+							t.own.Fonts[latin+2] = typeface
 						}
 						return nil
 					})
@@ -211,25 +358,32 @@ func (t *Theme) Read(x *xmlx.Reader) error {
 	})
 }
 
-// Font returns typeface, or the font of the theme it names: +mj-lt, +mn-ea
-// and the like.
-func (t *Theme) Font(typeface string) string {
-	if len(typeface) != 6 || typeface[0] != '+' || typeface[3] != '-' {
-		return typeface
+// Named returns the color of t that shapes call name, "tx1" or the like, linked
+// to it, and whether it has one.
+func (t *Theme) Named(name string) (model.Color, bool) {
+	c, ok := t.colors[name]
+	return c, ok
+}
+
+// mapColors gives t the colors of scheme, by their names there, as colorMap
+// maps them.
+func (t *Theme) mapColors(scheme map[string]model.Color, colorMap ColorMap) {
+	t.colors = map[string]model.Color{}
+	for _, name := range schemeColors[:model.Accent1] {
+		if c, ok := scheme[name]; ok {
+			t.colors[name] = c // not linked, unless colorMap maps it
+		}
 	}
-	fonts := &t.minor
-	if typeface[1:3] == "mj" {
-		fonts = &t.major
+	for i, name := range themeColors {
+		if c, ok := scheme[colorMap[name]]; ok {
+			t.own.Colors[i] = c
+		}
+		linked := t.own.At(model.ThemeColor(i))
+		t.colors[name] = linked
+		if own := colorMap[name]; slices.Contains(schemeColors[:model.Accent1], own) {
+			t.colors[own] = linked
+		}
 	}
-	switch typeface[4:] {
-	case "lt":
-		return fonts[0]
-	case "ea":
-		return fonts[1]
-	case "cs":
-		return fonts[2]
-	}
-	return typeface
 }
 
 // presetColors are the preset colors of DrawingML that slides use most.
@@ -272,31 +426,28 @@ func (t *Theme) readColor(x *xmlx.Reader, se xml.StartElement) (colorSpec, bool)
 	ok := true
 	switch se.Name {
 	case an("srgbClr"):
-		v, err := strconv.ParseUint(attr(se, "val"), 16, 32)
-		c.c, ok = model.Color(v), err == nil && v <= 0xFFFFFF
+		c.c, ok = readRGB(attr(se, "val"))
 	case an("sysClr"):
-		v, err := strconv.ParseUint(attr(se, "lastClr"), 16, 32)
-		c.c, ok = model.Color(v), err == nil && v <= 0xFFFFFF
+		c.c, ok = readRGB(attr(se, "lastClr"))
 		if !ok && attr(se, "val") == "window" {
 			c.c, ok = 0xFFFFFF, true
 		} else if !ok {
 			c.c, ok = 0, attr(se, "val") == "windowText"
 		}
 	case an("schemeClr"):
-		if attr(se, "val") == "phClr" {
-			c.style = true
-		} else {
-			c.c, ok = t.colors[attr(se, "val")]
+		name := attr(se, "val")
+		c.style = name == "phClr"
+		if !c.style {
+			c.c, ok = t.Named(name)
 		}
 	case an("prstClr"):
 		c.c, ok = presetColors[attr(se, "val")]
 	case an("scrgbClr"):
-		var rgb [3]float64
+		var rgb model.Parts
 		for i, n := range []string{"r", "g", "b"} {
-			v := number(se, n)
-			rgb[i] = math.Max(0, math.Min(1, float64(v)/HundredPercent))
+			rgb[i] = float64(number(se, n)) / HundredPercent
 		}
-		c.c = model.Color(uint32(math.Round(rgb[0]*255))<<16 | uint32(math.Round(rgb[1]*255))<<8 | uint32(math.Round(rgb[2]*255)))
+		c.c = rgb.Color()
 	default:
 		return c, false
 	}
@@ -312,32 +463,34 @@ func (t *Theme) readColor(x *xmlx.Reader, se xml.StartElement) (colorSpec, bool)
 	return c, ok
 }
 
+// readRGB returns the color v names in hexadecimal digits.
+func readRGB(v string) (model.Color, bool) {
+	c, err := strconv.ParseUint(v, 16, 32)
+	return model.Color(c), err == nil && c <= 0xFFFFFF
+}
+
 // resolve returns the color of c, that of the style style for phClr, as
 // its changes make it in their order, as Office does: tint and shade in
-// linear light, the changes of luminance and saturation in HSL.
+// linear light, the changes of luminance and saturation in HSL. It is linked
+// to that of the theme when its changes are one the model has.
 func (c colorSpec) resolve(style model.Color) model.Color {
 	base := c.c
 	if c.style {
 		base = style
 	}
-	rgb := [3]float64{float64(base>>16&0xFF) / 255, float64(base>>8&0xFF) / 255, float64(base&0xFF) / 255}
-	unit := func(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+	if change, amount, ok := c.change(); ok {
+		return base.Changed(change, amount)
+	}
+	rgb := base.Parts()
 	for _, ch := range c.changes {
-		f := unit(ch.f)
+		f := math.Max(0, math.Min(1, ch.f))
 		switch ch.name {
-		case "tint", "shade":
-			for i, v := range rgb {
-				l := model.Linear(v)
-				if ch.name == "tint" {
-					l = 1 - (1-l)*f
-				} else {
-					l *= f
-				}
-				rgb[i] = gamma(l)
-			}
-		case "alpha", "alphaMod", "alphaOff":
-		default:
-			h, s, l := toHSL(rgb)
+		case "tint":
+			rgb = rgb.Tint(f)
+		case "shade":
+			rgb = rgb.Shade(f)
+		case "lumMod", "lumOff", "satMod":
+			h, s, l := rgb.HSL()
 			switch ch.name {
 			case "lumMod":
 				l *= ch.f
@@ -346,11 +499,43 @@ func (c colorSpec) resolve(style model.Color) model.Color {
 			case "satMod":
 				s *= ch.f
 			}
-			rgb = fromHSL(h, unit(s), unit(l))
+			rgb = model.FromHSL(h, s, l)
 		}
 	}
-	to := func(v float64) model.Color { return model.Color(math.Round(unit(v) * 255)) }
-	return to(rgb[0])<<16 | to(rgb[1])<<8 | to(rgb[2])
+	return rgb.Color()
+}
+
+// change returns the change of the model that those of c make, and its amount,
+// when they make one: none, a tint, a shade, or those of the menus of Office,
+// lumMod to go darker, and lumMod with the lumOff that makes it whole to go
+// lighter.
+func (c colorSpec) change() (change model.ColorChange, amount int, ok bool) {
+	kept := 1.0 // of the luminance
+	for _, ch := range c.changes {
+		if strings.HasPrefix(ch.name, "alpha") {
+			continue
+		}
+		part := func(f float64) int { return int(math.Round(f * model.Whole)) }
+		switch {
+		case ch.f < 0 || ch.f > 1 || ok && change != model.Darker:
+			return 0, 0, false
+		case ok && ch.name == "lumOff" && math.Abs(kept+ch.f-1) < 1e-4:
+			change, amount = model.Lighter, part(ch.f)
+			continue
+		case ok:
+			return 0, 0, false
+		case ch.name == "lumMod":
+			change, amount, kept = model.Darker, part(1-ch.f), ch.f
+		case ch.name == "tint":
+			change, amount = model.Tinted, part(ch.f)
+		case ch.name == "shade":
+			change, amount = model.Shaded, part(ch.f)
+		default:
+			return 0, 0, false
+		}
+		ok = true
+	}
+	return change, amount, true
 }
 
 // transparency returns the transparency of c, from 0 to 1, as its alpha,
@@ -380,63 +565,6 @@ func (t *Theme) readSolid(x *xmlx.Reader) (c colorSpec, ok bool) {
 		return nil
 	})
 	return c, ok
-}
-
-// gamma is model.Linear the other way: it returns v, in linear light, as a
-// part of an sRGB color.
-func gamma(v float64) float64 {
-	if v <= 0.0031308 {
-		return v * 12.92
-	}
-	return 1.055*math.Pow(v, 1/2.4) - 0.055
-}
-
-// toHSL returns the hue, from 0 to 360, the saturation and the luminance of
-// rgb; fromHSL the other way.
-func toHSL(rgb [3]float64) (h, s, l float64) {
-	r, g, b := rgb[0], rgb[1], rgb[2]
-	hi, lo := math.Max(r, math.Max(g, b)), math.Min(r, math.Min(g, b))
-	l = (hi + lo) / 2
-	d := hi - lo
-	if d <= 0 {
-		return 0, 0, l
-	}
-	s = d / (1 - math.Abs(2*l-1))
-	switch hi {
-	case r:
-		h = math.Mod((g-b)/d, 6)
-	case g:
-		h = (b-r)/d + 2
-	default:
-		h = (r-g)/d + 4
-	}
-	h *= 60
-	if h < 0 {
-		h += 360
-	}
-	return h, s, l
-}
-
-func fromHSL(h, s, l float64) [3]float64 {
-	ch := (1 - math.Abs(2*l-1)) * s
-	xc := ch * (1 - math.Abs(math.Mod(h/60, 2)-1))
-	m := l - ch/2
-	var r, g, b float64
-	switch {
-	case h < 60:
-		r, g = ch, xc
-	case h < 120:
-		r, g = xc, ch
-	case h < 180:
-		g, b = ch, xc
-	case h < 240:
-		g, b = xc, ch
-	case h < 300:
-		r, b = xc, ch
-	default:
-		r, b = ch, xc
-	}
-	return [3]float64{r + m, g + m, b + m}
 }
 
 // maxFillStyles bounds the fills of a format scheme kells reads: Office

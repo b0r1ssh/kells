@@ -58,6 +58,13 @@ func utf16le(s string) []byte {
 	return le16(u...)
 }
 
+// fontAtom returns the FontEntityAtom of the font name.
+func fontAtom(name string) []byte {
+	b := make([]byte, 68)
+	copy(b, utf16le(name))
+	return rec(rtFontEntityAtom, 0, b)
+}
+
 // pptFile builds the PowerPoint Document stream of a .ppt file: its
 // persist objects, then an edit.
 type pptFile struct {

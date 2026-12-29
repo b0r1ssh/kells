@@ -20,24 +20,22 @@ func TestKeepDocxParts(t *testing.T) {
 	parts, names := readZip(t, b.Bytes())
 	const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 	edit(t, parts, "word/_rels/document.xml.rels", "</Relationships>",
-		`<Relationship Id="rT" Type="`+rel+`theme" Target="theme/theme1.xml"/>`+
-			`<Relationship Id="rF" Type="`+rel+`fontTable" Target="fontTable.xml"/>`+
+		`<Relationship Id="rF" Type="`+rel+`fontTable" Target="fontTable.xml"/>`+
 			`<Relationship Id="rC" Type="`+rel+`customXml" Target="../customXml/item1.xml"/>`+
 			`<Relationship Id="rG" Type="`+rel+`glossaryDocument" Target="/word/glossary/document.xml"/>`+
 			`<Relationship Id="rP" Type="http://schemas.microsoft.com/office/2011/relationships/people" Target="people.xml"/>`+
 			`<Relationship Id="rM" Type="`+rel+`theme" Target="theme/missing.xml"/></Relationships>`)
 	edit(t, parts, "[Content_Types].xml", "</Types>",
 		`<Default Extension="png" ContentType="image/png"/>`+
-			`<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>`+
 			`<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>`+
 			`<Override PartName="/customXml/itemProps1.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/>`+
 			`<Override PartName="/word/glossary/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.glossary+xml"/>`+
 			`<Override PartName="/word/people.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml"/></Types>`)
-	edit(t, parts, "word/styles.xml", `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>`,
+	edit(t, parts, "word/styles.xml", `<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:eastAsiaTheme="minorHAnsi" w:cstheme="minorHAnsi"/>`,
 		`<w:rFonts w:ascii="Calibri" w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/>`)
 	edit(t, parts, "word/document.xml", "<w:t", `<w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="minorEastAsia"/></w:rPr><w:t`)
+	parts["word/theme/theme1.xml"] = []byte(testTheme)
 	src := rebuild(t, parts, names,
-		"word/theme/theme1.xml", testTheme,
 		"word/fontTable.xml", `<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>`,
 		"customXml/item1.xml", `<b:Sources xmlns:b="urn:b"/>`,
 		"customXml/_rels/item1.xml.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+
@@ -57,8 +55,8 @@ func TestKeepDocxParts(t *testing.T) {
 	if f := read.Paragraphs()[0].Runs()[0].Font(); f != "Aptos Display" {
 		t.Errorf("run font %q, want that of the theme, Aptos Display", f)
 	}
-	if read.model.DefaultRun.Font != "Aptos" || read.model.DefaultRun.ComplexFont != "Arial" || read.model.DefaultRun.EastAsianFont != "" {
-		t.Errorf("default fonts %+v", read.model.DefaultRun)
+	if def, th := read.model.DefaultRun, read.model.Theme; th.Font(def.Font) != "Aptos" || th.Font(def.ComplexFont) != "Arial" || def.EastAsianFont != "" {
+		t.Errorf("default fonts %+v", def)
 	}
 	var out bytes.Buffer
 	check(t, read.Write(&out))
@@ -120,7 +118,8 @@ func TestKeepDocxParts(t *testing.T) {
 
 // nsW is the namespace of WordprocessingML; docxCompat is the
 // compatibility of a new docx, as Word 365 writes it, and compat14 that of
-// a document of Word 2010.
+// a document of Word 2010. docxColors is how its text names the colors of its
+// theme.
 const (
 	nsW        = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 	docxCompat = `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>` +
@@ -129,7 +128,9 @@ const (
 		`<w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>` +
 		`<w:compatSetting w:name="differentiateMultirowTableHeaders" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/>` +
 		`<w:compatSetting w:name="useWord2013TrackBottomHyphenation" w:uri="http://schemas.microsoft.com/office/word" w:val="0"/></w:compat>`
-	compat14 = `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="14"/></w:compat>`
+	compat14   = `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="14"/></w:compat>`
+	docxColors = `<w:clrSchemeMapping w:bg1="light1" w:t1="dark1" w:bg2="light2" w:t2="dark2" w:accent1="accent1" w:accent2="accent2" ` +
+		`w:accent3="accent3" w:accent4="accent4" w:accent5="accent5" w:accent6="accent6" w:hyperlink="hyperlink" w:followedHyperlink="followedHyperlink"/>`
 )
 
 // TestDocxCompatibility checks that a new docx has the settings of the
@@ -143,7 +144,7 @@ func TestDocxCompatibility(t *testing.T) {
 	var b bytes.Buffer
 	check(t, doc.Write(&b))
 	parts, names := readZip(t, b.Bytes())
-	wantIn(t, parts, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+docxCompat+`</w:settings>`)
+	wantIn(t, parts, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+docxCompat+docxColors+`</w:settings>`)
 	wantIn(t, parts, "word/_rels/document.xml.rels",
 		`Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"`)
 	wantIn(t, parts, "[Content_Types].xml",
@@ -163,7 +164,7 @@ func TestDocxCompatibility(t *testing.T) {
 	old, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
 	got := written(t, old)
-	wantIn(t, got, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+compat14+`</w:settings>`)
+	wantIn(t, got, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+compat14+docxColors+`</w:settings>`)
 }
 
 func TestKeepDocxSettings(t *testing.T) {
@@ -306,7 +307,7 @@ func TestKeepOdtFiles(t *testing.T) {
 	var docx bytes.Buffer
 	check(t, writeModel(&docx, read.model, Docx, documentFormats, ""))
 	parts, _ = readZip(t, docx.Bytes())
-	wantIn(t, parts, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+docxCompat+`</w:settings>`)
+	wantIn(t, parts, "word/settings.xml", `<w:settings xmlns:w="`+nsW+`">`+docxCompat+docxColors+`</w:settings>`)
 }
 
 func TestKeepPptxMasters(t *testing.T) {

@@ -28,7 +28,7 @@ func TestWriteCapitals(t *testing.T) {
 	} {
 		var b strings.Builder
 		x := xmlx.NewWriter(&b)
-		WriteTextProperties(x, model.RunFormat{Caps: tt.caps, SmallCaps: tt.small})
+		WriteTextProperties(x, nil, model.RunFormat{Caps: tt.caps, SmallCaps: tt.small})
 		if err := x.Flush(); err != nil {
 			t.Fatal(err)
 		}

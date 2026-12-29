@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -43,7 +42,7 @@ func writeBackground(x *xmlx.Writer, f *model.Filling) {
 		return
 	}
 	x.Start("w:background")
-	x.Attr("w:color", f.Fill.Hex())
+	writeColor(x, "w:color", linkOfColor, f.Fill)
 	if vmlBackground(f) {
 		g := f.Gradient
 		fill := f.Fill
@@ -53,12 +52,12 @@ func writeBackground(x *xmlx.Writer, f *model.Filling) {
 		x.Start("v:background")
 		x.Attr("id", "_x0000_s1025")
 		x.Attr("o:bwmode", "white")
-		x.Attr("fillcolor", "#"+fill.Hex())
+		x.Attr("fillcolor", vmlHex(fill))
 		x.Attr("o:targetscreensize", "1024,768")
 		x.Start("v:fill")
 		switch {
 		case g != nil:
-			x.Attr("color2", "#"+g.Stops[0].Color.Hex())
+			x.Attr("color2", vmlHex(g.Stops[0].Color))
 			if len(g.Stops) > 2 {
 				parts := make([]string, len(g.Stops))
 				for i, s := range g.Stops {
@@ -78,7 +77,7 @@ func writeBackground(x *xmlx.Writer, f *model.Filling) {
 		case f.Pattern != nil:
 			x.Attr("r:id", backgroundRel)
 			x.Attr("o:title", f.Pattern.Pattern.String())
-			x.Attr("color2", "#"+f.Pattern.Background.Hex())
+			x.Attr("color2", vmlHex(f.Pattern.Background))
 			x.Attr("type", "pattern")
 		default:
 			x.Attr("r:id", backgroundRel)
@@ -95,10 +94,11 @@ func writeBackground(x *xmlx.Writer, f *model.Filling) {
 	x.End()
 }
 
-// readBackground reads the w:background se of the document into f: its
-// color, or the fill of its v:background, its pictures from pics.
-func readBackground(x *xmlx.Reader, se xml.StartElement, f *model.Filling, pics dml.Pictures) error {
-	if c, ok := model.ParseHex(strings.TrimSpace(attr(se, "color"))); ok {
+// readBackground reads the w:background se of the document: its color, or the
+// fill of its v:background.
+func (r *reader) readBackground(x *xmlx.Reader, se xml.StartElement) error {
+	f := &r.d.Background
+	if c, ok := r.color(se, "color", linkOfColor); ok {
 		*f = model.Filling{HasFill: true, Fill: c}
 	}
 	return x.Children(func(se xml.StartElement) error {
@@ -106,7 +106,7 @@ func readBackground(x *xmlx.Reader, se xml.StartElement, f *model.Filling, pics 
 			return nil
 		}
 		fill := f.Fill
-		if c, ok := vmlColor(attrNS(se, "fillcolor")); ok {
+		if c, ok := r.vmlColor(attrNS(se, "fillcolor")); ok && c != fill.RGB() { // that of the theme stays linked to it
 			fill = c
 		}
 		if vmlOn(attrNS(se, "filled"), true) {
@@ -116,10 +116,10 @@ func readBackground(x *xmlx.Reader, se xml.StartElement, f *model.Filling, pics 
 			if se.Name != v("fill") || !f.HasFill {
 				return nil
 			}
-			if g := vmlGradient(se, fill); g != nil {
+			if g := r.vmlGradient(se, fill); g != nil {
 				f.Gradient, f.Fill = g, g.Stops[0].Color
 			}
-			f.Pattern, f.FillPicture = vmlPictureFill(se, fill, pics)
+			f.Pattern, f.FillPicture = r.vmlPictureFill(se, fill)
 			return nil
 		})
 	})
