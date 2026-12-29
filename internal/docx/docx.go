@@ -44,7 +44,7 @@ func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	if pic := backgroundPicture(&d.Background); pic != nil {
 		docRels = append(docRels, opc.Rel{ID: backgroundRel, Type: opc.RelImage, Target: dr.media(pic)})
 	}
-	setRels, setParts := settings(d, hfs.even, d.Background.HasFill)
+	setRels, setParts := settings(d, ids, hfs.even, d.Background.HasFill)
 	docRels = append(docRels, setRels...)
 	parts := make([]opc.Part, 0, 4+len(numParts)+len(props))
 	parts = append(parts,

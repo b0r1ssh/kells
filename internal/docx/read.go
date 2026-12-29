@@ -60,8 +60,10 @@ type reader struct {
 	styleLists map[string]numPr
 	basedOn    map[string]string
 	// keptSettings and keptStyles are the elements of settings.xml and
-	// styles.xml kept as they are, which kells does not model.
+	// styles.xml kept as they are, which kells does not model, and
+	// settingStyles the IDs of the styles the settings name, by setting.
 	keptSettings, keptStyles *opc.Fragments
+	settingStyles            map[string]string
 }
 
 // Read reads the document of the package of src, a docx file: its
@@ -80,7 +82,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		zr: zr, d: &model.Document{}, theme: dml.NewTheme(),
 		styles: map[string]string{}, tableNames: map[string]string{}, lists: map[int]*model.List{}, restarts: map[int][2]int{},
 		started: map[int]bool{}, rels: map[string]opc.Rel{},
-		styleLists: map[string]numPr{}, basedOn: map[string]string{},
+		styleLists: map[string]numPr{}, basedOn: map[string]string{}, settingStyles: map[string]string{},
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -138,6 +140,15 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	}
 	if err := r.readHeadersFooters(); err != nil {
 		return nil, err
+	}
+	for setting, id := range r.settingStyles {
+		names := r.styles
+		if setting == newTableStyle {
+			names = r.tableNames
+		}
+		if name := names[id]; name != "" && r.keptSettings.OK {
+			r.keptSettings.M[setting] = []byte(name)
+		}
 	}
 	fragments := map[string][]byte{}
 	addFragments(fragments, r.keptSettings, settingsPrefix)

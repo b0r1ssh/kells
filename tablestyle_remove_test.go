@@ -1,6 +1,7 @@
 package kells
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"testing"
@@ -197,4 +198,71 @@ func TestRemoveTableStyle(t *testing.T) {
 			t.Errorf("%v: the styles %q come back", format, names)
 		}
 	}
+}
+
+// The style a file gives new tables stays that one, whatever the ID kells
+// writes it under, until it is removed: new tables then have that of Office.
+func TestStyleOfNewTables(t *testing.T) {
+	t.Parallel()
+
+	const house = "{6C462B91-8C94-8C2A-A903-45B341B840C8}" // the ID kells gives "House"
+	for _, tt := range []struct {
+		format        Format
+		part          string
+		edits         [][3]string // of the file kells writes: a part, what it holds and what goes in its place
+		kept, removed string      // what the part holds then
+	}{
+		{
+			Docx, "word/settings.xml", [][3]string{
+				{"word/settings.xml", docxCompat, `<w:clickAndTypeStyle w:val="Corps-1"/><w:defaultTableStyle w:val="Maison-1"/>` + docxCompat},
+				{"word/styles.xml", `w:styleId="House"`, `w:styleId="Maison-1"`},
+				{"word/styles.xml", `w:styleId="Body"`, `w:styleId="Corps-1"`},
+				{"word/document.xml", `<w:tblStyle w:val="House"/>`, `<w:tblStyle w:val="Maison-1"/>`},
+			},
+			`<w:clickAndTypeStyle w:val="Body"/><w:defaultTableStyle w:val="House"/><w:compat>`, `<w:clickAndTypeStyle w:val="Body"/><w:compat>`,
+		},
+		{
+			Pptx, "ppt/tableStyles.xml", [][3]string{{"ppt/tableStyles.xml", ` def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"`, ` def="` + house + `"`}},
+			` def="` + house + `"><a:tblStyle `, ` def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`,
+		},
+		{
+			Xlsx, "xl/styles.xml", [][3]string{{"xl/styles.xml", ` defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"`, ` defaultTableStyle="house" defaultPivotStyle="PivotStyleLight1"`}},
+			`<tableStyles count="1" defaultTableStyle="house" defaultPivotStyle="PivotStyleLight1"><tableStyle `, `<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight1"/>`,
+		},
+	} {
+		f := newTableFile(t, tt.format, 1)
+		s, err := f.AddTableStyle("House")
+		check(t, err)
+		whole, _ := s.Part(TableWhole)
+		whole.SetBold(true)
+		check(t, tablesOf(f)[0].SetStyle("House"))
+		if doc, ok := f.(*Document); ok {
+			_, err := doc.AddParagraphStyle("Body")
+			check(t, err)
+		}
+		var b bytes.Buffer
+		check(t, f.Write(&b))
+		parts, names := readZip(t, b.Bytes())
+		for _, e := range tt.edits {
+			edit(t, parts, e[0], e[1], e[2])
+		}
+		src := rebuild(t, parts, names)
+		read, err := openTables(src)
+		check(t, err)
+		wantIn(t, written(t, read), tt.part, tt.kept)
+		check(t, read.RemoveTableStyle("House"))
+		wantIn(t, written(t, read), tt.part, tt.removed)
+	}
+}
+
+// openTables reads the file src, of any kind.
+func openTables(src []byte) (tableFile, error) {
+	r, size := bytes.NewReader(src), int64(len(src))
+	if doc, err := ReadDocument(r, size); err == nil {
+		return doc, nil
+	}
+	if pres, err := ReadPresentation(r, size); err == nil {
+		return pres, nil
+	}
+	return ReadWorkbook(r, size)
 }
