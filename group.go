@@ -143,7 +143,7 @@ func (p *Paragraph) GroupShapes(shapes ...*Shape) (*Shape, error) {
 			p.model.Runs[i].Shape = g
 		}
 	}
-	return drawingOf(g, p.doc), nil
+	return p.drawing(g), nil
 }
 
 // Shapes returns the shapes of a group, from back to front, their frames

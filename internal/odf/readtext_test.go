@@ -22,6 +22,27 @@ func readIn(t *testing.T, s string, read func(x *xmlx.Reader, se xml.StartElemen
 	}
 }
 
+// TestTextPosition checks the text raised above the line or lowered below it: by the
+// first part of the position, the second being its size.
+func TestTextPosition(t *testing.T) {
+	t.Parallel()
+
+	for position, want := range map[string]model.Opt[model.VertAlign]{
+		"super 58%": model.Some(model.Superscript), "33% 58%": model.Some(model.Superscript),
+		"sub": model.Some(model.Subscript), " -33% 58%": model.Some(model.Subscript),
+		"0% 100%": model.Some(model.Baseline),
+		"":        {}, " ": {},
+	} {
+		var f model.RunFormat
+		readIn(t, `<style:text-properties style:text-position="`+position+`"/>`, func(x *xmlx.Reader, se xml.StartElement) error {
+			return ReadTextProperties(x, se, nil, &f)
+		})
+		if f.VertAlign != want {
+			t.Errorf("position %q reads as %v, want %v", position, f.VertAlign, want)
+		}
+	}
+}
+
 // The text of a shape reads in the formats of the styles it names, adjacent
 // runs of the same format and link as one.
 func TestTextStyles(t *testing.T) {

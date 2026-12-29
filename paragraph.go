@@ -16,6 +16,7 @@ type Paragraph struct {
 	themed
 	model *model.Paragraph
 	doc   *model.Document // nil for a paragraph of a text box
+	shape *Shape          // the shape whose text it is of, nil for none
 }
 
 // wrapParagraph returns paragraph p of the text of doc.
@@ -30,6 +31,13 @@ func (t themed) paragraph(p *model.Paragraph, doc *model.Document) *Paragraph {
 		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &p.Format }},
 		themed:              t, model: p, doc: doc,
 	}
+}
+
+// paragraph returns p, a paragraph of the text of the shape.
+func (sh *Shape) paragraph(p *model.Paragraph) *Paragraph {
+	w := sh.themed.paragraph(p, nil)
+	w.shape = sh
+	return w
 }
 
 // Text returns the text of the paragraph, with its tabs ("\t") and line

@@ -157,7 +157,7 @@ func (s *Slide) AddContentParagraph(text string, level int) (*Paragraph, error) 
 	p := newParagraph(text)
 	p.ListLevel = level - 1
 	sh.model.Paragraphs = append(sh.model.Paragraphs, p)
-	return sh.paragraph(p, nil), nil
+	return sh.paragraph(p), nil
 }
 
 // ContentParagraphs returns the paragraphs of the content of the slide, in

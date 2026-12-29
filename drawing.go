@@ -56,12 +56,16 @@ func (p *Paragraph) addDrawing(sh *model.Shape) (*Shape, error) {
 		return nil, fmt.Errorf("kells: a %v in the paragraph of a slide or a shape: add it to the slide", (&Shape{model: sh}).Kind())
 	}
 	p.model.Runs = append(p.model.Runs, model.Run{Shape: sh})
-	return drawingOf(sh, p.doc), nil
+	return p.drawing(sh), nil
 }
 
-// drawingOf returns sh, a drawing of the text of doc.
-func drawingOf(sh *model.Shape, doc *model.Document) *Shape {
-	return &Shape{themed: themed{file: &doc.File}, model: sh, doc: doc}
+// drawing returns sh, a drawing of the text of the paragraph.
+func (p *Paragraph) drawing(sh *model.Shape) *Shape {
+	doc := p.doc
+	if p.shape != nil {
+		doc = p.shape.doc // a text box is a drawing of the document too
+	}
+	return &Shape{themed: p.themed, model: sh, doc: doc}
 }
 
 // AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or
@@ -147,7 +151,7 @@ func (p *Paragraph) Shapes() []*Shape {
 	var shapes []*Shape
 	for _, r := range p.model.Runs {
 		if r.Shape != nil {
-			shapes = append(shapes, drawingOf(r.Shape, p.doc))
+			shapes = append(shapes, p.drawing(r.Shape))
 		}
 	}
 	return shapes

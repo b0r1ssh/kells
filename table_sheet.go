@@ -151,9 +151,12 @@ func (s *Sheet) Table(name string) (*SheetTable, bool) {
 // them, and formulas refer to them by their references. It fails for a table of
 // another sheet, and for one with slicers, which kells keeps as they are.
 func (s *Sheet) RemoveTable(t *SheetTable) error {
-	i := slices.Index(s.model.Tables, t.model)
+	i := -1
+	if t != nil {
+		i = slices.Index(s.model.Tables, t.model)
+	}
 	if i < 0 {
-		return fmt.Errorf("kells: %s is no table of sheet %q", t.Name(), s.model.Name)
+		return fmt.Errorf("kells: not a table of sheet %q", s.model.Name)
 	}
 	if err := checkSlicers(s.book, t.model); err != nil {
 		return err
