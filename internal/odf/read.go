@@ -137,13 +137,8 @@ func ReadParagraphProperties(se xml.StartElement, f *model.ParagraphFormat) {
 	case "auto":
 		f.KeepTogether = model.Some(false)
 	}
-	switch attr(se, NSFO, "break-before") {
-	case "page":
-		f.BreakBefore = model.Some(model.PageBreak)
-	case "column":
-		f.BreakBefore = model.Some(model.ColumnBreak)
-	case "auto":
-		f.BreakBefore = model.Some(model.NoBreak)
+	if b := ReadBreak(se); b.Set {
+		f.BreakBefore = b
 	}
 }
 

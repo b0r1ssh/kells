@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -62,7 +63,8 @@ func TestBreaker(t *testing.T) {
 }
 
 // TestSectionBreaks checks what a section starts on: the block it starts
-// with, or an empty paragraph before a table.
+// with, a table by its first cell, or an empty paragraph before one that
+// starts a column.
 func TestSectionBreaks(t *testing.T) {
 	t.Parallel()
 
@@ -72,25 +74,43 @@ func TestSectionBreaks(t *testing.T) {
 	b.Break(&blocks, PageBreak)
 	b.Add(&blocks, runs("two"), nil)
 	b.Break(&blocks, ColumnBreak)
-	b.End(&blocks) // before a table
+	b.End(&blocks)
 	if got := texts(blocks); !reflect.DeepEqual(got, []string{"one", "page|two", "column|"}) {
 		t.Errorf("sections as %q", got)
 	}
+	b.Break(&blocks, PageBreak)
+	if a, c, d := b.Take(new([]Block)), b.Take(&blocks), b.Take(&blocks); a != NoBreak || c != NoBreak || d != NoBreak {
+		t.Errorf("breaks taken in other blocks: %v, %v, %v", a, c, d)
+	}
+	b.Break(&blocks, PageBreak)
+	if a, c := b.Take(&blocks), b.Take(&blocks); a != PageBreak || c != NoBreak {
+		t.Errorf("a break taken twice: %v, %v", a, c)
+	}
 
-	blocks = []Block{runs("one"), runs("two"), &Table{}, runs("three")}
-	StartAt(&blocks, 4, PageBreak) // no block
+	empty, full := &Table{Cells: [][]TableCell{{{}, {}}}}, &Table{Cells: [][]TableCell{{{Paragraphs: []*Paragraph{runs("cell"), runs("more")}}}}}
+	blocks = []Block{runs("one"), runs("two"), empty, full, &Table{}, runs("three")}
+	StartAt(&blocks, 6, PageBreak) // no block
+	StartAt(&blocks, 5, ColumnBreak)
+	StartAt(&blocks, 4, PageBreak)
 	StartAt(&blocks, 3, ColumnBreak)
+	StartAt(&blocks, 3, NoBreak)
 	StartAt(&blocks, 2, PageBreak)
 	StartAt(&blocks, 1, PageBreak)
 	StartAt(&blocks, 1, ColumnBreak) // on a new page already
-	if len(blocks) != 5 {
-		t.Fatalf("%d blocks, want 5", len(blocks))
+	var got []string
+	for _, b := range blocks {
+		if table, ok := b.(*Table); ok {
+			got = append(got, fmt.Sprintf("table: %t", table.StartsPage()))
+			continue
+		}
+		got = append(got, texts([]Block{b})...)
 	}
-	if _, ok := blocks[3].(*Table); !ok {
-		t.Fatalf("block 3 is a %T, want the table", blocks[3])
+	if want := []string{"one", "page|two", "table: true", "column|", "table: false", "page|", "table: false", "column|three"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("blocks start as %q, want %q", got, want)
 	}
-	if got := texts(append(blocks[:3:3], blocks[4])); !reflect.DeepEqual(got, []string{"one", "page|two", "page|", "column|three"}) {
-		t.Errorf("blocks start as %q", got)
+	StartAt(&blocks, 4, PageBreak)
+	if ps := full.Cells[0][0].Paragraphs; !full.StartsPage() || len(ps) != 2 || ps[0].Text() != "cell" || ps[1].Format.BreakBefore.Set {
+		t.Errorf("a table on a new page with %q in its first cell", texts([]Block{ps[0], ps[1]}))
 	}
 }
 

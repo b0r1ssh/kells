@@ -604,7 +604,7 @@ func TestReadRunBreaks(t *testing.T) {
 		centered bool
 	}
 	wants := []want{{"end of page 1", NoBreak, false}, {"page 2", PageBreak, false}, {"a", NoBreak, true}, {"b", ColumnBreak, true},
-		{"c", PageBreak, true}, {"x", PageBreak, false}, {"", PageBreak, false}, {"before table", NoBreak, false}, {"", PageBreak, false},
+		{"c", PageBreak, true}, {"x", PageBreak, false}, {"", PageBreak, false}, {"before table", NoBreak, false},
 		{"left\tcenter", NoBreak, false}, {"last", NoBreak, false}, {"", PageBreak, false}}
 	ps := read.Paragraphs()
 	if len(ps) != len(wants) {
@@ -618,10 +618,14 @@ func TestReadRunBreaks(t *testing.T) {
 		}
 	}
 	cell, _ := read.Tables()[0].Cell(1, 1)
-	if cps := cell.Paragraphs(); len(cps) != 2 || cps[0].Text() != "cell" {
-		t.Errorf("cell paragraphs %q", cell.Text())
-	} else if b, _ := cps[1].BreakBefore(); b != PageBreak {
-		t.Errorf("cell break %v", b)
+	cps := cell.Paragraphs()
+	if len(cps) != 2 || cps[0].Text() != "cell" {
+		t.Fatalf("cell paragraphs %q", cell.Text())
+	}
+	for i, what := range []string{"the table, after a break", "a break in the cell"} {
+		if b, _ := cps[i].BreakBefore(); b != PageBreak {
+			t.Errorf("%s: %v", what, b)
+		}
 	}
 }
 

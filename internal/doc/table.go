@@ -76,9 +76,12 @@ func (rd *reader) tables(blocks *[]model.Block, paras []*rawPara) {
 			cell = nil
 		}
 	}
+	start := rd.breaker.Take(blocks)
 	if t := rd.table(rows); t != nil {
-		rd.breaker.End(blocks)
 		*blocks = append(*blocks, t)
+		model.StartAt(blocks, len(*blocks)-1, start)
+	} else {
+		rd.breaker.Break(blocks, start)
 	}
 	for _, c := range append(row.cells, cell) {
 		for _, rp := range c {

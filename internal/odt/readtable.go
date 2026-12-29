@@ -12,12 +12,14 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// maxColumns and maxRepeat bound what a table read holds: Word takes 63
-// columns, and the rows a table repeats, which the file holds once, add at
-// most so many to those it holds.
+// maxColumns, maxRepeat and maxCopied bound what the tables read hold: Word
+// takes 63 columns, the rows a table repeats, which the file holds once, add
+// at most so many to those it holds, and what the cells repeated hold, so
+// many paragraphs and runs over the document.
 const (
 	maxColumns = 63
 	maxRepeat  = 1024
+	maxCopied  = 1 << 18
 )
 
 // dropSeparators returns blocks without the empty paragraphs between two
@@ -62,10 +64,29 @@ func count(se xml.StartElement, local string, most int) int {
 	return min(n, most)
 }
 
+// repeats reports whether the document may hold what cells do once more, and
+// counts it if so.
+func (r *reader) repeats(cells ...tableCell) bool {
+	var blocks []model.Block
+	for _, tc := range cells {
+		for _, p := range tc.paragraphs {
+			blocks = append(blocks, p)
+		}
+	}
+	size := 0
+	model.BlockParagraphs(blocks, func(p *model.Paragraph) { size += 1 + len(p.Runs) })
+	if size > maxCopied-r.copied {
+		return false
+	}
+	r.copied += size
+	return true
+}
+
 // readTable reads a table:table, se: its columns, its rows and their
 // cells, a cell spanning others as a merged range. A table aligned other
 // than on the margins keeps the widths of its columns.
 func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, error) {
+	copied := r.copied
 	var columns []string
 	var rows [][]tableCell
 	repeats := 0 // the rows added by those repeated
@@ -95,7 +116,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 			case "table-row":
 				row, err := r.readRow(x, r.rowFills[attr(se, odf.NSTable, "style-name")])
 				rows = append(rows, row)
-				for n := count(se, "number-rows-repeated", maxRepeat); n > 1 && repeats < maxRepeat; n-- {
+				for n := count(se, "number-rows-repeated", maxRepeat); n > 1 && repeats < maxRepeat && r.repeats(row...); n-- {
 					rows = append(rows, row)
 					repeats++
 				}
@@ -155,6 +176,9 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 			}
 		}
 	}
+	if r.copied > copied {
+		t = t.Clone() // for the cells repeated to hold paragraphs of their own
+	}
 	return t, nil
 }
 
@@ -182,8 +206,8 @@ func (r *reader) readRow(x *xmlx.Reader, fill model.Opt[model.Color]) ([]tableCe
 				tc.paragraphs = nil
 			}
 			// The columns a cell spans hold covered cells, which come next.
-			for range count(se, "number-columns-repeated", maxColumns) {
-				if col < maxColumns {
+			for i := range count(se, "number-columns-repeated", maxColumns) {
+				if col < maxColumns && (i == 0 || r.repeats(tc)) {
 					c := tc
 					c.col = col
 					row = append(row, c)

@@ -2,6 +2,7 @@ package odt
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,6 +37,9 @@ func outline(d *model.Document) string {
 	for _, block := range d.Body {
 		p, ok := block.(*model.Paragraph)
 		if !ok {
+			if block.(*model.Table).StartsPage() {
+				b.WriteString("page: ")
+			}
 			b.WriteString("table\n")
 			continue
 		}
@@ -99,7 +103,7 @@ func TestReadMasterPages(t *testing.T) {
 			p("P2", "a") + p("P1", "b") + p("P2", "c"), "148 mm: all=other", "a\npage: b\nc\n"},
 		{"of a table", masters, `<style:style style:name="T1" style:family="table" style:master-page-name="Other"/>`,
 			p("P0", "a") + `<table:table table:style-name="T1"><table:table-column/><table:table-row><table:table-cell>` + p("P0", "cell") +
-				`</table:table-cell></table:table-row></table:table>`, "148 mm: all=other", "a\npage: \ntable\n"},
+				`</table:table-cell></table:table-row></table:table>`, "148 mm: all=other", "a\npage: table\n"},
 		{"of a cell, which starts no page", masters, starts("P1", "Other"),
 			`<table:table><table:table-column/><table:table-row><table:table-cell>` + p("P1", "cell") + `</table:table-cell></table:table-row></table:table>`,
 			"210 mm: all=standard, all foot=foot", "table\n"},
@@ -276,5 +280,90 @@ func TestReadNestedStyles(t *testing.T) {
 		if *r != want[i] {
 			t.Errorf("run\n%+v\nwant\n%+v", *r, want[i])
 		}
+	}
+}
+
+// TestTableOnNewPage checks that a table starts on a new page by its style,
+// which has the break of its first cell when written, and gives it to that
+// cell when read: that of the cell alone does nothing in LibreOffice.
+func TestTableOnNewPage(t *testing.T) {
+	t.Parallel()
+
+	const (
+		styles = `<style:style style:name="Table1" style:family="table"><style:table-properties fo:break-before="page"/></style:style>`
+		table  = `<table:table table:style-name="Table1"><table:table-column/><table:table-row><table:table-cell>%s</table:table-cell></table:table-row></table:table>`
+		frame  = `<draw:frame text:anchor-type="page" text:anchor-page-number="2" svg:width="3cm" svg:height="1cm"><draw:text-box/><svg:desc>a</svg:desc></draw:frame>`
+	)
+	d := fileOf(t, "", "", styles, frame+`<text:p>one</text:p>`+fmt.Sprintf(table, "<text:p/>")+`<text:p>two</text:p><text:p>three</text:p>`)
+	if got, want := outline(d), "one\npage: table\n[a]two\nthree\n"; got != want {
+		t.Errorf("read as\n%swant\n%s", got, want)
+	}
+	d = fileOf(t, "", "", strings.Replace(styles, `"page"`, `"column"`, 1), `<text:p>one</text:p>`+fmt.Sprintf(table, "<text:p/>"))
+	if p, ok := d.Body[1].(*model.Paragraph); !ok || p.Format.BreakBefore.Value != model.ColumnBreak || len(d.Body) != 3 || d.Body[2].(*model.Table).StartsPage() {
+		t.Errorf("a table in a new column read as %+v", d.Body[1:])
+	}
+	inBox := fileOf(t, "", "", styles, `<text:p><draw:frame svg:width="3cm" svg:height="1cm"><draw:text-box>`+fmt.Sprintf(table, "<text:p>cell</text:p>")+`</draw:text-box></draw:frame></text:p>`)
+	if p := inBox.Body[0].(*model.Paragraph).Runs[0].Shape.Paragraphs[0]; p.Text() != "cell" || p.Format.BreakBefore.Set {
+		t.Errorf("a table in a text box starts %+v", p)
+	}
+
+	paragraph := func(text string, b model.Break) *model.Paragraph {
+		return &model.Paragraph{Format: model.ParagraphFormat{BreakBefore: model.Some(b)}, Runs: []*model.Run{{Text: text}}}
+	}
+	of := func(cells ...*model.Paragraph) *model.Table {
+		tb := &model.Table{}
+		for _, p := range cells {
+			tb.Cells = append(tb.Cells, []model.TableCell{{Paragraphs: []*model.Paragraph{p}}})
+		}
+		return tb
+	}
+	d = &model.Document{Body: []model.Block{of(paragraph("page", model.PageBreak)), of(paragraph("none", model.NoBreak), paragraph("second row", model.PageBreak))}}
+	parts := partsOf(t, d)
+	back := documentOf(t, parts).Body
+	for i, want := range []bool{true, false} {
+		_, style, _ := strings.Cut(parts["content.xml"], fmt.Sprintf(`<style:style style:name="Table%d" style:family="table"><style:table-properties `, i+1))
+		style, _, _ = strings.Cut(style, "/>")
+		if strings.Contains(style, ` fo:break-before="page"`) != want {
+			t.Errorf("table %d of %s", i+1, style)
+		}
+		if got := back[i].(*model.Table).StartsPage(); got != want {
+			t.Errorf("table %d read back starts a page: %t", i+1, got)
+		}
+	}
+}
+
+// TestRepeatedCells checks that the cells and the rows a table repeats hold
+// paragraphs of their own, as many as the document may hold.
+func TestRepeatedCells(t *testing.T) {
+	t.Parallel()
+
+	const table = `<table:table><table:table-column table:number-columns-repeated="3"/><table:table-row table:number-rows-repeated="%d">` +
+		`<table:table-cell table:number-columns-repeated="2">%s</table:table-cell><table:table-cell/></table:table-row></table:table>`
+	cells := fileOf(t, "", "", "", fmt.Sprintf(table, 2, "<text:p>cell</text:p>")).Body[0].(*model.Table).Cells
+	if len(cells) != 2 {
+		t.Fatalf("%d rows, want 2", len(cells))
+	}
+	cells[1][0].Paragraphs[0].Runs[0].Text = "changed"
+	var got []string
+	for _, row := range cells {
+		for _, c := range row {
+			for _, p := range c.Paragraphs {
+				got = append(got, p.Text())
+			}
+		}
+	}
+	if want := []string{"cell", "cell", "changed", "cell"}; !slices.Equal(got, want) {
+		t.Errorf("cells of %q after a change, want %q", got, want)
+	}
+
+	// 2 cells of 800 paragraphs, of a run each, repeated 1000 times.
+	held := 0
+	for _, row := range fileOf(t, "", "", "", fmt.Sprintf(table, 1000, strings.Repeat("<text:p>a</text:p>", 800))).Body[0].(*model.Table).Cells {
+		for _, c := range row {
+			held += len(c.Paragraphs)
+		}
+	}
+	if held < 100<<10 || held > 200<<10 {
+		t.Errorf("%d paragraphs read of cells repeated", held)
 	}
 }

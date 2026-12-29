@@ -1,6 +1,7 @@
 package odf
 
 import (
+	"encoding/xml"
 	"strings"
 	"testing"
 
@@ -47,5 +48,22 @@ func TestTransparencyOf(t *testing.T) {
 		if got := transparencyOf(opacity); got != want {
 			t.Errorf("an opacity of %q: a transparency of %g, want %g", opacity, got, want)
 		}
+	}
+}
+
+// TestReadBreak checks what the paragraphs and the tables start on.
+func TestReadBreak(t *testing.T) {
+	t.Parallel()
+
+	for value, want := range map[string]model.Opt[model.Break]{
+		"page": model.Some(model.PageBreak), "column": model.Some(model.ColumnBreak), "auto": model.Some(model.NoBreak), "other": {}, "": {},
+	} {
+		se := xml.StartElement{Attr: []xml.Attr{{Name: xml.Name{Space: NSFO, Local: "break-before"}, Value: value}}}
+		if got := ReadBreak(se); got != want {
+			t.Errorf("%q reads as %+v, want %+v", value, got, want)
+		}
+	}
+	if got := ReadBreak(xml.StartElement{}); got.Set {
+		t.Errorf("no break reads as %+v", got)
 	}
 }

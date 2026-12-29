@@ -121,15 +121,20 @@ func TestSectionBreaks(t *testing.T) {
 	parts := partsOf(t, &model.Document{Body: []model.Block{paragraph("one")}})
 	change(t, parts, "word/document.xml", "<w:pgSz", `<w:type w:val="oddPage"/><w:pgSz`, "<w:p><w:r><w:t>one</w:t></w:r></w:p>", body)
 	var got []string
+	starts := [...]string{model.NoBreak: "", model.PageBreak: "page:", model.ColumnBreak: "column:"}
 	for _, b := range documentOf(t, parts).Body {
-		p, ok := b.(*model.Paragraph)
-		if !ok {
-			got = append(got, "table")
-			continue
+		switch b := b.(type) {
+		case *model.Paragraph:
+			got = append(got, starts[b.Format.BreakBefore.Value]+b.Text())
+		case *model.Table:
+			if b.StartsPage() {
+				got = append(got, "page:table")
+			} else {
+				got = append(got, "table")
+			}
 		}
-		got = append(got, [...]string{model.NoBreak: "", model.PageBreak: "page:", model.ColumnBreak: "column:"}[p.Format.BreakBefore.Value]+p.Text())
 	}
-	want := "one|end of 1|two|end of 2|page:alone|column:four|end of 4|page:|table|end of 5|page:six"
+	want := "one|end of 1|two|end of 2|page:alone|column:four|end of 4|page:table|end of 5|page:six"
 	if got := strings.Join(got, "|"); got != want {
 		t.Errorf("blocks %s\nwant   %s", got, want)
 	}

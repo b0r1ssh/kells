@@ -148,6 +148,15 @@ func (t *Table) Side(m CellRange, side int) (b Opt[Border], alike bool) {
 	return b, true
 }
 
+// StartsPage reports whether t starts on a new page, which the first
+// paragraph of its first cell says, as in Word.
+func (t *Table) StartsPage() bool {
+	if t.Columns() == 0 || len(t.Cells[0][0].Paragraphs) == 0 {
+		return false
+	}
+	return t.Cells[0][0].Paragraphs[0].Format.BreakBefore.Value == PageBreak
+}
+
 // Columns returns the number of columns of t.
 func (t *Table) Columns() int {
 	if len(t.Cells) == 0 {

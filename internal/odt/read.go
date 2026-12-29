@@ -51,6 +51,7 @@ type reader struct {
 	rowFills    map[string]model.Opt[model.Color]
 	columns     map[string]int64 // the width of each column style, 0 for a relative one
 	cells       map[string]*cellStyle
+	copied      int                // the paragraphs and runs of the cells repeated
 	graphics    *odf.GraphicStyles // of the drawings: named, automatic and default
 	pageLayouts map[string]*pageLayout
 	// masters are the master pages by their names, startMasters those that the
@@ -63,11 +64,12 @@ type reader struct {
 	watermarked  bool // the paragraph read holds the watermark
 }
 
-// tableStyle is what the style of a table sets: its table:align, and the
-// fill behind its rows, which are behind their cells.
+// tableStyle is what the style of a table sets: its table:align, the fill
+// behind its rows, which are behind their cells, and what it starts on.
 type tableStyle struct {
 	align string
 	fill  model.Opt[model.Color]
+	start model.Break
 }
 
 // cellStyle is what the style of a cell sets: its fill and borders, top,
@@ -301,7 +303,7 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 		}
 		switch se.Name {
 		case name(odf.NSStyle, "table-properties"):
-			r.tables[n] = tableStyle{align: attr(se, odf.NSTable, "align"), fill: fill}
+			r.tables[n] = tableStyle{align: attr(se, odf.NSTable, "align"), fill: fill, start: odf.ReadBreak(se).Value}
 		case name(odf.NSStyle, "table-row-properties"):
 			r.rowFills[n] = fill
 		case name(odf.NSStyle, "table-column-properties"):
@@ -478,8 +480,12 @@ func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, in item) erro
 		case name(odf.NSTable, "table"):
 			t, err := r.readTable(x, se)
 			if t != nil {
+				style := attr(se, odf.NSTable, "style-name")
 				*blocks = append(*blocks, t)
-				r.startPage(blocks, attr(se, odf.NSTable, "style-name"))
+				if blocks == &r.d.Body {
+					model.StartAt(blocks, len(*blocks)-1, r.tables[style].start)
+				}
+				r.startPage(blocks, style)
 			}
 			return err
 		case name(odf.NSText, "list-item"), name(odf.NSText, "list-header"):
@@ -542,9 +548,15 @@ type anchored struct {
 // there is none.
 func anchor(blocks *[]model.Block, first int, drawn []anchored) {
 	var pages []*model.Paragraph
+	starts := true // a page, on which no paragraph is yet
 	for _, b := range (*blocks)[first:] {
-		if p, ok := b.(*model.Paragraph); ok && (len(pages) == 0 || p.Format.BreakBefore.Value == model.PageBreak) {
-			pages = append(pages, p)
+		switch b := b.(type) {
+		case *model.Paragraph:
+			if starts || b.Format.BreakBefore.Value == model.PageBreak {
+				pages, starts = append(pages, b), false
+			}
+		case *model.Table:
+			starts = starts || b.StartsPage()
 		}
 	}
 	if len(pages) == 0 {

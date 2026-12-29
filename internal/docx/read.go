@@ -537,14 +537,17 @@ func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.
 			r.startSection(blocks)
 		}
 	case w("tbl"):
-		r.breaker.End(blocks)
+		start := r.breaker.Take(blocks)
 		t, err := r.readTable(x)
 		if err != nil {
 			return err
 		}
-		if t != nil {
-			*blocks = append(*blocks, t)
+		if t == nil {
+			r.breaker.Break(blocks, start)
+			return nil
 		}
+		*blocks = append(*blocks, t)
+		model.StartAt(blocks, len(*blocks)-1, start)
 	case w("sdt"), w("sdtContent"), w("customXml"), w("ins"), w("moveTo"):
 		return r.readBlocks(x, blocks)
 	case w("sectPr"): // that of the last section, after its blocks
