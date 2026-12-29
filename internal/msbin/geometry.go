@@ -19,7 +19,7 @@ const (
 	PropVertices    = 0x0145
 	PropSegmentInfo = 0x0146
 	PropAdjust      = 0x0147 // adjustValue, the first adjust value, which the nine others follow
-	PropGuides      = 0x0155
+	PropGuides      = 0x0156 // the formulas of its coordinates
 )
 
 // SptNotPrimitive is the type of a freeform shape.
@@ -77,18 +77,23 @@ const (
 	maxGuides   = 128
 )
 
-// msoArray splits an IMsoArray ([MS-ODRAW] 2.2.51) into its elements. A
-// negative size of element is four times the size it stands for: 0xFFF0
-// is 4 bytes.
+// elementLen returns the length of the elements of the IMsoArray b: a negative one is four
+// times the one it stands for, 0xFFF0 is 4 bytes.
+func elementLen(b []byte) int64 {
+	size := int64(binx.I16(b, 4))
+	if size < 0 {
+		size = -size >> 2
+	}
+	return size
+}
+
+// msoArray splits an IMsoArray ([MS-ODRAW] 2.2.51) into its elements.
 func msoArray(b []byte) [][]byte {
 	if len(b) < 6 {
 		return nil
 	}
-	size := int(int16(binx.U16(b, 4)))
-	if size < 0 {
-		size = -size >> 2
-	}
-	if size <= 0 {
+	size := int(elementLen(b))
+	if size == 0 {
 		return nil
 	}
 	data := b[6:]

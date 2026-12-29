@@ -300,3 +300,20 @@ func FuzzBlip(f *testing.F) {
 		_ = Blip(Record{Type: typ, Data: data})
 	})
 }
+
+// Some writers leave the header of an array out of its size: the data after it are where
+// they are.
+func TestSizesOfArrays(t *testing.T) {
+	t.Parallel()
+
+	array := msoArrayOf(8, []byte("vertex 1"), []byte("vertex 2"), []byte("vertex 3"))
+	for _, header := range []uint32{0, 6} {
+		body := fopt(PropVertices, array, PropDescription, utf16z("name"))
+		le.PutUint32(body[2:], uint32(len(array))-header)
+		r, _, _ := ReadRecord(rec(0, RecSpContainer, rec(2, RecFOPT, body)), 0)
+		props := ShapeProps(r)
+		if got := props[PropVertices].Complex; !bytes.Equal(got, array) || props[PropDescription].Text() != "name" {
+			t.Errorf("%d bytes left out: the array %q, the name %q", header, got, props[PropDescription].Text())
+		}
+	}
+}
