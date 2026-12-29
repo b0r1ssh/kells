@@ -9,9 +9,12 @@ import (
 
 // The names of the ready-made table styles, which SetStyle adds to a file
 // that has none of that name: those of Word, a plain grid and a grid with a
-// dark header row and banded rows, and those of PowerPoint, white lines
-// between filled cells, a dark header row and banded rows. Both come in
-// black or in a color, for documents and presentations alike.
+// dark header row and banded rows, those of PowerPoint, white lines between
+// filled cells, a dark header row and banded rows, and those Excel gives its
+// tables, a dark header row and banded rows between thin lines. They come in
+// black or in a color, for files of every kind alike. SetStyle takes the names
+// of all the styles of Excel: "TableStyleLight1" to 21, "TableStyleMedium1" to
+// 28 and "TableStyleDark1" to 11.
 const (
 	StyleTableGrid           StyleName = model.TableGridStyle
 	StyleGridTable4          StyleName = "Grid Table 4"
@@ -28,6 +31,13 @@ const (
 	StyleMediumStyle2Accent4 StyleName = "Medium Style 2 - Accent 4" // gold
 	StyleMediumStyle2Accent5 StyleName = "Medium Style 2 - Accent 5" // light blue
 	StyleMediumStyle2Accent6 StyleName = "Medium Style 2 - Accent 6" // green
+	StyleTableMedium1        StyleName = "TableStyleMedium1"
+	StyleTableMedium2        StyleName = "TableStyleMedium2" // the first accent color of the theme of the file, blue at first
+	StyleTableMedium3        StyleName = "TableStyleMedium3" // the second one, and so on
+	StyleTableMedium4        StyleName = "TableStyleMedium4"
+	StyleTableMedium5        StyleName = "TableStyleMedium5"
+	StyleTableMedium6        StyleName = "TableStyleMedium6"
+	StyleTableMedium7        StyleName = "TableStyleMedium7"
 )
 
 // TablePart is a part of a table that a table style formats.
@@ -69,8 +79,8 @@ func (p TablePart) String() string {
 
 // TableStyle is a named look of tables, such as Table Grid or one
 // AddTableStyle adds: a format for each of their parts, which Part returns.
-// Table.SetStyle gives it to a table, whose SetHeaderRow, SetBandedRows and
-// so on tell the parts that show.
+// SetStyle gives it to a table, whose SetHeaderRow, SetBandedRows and so on
+// tell the parts that show.
 type TableStyle struct {
 	file  anyModel
 	model *model.TableStyle
@@ -111,7 +121,8 @@ func (s *TableStyle) SetBasedOn(name StyleName) error {
 // SetSpacing...) and of text formatting (SetFont, SetBold...), which the
 // text of the cells takes where neither its style nor itself sets them, and
 // those of the fill and the borders of the cells, which the cells take
-// where they set none.
+// where they set none. The cells of a workbook take the color of the text, bold,
+// italic, underline and strikethrough only, as in Excel.
 type TableStylePart struct {
 	paragraphFormatting
 	runFormatting
@@ -216,60 +227,107 @@ func (p *TableStylePart) Border(side BorderSides) (style BorderStyle, c Color, s
 	return style, c, line.Set
 }
 
-// AddTableStyle adds a table style called name to the document, which sets
-// nothing yet. It fails when name is empty or holds a control character, or
-// when the document has a style of that name, whatever the case.
-func (d *Document) AddTableStyle(name StyleName) (*TableStyle, error) {
-	return addTableStyle(d.model, name)
-}
-
-// AddTableStyle adds a table style called name to the presentation, as to a
-// document.
-func (pres *Presentation) AddTableStyle(name StyleName) (*TableStyle, error) {
-	return addTableStyle(pres.model, name)
-}
-
-func addTableStyle(m anyModel, name StyleName) (*TableStyle, error) {
-	if err := checkNewStyle(m, string(name)); err != nil {
+// AddTableStyle adds a table style called name to the file, which sets nothing
+// yet. It fails when name is empty or holds a control character, or when the
+// file has a style of that name, whatever the case.
+func (f *file[M]) AddTableStyle(name StyleName) (*TableStyle, error) {
+	if err := checkNewStyle(f.model, string(name)); err != nil {
 		return nil, err
 	}
-	s, f := &model.TableStyle{Name: string(name)}, m.Shared()
-	f.TableStyles = append(f.TableStyles, s)
-	return &TableStyle{file: m, model: s}, nil
+	s := &model.TableStyle{Name: string(name)}
+	f.shared().TableStyles = append(f.shared().TableStyles, s)
+	return &TableStyle{file: f.model, model: s}, nil
 }
 
-// TableStyle returns the table style called name, whatever the case, and
-// whether the document has one: a ready-made one, such as StyleTableGrid,
-// once a table has it.
-func (d *Document) TableStyle(name StyleName) (*TableStyle, bool) { return tableStyle(d.model, name) }
-
-// TableStyle returns the table style called name of the presentation, as for
-// a document.
-func (pres *Presentation) TableStyle(name StyleName) (*TableStyle, bool) {
-	return tableStyle(pres.model, name)
-}
-
-func tableStyle(m anyModel, name StyleName) (*TableStyle, bool) {
-	s := m.Shared().TableStyles.Index().Style(string(name))
+// TableStyle returns the table style of the file called name, whatever the
+// case, and whether it has one: a ready-made one, such as StyleTableGrid, once a
+// table has it.
+func (f *file[M]) TableStyle(name StyleName) (*TableStyle, bool) {
+	s := f.shared().TableStyles.Index().Style(string(name))
 	if s == nil {
 		return nil, false
 	}
-	return &TableStyle{file: m, model: s}, true
+	return &TableStyle{file: f.model, model: s}, true
 }
 
-// TableStyles returns the table styles of the document.
-func (d *Document) TableStyles() []*TableStyle { return tableStyles(d.model) }
-
-// TableStyles returns the table styles of the presentation.
-func (pres *Presentation) TableStyles() []*TableStyle { return tableStyles(pres.model) }
-
-func tableStyles(m anyModel) []*TableStyle {
-	styles := make([]*TableStyle, len(m.Shared().TableStyles))
-	for i, s := range m.Shared().TableStyles {
-		styles[i] = &TableStyle{file: m, model: s}
+// TableStyles returns the table styles of the file.
+func (f *file[M]) TableStyles() []*TableStyle {
+	styles := make([]*TableStyle, len(f.shared().TableStyles))
+	for i, s := range f.shared().TableStyles {
+		styles[i] = &TableStyle{file: f.model, model: s}
 	}
 	return styles
 }
+
+// tableStyleOf returns the name of the table style of m called name, whatever
+// the case, "" for none: a ready-made one is added to m. It fails when there is
+// no such style.
+func tableStyleOf(m anyModel, name StyleName) (StyleName, error) {
+	if name == "" {
+		return "", nil
+	}
+	f := m.Shared()
+	s := f.TableStyles.Index().Style(string(name))
+	if s == nil {
+		var theme *model.Theme
+		if wb, ok := m.(*model.Workbook); ok {
+			theme = wb.Theme
+		}
+		if s = model.BuiltinTableStyle(string(name), theme); s == nil {
+			return "", fmt.Errorf("kells: no table style %q", name)
+		}
+		if err := checkNewStyle(m, s.Name); err != nil {
+			return "", err
+		}
+		f.TableStyles = append(f.TableStyles, s)
+	}
+	return StyleName(s.Name), nil
+}
+
+// tableParts has what tables of every kind share: the name of their style, and
+// the parts that show as it formats them.
+type tableParts struct {
+	style *string
+	shown *model.TableLook
+}
+
+// Style returns the name of the style of the table, "" for none.
+func (t tableParts) Style() StyleName { return StyleName(*t.style) }
+
+// SetFirstColumn shows the first column of the table as its style formats
+// it, or as the others.
+func (t tableParts) SetFirstColumn(on bool) { t.shown.FirstColumn = on }
+
+// SetLastColumn shows the last column of the table as its style formats it,
+// or as the others.
+func (t tableParts) SetLastColumn(on bool) { t.shown.LastColumn = on }
+
+// SetBandedRows shows the rows of the table, but its header and total ones,
+// alternately as its style formats odd and even rows, or all alike.
+func (t tableParts) SetBandedRows(on bool) { t.shown.BandedRows = on }
+
+// SetBandedColumns shows the columns of the table alternately as its style
+// formats odd and even columns, or all alike: in a document or a presentation,
+// those but its first and last ones when they show as such.
+func (t tableParts) SetBandedColumns(on bool) { t.shown.BandedColumns = on }
+
+// HeaderRow returns whether the first row shows as a header row.
+func (t tableParts) HeaderRow() bool { return t.shown.HeaderRow }
+
+// TotalRow returns whether the last row shows as a total row.
+func (t tableParts) TotalRow() bool { return t.shown.TotalRow }
+
+// FirstColumn returns whether the first column shows as such.
+func (t tableParts) FirstColumn() bool { return t.shown.FirstColumn }
+
+// LastColumn returns whether the last column shows as such.
+func (t tableParts) LastColumn() bool { return t.shown.LastColumn }
+
+// BandedRows returns whether the rows show alternately.
+func (t tableParts) BandedRows() bool { return t.shown.BandedRows }
+
+// BandedColumns returns whether the columns show alternately.
+func (t tableParts) BandedColumns() bool { return t.shown.BandedColumns }
 
 // SetStyle gives the table the look of the table style called name: one of
 // its file, or a ready-made one, such as StyleGridTable4Accent1, which is
@@ -278,24 +336,15 @@ func tableStyles(m anyModel) []*TableStyle {
 // header row and its banded rows; SetHeaderRow, SetTotalRow and so on
 // change that. "" takes the style off. It fails when there is no such style.
 func (t *Table) SetStyle(name StyleName) error {
-	if name != "" {
-		f := t.file.Shared()
-		s := f.TableStyles.Index().Style(string(name))
-		if s == nil {
-			if s = model.BuiltinTableStyle(string(name)); s == nil {
-				return fmt.Errorf("kells: no table style %q", name)
-			}
-			if err := checkNewStyle(t.file, s.Name); err != nil {
-				return err
-			}
-			f.TableStyles = append(f.TableStyles, s)
-		}
-		name = StyleName(s.Name)
-		if t.model.Style == "" {
-			t.model.Look = model.TableLook{HeaderRow: true, BandedRows: true}
-		}
-	} else {
+	name, err := tableStyleOf(t.file, name)
+	if err != nil {
+		return err
+	}
+	switch {
+	case name == "":
 		t.model.Look = model.TableLook{}
+	case t.model.Style == "":
+		t.model.Look = model.TableLook{HeaderRow: true, BandedRows: true}
 	}
 	t.model.Style = string(name)
 	for r := range t.model.Cells {
@@ -306,9 +355,6 @@ func (t *Table) SetStyle(name StyleName) error {
 	return nil
 }
 
-// Style returns the name of the style of the table, "" for none.
-func (t *Table) Style() StyleName { return StyleName(t.model.Style) }
-
 // SetHeaderRow shows the first row of the table as its style formats header
 // rows, or as the others. The rows SetRepeatedHeaderRows repeats are all
 // header rows.
@@ -317,41 +363,6 @@ func (t *Table) SetHeaderRow(on bool) { t.model.Look.HeaderRow = on }
 // SetTotalRow shows the last row of the table as its style formats total
 // rows, or as the others.
 func (t *Table) SetTotalRow(on bool) { t.model.Look.TotalRow = on }
-
-// SetFirstColumn shows the first column of the table as its style formats
-// it, or as the others.
-func (t *Table) SetFirstColumn(on bool) { t.model.Look.FirstColumn = on }
-
-// SetLastColumn shows the last column of the table as its style formats it,
-// or as the others.
-func (t *Table) SetLastColumn(on bool) { t.model.Look.LastColumn = on }
-
-// SetBandedRows shows the rows of the table, but its header and total ones,
-// alternately as its style formats odd and even rows, or all alike.
-func (t *Table) SetBandedRows(on bool) { t.model.Look.BandedRows = on }
-
-// SetBandedColumns shows the columns of the table, but its first and last
-// ones when they show as such, alternately as its style formats odd and even
-// columns, or all alike.
-func (t *Table) SetBandedColumns(on bool) { t.model.Look.BandedColumns = on }
-
-// HeaderRow returns whether the first row shows as a header row.
-func (t *Table) HeaderRow() bool { return t.model.Look.HeaderRow }
-
-// TotalRow returns whether the last row shows as a total row.
-func (t *Table) TotalRow() bool { return t.model.Look.TotalRow }
-
-// FirstColumn returns whether the first column shows as such.
-func (t *Table) FirstColumn() bool { return t.model.Look.FirstColumn }
-
-// LastColumn returns whether the last column shows as such.
-func (t *Table) LastColumn() bool { return t.model.Look.LastColumn }
-
-// BandedRows returns whether the rows show alternately.
-func (t *Table) BandedRows() bool { return t.model.Look.BandedRows }
-
-// BandedColumns returns whether the columns show alternately.
-func (t *Table) BandedColumns() bool { return t.model.Look.BandedColumns }
 
 // SetRepeatedHeaderRows repeats the first count rows of the table at the top
 // of each page it goes on to; 0 repeats none. It fails for a count out of

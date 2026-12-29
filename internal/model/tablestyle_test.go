@@ -454,7 +454,7 @@ func TestBuiltinTableStyles(t *testing.T) {
 		{name: "Grid Table 4 Accent 1", grid: 0x8EAADB, header: 0x4472C4, odd: 0xD9E2F3},
 		{name: "Grid Table 4 Accent 6", grid: 0xA8D08D, header: 0x70AD47, odd: 0xE2EFD9},
 	} {
-		s := BuiltinTableStyle(strings.ToUpper(tt.name))
+		s := BuiltinTableStyle(strings.ToUpper(tt.name), nil)
 		if s == nil || s.Name != tt.name {
 			t.Errorf("%s: %+v", tt.name, s)
 			continue
@@ -484,7 +484,7 @@ func TestBuiltinTableStyles(t *testing.T) {
 		{"Medium Style 2 - Accent 1", 0x4472C4, 0xE9EBF5, 0xCFD5EA},
 		{"Medium Style 2 - Accent 6", 0x70AD47, 0xEBF1E9, 0xD5E3CF},
 	} {
-		s := BuiltinTableStyle(strings.ToUpper(tt.name))
+		s := BuiltinTableStyle(strings.ToUpper(tt.name), nil)
 		if s == nil || s.Name != tt.name {
 			t.Errorf("%s: %+v", tt.name, s)
 			continue
@@ -502,7 +502,7 @@ func TestBuiltinTableStyles(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"", "Grid Table 4 Accent 7", "Grid Table 5", "Medium Style 2 - Accent 7", "Medium Style 3"} {
-		if s := BuiltinTableStyle(name); s != nil {
+		if s := BuiltinTableStyle(name, nil); s != nil {
 			t.Errorf("%q is a ready-made style, %q", name, s.Name)
 		}
 	}

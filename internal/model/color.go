@@ -127,3 +127,17 @@ func Mix(fg, bg Color, cover float64) Color {
 	}
 	return c
 }
+
+// Average returns the color between those of colors, which a gradient of them
+// shows from afar.
+func Average(colors []Color) Color {
+	var avg Color
+	for shift := 0; shift <= 16; shift += 8 {
+		sum := len(colors) / 2
+		for _, c := range colors {
+			sum += int(c >> shift & 0xFF)
+		}
+		avg |= Color(sum/max(len(colors), 1)) << shift
+	}
+	return avg
+}

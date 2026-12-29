@@ -9,6 +9,30 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
+// The theme of the files kells makes has the colors of model.DefaultTheme, and
+// that of a workbook its own.
+func TestThemeXML(t *testing.T) {
+	t.Parallel()
+
+	own := model.Theme{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+	for _, tt := range []struct{ th, want *model.Theme }{{nil, &model.DefaultTheme}, {&own, &own}} {
+		x := xmlx.NewReader(strings.NewReader(ThemeXML(tt.th, "A&B", "Body")))
+		if _, err := x.Root(); err != nil {
+			t.Fatal(err)
+		}
+		th := NewTheme()
+		if err := th.Read(x); err != nil {
+			t.Fatal(err)
+		}
+		if got := th.Workbook(); *got != *tt.want {
+			t.Errorf("colors %06X, want %06X", *got, *tt.want)
+		}
+		if th.Font("+mj-lt") != "A&B" || th.Font("+mn-lt") != "Body" {
+			t.Errorf("fonts %q and %q", th.Font("+mj-lt"), th.Font("+mn-lt"))
+		}
+	}
+}
+
 func TestTheme(t *testing.T) {
 	t.Parallel()
 

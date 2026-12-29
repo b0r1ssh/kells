@@ -26,6 +26,7 @@ type styleTable struct {
 	xfList     []model.CellFormat
 
 	book  *model.Workbook
+	theme model.Theme // that of the file
 	cells map[cellKey]int
 	kept  map[string][]byte // the elements of styles.xml kept
 	next  int               // the next id of a custom number format
@@ -42,10 +43,13 @@ type cellKey struct {
 // formats of k, whose ids the parts kept refer to; k is nil for none.
 func newStyleTable(book *model.Workbook, k *kept) *styleTable {
 	t := &styleTable{
-		book: book, cells: map[cellKey]int{}, next: 164, // the first id of custom formats
+		book: book, theme: model.DefaultTheme, cells: map[cellKey]int{}, next: 164, // the first id of custom formats
 		numFmts: map[string]int{}, fonts: map[model.RunFormat]int{{}: 0},
 		fontList: []model.RunFormat{{}}, fills: map[model.Color]int{}, borders: map[[4]model.Border]int{{}: 0},
 		borderList: [][4]model.Border{{}}, xfs: map[model.CellFormat]int{{}: 0}, xfList: []model.CellFormat{{}},
+	}
+	if book.Theme != nil {
+		t.theme = *book.Theme
 	}
 	if k == nil {
 		return t
@@ -176,15 +180,8 @@ func (t *styleTable) write(x *xmlx.Writer) {
 	x.AttrInt("count", int64(len(t.borderList)))
 	for _, b := range t.borderList {
 		x.Start("border")
-		for i, side := range []string{"left", "right", "top", "bottom"} {
-			x.Start(side)
-			if b[i].Style != model.NoBorder {
-				x.Attr("style", borderStyles[b[i].Style])
-				x.Start("color")
-				x.Attr("rgb", argb(b[i].Color))
-				x.End()
-			}
-			x.End()
+		for i, line := range b {
+			writeSide(x, borderSides[i], line)
 		}
 		x.Raw(`<diagonal/>`)
 		x.End()
@@ -198,13 +195,25 @@ func (t *styleTable) write(x *xmlx.Writer) {
 	}
 	x.End()
 	x.Raw(`<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>`)
-	for _, n := range keptOfStyles {
-		raw(n)
+	t.writeTableStyles(x)
+	raw("colors")
+	raw("extLst")
+	x.End()
+}
+
+// writeSide writes the line b as side, one of borderSides.
+func writeSide(x *xmlx.Writer, side string, b model.Border) {
+	x.Start(side)
+	if b.Style != model.NoBorder {
+		x.Attr("style", borderStyles[b.Style])
+		x.Start("color")
+		x.Attr("rgb", argb(b.Color))
+		x.End()
 	}
 	x.End()
 }
 
-// writeFont writes a font of the table, f, whole.
+// writeFont writes a font of the table, or that of a dxf: what f sets.
 func writeFont(x *xmlx.Writer, f model.RunFormat) {
 	x.Start("font")
 	for _, o := range []struct {
@@ -229,18 +238,22 @@ func writeFont(x *xmlx.Writer, f model.RunFormat) {
 		}
 		x.End()
 	}
-	x.Start("sz")
-	x.Attr("val", strconv.FormatFloat(float64(f.Size.Value)/model.Point, 'f', -1, 64))
-	x.End()
+	if f.Size.Set {
+		x.Start("sz")
+		x.Attr("val", strconv.FormatFloat(float64(f.Size.Value)/model.Point, 'f', -1, 64))
+		x.End()
+	}
 	if f.Color.Set {
 		x.Start("color")
 		x.Attr("rgb", argb(f.Color.Value))
 		x.End()
 	}
-	x.Start("name")
-	x.Attr("val", f.Font)
-	x.End()
-	x.Raw(`<family val="2"/>`)
+	if f.Font != "" {
+		x.Start("name")
+		x.Attr("val", f.Font)
+		x.End()
+		x.Raw(`<family val="2"/>`)
+	}
 	x.End()
 }
 

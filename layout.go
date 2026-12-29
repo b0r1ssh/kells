@@ -215,7 +215,7 @@ func (s *Sheet) Hidden() bool { return s.model.Hidden }
 // Merge merges the cells of the range into one, which shows the value and
 // the format of its first cell, at its top left; the others keep theirs,
 // hidden. It fails for a range of one cell, or one that overlaps cells
-// merged already.
+// merged already or a table, which has none.
 func (r *Range) Merge() error {
 	m := model.CellRange{Top: r.top, Left: r.left, Bottom: r.bottom, Right: r.right}
 	if r.top == r.bottom && r.left == r.right {
@@ -225,6 +225,11 @@ func (r *Range) Merge() error {
 	for _, o := range sh.Merges {
 		if o.Overlaps(m) {
 			return fmt.Errorf("kells: range %s overlaps cells merged already", r.Ref())
+		}
+	}
+	for _, t := range sh.Tables {
+		if t.Range.Overlaps(m) {
+			return fmt.Errorf("kells: range %s overlaps the table %s, which has no merged cells", r.Ref(), t.Name)
 		}
 	}
 	i := sort.Search(len(sh.Merges), func(i int) bool {

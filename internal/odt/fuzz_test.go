@@ -82,7 +82,7 @@ func seedTableStyles() model.TableStyles {
 	s := &model.TableStyle{Name: "Seed", BasedOn: "Grid Table 4"}
 	s.Parts[model.OddRows].Band = 2
 	s.Parts[model.TopLeftCell].Fill = model.Some(model.CellFill{})
-	return model.TableStyles{s, model.BuiltinTableStyle("Grid Table 4")}
+	return model.TableStyles{s, model.BuiltinTableStyle("Grid Table 4", nil)}
 }
 
 // seedPicture returns a picture of 2 by 2 pixels.

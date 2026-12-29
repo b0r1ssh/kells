@@ -223,15 +223,15 @@ func TestDefineTableStyles(t *testing.T) {
 			s.Parts[model.TotalRow].Lines[model.TopLine] = model.Some(model.Border{Style: model.BorderDouble, Color: 8})
 			s.Parts[model.BottomLeftCell].Lines[model.LeftLine] = model.Some(model.Border{})
 		}), []*Theme{blue}, house, false},
-		{"of PowerPoint", model.BuiltinTableStyle(medium2), []*Theme{blue}, newTableStyle, true},
-		{"of PowerPoint, on a slide of another theme", model.BuiltinTableStyle(medium2), []*Theme{red}, "", false},
-		{"of Word", model.BuiltinTableStyle("Grid Table 4 Accent 1"), []*Theme{blue}, "", false},
+		{"of PowerPoint", model.BuiltinTableStyle(medium2, nil), []*Theme{blue}, newTableStyle, true},
+		{"of PowerPoint, on a slide of another theme", model.BuiltinTableStyle(medium2, nil), []*Theme{red}, "", false},
+		{"of Word", model.BuiltinTableStyle("Grid Table 4 Accent 1", nil), []*Theme{blue}, "", false},
 		{"based on another", styleOf("New", medium2, func(s *model.TableStyle) {
 			s.Parts[model.TopLeftCell].Fill = model.Some(model.CellFill{})
 			s.Parts[model.OddRows] = model.PartFormat{Band: 2, Paragraph: model.ParagraphFormat{Align: model.Some(model.AlignRight)}}
 		}), []*Theme{blue}, "", false},
 	} {
-		styles := model.TableStyles{tt.style, model.BuiltinTableStyle(medium2)}
+		styles := model.TableStyles{tt.style, model.BuiltinTableStyle(medium2, nil)}
 		out := old.Define(styles, func(string) []*Theme { return tt.themes })
 		d := out.Styles[0]
 		if tt.id != "" && d.ID != tt.id || tt.id == "" && !own.MatchString(d.ID) || d.Name != tt.style.Name {
@@ -293,7 +293,7 @@ func TestBuiltinTableStyles(t *testing.T) {
 	}
 	for _, accent := range []string{"", " - Accent 1", " - Accent 2", " - Accent 3", " - Accent 4", " - Accent 5", " - Accent 6"} {
 		name := "Medium Style 2" + accent
-		d, want := ts.Named(name), model.BuiltinTableStyle(name)
+		d, want := ts.Named(name), model.BuiltinTableStyle(name, nil)
 		if d == nil || want == nil {
 			t.Errorf("no %s", name)
 			continue

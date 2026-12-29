@@ -30,6 +30,9 @@ type Sheet struct {
 	// Drawings are the pictures and the shapes of the sheet, placed by
 	// their cells, from back to front.
 	Drawings []*Shape
+	// Tables are its tables, in the same order as its merged ranges, none
+	// overlapping another.
+	Tables []*SheetTable
 	// Original is what its file keeps, nil for none: see [Original].
 	Original *Original
 }
@@ -324,7 +327,8 @@ func (sh *Sheet) EachPlace(r CellRange, fn func(i, j int)) {
 // them left out, and the cells an array formula shows its results in
 // without value, but for the results.
 func (sh *Sheet) Settle() {
-	sh.Merges, sh.Arrays = disjoint(sh.Merges), disjoint(sh.Arrays)
+	itself := func(r CellRange) CellRange { return r }
+	sh.Merges, sh.Arrays = disjoint(sh.Merges, itself), disjoint(sh.Arrays, itself)
 	for _, a := range sh.Arrays {
 		sh.EachCell(a, func(row int, c *Cell) {
 			if row == a.Top && c.Col == a.Left || c.Type == NoValue {
@@ -340,15 +344,17 @@ func (sh *Sheet) Settle() {
 	}
 }
 
-// disjoint sorts ranges and leaves out those that overlap one before them.
-func disjoint(ranges []CellRange) []CellRange {
-	sort.SliceStable(ranges, func(i, j int) bool { return ranges[i].Before(ranges[j]) })
-	out := ranges[:0]
+// disjoint sorts items by their places, which at gives, and leaves out those
+// that overlap one before them.
+func disjoint[T any](items []T, at func(T) CellRange) []T {
+	sort.SliceStable(items, func(i, j int) bool { return at(items[i]).Before(at(items[j])) })
+	out := items[:0]
 	// The ranges kept that reach the row of the next one, by column: no two
 	// of them share one.
 	var across []CellRange
 	row := -1
-	for _, r := range ranges {
+	for _, item := range items {
+		r := at(item)
 		if r.Top != row {
 			row = r.Top
 			across = slices.DeleteFunc(across, func(o CellRange) bool { return o.Bottom < row })
@@ -358,7 +364,7 @@ func disjoint(ranges []CellRange) []CellRange {
 			continue
 		}
 		across = slices.Insert(across, i, r)
-		out = append(out, r)
+		out = append(out, item)
 	}
 	return out
 }

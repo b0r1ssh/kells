@@ -68,6 +68,25 @@ func TestTint(t *testing.T) {
 	}
 }
 
+func TestAverage(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		colors []Color
+		want   Color
+	}{
+		{nil, 0},
+		{[]Color{0x123456}, 0x123456},
+		{[]Color{0xFF0000, 0x0000FF}, 0x800080},
+		{[]Color{0xFFFFFF, 0xFFFFFF, 0xFFFFFF}, 0xFFFFFF},
+		{[]Color{0x000001, 0x000001, 0x000002}, 0x000001},
+	} {
+		if got := Average(tt.colors); got != tt.want {
+			t.Errorf("average of %06X is %06X, want %06X", tt.colors, got, tt.want)
+		}
+	}
+}
+
 // TestAutoColor checks the color of a text that sets none on fills of each
 // kind, those LibreOffice 26.8 gives on colors around where it changes.
 func TestAutoColor(t *testing.T) {

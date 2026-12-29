@@ -6,9 +6,9 @@ type partSet uint16
 
 func (s partSet) has(part TablePart) bool { return s&(1<<part) != 0 }
 
-// slidePlace tells the parts of its table a cell of a slide is in, and those
-// of the cells across its sides.
-type slidePlace struct {
+// laidPlace tells the parts of its table a cell of a slide or of a sheet is
+// in, and those of the cells across its sides.
+type laidPlace struct {
 	in     partSet
 	across [4]partSet
 }
@@ -53,13 +53,12 @@ func (x TableIndex) slideEnds(s *TableStyle, look TableLook) TableLook {
 // indexParts works out the parts of all the cells of a table of a slide at
 // once, for all of their looks to be asked for.
 func (l *TableLooks) indexParts() {
-	if l.slide == nil {
+	if l.laid == nil {
 		return
 	}
-	columns := l.t.Columns()
-	l.sets = make([]partSet, len(l.t.Cells)*columns)
+	l.sets = make([]partSet, l.rows*l.columns)
 	for i := range l.sets {
-		l.sets[i] = l.partsOf(l.Span(i/columns, i%columns))
+		l.sets[i] = l.partsOf(l.Span(i/l.columns, i%l.columns))
 	}
 }
 
@@ -67,17 +66,18 @@ func (l *TableLooks) indexParts() {
 // table.
 func (l *TableLooks) partsAt(row, col int) partSet {
 	switch {
-	case !l.t.has(row, col):
+	case row < 0 || row >= l.rows || col < 0 || col >= l.columns:
 		return 0
 	case l.sets != nil:
-		return l.sets[row*l.t.Columns()+col]
+		return l.sets[row*l.columns+col]
 	}
 	return l.partsOf(l.Span(row, col))
 }
 
 // partsOf returns the parts the cells m, one alone or a merged range, are in:
 // at the ends of the table those they start and those they end in, and the
-// bands they start in.
+// bands they start in: on a slide, those of the cells between the ends, on a
+// sheet, those of all the rows of data.
 func (l *TableLooks) partsOf(m CellRange) partSet {
 	var in partSet
 	add := func(part TablePart, on bool) {
@@ -87,18 +87,21 @@ func (l *TableLooks) partsOf(m CellRange) partSet {
 	}
 	add(WholeTable, true)
 	add(HeaderRow, l.look.HeaderRow && m.Top == 0)
-	add(TotalRow, l.look.TotalRow && m.Bottom == len(l.t.Cells)-1)
+	add(TotalRow, l.look.TotalRow && m.Bottom == l.rows-1)
 	add(FirstColumn, l.look.FirstColumn && m.Left == 0)
-	add(LastColumn, l.look.LastColumn && m.Right == l.t.Columns()-1)
-	if l.look.BandedRows && !in.has(HeaderRow) && !in.has(TotalRow) {
+	add(LastColumn, l.look.LastColumn && m.Right == l.columns-1)
+	data := !in.has(HeaderRow) && !in.has(TotalRow)
+	if l.look.BandedRows && data {
 		part, _, _ := l.band(OddRows, m.Top-l.header)
 		add(part, true)
 	}
-	if l.look.BandedColumns && !in.has(FirstColumn) && !in.has(LastColumn) {
-		first := m.Left
-		if l.look.FirstColumn {
+	first, banded := m.Left, data // the place among the banded columns
+	if l.t != nil {
+		if banded = !in.has(FirstColumn) && !in.has(LastColumn); l.look.FirstColumn {
 			first--
 		}
+	}
+	if l.look.BandedColumns && banded {
 		part, _, _ := l.band(OddColumns, first)
 		add(part, true)
 	}
@@ -108,18 +111,23 @@ func (l *TableLooks) partsOf(m CellRange) partSet {
 	return in
 }
 
-// slideLook returns the look of the cell at row and col, all its lines
-// included: two cells have the same along the side they share.
-func (l *TableLooks) slideLook(row, col int) CellLook {
-	at := slidePlace{in: l.partsAt(row, col)}
+// laidPlace returns the place of the cell at row and col.
+func (l *TableLooks) laidPlace(row, col int) laidPlace {
+	at := laidPlace{in: l.partsAt(row, col)}
 	for side := range at.across {
 		at.across[side] = l.partsAt(across(row, col, side))
 	}
-	look, ok := l.slide[at]
+	return at
+}
+
+// laidLook returns the look of the cells at the place at, all their lines
+// included: two cells have the same along the side they share.
+func (l *TableLooks) laidLook(at laidPlace) CellLook {
+	look, ok := l.laid[at]
 	if ok {
 		return look
 	}
-	for _, part := range slideParts {
+	for _, part := range l.order {
 		f := &l.parts[part]
 		if at.in.has(part) {
 			if f.Fill.Set {
@@ -133,7 +141,7 @@ func (l *TableLooks) slideLook(row, col int) CellLook {
 			}
 		}
 	}
-	l.slide[at] = look
+	l.laid[at] = look
 	return look
 }
 
@@ -183,12 +191,12 @@ type tableBorders struct {
 }
 
 func (l *TableLooks) newBorders() tableBorders {
-	return tableBorders{l, make([][4]Border, len(l.t.Cells)*l.t.Columns())}
+	return tableBorders{l, make([][4]Border, l.rows*l.columns)}
 }
 
 // keep takes the borders of look for those of the cell at row and col.
 func (b tableBorders) keep(row, col int, look CellLook) {
-	b.cells[row*b.l.t.Columns()+col] = look.Sides
+	b.cells[row*b.l.columns+col] = look.Sides
 }
 
 // line returns the one line that slides show along side of the cell at row and
@@ -196,7 +204,7 @@ func (b tableBorders) keep(row, col int, look CellLook) {
 // line before two of the same width, or else that of the cell that comes last,
 // row by row.
 func (b tableBorders) line(row, col, side int) Border {
-	columns := b.l.t.Columns()
+	columns := b.l.columns
 	own := b.cells[row*columns+col][side]
 	r, c := across(row, col, side)
 	if !b.l.t.has(r, c) {
@@ -255,7 +263,7 @@ func (b Border) weight() int {
 // set for want alone, which gives them another. Two cells both set the line
 // that shows between them, all along the side of a merged range.
 func (p *Presentation) Fit(t *Table, want, have func(row, col int) CellLook) *Table {
-	l := &TableLooks{t: t}
+	l := &TableLooks{t: t, rows: len(t.Cells), columns: t.Columns()}
 	l.indexMerges()
 	text := p.TableText()
 	wanted, had, shown := l.newBorders(), l.newBorders(), l.newBorders()

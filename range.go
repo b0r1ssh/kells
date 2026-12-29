@@ -22,22 +22,32 @@ type Range struct {
 // Range returns the cells of ref: one cell, such as "B2", or a rectangle
 // given by two corners, such as "A1:C3", of 1048576 cells at most.
 func (s *Sheet) Range(ref string) (*Range, error) {
-	first, last, isRange := strings.Cut(ref, ":")
-	r1, c1, err := parseCellRef(first)
+	at, err := parseRange(ref)
 	if err != nil {
 		return nil, err
 	}
-	r2, c2 := r1, c1
-	if isRange {
-		if r2, c2, err = parseCellRef(last); err != nil {
-			return nil, err
-		}
-	}
-	r := &Range{sheet: s, top: min(r1, r2), left: min(c1, c2), bottom: max(r1, r2), right: max(c1, c2)}
+	r := &Range{sheet: s, top: at.Top, left: at.Left, bottom: at.Bottom, right: at.Right}
 	if n := (r.bottom - r.top + 1) * (r.right - r.left + 1); n > maxRangeCells {
 		return nil, fmt.Errorf("kells: range %s of %d cells, over the %d kells formats at once", ref, n, maxRangeCells)
 	}
 	return r, nil
+}
+
+// parseRange returns the cells of ref: one cell, such as "B2", or a rectangle
+// given by two corners, such as "A1:C3".
+func parseRange(ref string) (model.CellRange, error) {
+	first, last, isRange := strings.Cut(ref, ":")
+	r1, c1, err := parseCellRef(first)
+	if err != nil {
+		return model.CellRange{}, err
+	}
+	r2, c2 := r1, c1
+	if isRange {
+		if r2, c2, err = parseCellRef(last); err != nil {
+			return model.CellRange{}, err
+		}
+	}
+	return model.CellRange{Top: min(r1, r2), Left: min(c1, c2), Bottom: max(r1, r2), Right: max(c1, c2)}, nil
 }
 
 // Ref returns the reference of the range: "A1:C3", or "B2" for one cell.

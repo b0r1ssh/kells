@@ -24,7 +24,8 @@ func checkFormula(f string) (string, error) {
 // A1 notation, functions by their English names, arguments apart by
 // commas. kells does not compute it: office suites do when they open the
 // file. It fails for a formula Excel cannot read: empty, over 8192
-// characters, or with quotes, parentheses, braces or brackets left open.
+// characters, or with quotes, parentheses, braces or brackets left open; and
+// for a cell that names a column of a table.
 func (s *Sheet) SetCellFormula(ref, formula string) error {
 	row, col, err := parseCellRef(ref)
 	if err != nil {
@@ -55,7 +56,8 @@ func (s *Sheet) CellFormula(ref string) (string, bool) {
 // of one array formula, in the syntax of Excel, such as "A1:A3*B1:B3":
 // its first cell holds the formula, the others its results, whose values
 // it clears, keeping their formats. It fails for a range that overlaps
-// another array formula, and for a formula SetCellFormula refuses.
+// another array formula, or a table, whose array formulas have one cell, and
+// for a formula SetCellFormula refuses.
 func (s *Sheet) SetArrayFormula(ref, formula string) error {
 	r, err := s.Range(ref)
 	if err != nil {
@@ -70,6 +72,14 @@ func (s *Sheet) SetArrayFormula(ref, formula string) error {
 		if o.Overlaps(a) && o != a {
 			return fmt.Errorf("kells: range %s overlaps the array formula of %s", r.Ref(), rangeRef(o))
 		}
+	}
+	for _, t := range s.model.Tables {
+		if t.Range.Overlaps(a) && (a.Top != a.Bottom || a.Left != a.Right) {
+			return fmt.Errorf("kells: range %s overlaps the table %s, whose array formulas have one cell", r.Ref(), t.Name)
+		}
+	}
+	if titles := s.titles(a); len(titles) > 0 {
+		return headerError(a.Top, a.Left, titles[0])
 	}
 	s.removeArray(a)
 	for row := a.Top; row <= a.Bottom; row++ {

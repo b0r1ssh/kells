@@ -91,7 +91,7 @@ func seedTableStyles() model.TableStyles {
 	s.Parts[model.OddRows].Band = 2
 	s.Parts[model.TopLeftCell].Fill = model.Some(model.CellFill{Filled: true, Color: 0xC00000, Transparency: 0.5})
 	s.Parts[model.TotalRow].Run = model.RunFormat{Italic: model.Some(true), Font: "Georgia"}
-	return model.TableStyles{s, model.BuiltinTableStyle("Medium Style 2")}
+	return model.TableStyles{s, model.BuiltinTableStyle("Medium Style 2", nil)}
 }
 
 // FuzzRead fuzzes the presentation, two of its slides, the master, a

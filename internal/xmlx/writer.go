@@ -120,7 +120,7 @@ func (x *Writer) Leaf(name, s string) {
 
 // Raw writes s as it is, markup included.
 func (x *Writer) Raw(s string) {
-	if x.err != nil {
+	if x.err != nil || s == "" {
 		return
 	}
 	x.closeTag()

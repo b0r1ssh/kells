@@ -2,7 +2,6 @@
 package pptx
 
 import (
-	_ "embed"
 	"encoding/base64"
 	"encoding/xml"
 	"io"
@@ -29,7 +28,6 @@ const (
 	ContentType     = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
 	typeSlideMaster = "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"
 	typeSlideLayout = "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"
-	typeTheme       = "application/vnd.openxmlformats-officedocument.theme+xml"
 	typePresProps   = "application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"
 	typeViewProps   = "application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"
 	typeTableStyles = "application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"
@@ -56,9 +54,6 @@ const (
 	presPropsXML = xmlx.Declaration + `<p:presentationPr` + namespaces + `/>`
 	viewPropsXML = xmlx.Declaration + `<p:viewPr` + namespaces + `><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>`
 )
-
-//go:embed theme1.xml
-var themeXML string
 
 // Codec reads and writes pptx files: see [codec.Codec].
 type Codec struct{}
@@ -209,7 +204,7 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 			opc.RelsPart(titleLayoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
 			opc.Part{Name: contentLayoutName, ContentType: typeSlideLayout, Write: opc.Static(contentLayoutXML)},
 			opc.RelsPart(contentLayoutName, []opc.Rel{{Type: relSlideMaster, Target: "../slideMasters/slideMaster1.xml"}}),
-			opc.Part{Name: themeName, ContentType: typeTheme, Write: opc.Static(theme(p))},
+			opc.Part{Name: themeName, ContentType: opc.TypeTheme, Write: opc.Static(theme(p))},
 			opc.Part{Name: "ppt/presProps.xml", ContentType: typePresProps, Write: opc.Static(presPropsXML)},
 			opc.Part{Name: tableStylesName, ContentType: typeTableStyles, Write: opc.XML(tables.file.Write)},
 		)
@@ -219,7 +214,7 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 		parts = append(parts,
 			opc.Part{Name: notesMaster, ContentType: typeNotesMaster, Write: opc.Static(notesMasterXML)},
 			opc.RelsPart(notesMaster, []opc.Rel{{Type: opc.RelTheme, Target: opc.RelTarget(notesMaster, notesTheme)}}),
-			opc.Part{Name: notesTheme, ContentType: typeTheme, Write: opc.Static(theme(p))},
+			opc.Part{Name: notesTheme, ContentType: opc.TypeTheme, Write: opc.Static(theme(p))},
 		)
 	}
 	parts = append(parts, props...)

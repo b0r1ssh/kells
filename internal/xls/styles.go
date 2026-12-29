@@ -1,11 +1,15 @@
 package xls
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/binx"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
+	"github.com/b0r1ssh/kells/internal/opc"
+	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
 // font is a FONT record: its format, and the index of its color in the
@@ -54,9 +58,9 @@ const (
 	extText   = 13
 )
 
-// officeTheme are the colors of the theme of Office 2007, in the order
-// SpreadsheetML numbers them, which the colors of XFEXT records name.
-var officeTheme = [...]model.Color{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x4F81BD, 0xC0504D,
+// officeTheme are the colors of the theme of Office 2007, which a workbook
+// without another has.
+var officeTheme = model.Theme{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x4F81BD, 0xC0504D,
 	0x9BBB59, 0x8064A2, 0x4BACC6, 0xF79646, 0x0000FF, 0x800080}
 
 // readFont reads a FONT record ([MS-XLS] 2.4.122): all it states, which
@@ -72,16 +76,34 @@ func (rd *reader) readFont(r *record) font {
 	if size := int64(int(binx.U16(d, 0))); size > 0 {
 		f.Size = model.Some(size * model.Twip)
 	}
-	switch int(binx.U8(d, 10)) {
-	case 0x01, 0x21: // single, single accounting
-		f.Underline = model.Some(model.UnderlineSingle)
-	case 0x02, 0x22:
-		f.Underline = model.Some(model.UnderlineDouble)
-	default:
-		f.Underline = model.Some(model.UnderlineNone)
-	}
+	f.Underline = model.Some(underline(int(binx.U8(d, 10))))
 	f.Font = rd.shortString(newCursor(r, 14))
 	return font{f: f, icv: int(binx.U16(d, 4))}
+}
+
+// underline returns the underline of number v (Underline), those of accounting
+// as the others.
+func underline(v int) model.Underline {
+	switch v {
+	case 0x01, 0x21:
+		return model.UnderlineSingle
+	case 0x02, 0x22:
+		return model.UnderlineDouble
+	}
+	return model.UnderlineNone
+}
+
+// readTheme reads the colors of the theme of the workbook from the package its
+// THEME record holds ([MS-XLS] 2.4.326).
+func (rd *reader) readTheme() {
+	zr, err := zipx.NewReader(bytes.NewReader(rd.packedTheme), int64(len(rd.packedTheme)), zipx.Limits{})
+	if err != nil {
+		return
+	}
+	t := dml.NewTheme()
+	if err := opc.ReadXML(zr, "theme/theme/theme1.xml", t.Read); err == nil {
+		rd.wb.Theme = t.Workbook()
+	}
 }
 
 // font returns font i of the FONT records, which number them without 4,
@@ -140,8 +162,8 @@ func (rd *reader) extColor(e extColor) (model.Color, bool) {
 		c := model.Color(e.value&0xFF)<<16 | model.Color(e.value>>8&0xFF)<<8 | model.Color(e.value>>16&0xFF)
 		return model.Tint(c, e.tint), true
 	case 3:
-		if int(e.value) < len(officeTheme) {
-			return model.Tint(officeTheme[e.value], e.tint), true
+		if th := rd.wb.Theme; int(e.value) < len(th) {
+			return model.Tint(th[e.value], e.tint), true
 		}
 	}
 	return 0, false

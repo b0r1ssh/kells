@@ -4,6 +4,8 @@ import (
 	"encoding/xml"
 	"math"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/dml"
@@ -12,17 +14,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
-
-// themeOrder is the order SpreadsheetML numbers the colors of a theme in:
-// the light and the dark color of the first two pairs swapped from the
-// order of the theme ([ECMA-376] Part 1, 18.8.3).
-var themeOrder = [...]string{"lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3",
-	"accent4", "accent5", "accent6", "hlink", "folHlink"}
-
-// officeTheme are the colors of the theme of Office, in that order, those
-// of a workbook without a theme.
-var officeTheme = [...]model.Color{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x4F81BD, 0xC0504D,
-	0x9BBB59, 0x8064A2, 0x4BACC6, 0xF79646, 0x0000FF, 0x800080}
 
 // palette are the colors 0 to 63 a workbook names by index when it states
 // none: the first eight of the palette of Excel, then all of it.
@@ -37,10 +28,15 @@ var palette = func() (p [64]model.Color) {
 	return p
 }()
 
+// excelTheme are the colors of the theme Excel gives a workbook without one,
+// that of Office since 2023.
+var excelTheme = model.Theme{0xFFFFFF, 0x000000, 0xE8E8E8, 0x0E2841, 0x156082, 0xE97132,
+	0x196B24, 0x0F9ED5, 0xA02B93, 0x4EA72E, 0x467886, 0x96607D}
+
 // colors resolves the colors of styles.xml: those of the theme, and of
 // the palette the workbook states.
 type colors struct {
-	theme   [len(themeOrder)]model.Color
+	theme   model.Theme
 	palette []model.Color // the colors 0 to 63 the file states, if any
 }
 
@@ -49,13 +45,9 @@ type colors struct {
 func (cs *colors) readTheme(r *reader, part string) error {
 	t := dml.NewTheme()
 	err := opc.ReadXML(r.zr, part, t.Read)
-	for i, n := range themeOrder {
-		if c, ok := t.Scheme(n); ok {
-			cs.theme[i] = c
-		}
-	}
+	th := t.Workbook()
 	t.MapColors(dml.DefaultColorMap)
-	r.theme = t
+	cs.theme, r.theme, r.wb.Theme = *th, t, th
 	return err
 }
 
@@ -138,6 +130,15 @@ var verticals = map[string]model.VAlign{
 // rgbColorRE finds the colors of the palette a workbook states.
 var rgbColorRE = regexp.MustCompile(`<(?:[\w.-]+:)?rgbColor\s+rgb\s*=\s*["']([0-9A-Fa-f]+)["']`)
 
+// readPalette reads the colors of the palette that element, the colors of a
+// styles.xml, states.
+func (cs *colors) readPalette(element []byte) {
+	for _, m := range rgbColorRE.FindAllSubmatch(element, -1) {
+		c, _ := parseRGB(string(m[1]))
+		cs.palette = append(cs.palette, c)
+	}
+}
+
 // readStyles reads styles.xml: each cell format of cellXfs, with its font
 // as far as it differs from the default one, the first, its fill, its
 // borders, its alignment and its number format.
@@ -152,18 +153,33 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 		align                      model.CellFormat // its alignment alone
 	}
 	var xfs []xf
+	var tableStyles []string
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
-		case name("dxfs"), name("tableStyles"), name("extLst"):
-			return r.styles.Raw(x, se.Name.Local)
+		case name("extLst"):
+			return r.styles.Raw(x, "extLst")
+		case name("dxfs"):
+			count := 0
+			err := x.Children(func(se xml.StartElement) error {
+				if se.Name != name("dxf") {
+					return nil
+				}
+				count++
+				return r.styles.Raw(x, dxfsKey)
+			})
+			if r.styles.OK && count > 0 {
+				r.styles.M[dxfCountKey] = strconv.AppendInt(nil, int64(count), 10)
+			}
+			return err
+		case name("tableStyles"):
+			var err error
+			tableStyles, err = r.keepTableStyles(x, se)
+			return err
 		case name("colors"):
 			if err := r.styles.Raw(x, "colors"); err != nil {
 				return err
 			}
-			for _, m := range rgbColorRE.FindAllSubmatch(r.styles.M["colors"], -1) {
-				c, _ := parseRGB(string(m[1]))
-				r.colors.palette = append(r.colors.palette, c)
-			}
+			r.colors.readPalette(r.styles.M["colors"])
 		case name("numFmts"):
 			return x.Children(func(se xml.StartElement) error {
 				if id, ok := parseInt(attr(se, "numFmtId")); ok && se.Name == name("numFmt") {
@@ -177,7 +193,7 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 				if se.Name != name("font") {
 					return nil
 				}
-				f, err := r.readFont(x)
+				f, err := r.colors.readFont(x)
 				fonts = append(fonts, f)
 				return err
 			})
@@ -186,7 +202,7 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 				if se.Name != name("fill") {
 					return nil
 				}
-				f, err := r.readFill(x)
+				f, err := r.colors.readFill(x, false)
 				fills = append(fills, f)
 				return err
 			})
@@ -195,8 +211,8 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 				if se.Name != name("border") {
 					return nil
 				}
-				b, err := r.readBorders(x)
-				borders = append(borders, b)
+				b, err := r.colors.readBorders(x)
+				borders = append(borders, [4]model.Border{b[0].Value, b[1].Value, b[2].Value, b[3].Value})
 				return err
 			})
 		case name("cellXfs"):
@@ -235,6 +251,7 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 		def = fonts[0]
 		r.wb.SetFont(def)
 	}
+	r.wb.TableStyles = r.colors.tableStyles(tableStyles, func(key string) []byte { return r.styles.M[key] })
 	r.numFmts = codes
 	r.xfs = make([]xfInfo, len(xfs))
 	for i, f := range xfs {
@@ -267,7 +284,7 @@ func (r *reader) readStyles(x *xmlx.Reader, root xml.StartElement) error {
 
 // readFont reads a font of styles.xml: what it states, each element of
 // b, i, strike and u set when present.
-func (r *reader) readFont(x *xmlx.Reader) (model.RunFormat, error) {
+func (cs *colors) readFont(x *xmlx.Reader) (model.RunFormat, error) {
 	var f model.RunFormat
 	err := x.Children(func(se xml.StartElement) error {
 		if se.Name.Space != nsMain {
@@ -299,7 +316,7 @@ func (r *reader) readFont(x *xmlx.Reader) (model.RunFormat, error) {
 				f.Underline = model.Some(model.UnderlineNone)
 			}
 		case "color":
-			if c, ok := r.colors.color(se); ok {
+			if c, ok := cs.color(se); ok {
 				f.Color = model.Some(c)
 			}
 		}
@@ -311,8 +328,9 @@ func (r *reader) readFont(x *xmlx.Reader) (model.RunFormat, error) {
 // readFill reads a fill of styles.xml as one color: that of a solid
 // pattern; the foreground of another pattern mixed with its background,
 // black over white by default; the mean of the stops of a gradient. Not
-// set for no fill.
-func (r *reader) readFill(x *xmlx.Reader) (model.Opt[model.Color], error) {
+// set for no fill. The fill of a dxf is solid unless it says otherwise, and
+// Excel has the color of a solid one in its background.
+func (cs *colors) readFill(x *xmlx.Reader, dxf bool) (model.Opt[model.Color], error) {
 	var fill model.Opt[model.Color]
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -320,7 +338,7 @@ func (r *reader) readFill(x *xmlx.Reader) (model.Opt[model.Color], error) {
 			pattern := attr(se, "patternType")
 			fg, bg := model.Opt[model.Color]{}, model.Opt[model.Color]{}
 			err := x.Children(func(se xml.StartElement) error {
-				c, ok := r.colors.color(se)
+				c, ok := cs.color(se)
 				switch {
 				case !ok:
 				case se.Name == name("fgColor"):
@@ -336,28 +354,27 @@ func (r *reader) readFill(x *xmlx.Reader) (model.Opt[model.Color], error) {
 					back = bg.Value
 				}
 				fill = model.Some(model.Mix(fg.Value, back, cover))
-			} else if pattern == "solid" {
-				fill = fg
+			} else if pattern == "solid" || dxf && pattern == "" {
+				if fill = fg; dxf && bg.Set {
+					fill = bg
+				}
 			}
 			return err
 		case name("gradientFill"):
-			var sum [3]float64
-			n := 0
+			var stops []model.Color
 			err := x.Children(func(se xml.StartElement) error {
 				if se.Name != name("stop") {
 					return nil
 				}
 				return x.Children(func(se xml.StartElement) error {
-					if c, ok := r.colors.color(se); ok && se.Name == name("color") {
-						sum[0], sum[1], sum[2] = sum[0]+float64(c>>16&0xFF), sum[1]+float64(c>>8&0xFF), sum[2]+float64(c&0xFF)
-						n++
+					if c, ok := cs.color(se); ok && se.Name == name("color") {
+						stops = append(stops, c)
 					}
 					return nil
 				})
 			})
-			if n > 0 {
-				avg := func(v float64) model.Color { return model.Color(math.Round(v / float64(n))) }
-				fill = model.Some(avg(sum[0])<<16 | avg(sum[1])<<8 | avg(sum[2]))
+			if len(stops) > 0 {
+				fill = model.Some(model.Average(stops))
 			}
 			return err
 		}
@@ -366,35 +383,37 @@ func (r *reader) readFill(x *xmlx.Reader) (model.Opt[model.Color], error) {
 	return fill, err
 }
 
-// readBorders reads a border of styles.xml: its left, right, top and
-// bottom sides, left and right also written start and end. The diagonals
-// are left out.
-func (r *reader) readBorders(x *xmlx.Reader) ([4]model.Border, error) {
-	var b [4]model.Border
+// borderSides are the sides of a border of styles.xml, in the order the
+// writer writes them; the last two, between columns and between rows, are
+// those of a dxf.
+var borderSides = [...]string{"left", "right", "top", "bottom", "vertical", "horizontal"}
+
+// readBorders reads a border of styles.xml: its sides, in the order of
+// borderSides, left and right also written start and end, those with a line
+// set. The diagonals are left out.
+func (cs *colors) readBorders(x *xmlx.Reader) ([len(borderSides)]model.Opt[model.Border], error) {
+	var b [len(borderSides)]model.Opt[model.Border]
 	err := x.Children(func(se xml.StartElement) error {
-		i := -1
-		switch se.Name {
-		case name("left"), name("start"):
-			i = 0
-		case name("right"), name("end"):
-			i = 1
-		case name("top"):
-			i = 2
-		case name("bottom"):
-			i = 3
+		side := se.Name.Local
+		switch side {
+		case "start":
+			side = "left"
+		case "end":
+			side = "right"
 		}
+		i := slices.Index(borderSides[:], side)
 		style, ok := borderKinds[attr(se, "style")]
-		if i < 0 || !ok {
+		if i < 0 || !ok || se.Name.Space != nsMain {
 			return nil
 		}
-		side := model.Border{Style: style}
+		line := model.Border{Style: style}
 		err := x.Children(func(se xml.StartElement) error {
-			if c, ok := r.colors.color(se); ok && se.Name == name("color") {
-				side.Color = c
+			if c, ok := cs.color(se); ok && se.Name == name("color") {
+				line.Color = c
 			}
 			return nil
 		})
-		b[i] = side
+		b[i] = model.Some(line)
 		return err
 	})
 	return b, err

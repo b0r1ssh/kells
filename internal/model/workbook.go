@@ -18,7 +18,19 @@ type Workbook struct {
 	Active int
 	// Names are the names its formulas may refer to.
 	Names []Name
+	// Theme are the colors of its theme, nil for DefaultTheme.
+	Theme *Theme
 }
+
+// Theme are the colors of a theme, in the order workbooks number them: light
+// 1, dark 1, light 2, dark 2, the six accents, hyperlink and followed
+// hyperlink.
+type Theme [12]Color
+
+// DefaultTheme are the colors of the theme of the files kells makes, those of
+// Office 2013 to 2021.
+var DefaultTheme = Theme{0xFFFFFF, 0x000000, 0xE7E6E6, 0x44546A, 0x4472C4, 0xED7D31,
+	0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72}
 
 // DefaultSheetName is the name of the sheet a workbook without sheets gets
 // when written: office suites open no workbook without one.

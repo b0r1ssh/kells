@@ -447,6 +447,9 @@ func TestCursor(t *testing.T) {
 		t.Errorf("past the end %q, bad %v", s, c.bad)
 	}
 	c = newCursor(r, 0)
+	if b := c.bytes(-1); len(b) != 0 || c.bad {
+		t.Errorf("a negative number of bytes %v, bad %v", b, c.bad)
+	}
 	if b := c.bytes(9); len(b) != 9 || c.bad {
 		t.Errorf("bytes %v, bad %v", b, c.bad)
 	}
@@ -457,8 +460,9 @@ func TestCursor(t *testing.T) {
 }
 
 // FuzzRead fuzzes the reader with the Workbook stream of the files of
-// testdata: reading it may fail, never panic nor hang.
+// testdata and of one of a table: reading it may fail, never panic nor hang.
 func FuzzRead(f *testing.F) {
+	f.Add(tableSeed())
 	for _, name := range []string{"testdata/values.xls", "testdata/formats.xls", "testdata/layout.xls", "testdata/password.xls"} {
 		b, err := os.ReadFile(name)
 		if err != nil {

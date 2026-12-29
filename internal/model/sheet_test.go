@@ -65,7 +65,7 @@ func TestDisjoint(t *testing.T) {
 			top, left := rnd.Intn(40), rnd.Intn(40)
 			ranges[i] = CellRange{top, left, top + rnd.Intn(6), left + rnd.Intn(6)}
 		}
-		kept := disjoint(append([]CellRange(nil), ranges...))
+		kept := disjoint(append([]CellRange(nil), ranges...), func(r CellRange) CellRange { return r })
 		for i, a := range kept {
 			if i > 0 && !kept[i-1].Before(a) {
 				t.Fatalf("%v after %v", a, kept[i-1])
