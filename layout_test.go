@@ -221,11 +221,13 @@ func TestLayoutWritten(t *testing.T) {
 				`xmlns:tableooo="http://openoffice.org/2009/table"`,
 				`<style:style style:name="ta1" style:family="table"><style:table-properties table:display="true" tableooo:tab-color="#C00000"/></style:style>` +
 					`<style:style style:name="ta2" style:family="table"><style:table-properties table:display="false"/></style:style>` +
+					// 64 pixels, the width of the columns that state none
+					`<style:style style:name="co0" style:family="table-column"><style:table-column-properties style:column-width="1.6933cm"/></style:style>` +
 					`<style:style style:name="co1" style:family="table-column"><style:table-column-properties style:column-width="4cm"/></style:style>` +
 					`<style:style style:name="co2" style:family="table-column"><style:table-column-properties style:column-width="2cm"/></style:style>` +
 					`<style:style style:name="ro1" style:family="table-row"><style:table-row-properties style:row-height="1.0583cm" style:use-optimal-row-height="false"/></style:style>`,
 				`<table:table table:name="Data" table:style-name="ta1"><table:table-column table:style-name="co1"/><table:table-column table:style-name="co2" table:number-columns-repeated="2"/>` +
-					`<table:table-column table:visibility="collapse"/><table:table-column/>` +
+					`<table:table-column table:style-name="co0" table:visibility="collapse"/><table:table-column table:style-name="co0" table:number-columns-repeated="16380"/>` +
 					`<table:table-row table:style-name="ro1"><table:table-cell table:number-columns-spanned="3" table:number-rows-spanned="1" office:value-type="string"><text:p>title</text:p></table:table-cell><table:covered-table-cell table:number-columns-repeated="2"/></table:table-row>` +
 					`<table:table-row><table:table-cell table:number-columns-repeated="4"/><table:table-cell table:number-columns-spanned="1" table:number-rows-spanned="2"/></table:table-row>` +
 					`<table:table-row><table:table-cell/><table:table-cell table:number-columns-spanned="2" table:number-rows-spanned="2" office:value-type="string"><text:p>b3</text:p></table:table-cell>` +

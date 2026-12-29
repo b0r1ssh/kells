@@ -260,3 +260,33 @@ func TestReadDrawingsBuilt(t *testing.T) {
 		t.Errorf("the automatic color of the text of the ellipse is %+v", c)
 	}
 }
+
+// The columns under a drawing take the width the file gives those that state
+// none, as those of the cells, and the drawing is placed with it.
+func TestDefaultWidthUnderDrawings(t *testing.T) {
+	head, _ := spOf(msbin.SptRectangle, nil, 0, [8]int{1, 512, 0, 0, 3, 0, 2, 0}, false)
+	spgr := art(msbin.RecSpgrContainer, 0, art(msbin.RecSpContainer, 0, art(msbin.RecFSPGR, 1, make([]byte, 16)), art(msbin.RecFSP, 0, le32(1024, 0x0005))), head)
+	sheet := bytes.Join([][]byte{
+		bof(8, 0x0010), rec(recStdWidth, le16(2962)),
+		rec(recMsoDrawing, art(msbin.RecDgContainer, 0, art(0xF008, 1, le32(2, 1025)), spgr)), objRec(2), eof(),
+	}, nil)
+	wb, err := readStream(workbook(8, [][]byte{xf8(0, 0x20, 0, 0, 0)}, func(pos []uint32) [][]byte {
+		return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "A")}
+	}, sheet))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh := wb.Sheets[0]
+	if len(sh.Drawings) != 1 || len(sh.Columns) != 4 {
+		t.Fatalf("%d drawings over the columns %+v", len(sh.Drawings), sh.Columns)
+	}
+	w := sh.Columns[0].Width
+	for i, c := range sh.Columns {
+		if c.Index != i || c.Width != w || w < 85*model.Pixel || w > 87*model.Pixel {
+			t.Errorf("column %d: %+v", i, c)
+		}
+	}
+	if f := sh.Drawings[0].Frame; f != (model.Rect{X: w + w/2, Width: 3*w - w - w/2, Height: 2 * model.ExcelRowHeight}) {
+		t.Errorf("the frame of the drawing is %+v over columns %d wide", f, w)
+	}
+}

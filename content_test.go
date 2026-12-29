@@ -237,11 +237,11 @@ var contentWant = map[Format]map[string][]string{
 		"xl/worksheets/sheet2.xml": {`<sheetData/>`},
 	},
 	Ods: {"content.xml": {
-		`<table:table table:name="Data"><table:table-column table:number-columns-repeated="27"/>`,
+		`<table:table table:name="Data"><table:table-column table:style-name="co0" table:number-columns-repeated="16384"/>`,
 		`<table:table-row><table:table-cell office:value-type="string"><text:p>Region</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="46.5"><text:p>46.5</text:p></table:table-cell></table:table-row>`,
 		`<table:table-row><table:table-cell table:number-columns-repeated="3"/><table:table-cell office:value-type="string"><text:p><text:s/>spaced<text:s text:c="2"/>text</text:p><text:p>line</text:p></table:table-cell></table:table-row>`,
 		`<table:table-row table:number-rows-repeated="5"><table:table-cell/></table:table-row><table:table-row><table:table-cell table:number-columns-repeated="26"/><table:table-cell office:value-type="float" office:value="-1e-07">`,
-		`<table:table table:name="Empty"><table:table-column/><table:table-row><table:table-cell/></table:table-row></table:table>`,
+		`<table:table table:name="Empty"><table:table-column table:style-name="co0" table:number-columns-repeated="16384"/><table:table-row><table:table-cell/></table:table-row></table:table>`,
 	}},
 }
 

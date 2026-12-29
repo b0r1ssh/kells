@@ -411,6 +411,51 @@ func (r Row) size(def int64) int64 {
 	return def
 }
 
+// SettleSizes ends the reading of the sizes of sh. Of width, which its file
+// gives the columns that state none, 0 for that of Excel, it gives those that
+// hold cells or drawings, as the model keeps no width for a whole sheet,
+// adding as many as budget at most. The drawings then take the frames their
+// cells give them.
+func (sh *Sheet) SettleSizes(width int64, budget *int) {
+	if width > 0 {
+		sh.spreadWidth(width, budget)
+	}
+	for _, s := range sh.Drawings {
+		s.SetFrame(sh.FrameOf(s))
+	}
+}
+
+func (sh *Sheet) spreadWidth(width int64, budget *int) {
+	used := 0
+	for _, r := range sh.Rows {
+		if n := len(r.Cells); n > 0 {
+			used = max(used, r.Cells[n-1].Col+1)
+		}
+	}
+	for _, m := range sh.Merges {
+		used = max(used, m.Right+1)
+	}
+	for _, s := range sh.Drawings {
+		used = max(used, s.Cells.To.Col+1)
+	}
+	columns, next := make([]Column, 0, max(used, len(sh.Columns))), 0
+	spread := func(to int) { // up to the column to, which state nothing
+		for ; next < min(to, used) && *budget > 0; next++ {
+			*budget--
+			columns = append(columns, Column{Index: next, Width: width})
+		}
+	}
+	for _, c := range sh.Columns {
+		spread(c.Index)
+		if c.Width == 0 {
+			c.Width = width
+		}
+		columns, next = append(columns, c), c.Index+1
+	}
+	spread(used)
+	sh.Columns = columns
+}
+
 // Place returns where p is from the top left corner of the sheet, in EMU,
 // the columns and rows of no size of their own being defWidth wide and
 // defHeight high.
@@ -432,16 +477,40 @@ func (sh *Sheet) Place(p CellPoint, defWidth, defHeight int64) (x, y int64) {
 }
 
 // PointAt returns the point of the sheet at x, y from its top left corner,
-// in EMU, as Place places points.
+// in EMU, as Place places points: before its first cell by a negative offset
+// into it, as the frame of a turned drawing may start.
 func (sh *Sheet) PointAt(x, y, defWidth, defHeight int64) CellPoint {
-	var p CellPoint
-	p.Col, p.X = locate(max(x, 0), defWidth, len(sh.Columns), func(i int) (int, int64) {
-		return sh.Columns[i].Index, sh.Columns[i].size(defWidth)
-	})
-	p.Row, p.Y = locate(max(y, 0), defHeight, len(sh.Rows), func(i int) (int, int64) {
-		return sh.Rows[i].Index, sh.Rows[i].size(defHeight)
-	})
+	p := CellPoint{X: x, Y: y}
+	if x > 0 {
+		p.Col, p.X = locate(x, defWidth, len(sh.Columns), func(i int) (int, int64) {
+			return sh.Columns[i].Index, sh.Columns[i].size(defWidth)
+		})
+	}
+	if y > 0 {
+		p.Row, p.Y = locate(y, defHeight, len(sh.Rows), func(i int) (int, int64) {
+			return sh.Rows[i].Index, sh.Rows[i].size(defHeight)
+		})
+	}
 	return p
+}
+
+// FrameOf returns the frame of the drawing s of sh, from the top left corner
+// of the sheet, as its cells place it: between them, or from its first cell
+// at its own size when it keeps its size.
+func (sh *Sheet) FrameOf(s *Shape) Rect {
+	c := s.Cells
+	x0, y0 := sh.Place(c.From, ExcelColumnWidth, ExcelRowHeight)
+	x1, y1 := sh.Place(c.To, ExcelColumnWidth, ExcelRowHeight)
+	if c.Move == MoveOnly {
+		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
+	}
+	return Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
+}
+
+// CornersOf returns the points of the sheet at the corners of the frame f,
+// its top left one and its bottom right one, as FrameOf places a drawing.
+func (sh *Sheet) CornersOf(f Rect) (from, to CellPoint) {
+	return sh.PointAt(f.X, f.Y, ExcelColumnWidth, ExcelRowHeight), sh.PointAt(f.X+f.Width, f.Y+f.Height, ExcelColumnWidth, ExcelRowHeight)
 }
 
 // locate returns the column or the row at d along the sheet, and the

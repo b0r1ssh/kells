@@ -393,4 +393,5 @@ func (sr *sheetReader) finish() {
 	}
 	sr.settleLayout()
 	sr.settleDrawings()
+	sh.SettleSizes(sr.width, &sr.columns)
 }

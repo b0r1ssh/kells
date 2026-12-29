@@ -326,16 +326,16 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 			return nil
 		})
 	})
-	sr.settle()
 	if err != nil {
 		return err
 	}
+	sh.Settle()
 	for _, rel := range rels {
 		if rel.Type != relDrawing || rel.External {
 			continue
 		}
 		if p := opc.Resolve(part, rel.Target); r.zr.File(p) != nil {
-			modeled, err := r.readDrawing(p, sh)
+			modeled, err := sr.readDrawing(p)
 			if err != nil {
 				return err
 			}
@@ -345,6 +345,7 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		}
 		break
 	}
+	sh.SettleSizes(sr.width, &r.columns)
 	r.keepSheet(sh, part, rels, sr.kept)
 	return r.readTables(sh, part, rels, tables)
 }

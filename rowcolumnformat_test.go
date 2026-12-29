@@ -81,7 +81,7 @@ func TestRowColumnFormats(t *testing.T) {
 	wantIn(t, written(t, wb), "xl/worksheets/sheet1.xml", `<cols><col min="2" max="2" width="9.140625" style="1"/><col min="3" max="3" width="21.59375" customWidth="1" style="1"/><col min="4" max="4" width="9.140625" style="1" hidden="1"/></cols>`,
 		`<c r="C2"/>`, `<row r="3" s="2" customFormat="1"><c r="B3" s="2"><v>3</v></c><c r="C3"/></row>`)
 	wb.format = Ods
-	wantIn(t, written(t, wb), "content.xml", `<table:table-column/><table:table-column table:default-cell-style-name="ce1"/><table:table-column table:style-name="co1" table:default-cell-style-name="ce1"/>`,
+	wantIn(t, written(t, wb), "content.xml", `<table:table-column table:style-name="co0"/><table:table-column table:style-name="co0" table:default-cell-style-name="ce1"/><table:table-column table:style-name="co1" table:default-cell-style-name="ce1"/>`,
 		// Rows up to column D, the last one of a format, for LibreOffice.
 		`<table:table-cell table:style-name="Default" office:value-type="string"><text:p>cleared</text:p></table:table-cell><table:table-cell/></table:table-row>`,
 		`<table:table-cell table:number-columns-repeated="2"/><table:table-cell table:style-name="Default"/><table:table-cell/></table:table-row><table:table-row><table:table-cell table:style-name="ce2"/><table:table-cell table:style-name="ce2" office:value-type="float"`,

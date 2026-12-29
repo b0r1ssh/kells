@@ -12,37 +12,34 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// readDrawing reads a drawing of a sheet, se: a picture in a frame, held
-// or linked, or a text box, a rectangle, an ellipse or a line, with the
-// outline, the fill and the arrowheads of its graphic style and its
-// paragraphs; nil for another element, or a frame of something else, such as
-// a chart. Its frame is where se places it, from the top left of its cell or
-// of the sheet.
-func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement) (*model.Shape, error) {
-	return r.readShape(x, se, 0)
+// readDrawing reads the drawing se of a sheet, at depth among groups, or
+// those of the link se, which a click on them opens, and gives each to add
+// with its element, which places it.
+func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, depth int, add func(s *model.Shape, se xml.StartElement)) error {
+	if se.Name == name(odf.NSDraw, "a") {
+		href := odf.Unhref(strings.TrimSpace(attr(se, odf.NSXLink, "href")))
+		return x.Children(func(se xml.StartElement) error {
+			return r.readDrawing(x, se, depth, func(s *model.Shape, se xml.StartElement) {
+				s.LinkTo(href)
+				add(s, se)
+			})
+		})
+	}
+	s, err := r.readShape(x, se, depth)
+	if s != nil {
+		add(s, se)
+	}
+	return err
 }
 
 // readShape reads the drawing se at depth among groups: a draw:g as a
-// group of its shapes, from its top left corner, with its description,
-// the others as readDrawing reads them.
+// group of its shapes, from its top left corner, with its description, or a
+// picture in a frame, held or linked, a text box, a rectangle, an ellipse or
+// a line, with the outline, the fill and the arrowheads of its graphic style
+// and its paragraphs; nil for another element, or a frame of something else,
+// such as a chart. Its frame is where se places it, from the top left of its
+// cell or of the sheet.
 func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*model.Shape, error) {
-	if se.Name == name(odf.NSDraw, "a") {
-		// The shape a click on which opens its link.
-		href := odf.Unhref(strings.TrimSpace(attr(se, odf.NSXLink, "href")))
-		var linked *model.Shape
-		err := x.Children(func(se xml.StartElement) error {
-			if linked != nil {
-				return nil
-			}
-			var err error
-			linked, err = r.readShape(x, se, depth)
-			return err
-		})
-		if linked != nil {
-			linked.LinkTo(href)
-		}
-		return linked, err
-	}
 	if se.Name == name(odf.NSDraw, "g") {
 		if depth >= model.MaxGroupDepth {
 			return nil, nil
@@ -55,11 +52,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 				alt = strings.TrimSpace(t)
 				return err
 			}
-			sh, err := r.readShape(x, se, depth+1)
-			if sh != nil {
-				members = append(members, sh)
-			}
-			return err
+			return r.readDrawing(x, se, depth+1, func(sh *model.Shape, _ xml.StartElement) { members = append(members, sh) })
 		})
 		if len(members) == 0 {
 			return nil, err
@@ -114,16 +107,14 @@ func (t *table) order(s *model.Shape, se xml.StartElement) {
 	t.z[s] = z
 }
 
-// settleDrawings orders the drawings of a sheet sh, read in the order of
-// their cells, by their draw:z-index z, those of none in front, and gives
-// the drawings placed, read, the cells of their corners: of both for those
-// placed on the sheet, of the last for those that keep their size, as the
-// sizes of sh place them.
-func settleDrawings(sh *model.Sheet, placed []*model.Shape, z map[*model.Shape]int) {
-	if len(z) > 0 {
+// settleDrawings orders the drawings of the sheet sh, read in the order of
+// their cells, by their draw:z-index, those of none in front, and gives
+// those placed the cells of their corners, as the sizes of sh place them.
+func (t *table) settleDrawings(sh *model.Sheet) {
+	if len(t.z) > 0 {
 		slices.SortStableFunc(sh.Drawings, func(a, b *model.Shape) int {
-			za, oka := z[a]
-			zb, okb := z[b]
+			za, oka := t.z[a]
+			zb, okb := t.z[b]
 			switch {
 			case oka && okb:
 				return cmp.Compare(za, zb)
@@ -135,14 +126,27 @@ func settleDrawings(sh *model.Sheet, placed []*model.Shape, z map[*model.Shape]i
 			return 0
 		})
 	}
-	for _, s := range placed {
-		c := &s.Cells
-		f := s.Frame
-		if c.Move == model.Fixed {
-			c.From = sh.PointAt(f.X, f.Y, columnWidth, rowHeight)
+	width := cmp.Or(t.width, model.ExcelColumnWidth)
+	// at returns the point of the sheet at x, y: the edge of a cell when it
+	// is one but for the thousandth of a centimeter files round lengths to.
+	at := func(x, y int64) model.CellPoint {
+		const near = model.Centimeter / 1000
+		p := sh.PointAt(x+near, y+near, width, model.ExcelRowHeight)
+		if p.X -= near; max(p.X, -p.X) < near {
+			p.X = 0
 		}
-		x0, y0 := sh.Place(c.From, columnWidth, rowHeight)
-		c.To = sh.PointAt(x0+f.Width, y0+f.Height, columnWidth, rowHeight)
+		if p.Y -= near; max(p.Y, -p.Y) < near {
+			p.Y = 0
+		}
+		return p
+	}
+	for _, s := range t.placed {
+		f, c := s.Frame, &s.Cells
+		if c.Move != model.Fixed {
+			x, y := sh.Place(c.From, width, model.ExcelRowHeight)
+			f.X, f.Y = f.X+x, f.Y+y
+		}
+		c.From, c.To = at(f.X, f.Y), at(f.X+f.Width, f.Y+f.Height)
 	}
 }
 

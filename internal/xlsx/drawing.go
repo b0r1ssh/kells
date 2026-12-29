@@ -299,40 +299,36 @@ type shapeWriter struct {
 // writeAnchor writes the drawing s of the sheet sh in an
 // xdr:twoCellAnchor: between its cells, or from its first cell at its own
 // size, as Excel places them, its frame from them; between those of the box
-// it covers when turned about a quarter turn, as Excel anchors it.
+// it covers when turned about a quarter turn, as Excel anchors it. One that
+// starts before the first cell, which no anchor does, moves into the sheet.
 func writeAnchor(w *shapeWriter, sh *model.Sheet, s *model.Shape) {
 	x := w.x
 	c := s.Cells
-	x0, y0 := sh.Place(c.From, model.ExcelColumnWidth, model.ExcelRowHeight)
-	x1, y1 := sh.Place(c.To, model.ExcelColumnWidth, model.ExcelRowHeight)
-	to := c.To
-	if c.Move == model.MoveOnly {
-		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
-		to = sh.PointAt(x1, y1, model.ExcelColumnWidth, model.ExcelRowHeight)
+	at := s.At(sh.FrameOf(s), func(from, to *model.Shape) {
+		if rel, ok := w.clicks[from]; ok {
+			w.clicks[to] = rel // the shape written is this copy, at its frame
+		}
+	})
+	box, turned := at.Frame, model.TurnsBox(s.Rotation)
+	if turned {
+		box = model.SwapBox(box)
 	}
-	at := *s
-	at.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
-	if rel, ok := w.clicks[s]; ok {
-		w.clicks[&at] = rel // the shape written is this copy, at its frame
+	if dx, dy := max(-box.X, 0), max(-box.Y, 0); turned || dx > 0 || dy > 0 {
+		at.Frame.X, at.Frame.Y = at.Frame.X+dx, at.Frame.Y+dy
+		box.X, box.Y = box.X+dx, box.Y+dy
+		c.From, c.To = sh.CornersOf(box)
 	}
 	x.Start("xdr:twoCellAnchor")
 	switch c.Move {
 	case model.MoveOnly:
 		x.Attr("editAs", "oneCell")
+		_, c.To = sh.CornersOf(box)
 	case model.Fixed:
 		x.Attr("editAs", "absolute")
 	}
-	from := c.From
-	if model.TurnsBox(s.Rotation) {
-		// Excel anchors a drawing turned about a quarter turn by the box
-		// it covers.
-		b := model.SwapBox(at.Frame)
-		from = sh.PointAt(b.X, b.Y, model.ExcelColumnWidth, model.ExcelRowHeight)
-		to = sh.PointAt(b.X+b.Width, b.Y+b.Height, model.ExcelColumnWidth, model.ExcelRowHeight)
-	}
-	writeCellPoint(x, "xdr:from", from)
-	writeCellPoint(x, "xdr:to", to)
-	w.writeShape(&at, 0)
+	writeCellPoint(x, "xdr:from", c.From)
+	writeCellPoint(x, "xdr:to", c.To)
+	w.writeShape(at, 0)
 	x.Raw(`<xdr:clientData/>`)
 	x.End()
 }

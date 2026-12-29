@@ -83,16 +83,14 @@ func (s *Sheet) GroupShapes(shapes ...*Shape) (*Shape, error) {
 	}
 	frames := make([]model.Rect, len(ms))
 	for i, sh := range ms {
-		frames[i] = sheetFrame(s.model, sh)
+		frames[i] = s.model.FrameOf(sh)
+		sh.SetFrame(frames[i])
 	}
 	g := newGroup(ms, frames)
 	for _, sh := range ms {
 		sh.Cells = model.CellAnchor{}
 	}
-	g.Cells = model.CellAnchor{
-		From: s.model.PointAt(g.Frame.X, g.Frame.Y, model.ExcelColumnWidth, model.ExcelRowHeight),
-		To:   s.model.PointAt(g.Frame.X+g.Frame.Width, g.Frame.Y+g.Frame.Height, model.ExcelColumnWidth, model.ExcelRowHeight),
-	}
+	g.Cells.From, g.Cells.To = s.model.CornersOf(g.Frame)
 	regroup(&s.model.Drawings, places, g)
 	return s.shape(g), nil
 }
@@ -153,6 +151,7 @@ func (sh *Shape) Shapes() []*Shape {
 	if sh.model.Kind != model.GroupShape {
 		return nil
 	}
+	sh.placeFrame()
 	shapes := make([]*Shape, len(sh.model.Shapes))
 	for i, m := range sh.model.Shapes {
 		shapes[i] = &Shape{themed: sh.themed, model: m, doc: sh.doc, sheet: sh.sheet, in: &sh.model.Shapes, group: sh.model, pres: sh.pres}
@@ -168,11 +167,8 @@ func (sh *Shape) Ungroup() ([]*Shape, error) {
 	if g.Kind != model.GroupShape {
 		return nil, fmt.Errorf("kells: ungrouping a %v", sh.Kind())
 	}
-	origin := g.Frame
-	if sh.sheet != nil && sh.group == nil {
-		origin = sheetFrame(sh.sheet, g)
-	}
-	ms := g.Shapes
+	sh.placeFrame()
+	origin, ms := g.Frame, g.Shapes
 	shapes := make([]*Shape, len(ms))
 	for i, m := range ms {
 		m.Frame.X += origin.X
@@ -199,12 +195,8 @@ func (sh *Shape) Ungroup() ([]*Shape, error) {
 	}
 	if sh.sheet != nil && sh.group == nil {
 		for _, m := range ms {
-			f := m.Frame
-			m.Cells = model.CellAnchor{
-				From: sh.sheet.PointAt(f.X, f.Y, model.ExcelColumnWidth, model.ExcelRowHeight),
-				To:   sh.sheet.PointAt(f.X+f.Width, f.Y+f.Height, model.ExcelColumnWidth, model.ExcelRowHeight),
-				Move: g.Cells.Move,
-			}
+			m.Cells = model.CellAnchor{Move: g.Cells.Move}
+			m.Cells.From, m.Cells.To = sh.sheet.CornersOf(m.Frame)
 		}
 	}
 	*sh.in = slices.Insert(slices.Delete(*sh.in, i, i+1), i, ms...)

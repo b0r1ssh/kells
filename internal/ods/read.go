@@ -54,13 +54,15 @@ type table struct {
 	columns []span
 	budget  int
 	// placed are the drawings whose cells are known once all the sizes of
-	// the sheet are: those placed on it, and the end of those that keep
-	// their size.
+	// the sheet are: those placed on it, and those that keep their size or
+	// are turned, from the top left corner of the cell they are in.
 	placed []*model.Shape
 	// z is the draw:z-index of each drawing that gives one.
 	z map[*model.Shape]int
 	// entries is how many more columns the sheets of the workbook may hold.
 	entries *int
+	// width is that of the columns no one changed, 0 for that of Excel.
+	width int64
 }
 
 func name(space, local string) xml.Name { return xml.Name{Space: space, Local: local} }
@@ -162,21 +164,20 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 								return r.readNames(x, sh)
 							case name(odf.NSTable, "shapes"):
 								return x.Children(func(se xml.StartElement) error {
-									s, err := r.readDrawing(x, se)
-									if s != nil {
+									return r.readDrawing(x, se, 0, func(s *model.Shape, se xml.StartElement) {
 										t.order(s, se)
 										s.Cells.Move = model.Fixed
 										sh.Drawings = append(sh.Drawings, s)
 										t.placed = append(t.placed, s)
-									}
-									return err
+									})
 								})
 							}
 							return nil
 						})
 						r.conns.Resolve()
 						t.settle(r, sh)
-						settleDrawings(sh, t.placed, t.z)
+						t.settleDrawings(sh)
+						sh.SettleSizes(t.width, t.entries)
 						return err
 					}
 					return nil
@@ -211,24 +212,27 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 	}
 	// draw reads the drawing se of the cell at col, which it is placed in.
 	draw := func(se xml.StartElement, col int) error {
-		s, err := r.readDrawing(x, se)
-		if s == nil || col >= maxColumns {
-			return err
-		}
-		t.order(s, se)
-		c := &s.Cells
-		c.From = model.CellPoint{Col: col, Row: *row, X: max(s.Frame.X, 0), Y: max(s.Frame.Y, 0)}
-		if end, ok := parseCellName(attr(se, odf.NSTable, "end-cell-address")); ok {
-			c.To = end
-			c.To.X, _ = odf.ParseLength(attr(se, odf.NSTable, "end-x"))
-			c.To.Y, _ = odf.ParseLength(attr(se, odf.NSTable, "end-y"))
-			c.To.X, c.To.Y = max(c.To.X, 0), max(c.To.Y, 0)
-		} else {
-			c.Move = model.MoveOnly
-			t.placed = append(t.placed, s)
-		}
-		sh.Drawings = append(sh.Drawings, s)
-		return err
+		return r.readDrawing(x, se, 0, func(s *model.Shape, se xml.StartElement) {
+			if col >= maxColumns {
+				return
+			}
+			t.order(s, se)
+			c := &s.Cells
+			c.From = model.CellPoint{Col: col, Row: *row}
+			end, sized := parseCellName(attr(se, odf.NSTable, "end-cell-address"))
+			if !sized {
+				c.Move = model.MoveOnly
+			}
+			if sized && s.Rotation == 0 {
+				end.X, _ = odf.ParseLength(attr(se, odf.NSTable, "end-x"))
+				end.Y, _ = odf.ParseLength(attr(se, odf.NSTable, "end-y"))
+				end.X, end.Y = max(end.X, 0), max(end.Y, 0)
+				c.From.X, c.From.Y, c.To = max(s.Frame.X, 0), max(s.Frame.Y, 0), end
+			} else {
+				t.placed = append(t.placed, s)
+			}
+			sh.Drawings = append(sh.Drawings, s)
+		})
 	}
 	cells, merges, arrays, values, format, err := r.readCells(x, t, attr(se, odf.NSTable, "default-cell-style-name"), draw)
 	if err != nil {

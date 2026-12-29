@@ -135,7 +135,7 @@ func TestCellTypesWritten(t *testing.T) {
 			"xl/styles.xml":                       {`<numFmt numFmtId="164" formatCode="yyyy-mm-dd"/>`, `<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>`},
 		},
 		Ods: {"content.xml": {
-			`<office:automatic-styles><number:date-style style:name="N1">`,
+			`</style:style><number:date-style style:name="N1">`,
 			`<style:style style:name="ce1" style:family="table-cell" style:data-style-name="N1"/>`,
 			`<office:spreadsheet><table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`,
 			`<table:table-cell office:value-type="boolean" office:boolean-value="true"><text:p>TRUE</text:p></table:table-cell>`,

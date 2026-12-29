@@ -312,10 +312,12 @@ func (s *styles) id(wb *model.Workbook, name string, c *model.Cell) uint32 {
 	return id
 }
 
-// span is a run of columns of a table: the default style of their cells,
-// their width, 0 for the default one, and whether they are hidden.
+// span is a run of columns of a table: their style, the default style of
+// their cells, their width, 0 for the default one, and whether they are
+// hidden.
 type span struct {
 	start, end int
+	look       string
 	style      string
 	width      int64
 	hidden     bool
@@ -349,9 +351,10 @@ func (r *reader) readColumns(x *xmlx.Reader, t *table, col *int) error {
 func (r *reader) readColumn(se xml.StartElement, t *table, col *int) {
 	n := repeated(se, "number-columns-repeated")
 	if *col < maxColumns {
+		look := attr(se, odf.NSTable, "style-name")
 		t.columns = append(t.columns, span{
-			start: *col, end: *col + n, style: attr(se, odf.NSTable, "default-cell-style-name"),
-			width: r.looks.widths[attr(se, odf.NSTable, "style-name")], hidden: hides(se),
+			start: *col, end: *col + n, look: look, style: attr(se, odf.NSTable, "default-cell-style-name"),
+			width: r.looks.widths[look], hidden: hides(se),
 		})
 	}
 	*col = min(*col+n, maxColumns)

@@ -3,6 +3,7 @@ package kells
 import (
 	"bytes"
 	"math"
+	"path/filepath"
 	"testing"
 )
 
@@ -287,6 +288,104 @@ func TestSheetGroups(t *testing.T) {
 		check(t, err)
 		if from, to := shapes[0].Cells(); len(shapes) != 2 || from != "C3" || to != "E6" {
 			t.Errorf("%v: ungrouped rectangle over %s-%s", format, from, to)
+		}
+	}
+}
+
+// TestGroupSizes sizes a group of two shapes side by side, which it sizes with
+// it in every format, before and after it is saved.
+func TestGroupSizes(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Docx, Odt, Pptx, Odp, Xlsx, Ods} {
+		var f File
+		var shapes [2]*Shape
+		var group func(shapes ...*Shape) (*Shape, error)
+		var drawings func(f File) []*Shape
+		at := func(i int) Rect { return Rect{X: Cm(1 + 2*float64(i)), Y: Cm(1), Width: Cm(2), Height: Cm(1)} }
+		switch format {
+		case Docx, Odt:
+			doc, _ := NewDocument(format)
+			p := doc.AddParagraph("")
+			for i := range shapes {
+				sh, err := p.AddShape(Rectangle, at(i))
+				check(t, err)
+				shapes[i] = sh
+			}
+			f, group, drawings = doc, p.GroupShapes, func(f File) []*Shape { return f.(*Document).FloatingShapes() }
+		case Pptx, Odp:
+			pres, _ := NewPresentation(format)
+			s := pres.AddSlide()
+			for i := range shapes {
+				shapes[i] = s.AddShape(Rectangle, at(i))
+			}
+			f, group, drawings = pres, s.GroupShapes, func(f File) []*Shape { return f.(*Presentation).Slides()[0].Shapes() }
+		default:
+			book, _ := NewWorkbook(format)
+			s, err := book.AddSheet("A")
+			check(t, err)
+			for i := range shapes {
+				sh, err := s.AddShape(Rectangle, "A1")
+				check(t, err)
+				sh.SetFrame(at(i))
+				shapes[i] = sh
+			}
+			f, group, drawings = book, s.GroupShapes, func(f File) []*Shape { return f.(*Workbook).Sheets()[0].Shapes() }
+		}
+		g, err := group(shapes[0], shapes[1])
+		check(t, err)
+		frame := Rect{X: Cm(2), Y: Cm(3), Width: Cm(8), Height: Cm(3)}
+		g.SetFrame(frame)
+		path := filepath.Join(t.TempDir(), "a."+format.String())
+		check(t, f.Save(path))
+		read, err := Open(path)
+		check(t, err)
+		for when, drawn := range map[string][]*Shape{"set": {g}, "read": drawings(read)} {
+			if len(drawn) != 1 || len(drawn[0].Shapes()) != 2 {
+				t.Fatalf("%v, %s: %d drawings", format, when, len(drawn))
+			}
+			in := drawn[0].Shapes()
+			if !nearFrame(drawn[0].Frame(), frame) || !nearFrame(in[0].Frame(), Rect{Width: Cm(4), Height: Cm(3)}) || !nearFrame(in[1].Frame(), Rect{X: Cm(4), Width: Cm(4), Height: Cm(3)}) {
+				t.Errorf("%v, %s: a group over %+v of shapes over %+v and %+v", format, when, drawn[0].Frame(), in[0].Frame(), in[1].Frame())
+			}
+		}
+	}
+}
+
+// TestGroupsOverCells changes the cells a group lies over, and their widths,
+// which size it and its shapes with it.
+func TestGroupsOverCells(t *testing.T) {
+	t.Parallel()
+
+	const column, row = Length(64 * 9525), Length(20 * 9525)
+	for _, format := range []Format{Xlsx, Ods} {
+		book, _ := NewWorkbook(format)
+		s, err := book.AddSheet("A")
+		check(t, err)
+		left, err := s.AddShape(Rectangle, "B2")
+		check(t, err)
+		right, err := s.AddShape(Rectangle, "C2")
+		check(t, err)
+		g, err := s.GroupShapes(left, right)
+		check(t, err)
+		check(t, s.SetColumnWidth("B", 3*column)) // of 4 columns now
+		var b bytes.Buffer
+		check(t, book.Write(&b))
+		for when, g := range map[string]*Shape{"set": g, "read": openBook(t, b.Bytes()).Sheets()[0].Shapes()[0]} {
+			in := g.Shapes()
+			if len(in) != 2 || !nearFrame(in[0].Frame(), Rect{Width: 2 * column, Height: row}) || !nearFrame(in[1].Frame(), Rect{X: 2 * column, Width: 2 * column, Height: row}) {
+				t.Errorf("%v, %s: a group over %+v of shapes over %+v and %+v", format, when, g.Frame(), in[0].Frame(), in[1].Frame())
+			}
+		}
+		// Over A1:D4, 6 columns wide: ungrouped, its shapes are 3 wide each.
+		check(t, g.SetCells("A1:D4"))
+		shapes, err := g.Ungroup()
+		check(t, err)
+		if !nearFrame(shapes[0].Frame(), Rect{Width: 3 * column, Height: 4 * row}) || !nearFrame(shapes[1].Frame(), Rect{X: 3 * column, Width: 3 * column, Height: 4 * row}) {
+			t.Errorf("%v: ungrouped over %+v and %+v", format, shapes[0].Frame(), shapes[1].Frame())
+		}
+		if from, to := shapes[1].Cells(); from != "B1" || to != "D4" && to != "E5" {
+			t.Errorf("%v: the second shape is over %s to %s", format, from, to)
 		}
 	}
 }

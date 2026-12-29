@@ -105,14 +105,12 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	}
 	x.Attr("office:version", odf.Version)
 	styles.fonts.Write(x)
-	if len(styles.order) > 0 || !layout.empty() || d.count > 0 {
-		x.Start("office:automatic-styles")
-		layout.write(x)
-		styles.write(x)
-		d.graphics.Write(x)
-		d.text.WriteStyles(x)
-		x.End()
-	}
+	x.Start("office:automatic-styles")
+	layout.write(x)
+	styles.write(x)
+	d.graphics.Write(x)
+	d.text.WriteStyles(x)
+	x.End()
 	x.Start("office:body")
 	x.Start("office:spreadsheet")
 	if wb.Date1904 {
