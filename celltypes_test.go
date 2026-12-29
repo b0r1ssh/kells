@@ -2,6 +2,7 @@ package kells
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,57 @@ func TestCellTypesWritten(t *testing.T) {
 			for _, w := range ws {
 				if !strings.Contains(string(got[name]), w) {
 					t.Errorf("%v: %s lacks\n%s\nin\n%s", format, name, w, got[name])
+				}
+			}
+		}
+	}
+}
+
+// TestNumbersAlike checks that numbers and dates come back alike from the
+// files of both formats, whichever number format shows them, and after one
+// is converted to the other: a duration keeps its hours, a date its day.
+func TestNumbersAlike(t *testing.T) {
+	t.Parallel()
+
+	codes := []string{
+		"General", "0.00", "0%", `#,##0.00\ "€"`, "0.00E+00", "# ?/?", "@", "yyyy-mm-dd", "dd/mm/yyyy hh:mm", "mmm yy",
+		"h:mm", "h:mm AM/PM", "mm:ss.0", "[h]:mm:ss", "[$-F400]h:mm:ss AM/PM", "[>=100]0;h:mm",
+	}
+	numbers := []float64{0, 0.5, 1.25, 60.5, -0.25, 1.0 / 3, 46385.75, 1e10}
+	dates := []time.Time{time.Date(1904, 1, 2, 3, 4, 5, 0, time.UTC), time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 29, 23, 59, 59, 999e6, time.UTC)}
+	ref := func(row, col int) string { return string(rune('A'+col)) + strconv.Itoa(row+1) }
+	for _, date1904 := range []bool{false, true} {
+		read := map[Format]*Workbook{}
+		for _, format := range []Format{Xlsx, Ods} {
+			wb, err := NewWorkbook(format)
+			check(t, err)
+			check(t, wb.SetDate1904(date1904))
+			sheet, err := wb.AddSheet("Numbers")
+			check(t, err)
+			for col, code := range codes {
+				for row := range len(numbers) + len(dates) {
+					if row < len(numbers) {
+						check(t, sheet.SetCellNumber(ref(row, col), numbers[row]))
+					} else {
+						check(t, sheet.SetCellDate(ref(row, col), dates[row-len(numbers)]))
+					}
+					r, err := sheet.Range(ref(row, col))
+					check(t, err)
+					check(t, r.SetNumberFormat(code))
+				}
+			}
+			read[format] = savedAs(t, wb, format.String()).(*Workbook)
+		}
+		for name, wb := range map[string]*Workbook{
+			"ods": read[Ods], "xlsx converted to ods": savedAs(t, read[Xlsx], "ods").(*Workbook),
+			"ods converted to xlsx": savedAs(t, read[Ods], "xlsx").(*Workbook),
+		} {
+			for col, code := range codes {
+				for row := range len(numbers) + len(dates) {
+					want, _ := read[Xlsx].Sheets()[0].Cell(ref(row, col))
+					if got, _ := wb.Sheets()[0].Cell(ref(row, col)); got != want {
+						t.Errorf("1904 %v: %s of format %q in %s: %+v, want %+v", date1904, ref(row, col), code, name, got, want)
+					}
 				}
 			}
 		}

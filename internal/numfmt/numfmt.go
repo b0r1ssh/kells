@@ -1012,9 +1012,10 @@ var Palette = [56]uint32{
 
 // Time returns the date and time of serial, as Excel counts dates: the
 // inverse of Serial, to the millisecond, which is as far as Excel keeps
-// times; ok is false for a serial out of the years 0001 to 9999.
+// times; ok is false for a serial out of the years 0001 to 9999, and for
+// the 29 February 1900 that never was.
 func Time(serial float64, date1904 bool) (t time.Time, ok bool) {
-	if math.IsNaN(serial) || serial < -693593 || serial > 2958466 {
+	if math.IsNaN(serial) || serial < -693593 || serial > 2958466 || !date1904 && math.Floor(serial) == 60 {
 		return time.Time{}, false
 	}
 	epoch := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)

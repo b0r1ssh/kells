@@ -157,7 +157,7 @@ func TestTime(t *testing.T) {
 	if got, _ := Time(0.5, false); !got.Equal(time.Date(1899, 12, 31, 12, 0, 0, 0, time.UTC)) {
 		t.Errorf("serial 0.5: %v", got)
 	}
-	for _, v := range []float64{math.NaN(), 1e10, -1e10} {
+	for _, v := range []float64{math.NaN(), 1e10, -1e10, 60, 60.5} {
 		if _, ok := Time(v, false); ok {
 			t.Errorf("%v: a date", v)
 		}

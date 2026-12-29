@@ -3,15 +3,16 @@ package ods
 import (
 	"encoding/xml"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 	"github.com/b0r1ssh/kells/internal/zipx"
@@ -411,7 +412,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, other func(se xml
 	}
 	switch typ {
 	case "float", "percentage", "currency":
-		if v, err := strconv.ParseFloat(attr(se, odf.NSOffice, "value"), 64); err == nil {
+		if v, err := strconv.ParseFloat(attr(se, odf.NSOffice, "value"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			c.Type, c.Number = model.NumberCell, v
 		}
 	case "boolean":
@@ -421,8 +422,11 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, other func(se xml
 			c.Type, c.Time = model.DateCell, t
 		}
 	case "time":
-		if d, ok := parseDuration(attr(se, odf.NSOffice, "time-value")); ok {
-			c.Type, c.Time = model.DateCell, time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).Add(d)
+		if days, ok := parseTime(attr(se, odf.NSOffice, "time-value")); ok {
+			c.Type, c.Number = model.NumberCell, days
+			if t, ok := numfmt.Time(days, r.wb.Date1904); ok {
+				c.Type, c.Number, c.Time = model.DateCell, 0, t
+			}
 		}
 	case "error":
 		c.Type, c.Text = model.TextCell, text
@@ -504,15 +508,15 @@ func readLine(x *xmlx.Reader) (line, link string, err error) {
 	}
 }
 
-// parseDuration returns the duration of an ISO 8601 value such as
-// PT12H30M15S, which ODF gives times as.
-func parseDuration(v string) (time.Duration, bool) {
+// parseTime returns the days of an ISO 8601 duration such as PT12H30M15S,
+// which ODF gives times as.
+func parseTime(v string) (days float64, ok bool) {
 	neg := strings.HasPrefix(v, "-")
 	v = strings.TrimPrefix(v, "-")
 	if !strings.HasPrefix(v, "P") {
 		return 0, false
 	}
-	var d time.Duration
+	seconds := 0.0
 	inTime := false
 	num := ""
 	for _, ch := range v[1:] {
@@ -523,19 +527,19 @@ func parseDuration(v string) (time.Duration, bool) {
 			num += string(ch)
 		default:
 			f, err := strconv.ParseFloat(num, 64)
-			if err != nil || f > 1e6 {
+			if err != nil || f > 1e9 {
 				return 0, false
 			}
 			num = ""
-			unit := map[rune]time.Duration{'D': 24 * time.Hour, 'H': time.Hour, 'M': time.Minute, 'S': time.Second}[ch]
+			unit := map[rune]float64{'D': 86400, 'H': 3600, 'M': 60, 'S': 1}[ch]
 			if ch == 'M' && !inTime || unit == 0 {
 				return 0, false // months and years, which no time holds
 			}
-			d += time.Duration(f * float64(unit))
+			seconds += f * unit
 		}
 	}
 	if neg {
-		d = -d
+		seconds = -seconds
 	}
-	return d.Round(time.Millisecond), true
+	return seconds / 86400, true
 }

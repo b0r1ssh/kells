@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -489,10 +490,11 @@ func parseInt(v string) (int, bool) {
 	return i, err == nil
 }
 
-// parseFloat returns the number of v, and whether it is one.
+// parseFloat returns the number of v, and whether it is one, NaN and the
+// infinite ones, which no cell holds, being none.
 func parseFloat(v string) (float64, bool) {
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	return f, err == nil
+	return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 // parseRef returns the row and the column, from 0, of a reference such as

@@ -16,6 +16,7 @@ type cellStyles struct {
 	cells map[cellKey]int          // the same, by what cells hold
 	order []model.CellFormat
 	names []string
+	types []string // the types of the numbers they show, see valueType
 	data  *dataStyles
 	fonts odf.Fonts
 }
@@ -79,6 +80,7 @@ func (cs *cellStyles) place(f model.CellFormat) int {
 		cs.order = append(cs.order, f)
 		i = len(cs.order)
 		cs.names = append(cs.names, "ce"+strconv.Itoa(i))
+		cs.types = append(cs.types, valueType(f.NumFmt))
 		cs.ids[f] = i
 		cs.data.name(f.NumFmt)
 		cs.fonts.Add(f.Run())
