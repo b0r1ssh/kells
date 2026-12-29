@@ -28,6 +28,8 @@ type frameLook struct {
 	hasLine      bool
 	line         model.Color
 	width        int64
+	join         model.LineJoin
+	cap          model.LineCap
 	flipH, flipV bool
 	picture      odf.PictureLook
 }
@@ -38,7 +40,7 @@ func lookOfFrame(sh *model.Shape) frameLook {
 		l.across, l.down = sh.Across, sh.Down
 	}
 	if sh.HasLine {
-		l.line, l.width = sh.Line, sh.LineWidth
+		l.line, l.width, l.join, l.cap = sh.Line, sh.LineWidth, sh.Join, sh.Cap
 	}
 	return l
 }
@@ -96,9 +98,11 @@ func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
 }
 
 // drawnPicture reports whether LibreOffice draws the picture s as a shape,
-// of a graphic style: turned, or of an effect it draws.
+// of a graphic style: turned, filled, of an effect it draws or of an
+// outline that the border of a frame is not.
 func drawnPicture(s *model.Shape) bool {
-	return s.Rotation != 0 || s.Shadow.Kind == model.OuterShadow || s.Glow.Radius > 0 || s.SoftEdges > 0
+	return s.Rotation != 0 || s.HasFill || s.Dash != model.SolidLine || s.LineTransparency > 0 ||
+		s.Shadow.Kind == model.OuterShadow || s.Glow.Radius > 0 || s.SoftEdges > 0
 }
 
 // placedLike returns s placed as the drawing top of the text, whose group
@@ -126,6 +130,7 @@ func (dr *drawings) write(x *xmlx.Writer) {
 		odf.WritePlace(x, l.wrap, l.across, l.down)
 		if l.hasLine {
 			x.Attr("fo:border", strconv.FormatFloat(float64(l.width)/model.Point, 'f', -1, 64)+"pt solid "+odf.Color(l.line))
+			odf.WriteEnds(x, l.join, l.cap)
 		} else {
 			x.Attr("fo:border", "none")
 		}
@@ -133,6 +138,10 @@ func (dr *drawings) write(x *xmlx.Writer) {
 			x.Attr("style:mirror", m)
 		}
 		l.picture.Write(x)
+		if l.hasLine {
+			b := model.Border{Style: model.BorderThin, Color: l.line}
+			odf.WriteBorderLinks(x, [4]model.Border{b, b, b, b})
+		}
 		x.End()
 		x.End()
 	}

@@ -83,11 +83,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	switch {
 	case s.Kind == model.PictureShape:
 		s.Paragraphs = nil
-		if look.HasBorder {
-			s.HasLine, s.Line, s.LineWidth = true, look.Border.Color, look.BorderWidth
-		}
 		look.Apply(s)
-		s.HasFill = false
 	case kind == model.TextBoxShape && !textBox:
 		return nil, nil
 	default:

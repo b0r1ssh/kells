@@ -312,6 +312,8 @@ func (r *reader) readPicture(x *xmlx.Reader, rels map[string]opc.Rel) (*model.Sh
 			})
 		case xdr("spPr"):
 			return dml.ReadShapeProperties(x, sh, &look, r.theme)
+		case xdr("style"):
+			return dml.ReadStyle(x, &look, r.theme)
 		}
 		return nil
 	})
@@ -319,6 +321,5 @@ func (r *reader) readPicture(x *xmlx.Reader, rels map[string]opc.Rel) (*model.Sh
 		return nil, err
 	}
 	look.Apply(sh, r.theme)
-	sh.HasFill, sh.Fill = false, 0
 	return sh, nil
 }

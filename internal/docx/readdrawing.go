@@ -1,6 +1,7 @@
 package docx
 
 import (
+	"cmp"
 	"encoding/xml"
 	"slices"
 	"strconv"
@@ -82,71 +83,76 @@ func emu(se xml.StartElement, local string) int64 {
 }
 
 // readGraphic reads the a:graphic of a drawing into s: a shape of Word, a
-// group of them, or a picture, turned and flipped as it is, and its
-// outline. It reports whether the graphic is a shape, a group or a picture
-// kells keeps.
+// group of them, or a picture, that of a locked canvas of DrawingML
+// included. It reports whether the graphic is one kells keeps.
 func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
+	frame, alt, action := s.Frame, s.Alt, s.Action
 	found := false
 	err := walk(x, func(se xml.StartElement) error {
+		var err error
 		switch se.Name {
 		case wps("wsp"):
-			found = true
-			frame := s.Frame
-			err := r.readShape(x, s)
-			s.Frame = frame // the frame of the drawing; that of the shape is at its origin
-			return err
+			found, err = true, r.readShape(x, s)
 		case wpg("wgp"), wpc("wpc"):
 			// A group, or a canvas, whose shapes are in its space from its
 			// top left corner, as a group of no space of its own.
-			frame := s.Frame
-			err := r.readGroup(x, s, 0)
+			err = r.readGroup(x, s, 0)
 			found = len(s.Shapes) > 0
-			s.Frame = frame // the frame of the drawing, of the group at its origin
-			return err
-		case a("xfrm"):
-			s.Rotation, s.FlipH, s.FlipV = dml.Rotation(se), attrNS(se, "flipH") == "1", attrNS(se, "flipV") == "1"
-		case a("hlinkClick"):
-			if act, _ := dml.ReadClick(se, r.rel); act.Kind == model.LinkAction && s.Action.Kind == model.NoAction {
-				s.Action = act // a drawing of its own has it on its docPr
+		case pic("pic"), a("pic"):
+			if !found {
+				found, err = r.readPicture(x, s)
+				s.Alt = "" // the name of its file in old files
 			}
-		case a("effectLst"):
-			threeD := s.ThreeD
-			s.Effects = r.theme.Effects(x, s.Rotation)
-			s.ThreeD = threeD
-		case a("scene3d"), a("sp3d"):
-			r.theme.Read3D(x, se, &s.ThreeD)
-		case a("alphaModFix"):
-			s.PictureTransparency = dml.AlphaModFix(se)
-		case a("srcRect"):
-			s.Crop = dml.ReadCrop(se)
-		case a("blip"):
-			if id, ok := xmlx.Attr(se, opc.NSRelationship, "embed"); ok && !found {
-				found = r.setPicture(s, id)
-			}
-			if id, ok := xmlx.Attr(se, opc.NSRelationship, "link"); ok && !found {
-				if rel := r.rels[id]; rel.External && rel.Target != "" {
-					s.PictureLink, found = rel.Target, true
-				}
-			}
-		case a("ln"):
-			if w, ok := xmlx.Attr(se, "", "w"); ok {
-				s.LineWidth, _ = strconv.ParseInt(w, 10, 64)
-			}
+		}
+		return err
+	})
+	// Those of the drawing: its graphic is at its origin, and may repeat the
+	// others.
+	s.Frame, s.Alt = frame, cmp.Or(alt, s.Alt)
+	if action.Kind != model.NoAction {
+		s.Action = action
+	}
+	return found, err
+}
+
+// readPicture reads a pic:pic, or the a:pic of a canvas, into sh: its
+// alternative text, its picture, held or linked, its frame, its fill, its
+// outline and its effects. It reports whether it has a picture kells takes.
+func (r *reader) readPicture(x *xmlx.Reader, sh *model.Shape) (bool, error) {
+	look := dml.Look{Pictures: dml.Pictures{Zip: r.zr, Rels: r.rels}}
+	err := x.Children(func(se xml.StartElement) error {
+		switch se.Name.Local {
+		case "nvPicPr":
 			return x.Children(func(se xml.StartElement) error {
-				if se.Name != a("solidFill") {
+				if se.Name.Local != "cNvPr" {
 					return nil
 				}
-				return x.Children(func(se xml.StartElement) error {
-					if c, ok := r.theme.Color(x, se); ok {
-						s.Line, s.HasLine = c, true
-					}
-					return nil
-				})
+				sh.Alt = attrNS(se, "descr")
+				return r.readClick(x, sh)
 			})
+		case "blipFill":
+			return x.Children(func(se xml.StartElement) error {
+				switch se.Name {
+				case a("blip"):
+					embed, link, transparency := dml.ReadBlip(x, se)
+					sh.PictureTransparency = transparency
+					if rel := r.rels[link]; !r.setPicture(sh, embed) && rel.External {
+						sh.PictureLink = rel.Target
+					}
+				case a("srcRect"):
+					sh.Crop = dml.ReadCrop(se)
+				}
+				return nil
+			})
+		case "spPr":
+			return dml.ReadShapeProperties(x, sh, &look, r.theme)
+		case "style":
+			return dml.ReadStyle(x, &look, r.theme)
 		}
 		return nil
 	})
-	return found, err
+	look.Apply(sh, r.theme)
+	return sh.Picture != nil || sh.PictureLink != "", err
 }
 
 // attrNS returns the attribute local, without namespace, of se.
@@ -176,12 +182,18 @@ func (r *reader) setPicture(s *model.Shape, id string) bool {
 }
 
 // readGroup reads a wpg:wgp or a wpg:grpSp, at depth among groups, into
-// the group g: its frame and its shapes, from its top left corner, turned
-// and flipped as it is.
+// the group g: its alternative text, its frame and its shapes, from its top
+// left corner, turned and flipped as it is.
 func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
 	var gs dml.GroupSpace
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case wpg("cNvPr"):
+			if depth == 0 {
+				return nil // that of the drawing is its docPr
+			}
+			g.Alt = attrNS(se, "descr")
+			return r.readClick(x, g)
 		case wpg("grpSpPr"):
 			var err error
 			gs, err = dml.ReadGroupProperties(x, r.theme)
@@ -192,7 +204,7 @@ func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
 			return r.readShape(x, sh)
 		case pic("pic"):
 			sh := &model.Shape{Kind: model.PictureShape}
-			found, err := r.readGraphic(x, sh)
+			found, err := r.readPicture(x, sh)
 			if found {
 				g.Shapes = append(g.Shapes, sh)
 			}

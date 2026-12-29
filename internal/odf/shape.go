@@ -250,12 +250,7 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 		}
 		x.Attr("svg:stroke-color", Color(p.stroke))
 		x.Attr("svg:stroke-width", Length(p.width))
-		if p.join != model.DefaultJoin {
-			x.Attr("draw:stroke-linejoin", joinNames[p.join])
-		}
-		if p.cap != model.DefaultCap {
-			x.Attr("svg:stroke-linecap", capNames[p.cap])
-		}
+		WriteEnds(x, p.join, p.cap)
 		if p.lineTransparency > 0 {
 			x.Attr("svg:stroke-opacity", Opacity(p.lineTransparency))
 		}
@@ -264,6 +259,17 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 	}
 	if !p.line {
 		g.WriteFill(x, p)
+	}
+}
+
+// WriteEnds writes the corners join and the ends cap of an outline, where it
+// sets them.
+func WriteEnds(x *xmlx.Writer, join model.LineJoin, cap model.LineCap) {
+	if join != model.DefaultJoin {
+		x.Attr("draw:stroke-linejoin", joinNames[join])
+	}
+	if cap != model.DefaultCap {
+		x.Attr("svg:stroke-linecap", capNames[cap])
 	}
 }
 

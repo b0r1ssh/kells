@@ -52,11 +52,10 @@ type GraphicStyle struct {
 	contour, contourMode   model.Opt[string]
 	mirror                 model.Opt[string] // of a picture
 	effects                effectStyle
-	// The border of a frame, fo:border, which LibreOffice draws around
-	// a picture.
-	Border      model.Border
-	BorderWidth int64
-	HasBorder   bool
+	// The border of a frame of Writer, of a picture or of text, and its
+	// width: its outline.
+	border      model.Opt[model.Border]
+	borderWidth int64
 }
 
 // ReadProperties reads se, the style:graphic-properties of g or other ones that
@@ -132,15 +131,18 @@ func (g *GraphicStyle) ReadProperties(x *xmlx.Reader, se xml.StartElement, other
 	if c, ok := ParseColor(attr(se, NSDraw, "fill-color")); ok {
 		g.fillColor = model.Some(c)
 	}
+	if c, ok := ParseColor(attr(se, NSFO, "background-color")); ok && !g.fill.Set {
+		g.fill, g.fillColor = model.Some("solid"), model.Some(c) // of a frame of OpenOffice
+	}
 	if c, ok := ParseColor(attr(se, NSDraw, "secondary-fill-color")); ok {
 		g.sideColor = model.Some(c)
 	}
 	border := attr(se, NSFO, "border")
-	if b, ok := ParseBorder(border); ok && b.Style != model.NoBorder {
-		g.Border, g.HasBorder = b, true
+	if b, ok := ParseBorder(border); ok {
+		g.border = model.Some(b)
 		for field := range strings.FieldsSeq(border) {
 			if w, ok := ParseLength(field); ok {
-				g.BorderWidth = w
+				g.borderWidth = w
 				break
 			}
 		}
@@ -155,6 +157,8 @@ func (g *GraphicStyle) ReadProperties(x *xmlx.Reader, se xml.StartElement, other
 				return &g.strokeColor.Value
 			case name == "fill" && g.fillColor.Set:
 				return &g.fillColor.Value
+			case strings.HasPrefix(name, "border-") && g.border.Set:
+				return &g.border.Value.Color // the same on the four sides
 			}
 			return nil
 		})
@@ -263,8 +267,8 @@ func (g *GraphicStyle) Inherit(base *GraphicStyle) {
 		g.markerEndWidth = base.markerEndWidth
 	}
 	g.effects.merge(base.effects)
-	if !g.HasBorder && base.HasBorder {
-		g.Border, g.BorderWidth, g.HasBorder = base.Border, base.BorderWidth, true
+	if !g.border.Set {
+		g.border, g.borderWidth = base.border, base.borderWidth
 	}
 }
 
@@ -304,7 +308,11 @@ func (gs *GraphicStyles) Resolve(g GraphicStyle) GraphicStyle {
 	return g
 }
 
-// Apply gives sh the outline of g, its dashes, joins and ends, and its
+// borderDashes are the dashes of the borders of frames.
+var borderDashes = map[model.BorderStyle]model.LineDash{model.BorderDashed: model.Dash, model.BorderDotted: model.Dot}
+
+// Apply gives sh the outline of g, its dashes, joins and ends, or the border
+// of its frame, as Writer gives pictures and boxes of text one, and its
 // arrowheads and their widths to a line, its fill to the other shapes,
 // its mirroring to a picture, one mirrored across and turned half a turn
 // being one mirrored down, and its effects but to a table or a group, the
@@ -332,7 +340,11 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 			sh.Text.AutoFit = own.AutoFit
 		}
 	}
-	if g.stroke.Set && g.stroke.Value != "none" {
+	switch {
+	case (sh.Kind == model.PictureShape || sh.Kind == model.TextBoxShape) && g.border.Value.Style != model.NoBorder:
+		b := g.border.Value
+		sh.HasLine, sh.Line, sh.LineWidth, sh.Dash = true, b.Color, g.borderWidth, borderDashes[b.Style]
+	case g.stroke.Set && g.stroke.Value != "none":
 		sh.HasLine, sh.Line, sh.LineWidth = true, g.strokeColor.Value, g.strokeWidth.Value
 		if g.stroke.Value == "dash" {
 			sh.Dash = model.Dash
@@ -340,11 +352,11 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 				sh.Dash = dashOf(*g.dash, sh.LineWidth)
 			}
 		}
-		sh.Join, sh.Cap = invertName[model.LineJoin](joinNames[:], g.join.Value), invertName[model.LineCap](capNames[:], g.cap.Value)
 		if g.strokeOpacity.Set {
 			sh.LineTransparency = transparencyOf(g.strokeOpacity.Value)
 		}
 	}
+	sh.Join, sh.Cap = invertName[model.LineJoin](joinNames[:], g.join.Value), invertName[model.LineCap](capNames[:], g.cap.Value)
 	if sh.Kind == model.LineShape {
 		sh.HeadEnd, sh.TailEnd = Arrowhead(g.markerStart.Value), Arrowhead(g.markerEnd.Value)
 		for _, end := range []struct {

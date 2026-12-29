@@ -185,7 +185,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 	case picture:
 		x.Raw(`<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`)
 		x.Raw(`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`)
-		dr.writePicture(x, &at, 0, name, rel)
+		dr.writePicture(x, &at, 0, name, rel, dr.fills[sh])
 		x.Raw(`</a:graphicData></a:graphic>`)
 	case sh.Kind == model.GroupShape:
 		x.Raw(`<wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="` + nsWPG + `"><wpg:wgp><wpg:cNvGrpSpPr/>`)
@@ -212,11 +212,13 @@ func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text fun
 		switch sh.Kind {
 		case model.PictureShape:
 			if rel := dr.rels[sh]; rel != "" {
-				dr.writePicture(x, sh, id, name, rel)
+				dr.writePicture(x, sh, id, name, rel, dr.fills[sh])
 			}
 		case model.GroupShape:
 			if depth < model.MaxGroupDepth {
-				x.Raw(`<wpg:grpSp><wpg:cNvGrpSpPr/>`)
+				x.Raw(`<wpg:grpSp>`)
+				dr.writeNonVisual(x, "wpg:cNvPr", sh, id, name)
+				x.Raw(`<wpg:cNvGrpSpPr/>`)
 				dml.WriteGroupProperties(x, "wpg:grpSpPr", sh)
 				dr.writeMembers(x, sh.Shapes, text, depth+1)
 				x.Raw(`</wpg:grpSp>`)
@@ -228,21 +230,32 @@ func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text fun
 	}
 }
 
-// writePicture writes the picture sh, of ID id, as pic:pic: its picture,
-// which rel points to, held or linked, at its frame, turned and flipped as
-// it is, with its outline and its effects.
-func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, rel string) {
-	x.Raw(`<pic:pic><pic:nvPicPr>`)
-	x.Start("pic:cNvPr")
+// writeNonVisual writes element, the wps:cNvPr of a shape sh of a group or
+// another: its ID, its name, its alternative text and the link a click on it
+// opens, which are on the docPr of a drawing of its own, of ID 0.
+func (dr *drawings) writeNonVisual(x *xmlx.Writer, element string, sh *model.Shape, id int, name string) {
+	x.Start(element)
 	x.AttrInt("id", int64(id))
 	x.Attr("name", name)
 	if id != 0 {
-		dr.writeClick(x, sh) // that of a drawing of its own is on its docPr
+		if sh.Alt != "" {
+			x.Attr("descr", sh.Alt)
+		}
+		dr.writeClick(x, sh)
 	}
 	x.End()
+}
+
+// writePicture writes the picture sh, of ID id, as pic:pic: its picture,
+// which rel points to, held or linked, at its frame, turned and flipped as
+// it is, with its fill, whose picture is that of the relationship fillRel,
+// its outline and its effects.
+func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, rel, fillRel string) {
+	x.Raw(`<pic:pic><pic:nvPicPr>`)
+	dr.writeNonVisual(x, "pic:cNvPr", sh, id, name)
 	x.Raw(`<pic:cNvPicPr/></pic:nvPicPr>`)
 	dml.WritePictureFill(x, "pic:blipFill", sh, rel)
-	dml.WriteShapeProperties(x, "pic:spPr", sh, "")
+	dml.WriteShapeProperties(x, "pic:spPr", sh, fillRel)
 	x.Raw(`</pic:pic>`)
 }
 
@@ -256,14 +269,7 @@ func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, 
 func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name, fillRel string, text func(p *model.Paragraph)) {
 	x.Raw(`<wps:wsp>`)
 	if id != 0 {
-		x.Start("wps:cNvPr")
-		x.AttrInt("id", int64(id))
-		x.Attr("name", name)
-		if sh.Alt != "" {
-			x.Attr("descr", sh.Alt)
-		}
-		dr.writeClick(x, sh)
-		x.End()
+		dr.writeNonVisual(x, "wps:cNvPr", sh, id, name)
 	}
 	switch sh.Kind {
 	case model.LineShape:
