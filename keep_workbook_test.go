@@ -99,11 +99,13 @@ func TestKeepXlsxParts(t *testing.T) {
 		`<sheetView showGridLines="0" zoomScale="85" tabSelected="1" workbookViewId="0"/>`, `<sheetFormatPr defaultRowHeight="12.75" x14ac:dyDescent="0.2"/>`, `<sheetData>`,
 		`<c r="B2"><f>Rate*2</f></c><c r="C2"><f>SUM(Items[Item])</f></c>`, `<c r="B3"><f>[1]Other!A1</f></c>`, `</sheetData><sheetProtection sheet="1"/><conditionalFormatting sqref="C1">`,
 		`<conditionalFormatting sqref="C2">`, `<dataValidations count="1">`, `<hyperlinks><hyperlink ref="A2" r:id="`, `<pageMargins left="1"`, `<pageSetup orientation="landscape" r:id="rId2"/>`,
-		`<drawing r:id="rId3"/><legacyDrawing r:id="rId4"/><tableParts count="1"><tablePart r:id="rId5"/></tableParts></worksheet>`)
+		`<drawing r:id="rId3"/><legacyDrawing r:id="rId4"/><tableParts count="1"><tablePart r:id="rIdK2"/></tableParts></worksheet>`)
 	wantNone(t, got, "xl/worksheets/sheet1.xml", "phoneticPr", "<picture", "topLeftCell", "activeCell")
 	wantIn(t, got, "xl/styles.xml", `<numFmt numFmtId="170" formatCode="0.0&quot; kg&quot;"/><numFmt numFmtId="171" formatCode="mm-dd-yy"/>`, `<xf numFmtId="16"`, `<xf numFmtId="14"`, `<xf numFmtId="171"`, `<xf numFmtId="170"`,
 		`</cellStyles><dxfs count="1">`, `</dxfs><tableStyles count="0" defaultTableStyle="TableStyleMedium2"/></styleSheet>`)
 	wantIn(t, got, "xl/theme/theme1.xml", `name="Mine"`)
+	wantIn(t, got, "xl/tables/table1.xml", ` id="1" name="Items" displayName="Items" ref="A1:B3"><autoFilter ref="A1:B3"/><tableColumns count="2"><tableColumn id="1" name="Item"/>`+
+		`<tableColumn id="2" name="Unit_x000a_price"/></tableColumns><tableStyleInfo showFirstColumn="0"`)
 	wantNone(t, got, "xl/tables/table1.xml", "CellStyle")
 	wantIn(t, got, "xl/drawings/_rels/drawing1.xml.rels", `Target="../charts/chart1.xml"`, `Target="#Data!A1"`)
 	for _, n := range []string{"xl/comments1.xml", "xl/drawings/vmlDrawing1.vml", "xl/printerSettings/printerSettings1.bin", "xl/charts/chart1.xml", "xl/externalLinks/externalLink1.xml"} {
@@ -126,8 +128,9 @@ func TestKeepXlsxParts(t *testing.T) {
 	wb.format = Ods
 	ods := written(t, wb)
 	wantIn(t, ods, "content.xml", `<table:table-cell table:formula="of:=Rate*2"/>`, `<table:named-expressions><table:named-range table:name="Gone" table:base-cell-address="$Old.$A$1" table:cell-range-address="$Old.$A$1"/></table:named-expressions></table:table>`,
-		`<table:named-expressions><table:named-range table:name="Rate" table:base-cell-address="$Data.$A$1" table:cell-range-address="$Data.$C$1"/><table:named-expression table:name="Was" table:base-cell-address="$Data.$A$1" table:expression="of:=[$Old.$A$1]*2"/></table:named-expressions></office:spreadsheet>`)
-	wantNone(t, ods, "content.xml", "_xlnm", "Items", "Other")
+		`<table:named-expressions><table:named-range table:name="Rate" table:base-cell-address="$Data.$A$1" table:cell-range-address="$Data.$C$1"/><table:named-expression table:name="Was" table:base-cell-address="$Data.$A$1" table:expression="of:=[$Old.$A$1]*2"/></table:named-expressions>`+
+			`<table:database-ranges><table:database-range table:name="Items" table:target-range-address="Data.A1:Data.B3" table:display-filter-buttons="true"/></table:database-ranges></office:spreadsheet>`)
+	wantNone(t, ods, "content.xml", "_xlnm", "Items[", "Other")
 }
 
 func TestKeepOdsFiles(t *testing.T) {

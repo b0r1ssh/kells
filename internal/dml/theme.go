@@ -1,6 +1,7 @@
 package dml
 
 import (
+	_ "embed"
 	"encoding/xml"
 	"math"
 	"strconv"
@@ -50,6 +51,47 @@ var DefaultColorMap = map[string]string{
 	"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2",
 	"accent1": "accent1", "accent2": "accent2", "accent3": "accent3", "accent4": "accent4",
 	"accent5": "accent5", "accent6": "accent6", "hlink": "hlink", "folHlink": "folHlink",
+}
+
+// schemeColors are the names of the colors of a scheme, in the order workbooks
+// number them: Excel puts the light color of each of the first two pairs first,
+// whatever [ECMA-376] says.
+var schemeColors = [len(model.Theme{})]string{"lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3",
+	"accent4", "accent5", "accent6", "hlink", "folHlink"}
+
+// Workbook returns the colors of the scheme of t as a workbook has them, those of
+// model.DefaultTheme for the ones t lacks.
+func (t *Theme) Workbook() *model.Theme {
+	th := model.DefaultTheme
+	for i, name := range schemeColors {
+		if c, ok := t.colors[name]; ok {
+			th[i] = c
+		}
+	}
+	return &th
+}
+
+//go:embed theme1.xml
+var themeXML string
+
+// ThemeXML returns a theme part of the colors th, nil for model.DefaultTheme, and
+// of the fonts heading and body.
+func ThemeXML(th *model.Theme, heading, body string) string {
+	s := strings.NewReplacer(`<a:latin typeface="Calibri Light"/>`, `<a:latin typeface="`+xmlx.Escape(heading)+`"/>`,
+		`<a:latin typeface="Calibri"/>`, `<a:latin typeface="`+xmlx.Escape(body)+`"/>`).Replace(themeXML)
+	if th == nil {
+		return s
+	}
+	const end = "</a:clrScheme>"
+	colors := s[strings.Index(s, "<a:dk1>"):strings.Index(s, end)]
+	var b strings.Builder
+	for i := range schemeColors {
+		if i < 4 {
+			i ^= 1 // the dark color of each pair first
+		}
+		b.WriteString(`<a:` + schemeColors[i] + `><a:srgbClr val="` + th[i].Hex() + `"/></a:` + schemeColors[i] + `>`)
+	}
+	return strings.Replace(s, colors, b.String(), 1)
 }
 
 // ReadColorMap returns the color map of se, the p:clrMap of a master or

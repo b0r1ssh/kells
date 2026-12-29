@@ -149,9 +149,7 @@ func keptOf(p *model.Presentation, parts []opc.Part) *kept {
 	for _, s := range p.Slides {
 		k.slides = append(k.slides, k.layoutFor(p, layoutOf(s), s.Layout, byName))
 	}
-	if len(p.TableStyles) > 0 {
-		o = k.withTables(o, p, byName)
-	}
+	o = k.withTables(o, p, byName)
 	k.parts, k.rels, k.names = opc.Kept(o, formatName, presentationName, parts)
 	byTarget := map[string]opc.Rel{}
 	for _, rel := range k.rels {
@@ -235,8 +233,19 @@ func (k *kept) layoutFor(p *model.Presentation, original string, l model.Layout,
 
 // withTables returns o, whose parts are parts, with the definitions of the
 // table styles of p in their part, which it adds when o has none: a copy, o
-// left as it is. It gives k these definitions and the themes of the slides.
+// left as it is, which it returns when neither has any. It gives k these
+// definitions and the themes of the slides.
 func (k *kept) withTables(o *model.Original, p *model.Presentation, parts map[string]*model.OriginalPart) *model.Original {
+	name, old := linkTo(o.Links, relTableStyles), &dml.TableStyles{}
+	if part := parts[name]; part != nil {
+		_ = readKept(part.Data, func(x *xmlx.Reader, root xml.StartElement) (err error) {
+			old, err = dml.ReadTableStyles(x, root)
+			return err
+		})
+	}
+	if len(p.TableStyles) == 0 && len(old.Styles) == 0 {
+		return o
+	}
 	themes := map[string]*dml.Theme{} // by the part of their master
 	themeOf := func(links []model.OriginalLink) *dml.Theme {
 		master := linkTo(links, relSlideMaster)
@@ -251,13 +260,6 @@ func (k *kept) withTables(o *model.Original, p *model.Presentation, parts map[st
 			links = part.Links
 		}
 		k.themes = append(k.themes, themeOf(links))
-	}
-	name, old := linkTo(o.Links, relTableStyles), &dml.TableStyles{}
-	if part := parts[name]; part != nil {
-		_ = readKept(part.Data, func(x *xmlx.Reader, root xml.StartElement) (err error) {
-			old, err = dml.ReadTableStyles(x, root)
-			return err
-		})
 	}
 	k.tables = defineTables(p, old, func(slide int) *dml.Theme { return k.themes[slide] }, themeOf(o.Links))
 	var b bytes.Buffer

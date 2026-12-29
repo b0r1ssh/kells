@@ -12,8 +12,9 @@ import (
 )
 
 // seedWorkbook returns a workbook of what the reader reads: text, numbers,
-// booleans, dates, links, formulas and array formulas, of formats, over
-// sheets, one hidden, the last active, with sizes, merged cells and panes.
+// booleans, dates, links, formulas and array formulas, of formats, a table of
+// a style, over sheets, one hidden, the last active, with sizes, merged cells
+// and panes.
 func seedWorkbook() *model.Workbook {
 	wb := &model.Workbook{Active: 2}
 	thin := model.Border{Style: model.BorderThin, Color: 0xFF0000}
@@ -39,6 +40,14 @@ func seedWorkbook() *model.Workbook {
 	data.TouchRow(9).Format = percent
 	data.FrozenRows, data.FrozenCols = 1, 2
 	data.TabColor = model.Some[model.Color](0xC00000)
+	style := &model.TableStyle{Name: "Mine"}
+	style.Parts[model.WholeTable] = model.PartFormat{Fill: model.FillOf(model.Some[model.Color](0xFFFF00)), Run: model.RunFormat{Bold: model.Some(true)}}
+	style.Parts[model.OddRows] = model.PartFormat{Band: 2, Lines: [model.PartLines]model.Opt[model.Border]{model.TopLine: model.Some(thin)}}
+	wb.TableStyles = model.TableStyles{style}
+	data.Tables = []*model.SheetTable{{Name: "Sales", Range: model.CellRange{Top: 20, Left: 1, Bottom: 24, Right: 2}, Style: "Mine", Filter: true,
+		Look: model.TableLook{HeaderRow: true, TotalRow: true, BandedRows: true}, Columns: []model.SheetColumn{{}, {Formula: "[@Item]*2"}}}}
+	data.SetCell(20, model.Cell{Col: 1, Type: model.TextCell, Text: "Item"})
+	data.SetCell(24, model.Cell{Col: 2, Type: model.FormulaCell, Text: "SUBTOTAL(109,Sales[Column1])"})
 	hidden := &model.Sheet{Name: "Hidden", Hidden: true}
 	hidden.SetCell(2, model.Cell{Col: 2, Type: model.NumberCell, Number: 7})
 	wb.Sheets = []*model.Sheet{data, hidden, {Name: "Last"}}

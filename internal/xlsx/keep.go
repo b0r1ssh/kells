@@ -42,7 +42,6 @@ var (
 
 	keptOfBook = map[string]bool{"fileSharing": true, "workbookProtection": true, "functionGroups": true, "externalReferences": true,
 		"pivotCaches": true, "extLst": true}
-	keptOfStyles = []string{"dxfs", "tableStyles", "colors", "extLst"}
 
 	keptOfSheet = func() map[string]bool {
 		m := map[string]bool{"sheetFormatPr": true}
@@ -95,7 +94,7 @@ func rewrittenRel(relType string) bool {
 // rewrittenType reports whether parts of contentType are written again, as
 // the relationships of rewrittenRel tell.
 func rewrittenType(contentType string) bool {
-	if contentType == ContentType || contentType == typeStyles || contentType == typeSharedStrings {
+	if contentType == ContentType || contentType == typeStyles || contentType == typeSharedStrings || contentType == typeTable {
 		return true
 	}
 	for _, s := range []string{"worksheet+xml", "chartsheet+xml", "dialogsheet+xml", "macrosheet+xml", "calcChain+xml", "sheetMetadata+xml"} {
@@ -129,12 +128,15 @@ func keepAlternate(f *opc.Fragments, x *xmlx.Reader) error {
 var printerSetup = map[string]bool{"pageSetup": true}
 
 // keepSheet gives sh what it keeps of its part: the elements of f and the
-// relationships of rels to the parts k keeps, but the hyperlinks.
+// relationships of rels to the parts k keeps, but the hyperlinks and the
+// tables.
 func (r *reader) keepSheet(sh *model.Sheet, part string, rels []opc.Rel, f *opc.Fragments) {
 	if r.keeper == nil || f == nil || !f.OK {
 		return
 	}
-	kept := r.keeper.Add(part, rels, func(t string) bool { return t != opc.RelHyperlink && (t != relPivotTable || r.pivots) })
+	kept := r.keeper.Add(part, rels, func(t string) bool {
+		return t != opc.RelHyperlink && t != relTable && (t != relPivotTable || r.pivots)
+	})
 	f.Settle(kept, printerSetup)
 	if len(f.M) <= 1 && len(kept) == 0 {
 		return
@@ -181,21 +183,18 @@ type kept struct {
 	parts   []opc.Part
 	rels    []opc.Rel // of the workbook
 	names   map[string]string
-	tables  map[string]bool // the tables written, by the name of their part
-	// lost is set when a table is left out, whose formulas then go.
-	lost bool
 }
 
 // keptOf returns what the writer copies of the workbook wb, whose sheets
 // are sheets, besides parts, the parts it writes; nil for a workbook not
-// read from an xlsx file. Parts that only sheets removed pointed to are
-// left out, and tables whose header the cells no longer match.
+// read from an xlsx file. Parts that only sheets or tables removed pointed to
+// are left out.
 func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
 	o := wb.Original.Of(formatName)
 	if o == nil {
 		return nil
 	}
-	k := &kept{book: o.Fragments, numFmts: numFmtsOf(o.Fragments[numFmtsKey]), tables: map[string]bool{}}
+	k := &kept{book: o.Fragments, numFmts: numFmtsOf(o.Fragments[numFmtsKey])}
 	byName := make(map[string]*model.OriginalPart, len(o.Parts))
 	for i := range o.Parts {
 		byName[o.Parts[i].Name] = &o.Parts[i]
@@ -211,18 +210,17 @@ func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
 	for _, l := range o.Links {
 		use(l.Target)
 	}
+	useLinks := func(o *model.Original) {
+		for _, l := range linksOf(o) {
+			if l.ToPart() {
+				use(l.Target)
+			}
+		}
+	}
 	for _, sh := range sheets {
-		for _, rel := range sheetRels(sh) {
-			if rel.Kind == relTable && rel.ToPart() {
-				if p := byName[rel.Target]; p == nil || !tableMatches(sh, p.Data) {
-					k.lost = true
-					continue
-				}
-				k.tables[rel.Target] = true
-			}
-			if rel.ToPart() {
-				use(rel.Target)
-			}
+		useLinks(sh.Original)
+		for _, t := range sh.Tables {
+			useLinks(t.Original)
 		}
 	}
 	for len(queue) > 0 {
@@ -239,13 +237,9 @@ func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
 	}
 	some := &model.Original{Format: o.Format, Main: o.Main, Links: o.Links}
 	for _, p := range o.Parts {
-		if !used[p.Name] {
-			continue
+		if used[p.Name] {
+			some.Parts = append(some.Parts, p)
 		}
-		if k.tables[p.Name] {
-			p.Data = cellStylesRE.ReplaceAll(p.Data, nil)
-		}
-		some.Parts = append(some.Parts, p)
 	}
 	k.parts, k.rels, k.names = opc.Kept(some, formatName, workbookName, parts)
 	// The elements of the workbook name its relationships by their IDs.
@@ -259,25 +253,36 @@ func keptOf(wb *model.Workbook, sheets []*model.Sheet, parts []opc.Part) *kept {
 	return k
 }
 
-// cellStylesRE finds the named cell styles a table gives its new cells,
-// which kells does not write.
-var cellStylesRE = regexp.MustCompile(`\s(?:headerRowCellStyle|dataCellStyle|totalsRowCellStyle)="[^"]*"`)
-
-// sheetRels returns the relationships sh keeps, none when it was not read
-// from an xlsx file.
-func sheetRels(sh *model.Sheet) []model.OriginalLink {
-	if o := sh.Original.Of(formatName); o != nil {
-		return o.Links
+// linksOf returns the links that o, of a sheet or of a table, keeps, none when
+// it was not read from an xlsx file.
+func linksOf(o *model.Original) []model.OriginalLink {
+	if o = o.Of(formatName); o == nil {
+		return nil
 	}
-	return nil
+	return o.Links
 }
 
-// fragment returns the element name that sh keeps, nil for none.
-func fragment(sh *model.Sheet, name string) string {
-	if o := sh.Original.Of(formatName); o != nil {
-		return string(o.Fragments[name])
+// relsOf returns the relationships of the part called from for links, to parts
+// that names gives the names of.
+func relsOf(links []model.OriginalLink, from string, names map[string]string) []opc.Rel {
+	rels := make([]opc.Rel, 0, len(links))
+	for _, l := range links {
+		rel := opc.Rel{ID: l.ID, Type: l.Kind, Target: l.Target, External: l.External}
+		if l.ToPart() {
+			rel.Target = opc.RelTarget(from, names[l.Target])
+		}
+		rels = append(rels, rel)
 	}
-	return ""
+	return rels
+}
+
+// fragment returns what o, of a sheet, of a table or of a column, keeps under
+// key, "" for nothing.
+func fragment(o *model.Original, key string) string {
+	if o = o.Of(formatName); o == nil {
+		return ""
+	}
+	return string(o.Fragments[key])
 }
 
 // numFmtsFragment returns the custom number formats of a file, by their
@@ -332,56 +337,64 @@ func idPrefix(taken func(yield func(string) bool)) string {
 	return prefix
 }
 
-// tableMatches reports whether the header of the table data describes, a
-// table part, shows the names of its columns in sh: Excel repairs a file
-// where it does not.
-func tableMatches(sh *model.Sheet, data []byte) bool {
-	x := xmlx.NewReader(bytes.NewReader(data))
-	root, err := x.Root()
-	if err != nil {
-		return false
-	}
-	at, ok := parseRange(attr(root, "ref"))
-	if !ok {
-		return false
-	}
-	if attr(root, "headerRowCount") == "0" {
-		return true
-	}
-	col, same := at.Left, true
-	err = x.Children(func(se xml.StartElement) error {
-		if se.Name != name("tableColumns") {
-			return nil
-		}
-		return x.Children(func(se xml.StartElement) error {
-			if se.Name != name("tableColumn") {
-				return nil
-			}
-			v, _ := xmlx.Attr(se, "", "name")
-			c := sh.Cell(at.Top, col)
-			same = same && c != nil && c.Type == model.TextCell && headerText(c.Text) == headerText(unescapeName(v))
-			col++
-			return nil
-		})
-	})
-	return err == nil && same && col == at.Right+1
-}
-
-func headerText(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-// escapeRE finds the characters that names of columns hold as _x000a_.
-var escapeRE = regexp.MustCompile(`_x([0-9A-Fa-f]{4})_`)
-
-func unescapeName(s string) string {
-	return escapeRE.ReplaceAllStringFunc(s, func(m string) string {
-		n, _ := strconv.ParseUint(m[2:6], 16, 32) // four hexadecimal digits
-		return string(rune(n))
-	})
-}
-
 // formulasRE finds the formulas of the elements and parts kept: those of
-// conditional formats, data validations, sparklines, tables and charts.
-var formulasRE = regexp.MustCompile(`(<(?:[\w.-]+:)?(?:formula|formula1|formula2|calculatedColumnFormula|totalsRowFormula|f)(?:\s[^>]*)?>)([^<]*)(</)`)
+// conditional formats, data validations, sparklines and charts.
+var formulasRE = regexp.MustCompile(`(<(?:[\w.-]+:)?(?:formula|formula1|formula2|f)(?:\s[^>]*)?>)([^<]*)(</)`)
+
+// sourceRE finds the name of the source of a pivot table, a table or a name.
+var sourceRE = regexp.MustCompile(`(<(?:[\w.-]+:)?worksheetSource\s(?:[^>]*\s)?name=")([^"]*)(")`)
+
+// RenameTable gives the table called old its new name in what wb keeps of its
+// file: as the source of pivot tables.
+func RenameTable(wb *model.Workbook, old, name string) {
+	o := wb.Original.Of(formatName)
+	if o == nil {
+		return
+	}
+	was := []byte(xmlx.Escape(escape(old, true)))
+	for i := range o.Parts {
+		p := &o.Parts[i]
+		if !strings.HasSuffix(p.MediaType, "pivotCacheDefinition+xml") {
+			continue
+		}
+		p.Data = sourceRE.ReplaceAllFunc(p.Data, func(m []byte) []byte {
+			g := sourceRE.FindSubmatch(m)
+			if !bytes.EqualFold(g[2], was) {
+				return m
+			}
+			return []byte(string(g[1]) + xmlx.Escape(escape(name, true)) + string(g[3]))
+		})
+	}
+}
+
+// slicerRE finds what a slicer filters: the column of a table, by their IDs.
+var slicerRE = regexp.MustCompile(`<(?:[\w.-]+:)?tableSlicerCache\s[^>]*>`)
+
+// Sliced returns the places of the columns of t, a table of wb, that the slicers
+// of its file filter, which the file needs.
+func Sliced(wb *model.Workbook, t *model.SheetTable) []int {
+	o, id := wb.Original.Of(formatName), fragment(t.Original, idKey)
+	if o == nil || id == "" {
+		return nil
+	}
+	var columns []int
+	for _, p := range o.Parts {
+		if !strings.HasSuffix(p.MediaType, "slicerCache+xml") {
+			continue
+		}
+		for _, m := range slicerRE.FindAllString(string(p.Data), -1) {
+			if !strings.Contains(m, ` tableId="`+id+`"`) {
+				continue
+			}
+			for i, c := range t.Columns {
+				if strings.Contains(m, ` column="`+fragment(c.Original, idKey)+`"`) {
+					columns = append(columns, i)
+				}
+			}
+		}
+	}
+	return columns
+}
 
 // RemoveSheet takes the sheet sh out of the formulas of what wb keeps of
 // its file, which Excel checks as those of cells.

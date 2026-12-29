@@ -199,6 +199,7 @@ func TestDefineTableStyles(t *testing.T) {
 	blue, red := tableTheme(t, "4472C4"), tableTheme(t, "C00000")
 	old := readStyles(t, styleList(`<a:tblStyle styleId="`+house+`" styleName="House"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"/></a:tcTxStyle>`+
 		`<a:tcStyle><a:tcBdr/><a:fill><a:solidFill>`+accent+`</a:solidFill></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>`))
+	old.New = strings.ToLower(house)
 	own := regexp.MustCompile(`^\{[0-9A-F]{8}-[0-9A-F]{4}-8[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}\}$`)
 	styleOf := func(name, basedOn string, set func(s *model.TableStyle)) *model.TableStyle {
 		s := &model.TableStyle{Name: name, BasedOn: basedOn}
@@ -223,15 +224,15 @@ func TestDefineTableStyles(t *testing.T) {
 			s.Parts[model.TotalRow].Lines[model.TopLine] = model.Some(model.Border{Style: model.BorderDouble, Color: 8})
 			s.Parts[model.BottomLeftCell].Lines[model.LeftLine] = model.Some(model.Border{})
 		}), []*Theme{blue}, house, false},
-		{"of PowerPoint", model.BuiltinTableStyle(medium2), []*Theme{blue}, newTableStyle, true},
-		{"of PowerPoint, on a slide of another theme", model.BuiltinTableStyle(medium2), []*Theme{red}, "", false},
-		{"of Word", model.BuiltinTableStyle("Grid Table 4 Accent 1"), []*Theme{blue}, "", false},
+		{"of PowerPoint", model.BuiltinTableStyle(medium2, nil), []*Theme{blue}, newTableStyle, true},
+		{"of PowerPoint, on a slide of another theme", model.BuiltinTableStyle(medium2, nil), []*Theme{red}, "", false},
+		{"of Word", model.BuiltinTableStyle("Grid Table 4 Accent 1", nil), []*Theme{blue}, "", false},
 		{"based on another", styleOf("New", medium2, func(s *model.TableStyle) {
 			s.Parts[model.TopLeftCell].Fill = model.Some(model.CellFill{})
 			s.Parts[model.OddRows] = model.PartFormat{Band: 2, Paragraph: model.ParagraphFormat{Align: model.Some(model.AlignRight)}}
 		}), []*Theme{blue}, "", false},
 	} {
-		styles := model.TableStyles{tt.style, model.BuiltinTableStyle(medium2)}
+		styles := model.TableStyles{tt.style, model.BuiltinTableStyle(medium2, nil)}
 		out := old.Define(styles, func(string) []*Theme { return tt.themes })
 		d := out.Styles[0]
 		if tt.id != "" && d.ID != tt.id || tt.id == "" && !own.MatchString(d.ID) || d.Name != tt.style.Name {
@@ -251,8 +252,11 @@ func TestDefineTableStyles(t *testing.T) {
 		if err := x.Flush(); err != nil {
 			t.Fatal(err)
 		}
-		read := readStyles(t, b.String())
-		if len(read.Styles) != len(out.Styles) || read.New != "{0}" {
+		read, newTables := readStyles(t, b.String()), newTableStyle // for new tables, once their style is removed
+		if d.ID == house {
+			newTables = old.New
+		}
+		if len(read.Styles) != len(out.Styles) || read.New != newTables {
 			t.Fatalf("%s: %d styles read again, %s for new tables", tt.name, len(read.Styles), read.New)
 		}
 		got, want := read.Find(d.ID).Style(tt.themes[len(tt.themes)-1]), *styles.Index().Parts(tt.style)
@@ -267,9 +271,13 @@ func TestDefineTableStyles(t *testing.T) {
 		}
 	}
 
-	// A file without any gets the style of new tables of PowerPoint.
-	if none := (&TableStyles{}).Define(nil, nil); none.New != newTableStyle || len(none.Styles) != 0 {
-		t.Errorf("no style is defined as %+v", none)
+	// A file without any gets the style of new tables of PowerPoint, one whose
+	// new tables have another of its styles, which need no definition, keeps it.
+	const grid = "{5940675A-B579-460E-94D1-54222C63F5DA}" // No Style, Table Grid
+	for id, want := range map[string]string{"": newTableStyle, grid: grid, house: newTableStyle} {
+		if none := (&TableStyles{New: id}).Define(nil, nil); none.New != want || len(none.Styles) != 0 {
+			t.Errorf("no style is defined as %+v", none)
+		}
 	}
 }
 
@@ -293,7 +301,7 @@ func TestBuiltinTableStyles(t *testing.T) {
 	}
 	for _, accent := range []string{"", " - Accent 1", " - Accent 2", " - Accent 3", " - Accent 4", " - Accent 5", " - Accent 6"} {
 		name := "Medium Style 2" + accent
-		d, want := ts.Named(name), model.BuiltinTableStyle(name)
+		d, want := ts.Named(name), model.BuiltinTableStyle(name, nil)
 		if d == nil || want == nil {
 			t.Errorf("no %s", name)
 			continue

@@ -318,7 +318,7 @@ func TestReadFormatsBuilt(t *testing.T) {
 	globals := [][]byte{
 		fontRec("Arial", 200, false, false, 0x7FFF), fontRec("Courier", 240, true, false, 10),
 		fontRec("Arial", 200, false, false, 0x7FFF), fontRec("Arial", 200, false, false, 0x7FFF),
-		fontRec("Verdana", 200, false, true, auto), palette,
+		fontRec("Verdana", 200, false, true, auto), fontRec("Arial", 200, false, false, 0), palette,
 		xf8(0, 0x20, 0, 0, 0),                                             // the default: bottom, general
 		xf8(1, 0x20, 0, 0, 0),                                             // a font of its own
 		xf8(0, 0x20, 0, 1<<26, 8|auto<<7),                                 // solid, of the palette of the workbook
@@ -328,12 +328,13 @@ func TestReadFormatsBuilt(t *testing.T) {
 		xf8(0, 0x20, 13|6<<4|5<<8|2<<12|10<<16|auto<<23, auto|auto<<7, 0), // borders
 		xf8(0, 0x20, 1<<12|auto<<16|auto<<23, auto|auto<<7|1<<26, 0),      // colors of Excel 2007
 		xf8(0, 0x24, 0, 0, 0),                                             // fill and bottom: the default
+		xf8(6, 0x20, 0, 0, 0),                                             // black, where the default font is automatic
 		xfExt(7, [4]uint32{extFore, 2, 0x00CCBBAA, 0}, [4]uint32{extText, 3, 4, 0}, [4]uint32{extBottom, 1, 10, 0}),
 		xfExt(99, [4]uint32{extFore, 2, 0, 0}), // of no XF
 	}
-	cells := make([][]byte, 0, 14)
+	cells := make([][]byte, 0, 15)
 	cells = append(cells, bof(8, 0x0010))
-	for i := range 9 {
+	for i := range 10 {
 		cells = append(cells, rec(recNumber, cell(i, 0, i), float(1)))
 	}
 	cells = append(cells, rec(recBlank, cell(0, 1, 2)), rec(recBlank, cell(1, 1, 0)),
@@ -360,6 +361,7 @@ func TestReadFormatsBuilt(t *testing.T) {
 			Top: model.Border{Style: model.BorderThick}, Bottom: model.Border{Style: model.BorderMedium}},
 		{Color: model.Some(model.Color(0x4F81BD)), Fill: model.Some(model.Color(0xAABBCC)), Bottom: model.Border{Style: model.BorderThin, Color: 0xFF0000}},
 		{},
+		{Color: model.Some(model.Color(0))},
 	} {
 		if got := wb.Format(sh.FormatAt(i, 0)); got != want {
 			t.Errorf("format of XF %d: %+v\nwant %+v", i, got, want)
@@ -447,6 +449,9 @@ func TestCursor(t *testing.T) {
 		t.Errorf("past the end %q, bad %v", s, c.bad)
 	}
 	c = newCursor(r, 0)
+	if b := c.bytes(-1); len(b) != 0 || c.bad {
+		t.Errorf("a negative number of bytes %v, bad %v", b, c.bad)
+	}
 	if b := c.bytes(9); len(b) != 9 || c.bad {
 		t.Errorf("bytes %v, bad %v", b, c.bad)
 	}
@@ -457,8 +462,9 @@ func TestCursor(t *testing.T) {
 }
 
 // FuzzRead fuzzes the reader with the Workbook stream of the files of
-// testdata: reading it may fail, never panic nor hang.
+// testdata and of one of a table: reading it may fail, never panic nor hang.
 func FuzzRead(f *testing.F) {
+	f.Add(tableSeed())
 	for _, name := range []string{"testdata/values.xls", "testdata/formats.xls", "testdata/layout.xls", "testdata/password.xls"} {
 		b, err := os.ReadFile(name)
 		if err != nil {

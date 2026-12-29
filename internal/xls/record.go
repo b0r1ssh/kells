@@ -1,8 +1,10 @@
 package xls
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
+	"slices"
 	"unicode/utf16"
 )
 
@@ -56,12 +58,25 @@ const (
 	recNameCmt         = 0x0894
 	recBOF             = 0x0809
 	recSheetExt        = 0x0862
+	recTable11         = 0x0872 // FEATURE11
+	recContinue11      = 0x0875 // CONTINUEFRT11
+	recTableInfo       = 0x0877 // LIST12
+	recTable12         = 0x0878 // FEATURE12
+	recContinue12      = 0x087F // CONTINUEFRT12
+	recDXF             = 0x088D
+	recTableStyle      = 0x088F
+	recStyleElement    = 0x0890 // TABLESTYLEELEMENT
+	recTheme           = 0x0896
 
 	// The BOF records of Excel 2, 3 and 4, whose files kells does not read.
 	recBOF2 = 0x0009
 	recBOF3 = 0x0209
 	recBOF4 = 0x0409
 )
+
+// frtHeader is the size of what the records of Excel 2007 start with: their
+// type again, flags and cells.
+const frtHeader = 12
 
 // maxChars bounds the strings read; Excel holds 32,767 characters in a
 // cell.
@@ -84,17 +99,29 @@ type record struct {
 	more [][]byte
 }
 
-// records calls each with the records of the stream b from off, the
-// CONTINUE records joined to the record they continue, until each returns
-// false or the stream ends. It returns where the record each stopped at
-// starts, or the end of the stream.
+// all returns the data of r and of the records that continue it as one run of
+// bytes.
+func (r *record) all() []byte {
+	if len(r.more) == 0 {
+		return r.data
+	}
+	return append(slices.Clip(r.data), bytes.Join(r.more, nil)...)
+}
+
+// records calls each with the records of the stream b from off, those that
+// continue another joined to it, until each returns false or the stream ends.
+// It returns where the record each stopped at starts, or the end of the
+// stream.
 func records(b []byte, off int, each func(r *record) bool) int {
 	var cur *record
 	for off >= 0 && off+4 <= len(b) {
 		typ, size := binary.LittleEndian.Uint16(b[off:]), int(binary.LittleEndian.Uint16(b[off+2:]))
 		size = min(size, len(b)-off-4) // a stream cut short
 		data := b[off+4 : off+4+size]
-		if typ == recContinue && cur != nil {
+		if cur != nil && (typ == recContinue || typ == recContinue11 || typ == recContinue12) {
+			if typ != recContinue {
+				data = data[min(frtHeader, len(data)):]
+			}
 			cur.more = append(cur.more, data)
 			off += 4 + size
 			continue
@@ -181,9 +208,9 @@ func (c *cursor) skip(n int) {
 	}
 }
 
-// bytes returns the next n bytes, fewer at the end.
+// bytes returns the next n bytes, fewer at the end, none for a negative n.
 func (c *cursor) bytes(n int) []byte {
-	out := make([]byte, 0, min(n, c.left()))
+	out := make([]byte, 0, max(min(n, c.left()), 0))
 	for n > 0 && c.next() {
 		k := min(n, len(c.segs[c.i])-c.off)
 		out = append(out, c.segs[c.i][c.off:c.off+k]...)

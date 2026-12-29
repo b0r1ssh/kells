@@ -87,6 +87,14 @@ var settingsOrder = []string{"writeProtection", "view", "zoom", "removePersonalI
 	"captions", "readModeInkLockDown", "smartTagType", "schemaLibrary", "shapeDefaults", "doNotEmbedSmartTags",
 	"decimalSymbol", "listSeparator"}
 
+// The settings that name a style, that of the text typed where one clicks twice
+// and that of new tables, whose fragment is the name of the style: the writer
+// gives styles other IDs.
+const (
+	newTextStyle  = "clickAndTypeStyle"
+	newTableStyle = "defaultTableStyle"
+)
+
 // settingsLeftOut are the settings a document read leaves out, but for
 // those it holds: the properties of the notes, which point to notes the
 // writer does not write, and the state of the proofing of the text, which

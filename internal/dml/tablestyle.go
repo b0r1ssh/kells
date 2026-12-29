@@ -162,7 +162,8 @@ func (d *TableStyle) copy() *TableStyle {
 // style keeps its definition of ts, or takes that of PowerPoint of its name,
 // both in colors of the theme, as long as it shows as styles has it with one
 // of the themes of the slides that use it, which themes gives by its name;
-// the others get one of their own colors.
+// the others get one of their own colors. New tables take the style of
+// PowerPoint when styles has theirs no more.
 func (ts *TableStyles) Define(styles model.TableStyles, themes func(name string) []*Theme) *TableStyles {
 	out := &TableStyles{New: cmp.Or(ts.New, newTableStyle), namespaces: ts.namespaces}
 	index := styles.Index()
@@ -178,6 +179,9 @@ func (ts *TableStyles) Define(styles model.TableStyles, themes func(name string)
 			d = defineTableStyle(id, s, index)
 		}
 		out.add(d)
+	}
+	if id := strings.ToUpper(out.New); id != newTableStyle && out.ids[id] == nil && builtinTableStyles().ids[id] == nil {
+		out.New = newTableStyle
 	}
 	return out
 }

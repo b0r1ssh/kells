@@ -145,15 +145,18 @@ type CellLook struct {
 // TableLooks gives the looks of the cells of a table, those its style gives
 // them.
 type TableLooks struct {
-	t      *Table
-	parts  *[TableParts]PartFormat // nil without a style
-	look   TableLook
-	header int                    // the rows of the header that shows
-	merges []int32                // the merged range of each cell, from 1, row by row, 0 for none; nil to look for it
-	cells  map[cellPlace]CellLook // the looks worked out
-	// Those of a table of a slide instead, and the parts of each cell, row by
-	// row, nil to work them out.
-	slide map[slidePlace]CellLook
+	t             *Table // nil for the table of a sheet
+	rows, columns int
+	parts         *[TableParts]PartFormat // nil without a style
+	look          TableLook
+	header        int                    // the rows of the header that shows
+	merges        []int32                // the merged range of each cell, from 1, row by row, 0 for none; nil to look for it
+	cells         map[cellPlace]CellLook // the looks worked out
+	// Those of a table of a slide or of a sheet instead, the order its parts
+	// go over each other in, and the parts of each cell, row by row, nil to
+	// work them out.
+	laid  map[laidPlace]CellLook
+	order *[TableParts]TablePart
 	sets  []partSet
 }
 
@@ -179,18 +182,18 @@ func (x TableIndex) Looks(t *Table) *TableLooks {
 func (x TableIndex) Look(t *Table, row, col int) CellLook { return x.looksOf(t).Cell(row, col) }
 
 func (x TableIndex) looksOf(t *Table) *TableLooks {
-	l := &TableLooks{t: t}
+	l := &TableLooks{t: t, rows: len(t.Cells), columns: t.Columns()}
 	if s := x.Style(t.Style); s != nil {
 		l.parts, l.look = x.Parts(s), t.Look
 		if x.slides {
-			l.slide = map[slidePlace]CellLook{}
+			l.laid, l.order = map[laidPlace]CellLook{}, &slideParts
 			l.look = x.slideEnds(s, l.look)
 		} else {
 			l.cells = map[cellPlace]CellLook{}
 		}
 	}
 	if l.look.HeaderRow {
-		l.header = min(max(t.HeaderRows, 1), len(t.Cells))
+		l.header = min(max(t.HeaderRows, 1), l.rows)
 	}
 	return l
 }
@@ -201,15 +204,14 @@ func (l *TableLooks) indexMerges() {
 	if len(l.t.Merges) == 0 {
 		return
 	}
-	columns := l.t.Columns()
-	l.merges = make([]int32, len(l.t.Cells)*columns)
+	l.merges = make([]int32, l.rows*l.columns)
 	left := len(l.merges) // the cells the ranges may still take, which do not overlap
 	for i, m := range l.t.Merges {
 		if left -= (m.Bottom - m.Top + 1) * (m.Right - m.Left + 1); left < 0 {
 			break
 		}
 		for r, c := range m.cells() {
-			l.merges[r*columns+c] = int32(i + 1)
+			l.merges[r*l.columns+c] = int32(i + 1)
 		}
 	}
 }
@@ -222,8 +224,8 @@ func (l *TableLooks) Cell(row, col int) CellLook {
 		return CellLook{}
 	}
 	m := l.Span(row, col)
-	if l.slide != nil {
-		return l.slideLook(row, col).In(m, row, col)
+	if l.laid != nil {
+		return l.laidLook(l.laidPlace(row, col)).In(m, row, col)
 	}
 	at := l.place(row, m.Left, m.Right)
 	look, ok := l.cells[at]
@@ -251,11 +253,13 @@ func (look CellLook) In(m CellRange, row, col int) CellLook {
 
 // Span is that of the table, for all its cells to be asked for.
 func (l *TableLooks) Span(row, col int) CellRange {
-	if l.merges == nil {
+	if l.merges == nil && l.t != nil {
 		return l.t.Span(row, col)
 	}
-	if i := l.merges[row*l.t.Columns()+col]; i > 0 {
-		return l.t.Merges[i-1]
+	if l.merges != nil {
+		if i := l.merges[row*l.columns+col]; i > 0 {
+			return l.t.Merges[i-1]
+		}
 	}
 	return CellRange{Top: row, Left: col, Bottom: row, Right: col}
 }
@@ -299,7 +303,7 @@ func (l *TableLooks) place(row, first, last int) cellPlace {
 			}
 		}
 	}
-	endRow, endCol := len(l.t.Cells)-1, l.t.Columns()-1
+	endRow, endCol := l.rows-1, l.columns-1
 	in(WholeTable, 0, 0, endRow, endCol)
 	header := row < l.header
 	total := l.look.TotalRow && row == endRow && !header
@@ -407,6 +411,41 @@ func (c *TableCell) sides() [4]*Opt[Border] {
 func (c TableCell) bare() TableCell {
 	return TableCell{Paragraphs: c.Paragraphs, Fill: c.Fill.Value.Opt(),
 		Top: c.Top.Value.Opt(), Bottom: c.Bottom.Value.Opt(), Left: c.Left.Value.Opt(), Right: c.Right.Value.Opt()}
+}
+
+// RemoveTableStyle removes s, a table style of d: its tables have none any more,
+// and the styles based on it are based on its own base.
+func (d *Document) RemoveTableStyle(s *TableStyle) {
+	d.removeTableStyle(s)
+	for _, blocks := range d.Texts() {
+		for _, b := range blocks {
+			if t, ok := b.(*Table); ok && t.Style == s.Name {
+				t.Style, t.Look = "", TableLook{}
+			}
+		}
+	}
+}
+
+// RemoveTableStyle removes s, a table style of p, as that of a document.
+func (p *Presentation) RemoveTableStyle(s *TableStyle) {
+	p.removeTableStyle(s)
+	for _, slide := range p.Slides {
+		for sh := range AllShapes(slide.Shapes) {
+			if t := sh.Table; t != nil && t.Style == s.Name {
+				t.Style, t.Look = "", TableLook{}
+			}
+		}
+	}
+}
+
+// removeTableStyle removes s from the table styles of f alone.
+func (f *File) removeTableStyle(s *TableStyle) {
+	f.TableStyles = slices.DeleteFunc(f.TableStyles, func(o *TableStyle) bool { return o == s })
+	for _, o := range f.TableStyles {
+		if o.BasedOn == s.Name {
+			o.BasedOn = s.BasedOn
+		}
+	}
 }
 
 // Settle ends the reading of t, whose cells have what they set: it leaves t
@@ -616,8 +655,9 @@ const TableGridStyle = "Table Grid"
 // the case, nil when there is none: as Word formats it, Table Grid, thin
 // black lines around the cells, or a Grid Table 4, its header row filled and
 // its bands of a lighter color; as PowerPoint does, a Medium Style 2, all its
-// cells filled, between white lines.
-func BuiltinTableStyle(name string) *TableStyle {
+// cells filled, between white lines; or one of Excel, in the colors of th: see
+// ExcelTableStyle.
+func BuiltinTableStyle(name string, th *Theme) *TableStyle {
 	if strings.EqualFold(name, TableGridStyle) {
 		return gridStyle(TableGridStyle, 0)
 	}
@@ -631,7 +671,7 @@ func BuiltinTableStyle(name string) *TableStyle {
 			return mediumTableStyle(m.name, m.header, m.cells, m.bands)
 		}
 	}
-	return nil
+	return ExcelTableStyle(name, th)
 }
 
 // gridStyle returns a table style called name: thin lines of color c around

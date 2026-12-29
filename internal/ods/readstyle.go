@@ -214,8 +214,7 @@ func (r *reader) readCellProps(x *xmlx.Reader) (props, error) {
 		case name(odf.NSStyle, "text-properties"):
 			var run model.RunFormat
 			odf.ReadTextProperties(se, r.styles.fonts, &run)
-			p.f.Font, p.f.Size, p.f.Bold, p.f.Italic, p.f.Strike = run.Font, run.Size, run.Bold, run.Italic, run.Strike
-			p.f.Underline, p.f.Color = run.Underline, run.Color
+			p.f.SetRun(run)
 		}
 		return nil
 	})

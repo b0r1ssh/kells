@@ -15,10 +15,11 @@ type fileModel interface {
 }
 
 // anyModel is the model of a file of any kind: it gives what they all hold,
-// and tells the names its styles take.
+// tells the names its styles take, and removes the styles of its tables.
 type anyModel interface {
 	Shared() *model.File
 	HasStyle(name string) bool
+	RemoveTableStyle(s *model.TableStyle)
 }
 
 // file is what documents, presentations and workbooks share: their format,

@@ -3,6 +3,7 @@ package xlsx
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/xml"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/codec"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
@@ -42,14 +44,22 @@ type Codec struct{}
 // it was read from.
 func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	props, rels := opc.Properties(&wb.Meta)
-	sheets := wb.Sheets
+	sheets := make([]*model.Sheet, len(wb.Sheets))
+	for i, sh := range wb.Sheets {
+		sheets[i] = sh.Titled()
+	}
 	if len(sheets) == 0 {
 		sheets = []*model.Sheet{{Name: model.DefaultSheetName}}
 	}
 	// The names of the parts written, which those kept may not take.
 	written := append([]opc.Part{{Name: workbookName}, {Name: opc.RelsName(workbookName)}, {Name: stylesName}, {Name: sharedStringsName}}, props...)
-	for i := range sheets {
+	tables := 0
+	for i, sh := range sheets {
 		written = append(written, opc.Part{Name: sheetName(i)}, opc.Part{Name: opc.RelsName(sheetName(i))})
+		for range sh.Tables {
+			tables++
+			written = append(written, opc.Part{Name: tableName(tables)}, opc.Part{Name: opc.RelsName(tableName(tables))})
+		}
 	}
 	media := &mediaSet{}
 	drawings := make([]*sheetDrawing, len(sheets))
@@ -57,6 +67,7 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 		drawings[i] = drawingOf(wb, sh, i, media, &written)
 	}
 	b := &bookWriter{wb: wb, kept: keptOf(wb, sheets, written)}
+	b.known = formula.Known{Names: map[string]bool{}, Tables: formula.TablesOf(sheets), Self: true, Scoped: true}
 	var names map[string]string
 	if b.kept != nil {
 		names = b.kept.names
@@ -66,19 +77,20 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 			d.settle(wb.Original.Of(formatName), b.kept)
 		}
 	}
-	known := formula.Known{Names: map[string]bool{}, Self: true, Scoped: true}
 	for _, n := range wb.Names {
 		if b.states(&n) {
-			known.Names[strings.ToUpper(n.Name)] = true
+			b.known.Names[strings.ToUpper(n.Name)] = true
 		}
 	}
 	if b.kept != nil {
-		known.AnyName, known.Tables, known.Books = true, len(b.kept.tables) > 0 && !b.kept.lost, b.kept.book["externalReferences"] != nil
+		b.known.AnyName, b.known.Books = true, b.kept.book["externalReferences"] != nil
 	}
 	for _, sh := range sheets {
-		b.sheets = append(b.sheets, formula.Stated(sh, known))
+		b.sheets = append(b.sheets, formula.Stated(sh, b.known))
 	}
 	sheets = b.sheets
+	styles := newStyleTable(wb, b.kept)
+	b.tables = tablePartsOf(sheets, styles, &b.known, wb.Date1904)
 
 	// The relationships of the workbook: the sheets first, whose IDs
 	// workbook.xml gives, then the styles, the shared strings and those kept.
@@ -106,6 +118,8 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	}
 	if b.kept != nil {
 		bookRels = append(bookRels, b.kept.rels...)
+	} else {
+		add(opc.RelTheme, "theme/theme1.xml")
 	}
 
 	parts := []opc.Part{
@@ -115,8 +129,7 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	}
 	// The sheets put their texts in the shared strings, written after them.
 	sst := &sharedStrings{index: map[string]int{}}
-	styles := newStyleTable(wb, b.kept)
-	for i, sh := range sheets {
+	for i := range sheets {
 		rels := b.sheetRels(i)
 		drawing := "" // the relationship of a drawing the sheet does not keep
 		if d := drawings[i]; d != nil {
@@ -132,12 +145,14 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 			}
 			parts = append(parts, d.parts(names)...)
 		}
-		active := i == wb.ActiveSheet(sheets)
 		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) {
-			writeSheet(x, sh, sst, styles, rels, active, wb.Date1904, drawing)
+			b.writeSheet(x, i, sst, styles, rels, drawing)
 		})})
 		if len(rels) > 0 {
 			parts = append(parts, opc.RelsPart(sheetName(i), rels))
+		}
+		for _, t := range b.tables[i] {
+			parts = append(parts, t.parts(names)...)
 		}
 	}
 	parts = append(parts, media.parts()...)
@@ -149,6 +164,8 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	}
 	if b.kept != nil {
 		parts = append(parts, b.kept.parts...)
+	} else {
+		parts = append(parts, opc.Part{Name: "xl/theme/theme1.xml", ContentType: opc.TypeTheme, Write: opc.Static(dml.ThemeXML(wb.Theme, model.DefaultHeadingFont, model.DefaultBodyFont))})
 	}
 	return opc.Write(w, append(parts, props...))
 }
@@ -157,46 +174,43 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 type bookWriter struct {
 	wb     *model.Workbook
 	sheets []*model.Sheet // as the file states them
+	tables [][]*tablePart // by sheet
+	known  formula.Known  // what the formulas may refer to
 	kept   *kept          // nil for a workbook not read from an xlsx file
 	ids    string         // what the IDs of the relationships of the workbook start with
 }
 
-// sheetRels returns the relationships of sheet i: those it keeps, but to
-// tables left out, then its hyperlinks, in the order of its cells.
+// sheetRels returns the relationships of sheet i: those it keeps, then its
+// hyperlinks, in the order of its cells, and its tables.
 func (b *bookWriter) sheetRels(i int) []opc.Rel {
 	sh := b.sheets[i]
 	var rels []opc.Rel
 	if b.kept != nil {
-		for _, r := range sheetRels(sh) {
-			if r.Kind == relTable && r.ToPart() && !b.kept.tables[r.Target] {
-				continue
-			}
-			rel := opc.Rel{ID: r.ID, Type: r.Kind, Target: r.Target, External: r.External}
-			if r.ToPart() {
-				rel.Target = opc.RelTarget(sheetName(i), b.kept.names[r.Target])
-			}
-			rels = append(rels, rel)
-		}
+		rels = relsOf(linksOf(sh.Original), sheetName(i), b.kept.names)
 	}
-	prefix, n := "", 0
+	prefix, kept := "", rels
+	add := func(r opc.Rel) {
+		if prefix == "" {
+			prefix = idPrefix(func(yield func(string) bool) {
+				for _, r := range kept {
+					if !yield(r.ID) {
+						return
+					}
+				}
+			})
+		}
+		r.ID = prefix + strconv.Itoa(len(rels)-len(kept)+1)
+		rels = append(rels, r)
+	}
 	for _, r := range sh.Rows {
 		for _, c := range r.Cells {
-			if c.Type != model.TextCell || c.Link == "" {
-				continue
+			if c.Type == model.TextCell && c.Link != "" {
+				add(opc.Rel{Type: opc.RelHyperlink, Target: c.Link, External: true})
 			}
-			if n == 0 {
-				own := rels
-				prefix = idPrefix(func(yield func(string) bool) {
-					for _, r := range own {
-						if !yield(r.ID) {
-							return
-						}
-					}
-				})
-			}
-			n++
-			rels = append(rels, opc.Rel{ID: prefix + strconv.Itoa(n), Type: opc.RelHyperlink, Target: c.Link, External: true})
 		}
+	}
+	for _, t := range b.tables[i] {
+		add(opc.Rel{Type: relTable, Target: opc.RelTarget(sheetName(i), t.name)})
 	}
 	return rels
 }
@@ -291,7 +305,7 @@ func (b *bookWriter) states(n *model.Name) bool {
 		return true
 	}
 	l := formula.LinksOf(n.Formula)
-	return formula.ValidName(n.Name) && !l.Files && !l.Books && !l.Tables && !l.Bare
+	return formula.ValidName(n.Name) && !l.Files && !l.Books && !l.Bare
 }
 
 // writeNames writes the names of the workbook, those of a sheet no longer
@@ -322,7 +336,7 @@ func (b *bookWriter) writeNames(x *xmlx.Writer) {
 		if n.Hidden {
 			x.Attr("hidden", "1")
 		}
-		x.Text(formula.Prefix(n.Formula))
+		x.Text(formula.Prefix(b.known.Tables.Written(n.Formula, nil)))
 		x.End()
 	}
 	if open {
@@ -330,27 +344,31 @@ func (b *bookWriter) writeNames(x *xmlx.Writer) {
 	}
 }
 
-// writeSheet writes the color of the tab of sh, its view, its columns, its
+// writeSheet writes sheet i: the color of its tab, its view, its columns, its
 // cells, row by row, their texts as indexes into sst and their dates as
 // serial numbers, then its merged cells and its hyperlinks, with what it
 // keeps between them. rels are its relationships.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *styleTable, rels []opc.Rel, active, date1904 bool, drawing string) {
+func (b *bookWriter) writeSheet(x *xmlx.Writer, i int, sst *sharedStrings, styles *styleTable, rels []opc.Rel, drawing string) {
+	sh, date1904 := b.sheets[i], b.wb.Date1904
 	raw := func(names ...string) {
 		for _, n := range names {
-			if n == "drawing" && drawing != "" {
-				x.Raw(`<drawing r:id="` + drawing + `"/>`)
-				continue
+			kept := fragment(sh.Original, n)
+			switch {
+			case n == "drawing" && drawing != "":
+				kept = `<drawing r:id="` + drawing + `"/>`
+			case n == "autoFilter" && filtersTable(sh, kept):
+				kept = ""
 			}
-			x.Raw(fragment(sh, n))
+			x.Raw(kept)
 		}
 	}
 	x.Start("worksheet")
 	x.Attr("xmlns", nsMain)
-	if namespaces := fragment(sh, opc.NamespacesKey); len(rels) > 0 || namespaces != "" {
+	if namespaces := fragment(sh.Original, opc.NamespacesKey); len(rels) > 0 || namespaces != "" {
 		x.Attr("xmlns:r", opc.NSRelationship)
 		x.RawAttrs(namespaces)
 	}
-	if attrs, inside := fragment(sh, sheetPrAttrs), fragment(sh, sheetPrKey); sh.TabColor.Set || attrs != "" || inside != "" {
+	if attrs, inside := fragment(sh.Original, sheetPrAttrs), fragment(sh.Original, sheetPrKey); sh.TabColor.Set || attrs != "" || inside != "" {
 		x.Start("sheetPr")
 		x.RawAttrs(attrs)
 		if sh.TabColor.Set {
@@ -361,13 +379,15 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 		x.Raw(inside)
 		x.End()
 	}
-	writeSheetView(x, sh, active)
+	writeSheetView(x, sh, i == b.wb.ActiveSheet(b.sheets))
 	raw("sheetFormatPr")
 	writeColumns(x, sh.Columns, styles)
 	x.Start("sheetData")
+	totals := totalsOf(b.tables[i])
 	var ref []byte
 	for _, r := range sh.Rows {
 		row := strconv.Itoa(r.Index + 1)
+		rowTotals := totals[r.Index]
 		x.Start("row")
 		x.Attr("r", row)
 		if r.Height > 0 {
@@ -389,29 +409,34 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 			if s := styles.cell(c); s != 0 {
 				x.AttrInt("s", int64(s))
 			}
+			total := rowTotals[c.Col]
 			switch c.Type {
 			case model.TextCell:
 				x.Attr("t", "s")
 				x.Leaf("v", strconv.Itoa(sst.add(c.Text)))
-			case model.NumberCell:
-				x.Leaf("v", strconv.FormatFloat(c.Number, 'g', -1, 64))
+			case model.NumberCell, model.DateCell:
+				if total != "" {
+					x.Leaf("f", total)
+				}
+				x.Leaf("v", constant(c, date1904))
 			case model.BoolCell:
 				x.Attr("t", "b")
+				if total != "" {
+					x.Leaf("f", total)
+				}
 				if c.Bool {
 					x.Leaf("v", "1")
 				} else {
 					x.Leaf("v", "0")
 				}
-			case model.DateCell:
-				x.Leaf("v", strconv.FormatFloat(numfmt.Serial(c.Time, date1904), 'g', -1, 64))
 			case model.FormulaCell:
 				// No value: Excel computes it when it opens the file.
 				x.Start("f")
 				if a, ok := sh.ArrayAt(r.Index, c.Col); ok {
 					x.Attr("t", "array")
-					x.Attr("ref", string(appendRef(appendRef(nil, a.Top, a.Left), a.Bottom, a.Right)))
+					x.Attr("ref", rangeRef(a))
 				}
-				x.Text(formula.Prefix(c.Text))
+				x.Text(formula.Prefix(cmp.Or(total, c.Text)))
 				x.End()
 			}
 			x.End()
@@ -425,7 +450,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 		x.AttrInt("count", int64(len(sh.Merges)))
 		for _, m := range sh.Merges {
 			x.Start("mergeCell")
-			x.Attr("ref", string(appendRef(appendRef(nil, m.Top, m.Left), m.Bottom, m.Right)))
+			x.Attr("ref", rangeRef(m))
 			x.End()
 		}
 		x.End()
@@ -436,6 +461,19 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, sst *sharedStrings, styles *sty
 	writeTables(x, rels)
 	raw(afterTables...)
 	x.End()
+}
+
+// constant returns the value of c, a number, a date or a boolean, as a formula
+// has it: a date as its number, counted from 1904 when date1904 is set.
+func constant(c *model.Cell, date1904 bool) string {
+	n := c.Number
+	switch c.Type {
+	case model.BoolCell:
+		return c.Written()
+	case model.DateCell:
+		n = numfmt.Serial(c.Time, date1904)
+	}
+	return strconv.FormatFloat(n, 'g', -1, 64)
 }
 
 // writeLinks writes the hyperlinks of sh, whose relationships are those of
@@ -529,7 +567,7 @@ func (s *sharedStrings) write(x *xmlx.Writer) {
 		if t != strings.TrimSpace(t) {
 			x.Attr("xml:space", "preserve")
 		}
-		x.Text(t)
+		x.Text(escape(t, false))
 		x.End()
 		x.End()
 	}
@@ -540,7 +578,7 @@ func (s *sharedStrings) write(x *xmlx.Writer) {
 // its tab selected when the sheet is active, and its frozen panes.
 func writeSheetView(x *xmlx.Writer, sh *model.Sheet, active bool) {
 	rows, cols := sh.FrozenRows, sh.FrozenCols
-	look := fragment(sh, sheetViewKey)
+	look := fragment(sh.Original, sheetViewKey)
 	if !active && rows == 0 && cols == 0 && look == "" {
 		return
 	}
@@ -623,6 +661,11 @@ func appendRef(b []byte, row, col int) []byte {
 		b = append(b, ':')
 	}
 	return strconv.AppendInt(appendColumn(b, col), int64(row+1), 10)
+}
+
+// rangeRef returns the reference of r, such as "B2:C4".
+func rangeRef(r model.CellRange) string {
+	return string(appendRef(appendRef(nil, r.Top, r.Left), r.Bottom, r.Right))
 }
 
 // writeFileSharing writes the fileSharing element of wb: as kept, the

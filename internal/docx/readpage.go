@@ -91,6 +91,8 @@ func (r *reader) readSettings(name string) error {
 				}
 			case w("evenAndOddHeaders"):
 				r.evenPages = on(se)
+			case w(newTextStyle), w(newTableStyle):
+				r.settingStyles[se.Name.Local] = attr(se, "val")
 			default:
 				if key := settingKey(se.Name); key != "" {
 					return r.keptSettings.Raw(x, key)

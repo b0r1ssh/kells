@@ -10,6 +10,7 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -88,6 +89,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
+	formula.SettleTables(r.wb)
 	base := r.styles.resolve("Default", 0)
 	r.wb.SetFont(base.f.Run())
 	r.keep()
@@ -124,6 +126,8 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 						})
 					case name(odf.NSTable, "named-expressions"):
 						return r.readNames(x, nil)
+					case name(odf.NSTable, "database-ranges"):
+						return r.readTables(x)
 					case name(odf.NSTable, "table"):
 						style := attr(se, odf.NSTable, "style-name")
 						sh := &model.Sheet{Name: attr(se, odf.NSTable, "name"), Hidden: r.looks.hidden[style]}

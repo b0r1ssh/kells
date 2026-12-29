@@ -20,21 +20,27 @@ type Codec struct{}
 
 // Write writes wb to w as an ods file.
 func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
-	sheets := wb.Sheets
-	if len(sheets) == 0 {
-		sheets = []*model.Sheet{{Name: model.DefaultSheetName}}
+	original := wb.Sheets
+	if len(original) == 0 {
+		original = []*model.Sheet{{Name: model.DefaultSheetName}}
 	}
-	known := formula.Known{Names: map[string]bool{}}
-	for i := range wb.Names {
-		if n := &wb.Names[i]; states(n) {
-			known.Names[strings.ToUpper(n.Name)] = true
+	// OpenDocument has neither styles for the tables of sheets nor references
+	// to them: their cells have the look, and formulas the cells.
+	known := formula.Known{Names: map[string]bool{}, Cells: formula.TablesOf(original)}
+	names := make([]model.Name, 0, len(wb.Names))
+	for _, n := range wb.Names {
+		n.Formula = known.Cells.Resolve(n.Formula, nil, 0, nil)
+		if states(&n) {
+			names, known.Names[strings.ToUpper(n.Name)] = append(names, n), true
 		}
 	}
-	original := sheets
-	sheets = make([]*model.Sheet, len(original))
+	stated := *wb
+	stated.Names, stated.Sheets = names, make([]*model.Sheet, len(original))
 	for i, sh := range original {
-		sheets[i] = formula.Stated(sh, known)
+		stated.Sheets[i] = formula.Stated(sh, known)
 	}
+	wb = stated.Drawn()
+	sheets := wb.Sheets
 	d := drawingsOf(sheets)
 	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, original, sheets, d) })},
@@ -83,6 +89,9 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:loext", odf.NSLoext)
 	x.Attr("xmlns:draw", odf.NSDraw)
+	if hasTotals(sheets) {
+		x.Attr("xmlns:calcext", nsCalcExt)
+	}
 	if d.graphics.Extruded() {
 		x.Attr("xmlns:dr3d", odf.NSDR3D)
 	}
@@ -113,6 +122,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 		writeSheet(x, sh, styles, layout, wb.Date1904, d, func() { writeNames(x, wb.Names, original[i], sh.Name) })
 	}
 	writeNames(x, wb.Names, nil, sheets[0].Name)
+	writeTables(x, sheets)
 	x.End()
 	x.End()
 	x.End()

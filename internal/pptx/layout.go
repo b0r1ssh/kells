@@ -2,7 +2,6 @@ package pptx
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -111,9 +110,7 @@ const contentLayoutXML = xmlx.Declaration + `<p:sldLayout` + namespaces + ` type
 // theme returns the theme of p: that of kells with the fonts of p.
 func theme(p *model.Presentation) string {
 	heading, body := p.ThemeFonts()
-	return strings.Replace(strings.Replace(themeXML,
-		`<a:majorFont><a:latin typeface="Calibri Light"/>`, `<a:majorFont><a:latin typeface="`+xmlx.Escape(heading)+`"/>`, 1),
-		`<a:minorFont><a:latin typeface="Calibri"/>`, `<a:minorFont><a:latin typeface="`+xmlx.Escape(body)+`"/>`, 1)
+	return dml.ThemeXML(nil, heading, body)
 }
 
 // placeholderNames are the names PowerPoint gives placeholders, before

@@ -19,6 +19,7 @@ const (
 // Table is a table of a document or of a slide: a grid of cells, which
 // hold paragraphs. Rows and columns count from 1.
 type Table struct {
+	tableParts
 	model *model.Table
 	file  anyModel
 	doc   *model.Document // file, when it is a document
@@ -27,7 +28,13 @@ type Table struct {
 
 // wrapTable returns t, a table of doc.
 func wrapTable(t *model.Table, doc *model.Document) *Table {
-	return &Table{model: t, file: doc, doc: doc}
+	return &Table{tableParts: tableParts{&t.Style, &t.Look}, model: t, file: doc, doc: doc}
+}
+
+// wrapSlideTable returns the table of sh, a shape of pres.
+func wrapSlideTable(sh *model.Shape, pres *model.Presentation) *Table {
+	t := sh.Table
+	return &Table{tableParts: tableParts{&t.Style, &t.Look}, model: t, file: pres, shape: sh}
 }
 
 // TableCell is a cell of a table.
@@ -79,7 +86,7 @@ func (s *Slide) AddTable(frame Rect, rows, columns int) (*Table, error) {
 	}
 	sh := &model.Shape{Kind: model.TableShape, Frame: modelRect(frame), Table: t}
 	s.model.Shapes = append(s.model.Shapes, sh)
-	return &Table{model: t, file: s.pres, shape: sh}, nil
+	return wrapSlideTable(sh, s.pres), nil
 }
 
 // Table returns the table of a table shape, and false for other shapes.
@@ -87,7 +94,7 @@ func (sh *Shape) Table() (*Table, bool) {
 	if sh.model.Table == nil {
 		return nil, false
 	}
-	return &Table{model: sh.model.Table, file: sh.pres, shape: sh.model}, true
+	return wrapSlideTable(sh.model, sh.pres), true
 }
 
 // Tables returns the tables of the document, in order.

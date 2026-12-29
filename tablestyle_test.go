@@ -9,9 +9,27 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// cellLooks returns how the cells of tb show, row by row: the fill of each,
-// or "-", then its sides, top, right, bottom and left, each by its style, or
-// 0, and its color when it is not black.
+// cellLook returns how c shows: its fill, or "-", then its sides, top, right,
+// bottom and left, each by its style, or 0, and its color when it is not black.
+func cellLook(c interface {
+	FillColor() (Color, bool)
+	Border(side BorderSides) (BorderStyle, Color)
+}) string {
+	look := "-:"
+	if fill, ok := c.FillColor(); ok {
+		look = fill.Hex() + ":"
+	}
+	for _, side := range []BorderSides{BorderTop, BorderRight, BorderBottom, BorderLeft} {
+		style, col := c.Border(side)
+		look += string(rune('0' + style))
+		if col != (Color{}) {
+			look += "(" + col.Hex() + ")"
+		}
+	}
+	return look
+}
+
+// cellLooks returns how the cells of tb show, row by row.
 func cellLooks(t *testing.T, tb *Table) []string {
 	t.Helper()
 
@@ -21,18 +39,7 @@ func cellLooks(t *testing.T, tb *Table) []string {
 		for c := range cells {
 			cell, err := tb.Cell(r+1, c+1)
 			check(t, err)
-			cells[c] = "-"
-			if fill, ok := cell.FillColor(); ok {
-				cells[c] = fill.Hex()
-			}
-			cells[c] += ":"
-			for _, side := range []BorderSides{BorderTop, BorderRight, BorderBottom, BorderLeft} {
-				style, col := cell.Border(side)
-				cells[c] += string(rune('0' + style))
-				if col != (Color{}) {
-					cells[c] += "(" + col.Hex() + ")"
-				}
-			}
+			cells[c] = cellLook(cell)
 		}
 		rows[r] = strings.Join(cells, " ")
 	}

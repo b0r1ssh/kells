@@ -34,6 +34,12 @@ func (f CellFormat) Run() RunFormat {
 	}
 }
 
+// SetRun makes r the text formatting of f, as far as that of a cell goes.
+func (f *CellFormat) SetRun(r RunFormat) {
+	f.Font, f.Size, f.Bold, f.Italic, f.Strike = r.Font, r.Size, r.Bold, r.Italic, r.Strike
+	f.Underline, f.Color = r.Underline, r.Color
+}
+
 // BorderStyle is the line of a side of a cell.
 type BorderStyle int
 

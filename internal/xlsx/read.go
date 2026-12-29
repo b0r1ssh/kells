@@ -10,6 +10,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -89,7 +90,8 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}, theme: dml.NewTheme(), shared: maxShared, columns: maxColumnsOfBook}
+	theme := excelTheme
+	r := &reader{zr: zr, wb: &model.Workbook{Theme: &theme}, colors: colors{theme: theme}, theme: dml.NewTheme(), shared: maxShared, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -169,7 +171,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 		switch {
 		case !ok:
 		case p.read == nil:
-			// A theme damaged leaves the colors of Office, as Excel does.
+			// The colors a theme damaged does not give are those of kells.
 			_ = r.colors.readTheme(r, target)
 		default:
 			if err := opc.ReadRaw(zr, target, p.read); err != nil {
@@ -204,6 +206,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 		}
 		r.wb.Names = append(r.wb.Names, n.Name)
 	}
+	formula.SettleTables(r.wb)
 	if r.keeper != nil {
 		r.wb.Original = r.keeper.Original()
 		r.wb.Original.Fragments = book.M
@@ -242,13 +245,13 @@ func readText(x *xmlx.Reader) (string, error) {
 		switch se.Name {
 		case name("t"):
 			t, err := x.Text()
-			b.WriteString(t)
+			b.WriteString(unescape(t))
 			return err
 		case name("r"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == name("t") {
 					t, err := x.Text()
-					b.WriteString(t)
+					b.WriteString(unescape(t))
 					return err
 				}
 				return nil
@@ -259,9 +262,9 @@ func readText(x *xmlx.Reader) (string, error) {
 	return b.String(), err
 }
 
-// readSheet reads the worksheet part called name into sh: the color of its
-// tab, its panes, its columns, its merged cells, and its cells, row
-// by row, and their hyperlinks.
+// readSheet reads the worksheet part called part into sh: the color of its
+// tab, its panes, its columns, its merged cells, its cells, row by row, their
+// hyperlinks, and its tables.
 func (r *reader) readSheet(part string, sh *model.Sheet) error {
 	rels, err := opc.ReadRels(r.zr, part)
 	if err != nil {
@@ -274,6 +277,7 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		}
 	}
 	sr := &sheetReader{reader: r, sh: sh}
+	var tables []string // the IDs of their relationships
 	err = opc.ReadRaw(r.zr, part, func(x *xmlx.Reader, root xml.StartElement) error {
 		sr.kept = opc.NewFragments(root, ownNamespaces)
 		return x.Children(func(se xml.StartElement) error {
@@ -297,6 +301,12 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 				return sr.readMerges(x)
 			case name("sheetData"):
 				return sr.readRows(x)
+			case name("tableParts"):
+				return x.Children(func(se xml.StartElement) error {
+					id, _ := xmlx.Attr(se, opc.NSRelationship, "id")
+					tables = append(tables, id)
+					return nil
+				})
 			case name("hyperlinks"):
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name != name("hyperlink") {
@@ -342,7 +352,7 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		break
 	}
 	r.keepSheet(sh, part, rels, sr.kept)
-	return nil
+	return r.readTables(sh, part, rels, tables)
 }
 
 // readRows reads sheetData: its rows and their cells, in order. A row or
@@ -448,8 +458,10 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col, style int) 
 		if i, ok := parseInt(value); ok && i >= 0 && i < len(r.strings) {
 			c.Type, c.Text = model.TextCell, r.strings[i]
 		}
-	case "inlineStr", "str", "e":
+	case "inlineStr", "e":
 		c.Type, c.Text = model.TextCell, value
+	case "str":
+		c.Type, c.Text = model.TextCell, unescape(value)
 	case "b":
 		c.Type, c.Bool = model.BoolCell, strings.TrimSpace(value) == "1"
 	case "d":

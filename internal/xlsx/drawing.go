@@ -46,7 +46,7 @@ type sheetDrawing struct {
 // media, which it adds to written, as its own name when it is new.
 func drawingOf(wb *model.Workbook, sh *model.Sheet, i int, media *mediaSet, written *[]opc.Part) *sheetDrawing {
 	d := &sheetDrawing{sh: sh, font: wb.CellText(model.RunFormat{}), index: i, modeled: map[int]bool{}, media: map[*model.Picture]string{}}
-	for f := range strings.FieldsSeq(fragment(sh, modeledKey)) {
+	for f := range strings.FieldsSeq(fragment(sh.Original, modeledKey)) {
 		if n, err := strconv.Atoi(f); err == nil {
 			d.modeled[n] = true
 		}
@@ -54,7 +54,7 @@ func drawingOf(wb *model.Workbook, sh *model.Sheet, i int, media *mediaSet, writ
 	if len(sh.Drawings) == 0 && len(d.modeled) == 0 {
 		return nil
 	}
-	for _, l := range sheetRels(sh) {
+	for _, l := range linksOf(sh.Original) {
 		if l.Kind == relDrawing && l.ToPart() {
 			d.keptAs = l.Target
 		}

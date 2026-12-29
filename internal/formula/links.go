@@ -9,11 +9,11 @@ import (
 // Links are what a formula refers to that its workbook states apart from
 // its cells.
 type Links struct {
-	Names  []string // the names, in capitals, those of a sheet without it
-	Scoped bool     // the name of a sheet, with it, "Sheet2!Rate"
-	Tables bool     // a table, "Table1[Col]"
-	Books  bool     // another workbook, by its number, "[1]Sheet1!A1"
-	Self   bool     // the workbook itself as another one, "[0]!Rate"
+	Names  []string   // the names, in capitals, those of a sheet without it
+	Scoped bool       // the name of a sheet, with it, "Sheet2!Rate"
+	Tables []TableRef // the tables, "Table1[Col]", but those by their name alone
+	Books  bool       // another workbook, by its number, "[1]Sheet1!A1"
+	Self   bool       // the workbook itself as another one, "[0]!Rate"
 	// Bare is set for cells without their sheet, "A1", which the name of a
 	// workbook may not refer to in Excel.
 	Bare bool
@@ -45,9 +45,12 @@ func LinksOf(f string) Links {
 				}
 				i = skipSheet(f, j)
 				afterSheet = f[j] != '!' // "[0]!Rate" is of no sheet
+				if k := onSheet(f, i); k > i && f[k-1] == ']' {
+					i, afterSheet = k, false // a table of that workbook
+				}
 				continue
 			}
-			l.Tables = true
+			l.addTable("", f[i:j])
 			i = j
 		case c == '\'':
 			j := quoted(f, i)
@@ -93,7 +96,9 @@ func LinksOf(f string) Links {
 			case strings.HasPrefix(f[j:], "!"):
 				i, afterSheet = j+1, true
 			case strings.HasPrefix(f[j:], "["):
-				i = j // a table, whose brackets follow
+				k := bracket(f, j)
+				l.addTable(f[i:j], f[j:k])
+				i = k
 			case j < len(f) && f[j] == ':' && sheetAt(f, j+1) > 0:
 				i, afterSheet = sheetAt(f, j+1), true // the first of several sheets
 			case isRange:
@@ -111,6 +116,16 @@ func LinksOf(f string) Links {
 		}
 	}
 	return l
+}
+
+// addTable adds the reference to the table called table, "" for that of the
+// cell, that brackets give, damaged ones included, which no table states.
+func (l *Links) addTable(table, brackets string) {
+	r, ok := parseTableRef(table, brackets)
+	if !ok {
+		r.First, r.Last = brackets, brackets
+	}
+	l.Tables = append(l.Tables, r)
 }
 
 // skipSheet returns the place after the sheet f names at i and its "!", i
@@ -138,20 +153,22 @@ func sheetAt(f string, i int) int {
 
 // Known is what a file states of what its formulas refer to.
 type Known struct {
-	Names         map[string]bool // the names, in capitals
-	AnyName       bool            // the names not among Names too: their formulas show an error, as before
-	Tables, Books bool
-	Self, Scoped  bool
+	Names   map[string]bool // the names, in capitals
+	AnyName bool            // the names not among Names too: their formulas show an error, as before
+	Tables  Tables
+	// Cells are the tables that formulas refer to by their cells instead.
+	Cells               Tables
+	Books, Self, Scoped bool
 }
 
 // States reports whether the formulas of the file may be f.
 func (k Known) States(f string) bool {
 	l := LinksOf(f)
-	if l.Files || l.Tables && !k.Tables || l.Books && !k.Books || l.Self && !k.Self || l.Scoped && !k.Scoped {
+	if l.Files || !k.Tables.state(l.Tables) || l.Books && !k.Books || l.Self && !k.Self || l.Scoped && !k.Scoped {
 		return false
 	}
 	for _, n := range l.Names {
-		if !k.AnyName && !k.Names[n] {
+		if _, isTable := k.Tables[n]; !isTable && !k.AnyName && !k.Names[n] {
 			return false
 		}
 	}
@@ -161,7 +178,8 @@ func (k Known) States(f string) bool {
 // Stated returns sh as a file that states known may hold it: sh itself, or a
 // copy in which the formulas read that refer to anything else give way to
 // the value they had when their file was saved, the results of array
-// formulas included. A formula without value stays.
+// formulas included. A formula without value stays. The references to tables
+// are as the file may have them: see Tables.Written.
 func Stated(sh *model.Sheet, known Known) *model.Sheet {
 	var out *model.Sheet
 	lost := map[model.CellRange]bool{}
@@ -176,15 +194,30 @@ func Stated(sh *model.Sheet, known Known) *model.Sheet {
 		}
 		out.Rows[i].Cells[j] = v
 	}
+	tableAt := sh.TablesAcross()
 	for i := range sh.Rows {
+		row := sh.Rows[i].Index
 		for j := range sh.Rows[i].Cells {
 			c := &sh.Rows[i].Cells[j]
-			if c.Type != model.FormulaCell || c.Result == model.NoValue || known.States(c.Text) {
+			if c.Type != model.FormulaCell {
 				continue
 			}
-			value(i, j, c.ResultValue())
-			if a, ok := sh.ArrayAt(sh.Rows[i].Index, c.Col); ok {
-				lost[a] = true
+			var own *model.SheetTable
+			if strings.Contains(c.Text, "[") {
+				own = tableAt(row, c.Col)
+			}
+			f := known.Cells.Resolve(c.Text, sh, row, own)
+			if c.Result != model.NoValue && !known.States(f) {
+				value(i, j, c.ResultValue())
+				if a, ok := sh.ArrayAt(row, c.Col); ok {
+					lost[a] = true
+				}
+				continue
+			}
+			if f = known.Tables.Written(f, own); f != c.Text {
+				v := *c
+				v.Text = f
+				value(i, j, v)
 			}
 		}
 	}
