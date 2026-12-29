@@ -202,9 +202,10 @@ func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet, t *table, row *int) e
 }
 
 // readRow reads a table-row, se, into sh at row, as many times as it
-// stands for: its cells, its height, its format and whether it is hidden. Rows without
-// value repeated up to the end of the sheet format, size or hide the whole
-// sheet, which the model does not hold.
+// stands for: its cells, its height, its format and whether it is hidden.
+// Rows without value up to the end of the sheet, the last of which
+// LibreOffice writes apart, format, size or hide the whole sheet, which the
+// model does not hold.
 func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t *table, row *int) error {
 	n := repeated(se, "number-rows-repeated")
 	if *row >= maxRows {
@@ -240,7 +241,7 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 	}
 	height, hidden := r.looks.heights[attr(se, odf.NSTable, "style-name")], hides(se)
 	times := min(n, maxRepeated, maxRows-*row)
-	if !values && n > 1 && sheetEnd(*row+n, 1<<16, maxRows) {
+	if !values && (n > 1 && sheetEnd(*row+n, 1<<16-1, 1<<16, maxRows-1) || *row == maxRows-1) {
 		times = 0
 	}
 	// The cells of a format alone, as many as the sheet may hold yet.

@@ -188,3 +188,41 @@ func TestWritePlaces(t *testing.T) {
 		t.Errorf("a group reads as %+v", g)
 	}
 }
+
+// TestRowsToTheEnd checks that the rows a sheet ends with give it no height,
+// no format and nothing hidden, their last one written apart, as LibreOffice
+// writes them, or not.
+func TestRowsToTheEnd(t *testing.T) {
+	t.Parallel()
+
+	const auto = `<style:style style:name="ro1" style:family="table-row"><style:table-row-properties style:row-height="1cm" style:use-optimal-row-height="false"/></style:style>` +
+		`<style:style style:name="ce1" style:family="table-cell"><style:table-cell-properties fo:background-color="#ff0000"/></style:style>`
+	row := func(n int, attrs string) string {
+		return fmt.Sprintf(`<table:table-row table:style-name="ro1" table:number-rows-repeated="%d"%s><table:table-cell table:style-name="ce1"/></table:table-row>`, n, attrs)
+	}
+	const hidden = ` table:visibility="collapse"`
+	for _, tt := range []struct {
+		name, rows string
+		want       int
+	}{
+		{"with the last one apart", row(maxRows-3, hidden) + row(1, hidden), 2},
+		{"with the last one apart, of 65536", row(1<<16-3, "") + row(1, ""), 3}, // which stands in the middle of the sheet of today
+		{"in one run", row(maxRows-2, ""), 2},
+		{"not up to the end", row(100, ""), 102},
+		{"none", "", 2},
+	} {
+		sh := sheetOf(t, auto, row(2, "")+tt.rows)
+		n := 0
+		for _, r := range sh.Rows {
+			if r.Hidden {
+				t.Errorf("%s: row %d is hidden", tt.name, r.Index+1)
+			}
+			if r.Height == model.Centimeter && len(r.Cells) == 1 {
+				n++
+			}
+		}
+		if n != tt.want {
+			t.Errorf("%s: %d rows of a height and a cell, want %d", tt.name, n, tt.want)
+		}
+	}
+}
