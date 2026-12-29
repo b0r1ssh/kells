@@ -242,13 +242,13 @@ func readText(x *xmlx.Reader) (string, error) {
 		switch se.Name {
 		case name("t"):
 			t, err := x.Text()
-			b.WriteString(t)
+			b.WriteString(unescape(t))
 			return err
 		case name("r"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == name("t") {
 					t, err := x.Text()
-					b.WriteString(t)
+					b.WriteString(unescape(t))
 					return err
 				}
 				return nil
@@ -448,8 +448,10 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col, style int) 
 		if i, ok := parseInt(value); ok && i >= 0 && i < len(r.strings) {
 			c.Type, c.Text = model.TextCell, r.strings[i]
 		}
-	case "inlineStr", "str", "e":
+	case "inlineStr", "e":
 		c.Type, c.Text = model.TextCell, value
+	case "str":
+		c.Type, c.Text = model.TextCell, unescape(value)
 	case "b":
 		c.Type, c.Bool = model.BoolCell, strings.TrimSpace(value) == "1"
 	case "d":

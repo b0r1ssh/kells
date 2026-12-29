@@ -529,7 +529,7 @@ func (s *sharedStrings) write(x *xmlx.Writer) {
 		if t != strings.TrimSpace(t) {
 			x.Attr("xml:space", "preserve")
 		}
-		x.Text(t)
+		x.Text(escape(t, false))
 		x.End()
 		x.End()
 	}
