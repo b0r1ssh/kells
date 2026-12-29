@@ -8,8 +8,10 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// The classes of the monikers of hyperlinks ([MS-OSHARED] 2.3.7).
+// The class of hyperlinks, which some come after, and those of their
+// monikers ([MS-OSHARED] 2.3.7).
 var (
+	stdLink     = []byte{0xD0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B}
 	urlMoniker  = []byte{0xE0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B}
 	fileMoniker = []byte{0x03, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}
 )
@@ -102,10 +104,11 @@ func Hyperlink(b []byte, decode func([]byte) string) (string, bool) {
 }
 
 // Click returns what a click on the shape of props does: open the link of
-// its PropHyperlink, as Word and Excel give one; none for a shape without.
+// its PropHyperlink, as Word and Excel give one, after its class or not;
+// none for a shape without.
 func Click(props map[uint16]Prop, decode func([]byte) string) model.Action {
 	if p, ok := props[PropHyperlink]; ok && p.Complex != nil {
-		if t, ok := Hyperlink(p.Complex, decode); ok {
+		if t, ok := Hyperlink(bytes.TrimPrefix(p.Complex, stdLink), decode); ok {
 			return model.Action{Kind: model.LinkAction, Target: t}
 		}
 	}
