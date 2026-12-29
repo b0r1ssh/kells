@@ -232,19 +232,57 @@ func (r *reader) readTable(x *xmlx.Reader, frame *model.Rect) (*model.Table, err
 		}
 	}
 	frame.Height = max(frame.Height, height)
-	t.SpreadMerges()
-	// PowerPoint takes the line between two cells from the first alone.
+	shareBorders(t)
+	return r.styleTable(t, props, style), nil
+}
+
+// shareBorders gives the cells of t, which have their borders as read, those
+// that PowerPoint shows. A merged range has those of its first cell all along
+// the sides of the table. The line between two cells is that of the one above
+// it, or on its left, and both get it; but a merged range gives its own only
+// along its first column, or its first row, and the cells across give theirs
+// further on. The cells a range covers get no other look.
+func shareBorders(t *model.Table) {
+	spans := model.TableIndex{}.Looks(t)
+	cells := make([][]model.TableCell, len(t.Cells))
+	for r, row := range t.Cells {
+		cells[r] = make([]model.TableCell, len(row))
+	}
 	for r, row := range t.Cells {
 		for c := range row {
-			if r > 0 {
-				row[c].Top = t.Cells[r-1][c].Bottom
+			cell, m := &cells[r][c], spans.Span(r, c)
+			first := &t.Cells[m.Top][m.Left]
+			cell.Paragraphs = row[c].Paragraphs
+			if r == m.Top && c == m.Left {
+				cell.Fill = first.Fill
 			}
-			if c > 0 {
-				row[c].Left = row[c-1].Right
+			if r == 0 {
+				cell.Top = first.Top
+			}
+			if c == 0 {
+				cell.Left = first.Left
+			}
+			if r == m.Bottom {
+				cell.Bottom = first.Bottom
+				if r+1 < len(cells) {
+					if below := spans.Span(r+1, c); c > m.Left && c == below.Left {
+						cell.Bottom = t.Cells[r+1][c].Top
+					}
+					cells[r+1][c].Top = cell.Bottom
+				}
+			}
+			if c == m.Right {
+				cell.Right = first.Right
+				if c+1 < len(row) {
+					if beside := spans.Span(r, c+1); r > m.Top && r == beside.Top {
+						cell.Right = row[c+1].Left
+					}
+					cells[r][c+1].Left = cell.Right
+				}
 			}
 		}
 	}
-	return r.styleTable(t, props, style), nil
+	t.Cells = cells
 }
 
 // styleTable gives t, whose cells have what they set, what props gives it, and

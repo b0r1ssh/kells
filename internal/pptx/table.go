@@ -152,10 +152,14 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 			}
 			x.Raw(`</a:txBody>`)
 			x.Start("a:tcPr")
-			for i, name := range []string{"a:lnL", "a:lnR", "a:lnT", "a:lnB"} {
-				b, _ := t.Side(m, [4]int{model.LeftLine, model.RightLine, model.TopLine, model.BottomLine}[i])
-				if b.Set || style == "" { // PowerPoint draws the lines nothing sets
-					dml.WriteBorder(x, name, b.Value)
+			// The lines of a merged range are those of its first column, and of
+			// its first row: the cells across give the others.
+			for _, line := range [...]struct {
+				name   string
+				border model.Opt[model.Border]
+			}{{"a:lnL", cell.Left}, {"a:lnR", t.Cells[r][m.Right].Right}, {"a:lnT", cell.Top}, {"a:lnB", t.Cells[m.Bottom][c].Bottom}} {
+				if line.border.Set || style == "" { // PowerPoint draws the lines nothing sets
+					dml.WriteBorder(x, line.name, line.border.Value)
 				}
 			}
 			if cell.Fill.Set {

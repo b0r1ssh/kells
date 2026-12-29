@@ -100,32 +100,6 @@ func TestTableSides(t *testing.T) {
 	}
 }
 
-// A format may have all the look of a merged range on its first cell, and any
-// on those it covers.
-func TestSpreadMerges(t *testing.T) {
-	t.Parallel()
-
-	first, covered := []*Paragraph{para("first", nil)}, []*Paragraph{para("covered", nil)}
-	stale := TableCell{Paragraphs: covered, Fill: fill(8), Top: Some(line(8)), Bottom: Some(line(8)), Left: Some(line(8)), Right: Some(line(8))}
-	tb := grid(4, 2)
-	tb.Merges = []CellRange{{Top: 0, Left: 0, Bottom: 2, Right: 1}}
-	tb.Cells[0][0] = TableCell{Paragraphs: first, Fill: fill(9), Top: Some(line(1)), Left: Some(line(2)), Bottom: Some(line(3)), Right: Some(Border{})}
-	tb.Cells[0][1], tb.Cells[1][0], tb.Cells[1][1], tb.Cells[2][0], tb.Cells[2][1] = stale, stale, stale, stale, stale
-	tb.Cells[3][0] = stale // under the range
-	tb.SpreadMerges()
-
-	top, left, bottom, right := Some(line(1)), Some(line(2)), Some(line(3)), Some(Border{})
-	want := [][]TableCell{
-		{{Paragraphs: first, Fill: fill(9), Top: top, Left: left}, {Paragraphs: covered, Top: top, Right: right}},
-		{{Paragraphs: covered, Left: left}, {Paragraphs: covered, Right: right}},
-		{{Paragraphs: covered, Bottom: bottom, Left: left}, {Paragraphs: covered, Bottom: bottom, Right: right}},
-		{stale, {}},
-	}
-	if !reflect.DeepEqual(tb.Cells, want) {
-		t.Errorf("cells\n%+v\nwant\n%+v", tb.Cells, want)
-	}
-}
-
 func TestCellFill(t *testing.T) {
 	t.Parallel()
 

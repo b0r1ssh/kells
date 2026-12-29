@@ -104,7 +104,7 @@ func TestTableStyle(t *testing.T) {
 		`<a:band1H><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:fill></a:tcStyle></a:band1H>`+
 		`<a:band2H><a:tcStyle><a:tcBdr/><a:fill><a:noFill/></a:fill></a:tcStyle></a:band2H>`+
 		`<a:band1V><a:tcStyle><a:tcBdr/><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></a:tcStyle></a:band1V>`+
-		`<a:band2V><a:tcStyle><a:tcBdr/><a:fillRef idx="0"/></a:tcStyle></a:band2V>`+
+		`<a:band2V><a:tcStyle><a:tcBdr/><a:fillRef idx="0"/></a:tcStyle></a:band2V><a:firstCol/>`+
 		`<a:firstRow><a:tcTxStyle b="on" i="off"><a:fontRef idx="major"/></a:tcTxStyle><a:tcStyle><a:tcBdr/></a:tcStyle></a:firstRow>`+
 		`<a:nwCell><a:tcTxStyle i="on"><a:font><a:latin typeface="Arial"/><a:ea typeface="+mj-ea"/><a:cs typeface=""/></a:font></a:tcTxStyle></a:nwCell>`+
 		`</a:tblStyle>`)).Find("{1}")
@@ -139,6 +139,40 @@ func TestTableStyle(t *testing.T) {
 	}
 	if d.First(red) != red || d.First(blue) != red {
 		t.Error("the style is not of the theme of the first slide that uses it")
+	}
+}
+
+// PowerPoint shows a corner in the styles that define its row and its column,
+// be they empty.
+func TestTableStyleCorners(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// Each part has a color of its own, in the order of a definition.
+		lastCol, firstCol, lastRow, firstRow = "<a:lastCol>1</a:lastCol>", "<a:firstCol>2</a:firstCol>", "<a:lastRow>3</a:lastRow>", "<a:firstRow>6</a:firstRow>"
+		bottom, top                          = "<a:seCell>4</a:seCell><a:swCell>5</a:swCell>", "<a:neCell>7</a:neCell><a:nwCell>8</a:nwCell>"
+	)
+	for _, tt := range []struct {
+		name, parts string
+		want        [4]model.Color // top left and right, bottom left and right; 0 for none
+	}{
+		{"all of them", lastCol + firstCol + lastRow + bottom + firstRow + top, [4]model.Color{8, 7, 5, 4}},
+		{"without the last column", firstCol + lastRow + bottom + firstRow + top, [4]model.Color{8, 0, 5, 0}},
+		{"without the last row", lastCol + firstCol + bottom + firstRow + top, [4]model.Color{8, 7, 0, 0}},
+		{"the corners alone", bottom + top, [4]model.Color{}},
+		{"the others empty", "<a:lastCol/><a:firstCol/><a:lastRow/>" + bottom + "<a:firstRow/>" + top, [4]model.Color{8, 7, 5, 4}},
+	} {
+		parts := regexp.MustCompile(`>(\d)<`).ReplaceAllString(tt.parts, `><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="00000$1"/></a:solidFill></a:fill></a:tcStyle><`)
+		s := readStyles(t, styleList(`<a:tblStyle styleId="{1}" styleName="Corners">`+parts+`</a:tblStyle>`)).Find("{1}").Style(tableTheme(t, "4472C4"))
+		for i, c := range model.Corners {
+			want := model.PartFormat{}
+			if tt.want[i] != 0 {
+				want.Fill = model.FillOf(model.Some(tt.want[i]))
+			}
+			if got := s.Parts[c.Part]; got != want {
+				t.Errorf("%s: corner %d is %+v, want %+v", tt.name, i, got, want)
+			}
+		}
 	}
 }
 

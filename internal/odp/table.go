@@ -26,11 +26,9 @@ type tableStyles struct {
 // it names, "" for none, does not give them.
 type writtenTable struct {
 	*model.Table
-	template string
+	template *template // without a name for none
 	looks    *model.TableLooks
 	cells    [][]string // the names of the styles of the cells, "" for none
-	// shown gives the looks its cells show, with a template.
-	shown func(row, col int) model.CellLook
 }
 
 // cellLook is what the style of a cell sets: its fill and, when it is lined,
@@ -46,7 +44,7 @@ type cellLook struct {
 func tableStylesOf(p *model.Presentation) *tableStyles {
 	ts := &tableStyles{tables: map[*model.Table]*writtenTable{},
 		columns: map[int64]string{}, rows: map[int64]string{}, cells: map[cellLook]string{}}
-	index := p.TableStyles.Index()
+	index := p.TableStyles.SlideIndex()
 	templates := map[*model.TableStyle]*template{}
 	for _, s := range p.TableStyles {
 		if index.Style(s.Name) == s {
@@ -70,14 +68,12 @@ func tableStylesOf(p *model.Presentation) *tableStyles {
 				ts.rowOf = append(ts.rowOf, h)
 				ts.rows[h] = "ro" + strconv.Itoa(len(ts.rowOf))
 			}
-			looks := index.Looks(t)
-			w := &writtenTable{looks: looks, cells: make([][]string, len(t.Cells))}
-			ts.tables[t] = w
-			tt := &template{}
+			looks, tt := index.Looks(t), &template{}
 			if style := index.Style(t.Style); style != nil {
 				tt = templates[style]
-				w.template, w.shown = tt.name, looks.Shown()
 			}
+			w := &writtenTable{template: tt, looks: looks, cells: make([][]string, len(t.Cells))}
+			ts.tables[t] = w
 			w.Table = p.Fit(t, looks.Cell, func(row, col int) model.CellLook {
 				m := looks.Span(row, col)
 				look := tt.looks[partOf(t, m.Top, m.Left, &tt.has)]
@@ -111,30 +107,22 @@ func (ts *tableStyles) empty() bool { return len(ts.tables) == 0 }
 
 // lookOf returns what the style of the cells m, one alone or a merged range,
 // sets: all of their look, or over the template what this one does not give
-// them.
+// them, with its lines on the other sides of those that set one. A merged
+// range whose lines differ along a side has none there, for those of the
+// cells across to show, which all set theirs.
 func (w *writtenTable) lookOf(m model.CellRange) cellLook {
-	l := cellLook{over: w.template != "", fill: w.Cells[m.Top][m.Left].Fill}
+	l := cellLook{over: w.template.name != "", fill: w.Cells[m.Top][m.Left].Fill}
 	if !l.over {
 		l.fill.Set, l.lined = true, true
 	}
-	var own [4]model.Opt[model.Border]
-	for i := range own {
-		side, alike := w.Side(m, i)
-		side.Set = side.Set || !alike // to none, for the lines of the cells across to show
-		own[i], l.lined = side, l.lined || side.Set
-	}
-	if !l.lined {
-		return l
-	}
-	if l.over {
-		first, last := w.shown(m.Top, m.Left).Sides, w.shown(m.Bottom, m.Right).Sides
-		l.sides = [4]model.Border{model.TopLine: first[model.TopLine], model.LeftLine: first[model.LeftLine],
-			model.BottomLine: last[model.BottomLine], model.RightLine: last[model.RightLine]}
-	}
-	for i, side := range own {
-		if side.Set {
-			l.sides[i] = side.Value
+	sides := w.template.looks[partOf(w.Table, m.Top, m.Left, &w.template.has)].Sides
+	for i := range sides {
+		if side, alike := w.Side(m, i); side.Set || !alike {
+			sides[i], l.lined = side.Value, true
 		}
+	}
+	if l.lined {
+		l.sides = sides
 	}
 	return l
 }
@@ -262,8 +250,8 @@ func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.S
 	x.Attr("svg:width", odf.Length(f.Width))
 	x.Attr("svg:height", odf.Length(f.Height))
 	x.Start("table:table")
-	if t.template != "" {
-		x.Attr("table:template-name", t.template)
+	if t.template.name != "" {
+		x.Attr("table:template-name", t.template.name)
 		for i, on := range lookFlags(&t.Look) {
 			if *on {
 				x.Attr("table:"+flagNames[i], "true")

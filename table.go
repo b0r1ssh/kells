@@ -360,7 +360,12 @@ func (c *TableCell) FillTransparency() float64 { return c.table.look(c.row, c.co
 func (t *Table) look(row, col int) model.CellLook {
 	var styled model.CellLook
 	if t.model.Style != "" {
-		styled = t.file.Shared().TableStyles.Index().Look(t.model, row, col)
+		styles := t.file.Shared().TableStyles
+		index := styles.Index()
+		if _, ok := t.file.(*model.Presentation); ok {
+			index = styles.SlideIndex()
+		}
+		styled = index.Look(t.model, row, col)
 	}
 	return t.model.Cells[row][col].Show(styled)
 }

@@ -108,7 +108,7 @@ func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error
 	written = append(written, m.parts()...)
 	written = append(written, props...)
 	k := keptOf(p, written)
-	tables := tableStyles{p: p, index: p.TableStyles.Index(), theme: dml.NewTheme()}
+	tables := tableStyles{p: p, index: p.TableStyles.SlideIndex(), theme: dml.NewTheme()}
 	if k != nil {
 		tables.file = k.tables
 	} else {

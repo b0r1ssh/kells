@@ -34,49 +34,59 @@ func slideTables(pres *Presentation) []*Table {
 	return tables
 }
 
-// shownCells returns how a slide shows the cells of tb, but those others cover:
-// the fill of each, the line along each of its sides, and the formats of its
-// first text. several tells the sides along which it has, or merged cells
-// across from it have, lines that differ, of which files keep none for sure.
-func shownCells(tb *Table) (cells [][]model.CellLook, several [][][4]bool) {
-	m := tb.model
-	shown := tb.file.Shared().TableStyles.Index().Looks(m).Shown()
-	text := tb.file.(*model.Presentation).TableText()
-	// along returns the first line along side of the cells s, one alone or
-	// merged, and whether the others are alike.
-	along := func(s model.CellRange, side int) (line model.Border, alike bool) {
-		line, alike = shown(s.Top, s.Left).Sides[side], true
-		if side == model.BottomLine || side == model.RightLine {
-			line = shown(s.Bottom, s.Right).Sides[side]
-		}
-		for r := s.Top; r <= s.Bottom; r++ {
-			for c := s.Left; c <= s.Right; c++ {
-				if [4]bool{r == s.Top, c == s.Left, r == s.Bottom, c == s.Right}[side] {
-					alike = alike && shown(r, c).Sides[side] == line
+// shownLooks returns the looks a slide shows the cells of m with: those their
+// style gives them, what they set themselves, and between two cells the one
+// line of both that shows there.
+func shownLooks(m *model.Table, styles model.TableStyles) [][]model.CellLook {
+	of := styles.SlideIndex().Looks(m)
+	looks := make([][]model.CellLook, len(m.Cells))
+	for r, row := range m.Cells {
+		looks[r] = make([]model.CellLook, len(row))
+		for c, cell := range row {
+			looks[r][c] = cell.Show(of.Cell(r, c)).In(m.Span(r, c), r, c)
+			sides := &looks[r][c].Sides
+			if r > 0 {
+				above := &looks[r-1][c].Sides[model.BottomLine]
+				line := model.LineBetween(*above, sides[model.TopLine])
+				*above, sides[model.TopLine] = line, line
+			}
+			if c > 0 {
+				left := &looks[r][c-1].Sides[model.RightLine]
+				line := model.LineBetween(*left, sides[model.LeftLine])
+				if m.Span(r, c).Before(m.Span(r, c-1)) {
+					line = model.LineBetween(sides[model.LeftLine], *left)
 				}
+				*left, sides[model.LeftLine] = line, line
 			}
 		}
-		return line, alike
 	}
-	cells, several = make([][]model.CellLook, len(m.Cells)), make([][][4]bool, len(m.Cells))
-	for r := range m.Cells {
-		cells[r], several[r] = make([]model.CellLook, m.Columns()), make([][4]bool, m.Columns())
-	}
+	return looks
+}
+
+// shownCells returns how a slide shows the cells of tb: the fill of each, the
+// line along each of its sides, and the formats of its first text; of those
+// that others cover, the lines alone. Along a side of the table, a merged cell
+// has the line of the first of its cells.
+func shownCells(tb *Table) [][]model.CellLook {
+	m := tb.model
+	shown := shownLooks(m, tb.file.Shared().TableStyles)
+	text := tb.file.(*model.Presentation).TableText()
+	cells := make([][]model.CellLook, len(m.Cells))
 	for r, row := range m.Cells {
+		cells[r] = make([]model.CellLook, len(row))
 		for c, cell := range row {
-			s := m.Span(r, c)
-			got, first := &cells[s.Top][s.Left], &several[s.Top][s.Left]
-			for side, other := range [4][2]int{{s.Top - 1, c}, {r, s.Left - 1}, {s.Bottom + 1, c}, {r, s.Right + 1}} {
-				line, alike := along(s, side)
-				if o, merged := m.Merge(other[0], other[1]); merged && alike {
-					_, alike = along(o, (side+2)%4)
+			look, got, s := shown[r][c], &cells[r][c], m.Span(r, c)
+			got.Sides = look.Sides
+			for side, ends := range [4]bool{r == 0, c == 0, r == len(m.Cells)-1, c == len(row)-1} {
+				if ends && side%2 == 0 {
+					got.Sides[side] = shown[r][s.Left].Sides[side]
+				} else if ends {
+					got.Sides[side] = shown[s.Top][c].Sides[side]
 				}
-				got.Sides[side], first[side] = line, first[side] || !alike
 			}
 			if s.Top != r || s.Left != c {
-				continue
+				continue // covered by another
 			}
-			look := shown(r, c)
 			got.Fill = look.Fill
 			if len(cell.Paragraphs) == 0 || len(cell.Paragraphs[0].Runs) == 0 {
 				continue
@@ -91,7 +101,51 @@ func shownCells(tb *Table) (cells [][]model.CellLook, several [][][4]bool) {
 			got.Run.Color.Set = got.Run.Color.Value != 0
 		}
 	}
-	return cells, several
+	return cells
+}
+
+// keepsLine reports whether a file of format keeps the line along side of the
+// cell at row and col of m, whose cells show the given looks. Between two
+// merged cells, an odp has the lines of one of them, which must be alike; a
+// pptx has those where one of them starts, and elsewhere the first line of the
+// one above, or on the left.
+func keepsLine(m *model.Table, cells [][]model.CellLook, format Format, row, col, side int) bool {
+	switch side {
+	case model.TopLine:
+		row--
+	case model.LeftLine:
+		col--
+	}
+	below := side%2 == 0 // the line is between two cells one below the other
+	first, last := m.Span(row, col), m.Span(row, col+1)
+	if below {
+		last = m.Span(row+1, col)
+	}
+	// alike reports whether the lines from cell to cell of s, along the side
+	// it has there, are one.
+	line := func(row, col int) model.Border {
+		if below {
+			return cells[row][col].Sides[model.BottomLine]
+		}
+		return cells[row][col].Sides[model.RightLine]
+	}
+	alike := func(s model.CellRange) bool {
+		one := true
+		for c := s.Left; below && c <= s.Right; c++ {
+			one = one && line(row, c) == line(row, s.Left)
+		}
+		for r := s.Top; !below && r <= s.Bottom; r++ {
+			one = one && line(r, col) == line(s.Top, col)
+		}
+		return one
+	}
+	switch {
+	case format == Odp:
+		return alike(first) || alike(last)
+	case below:
+		return col == last.Left || line(row, col) == line(row, first.Left)
+	}
+	return row == last.Top || line(row, col) == line(first.Top, col)
 }
 
 // differences returns what differs of got and want, field by field, "" for
@@ -132,12 +186,11 @@ func wantShown(t *testing.T, name string, pres, want *Presentation) {
 		if a, b := tb.model.Style != "", wanted[i].model.Style != ""; a != b || a && tb.model.Look != wanted[i].model.Look {
 			t.Errorf("%s: table %d of style %q, %+v; want %q, %+v", name, i+1, tb.Style(), tb.model.Look, wanted[i].Style(), wanted[i].model.Look)
 		}
-		cells, several := shownCells(wanted[i])
-		shown, _ := shownCells(tb)
-		for r, row := range shown {
+		cells := shownCells(wanted[i])
+		for r, row := range shownCells(tb) {
 			for c, look := range row {
 				for side, line := range cells[r][c].Sides {
-					if several[r][c][side] {
+					if look.Sides[side] != line && !keepsLine(wanted[i].model, cells, pres.format, r, c, side) {
 						look.Sides[side] = line
 					}
 				}
@@ -260,8 +313,8 @@ func TestSlideTablesShowTheSame(t *testing.T) {
 				read.format = format
 				next := rereadPresentation(t, read)
 				read.format = was
+				wantShown(t, name, next, read)
 				read = next
-				wantShown(t, name, read, pres)
 				if t.Failed() {
 					return
 				}
@@ -321,8 +374,11 @@ func TestSlideTableStylesWritten(t *testing.T) {
 		// The lines the style has not, which PowerPoint would draw.
 		`<a:tblStyle styleId="`+house+`" styleName="House"><a:wholeTbl><a:tcStyle><a:tcBdr>`+noLine("left", "right", "top", "bottom", "insideH", "insideV")+`</a:tcBdr>`+
 			`<a:fill><a:solidFill><a:srgbClr val="002060"><a:alpha val="75000"/></a:srgbClr></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>`+
+			// The parts that the corners need, for PowerPoint to show these.
+			noPart("lastCol")+noPart("firstCol")+
 			`<a:lastRow><a:tcTxStyle b="on"><a:fontRef idx="minor"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:top>`+
-			`<a:ln w="19050" cmpd="dbl"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:ln></a:top></a:tcBdr></a:tcStyle></a:lastRow></a:tblStyle></a:tblStyleLst>`)
+			`<a:ln w="19050" cmpd="dbl"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:ln></a:top></a:tcBdr></a:tcStyle></a:lastRow>`+
+			noPart("firstRow")+`</a:tblStyle></a:tblStyleLst>`)
 	wantIn(t, parts, "ppt/_rels/presentation.xml.rels", `Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles" Target="tableStyles.xml"`)
 	wantIn(t, parts, "[Content_Types].xml", `<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>`)
 
@@ -354,6 +410,11 @@ func TestSlideTableStylesWritten(t *testing.T) {
 		`<table:table-row table:style-name="ro1"><table:table-cell/><table:table-cell/><table:table-cell/></table:table-row>`+
 			`<table:table-row table:style-name="ro1"><table:table-cell table:style-name="ce1"/><table:table-cell table:number-columns-spanned="2" table:number-rows-spanned="2"/><table:covered-table-cell/></table:table-row>`,
 		`<table:table table:template-name="House" table:use-last-row-styles="true">`, `<table:table-cell table:style-name="ce2"/>`, `<table:table-cell/>`)
+}
+
+// noPart returns the part name of a table style of a pptx, empty.
+func noPart(name string) string {
+	return `<a:` + name + `><a:tcStyle><a:tcBdr/></a:tcStyle></a:` + name + `>`
 }
 
 // noLine returns the lines names of a part of a table style of a pptx, none.
@@ -491,7 +552,7 @@ func TestReadSlideTableStyles(t *testing.T) {
 		{"House", []string{"4472C4:0010 00FF00:0010", "4472C4:1000 4472C4:1000"}},
 		{"Medium Style 2 - Accent 2", []string{
 			"ED7D31:1(FFFFFF)1(FFFFFF)3(FFFFFF)1(FFFFFF) ED7D31:1(FFFFFF)1(FFFFFF)3(FFFFFF)1(FFFFFF)",
-			"FCECE8:1(FFFFFF)1(FFFFFF)1(FFFFFF)1(FFFFFF) FCECE8:1(FFFFFF)1(FFFFFF)1(FFFFFF)1(FFFFFF)",
+			"FCECE8:3(FFFFFF)1(FFFFFF)1(FFFFFF)1(FFFFFF) FCECE8:3(FFFFFF)1(FFFFFF)1(FFFFFF)1(FFFFFF)",
 		}},
 		{"", []string{"00FF00:1111 0000FF:1111"}},
 		{"Second", []string{"4472C4:1111 4472C4:1111"}},
@@ -559,6 +620,9 @@ func TestReadSlideTemplates(t *testing.T) {
 			style("t.even", "t", `draw:fill-color="#FF0000" draw:opacity="25%"`, ``)+
 			// LibreOffice before 7 named templates this way.
 			`<table:table-template text:style-name="House"><table:first-row `+of("t.head")+`/><table:first-column `+of("t.side")+`/><table:even-rows `+of("t.even")+`/><table:body `+of("t")+`/></table:table-template>`+
+			style("u", "", `draw:fill-color="#EEEEEE"`, `<style:paragraph-properties fo:border-top="1.125pt solid #FF0000" fo:border-bottom="0.25pt solid #0000FF"/>`)+
+			style("u.end", "", `draw:fill-color="#EEEEEE"`, noBorders)+
+			`<table:table-template table:name="Lines"><table:first-row `+of("u.end")+`/><table:last-row `+of("u.end")+`/><table:body `+of("u")+`/></table:table-template>`+
 			`</office:styles></office:document-styles>`,
 		"content.xml", `<office:document-content`+ns+`<office:automatic-styles>`+
 			style("blue", "", `draw:fill-color="#0000FF"`, ``)+style("gray", "", `draw:fill-color="#808080"`, ``)+style("open", "", ``, noBorders)+
@@ -567,12 +631,13 @@ func TestReadSlideTemplates(t *testing.T) {
 				[]string{"", "", "", ""}, []string{"", "", of("open"), ""}, []string{"", "", "", of("blue")})+
 			table(`table:template-name="Missing" table:use-first-row-styles="true"`, `<table:table-column/><table:table-column table:default-cell-style-name="gray"/>`,
 				[]string{"", "", "", of("blue")}, []string{`table:default-cell-style-name="blue"`, "", "", of("gray")})+
+			table(`table:template-name="Lines" table:use-first-row-styles="true" table:use-last-row-styles="true"`, "", []string{"", ""}, []string{"", ""}, []string{"", ""}, []string{"", ""})+
 			`</draw:page></office:presentation></office:body></office:document-content>`)
 	pres, err := ReadPresentation(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
 
 	tables := slideTables(pres)
-	if len(tables) != 2 || tables[0].Style() != "House" || tables[1].Style() != "" || len(pres.TableStyles()) != 1 {
+	if len(tables) != 3 || tables[0].Style() != "House" || tables[1].Style() != "" || len(pres.TableStyles()) != 2 {
 		t.Fatalf("%d tables, %d styles", len(tables), len(pres.TableStyles()))
 	}
 	const blue = "1(0000FF)"
@@ -584,6 +649,15 @@ func TestReadSlideTemplates(t *testing.T) {
 		"00FF00:"+lines+" EEEEEE:"+lines+" EEEEEE:"+lines,
 		"00FF00:"+lines+" FF0000:"+lines+" 0000FF:"+lines)
 	wantLooks(t, "no template", tables[1], "-:0000 808080:0000 0000FF:0000", "0000FF:0000 0000FF:0000 808080:0000")
+	// The first row and the last one have the lines of the cells beside them in
+	// the style too: none sets its own.
+	const red = "3(FF0000)"
+	wantLooks(t, "lines of the body", tables[2], "EEEEEE:00"+red+"0", "EEEEEE:"+red+"0"+red+"0", "EEEEEE:"+red+"0"+blue+"0", "EEEEEE:"+blue+"000")
+	for r, row := range tables[2].model.Cells {
+		if c := row[0]; c.Top.Set || c.Bottom.Set {
+			t.Errorf("the cell of row %d sets its lines: %+v, %+v", r+1, c.Top, c.Bottom)
+		}
+	}
 	for _, tt := range []struct {
 		row, column  int
 		transparency float64
@@ -718,18 +792,21 @@ func TestBordersOfMergedCells(t *testing.T) {
 
 	// The lines of the cells across a merged one may differ, where the line of
 	// its style is wider.
-	pres, _ := NewPresentation(Odp)
-	tb := slideTable(t, pres, 2, 2)
-	check(t, tb.SetStyle(StyleMediumStyle2Accent1))
-	check(t, tb.MergeCells(1, 1, 1, 2))
-	for i, line := range []Color{RGB(0xFF, 0, 0), RGB(0, 0, 0xFF)} {
-		c, _ := tb.Cell(2, i+1)
-		check(t, c.SetBorder(BorderTop, BorderThin, line))
+	for _, format := range []Format{Pptx, Odp} {
+		pres, _ := NewPresentation(format)
+		tb := slideTable(t, pres, 2, 3)
+		check(t, tb.SetStyle(StyleMediumStyle2Accent1))
+		check(t, tb.MergeCells(1, 1, 1, 3))
+		for i, line := range []Color{RGB(0xFF, 0, 0), RGB(0, 0, 0xFF)} {
+			c, _ := tb.Cell(2, i+1)
+			check(t, c.SetBorder(BorderTop, BorderThin, line))
+		}
+		const white = "1(FFFFFF)"
+		want := []string{
+			"4472C4:" + white + white + "1(FF0000)" + white + " -:" + white + "01(0000FF)0 -:" + white + white + "3(FFFFFF)0",
+			"CFD5EA:1(FF0000)" + white + white + white + " CFD5EA:1(0000FF)" + white + white + white + " CFD5EA:3(FFFFFF)" + white + white + white,
+		}
+		wantLooks(t, format.String()+", lines across", tb, want...)
+		wantLooks(t, format.String()+", lines across, read", slideTables(rereadPresentation(t, pres))[0], want...)
 	}
-	want = []string{
-		"4472C4:1(FFFFFF)1(FFFFFF)1(FF0000)1(FFFFFF) -:1(FFFFFF)1(FFFFFF)1(0000FF)0",
-		"CFD5EA:1(FF0000)1(FFFFFF)1(FFFFFF)1(FFFFFF) CFD5EA:1(0000FF)1(FFFFFF)1(FFFFFF)1(FFFFFF)",
-	}
-	wantLooks(t, "lines across", tb, want...)
-	wantLooks(t, "lines across read", slideTables(rereadPresentation(t, pres))[0], want...)
 }

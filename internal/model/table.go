@@ -132,32 +132,20 @@ func (t *Table) SetSide(m CellRange, side int, b Opt[Border]) {
 
 // Side returns the border of the cells of t along side of m, one alone or a
 // merged range. Where they differ, as the cells across from them may each set
-// theirs, it is not set, and alike is false.
+// theirs, it is not set, and alike is false; but along a side of the table, it
+// is that of the first of them.
 func (t *Table) Side(m CellRange, side int) (b Opt[Border], alike bool) {
 	m = m.along(side)
 	b = *t.Cells[m.Top][m.Left].sides()[side]
+	if !t.has(across(m.Top, m.Left, side)) {
+		return b, true
+	}
 	for r, c := range m.cells() {
 		if *t.Cells[r][c].sides()[side] != b {
 			return Opt[Border]{}, false
 		}
 	}
 	return b, true
-}
-
-// SpreadMerges ends the reading of a format whose merged ranges have all their
-// look on their first cell: it gives the borders of that one to the cells
-// along the sides of its range, and no other look to those it covers.
-func (t *Table) SpreadMerges() {
-	for _, m := range t.Merges {
-		first := t.Cells[m.Top][m.Left]
-		for r, c := range m.cells() {
-			t.Cells[r][c] = TableCell{Paragraphs: t.Cells[r][c].Paragraphs}
-		}
-		t.Cells[m.Top][m.Left].Fill = first.Fill
-		for side, b := range first.sides() {
-			t.SetSide(m, side, *b)
-		}
-	}
 }
 
 // Columns returns the number of columns of t.

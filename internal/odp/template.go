@@ -52,9 +52,10 @@ func partOf(t *model.Table, row, col int, has *[templateParts]bool) templatePart
 
 // templateElements are the elements of the parts of a template, and what each
 // stands for in a table style: a part of the table, in which is the cell at
-// row and col of a table of five rows and columns that shows look, one that
-// touches no side of the table the part does not. A part of one row, or of one
-// column, has no line of the kind missing between its cells.
+// row and col of a table of seven rows and columns that shows look, one that
+// touches no side of the table the part does not, and no other part than the
+// bands. A part of one row, or of one column, has no line of the kind missing
+// between its cells.
 var templateElements = [templateParts]struct {
 	name     string
 	part     model.TablePart
@@ -62,16 +63,16 @@ var templateElements = [templateParts]struct {
 	row, col int
 	missing  int
 }{
-	firstRow:    {"first-row", model.HeaderRow, model.TableLook{HeaderRow: true}, 0, 2, model.RowLine},
-	lastRow:     {"last-row", model.TotalRow, model.TableLook{TotalRow: true}, 4, 2, model.RowLine},
-	firstColumn: {"first-column", model.FirstColumn, model.TableLook{FirstColumn: true}, 2, 0, model.ColumnLine},
-	lastColumn:  {"last-column", model.LastColumn, model.TableLook{LastColumn: true}, 2, 4, model.ColumnLine},
+	firstRow:    {"first-row", model.HeaderRow, model.TableLook{HeaderRow: true}, 0, 3, model.RowLine},
+	lastRow:     {"last-row", model.TotalRow, model.TableLook{TotalRow: true}, 6, 3, model.RowLine},
+	firstColumn: {"first-column", model.FirstColumn, model.TableLook{FirstColumn: true}, 3, 0, model.ColumnLine},
+	lastColumn:  {"last-column", model.LastColumn, model.TableLook{LastColumn: true}, 3, 6, model.ColumnLine},
 	// The bands of a table with a header, or a first column.
-	evenRows:    {"even-rows", model.EvenRows, model.TableLook{HeaderRow: true, BandedRows: true}, 2, 2, model.RowLine},
-	oddRows:     {"odd-rows", model.OddRows, model.TableLook{HeaderRow: true, BandedRows: true}, 1, 2, model.RowLine},
-	evenColumns: {"even-columns", model.EvenColumns, model.TableLook{FirstColumn: true, BandedColumns: true}, 2, 2, model.ColumnLine},
-	oddColumns:  {"odd-columns", model.OddColumns, model.TableLook{FirstColumn: true, BandedColumns: true}, 2, 1, model.ColumnLine},
-	bodyCells:   {"body", model.WholeTable, model.TableLook{}, 2, 2, model.PartLines},
+	evenRows:    {"even-rows", model.EvenRows, model.TableLook{HeaderRow: true, BandedRows: true}, 4, 3, model.RowLine},
+	oddRows:     {"odd-rows", model.OddRows, model.TableLook{HeaderRow: true, BandedRows: true}, 3, 3, model.RowLine},
+	evenColumns: {"even-columns", model.EvenColumns, model.TableLook{FirstColumn: true, BandedColumns: true}, 3, 4, model.ColumnLine},
+	oddColumns:  {"odd-columns", model.OddColumns, model.TableLook{FirstColumn: true, BandedColumns: true}, 3, 3, model.ColumnLine},
+	bodyCells:   {"body", model.WholeTable, model.TableLook{}, 3, 3, model.PartLines},
 }
 
 // template is a table template: the looks of the cells of its parts, those
@@ -88,11 +89,11 @@ func templateOf(s *model.TableStyle, index model.TableIndex) *template {
 	for i := range single.Parts {
 		single.Parts[i].Band = 0 // the bands of a template are of one row, or of one column
 	}
-	sample := &model.Table{Style: s.Name, Cells: make([][]model.TableCell, 5)}
+	sample := &model.Table{Style: s.Name, Cells: make([][]model.TableCell, 7)}
 	for r := range sample.Cells {
-		sample.Cells[r] = make([]model.TableCell, 5)
+		sample.Cells[r] = make([]model.TableCell, 7)
 	}
-	index = model.TableStyles{single}.Index()
+	index = model.TableStyles{single}.SlideIndex()
 	tt := &template{name: s.Name}
 	for i, e := range templateElements {
 		if templatePart(i) == bodyCells || single.Parts[e.part] != (model.PartFormat{}) {
@@ -221,8 +222,8 @@ func (r *reader) tableStyle(s *model.TableStyle, text model.CellLook) {
 		return [...]model.Border{
 			model.TopLine: sides[model.TopLine], model.LeftLine: sides[model.LeftLine],
 			model.BottomLine: sides[model.BottomLine], model.RightLine: sides[model.RightLine],
-			model.RowLine:    cmp.Or(sides[model.BottomLine], sides[model.TopLine]),
-			model.ColumnLine: cmp.Or(sides[model.RightLine], sides[model.LeftLine]),
+			model.RowLine:    model.LineBetween(sides[model.BottomLine], sides[model.TopLine]),
+			model.ColumnLine: model.LineBetween(sides[model.RightLine], sides[model.LeftLine]),
 		}
 	}
 	tt := r.templates[s.Name]
@@ -238,6 +239,13 @@ func (r *reader) tableStyle(s *model.TableStyle, text model.CellLook) {
 			f.Fill = model.Some(look.Fill)
 		}
 		has, had := lines(look.Sides), lines(base.Sides)
+		if line, ok := e.part.Inner(); ok { // it shares that one with the body
+			if beside := had[(line+2)%4]; line == model.BottomLine || line == model.RightLine {
+				has[line] = model.LineBetween(has[line], beside)
+			} else {
+				has[line] = model.LineBetween(beside, has[line])
+			}
+		}
 		for line := range f.Lines {
 			if line != e.missing && has[line] != had[line] {
 				f.Lines[line] = model.Some(has[line])

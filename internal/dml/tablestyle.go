@@ -243,7 +243,7 @@ func (d *TableStyle) Index(t *Theme) model.TableIndex {
 		if d.indexes == nil {
 			d.indexes = map[*Theme]model.TableIndex{}
 		}
-		index = model.TableStyles{t.tableStyle(d)}.Index()
+		index = model.TableStyles{t.tableStyle(d)}.SlideIndex()
 		d.indexes[t] = index
 	}
 	return index
@@ -289,6 +289,7 @@ func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 	if _, err := x.Root(); err != nil {
 		return s
 	}
+	var defined [model.TableParts]bool
 	// The definition was read once already, without an error.
 	_ = x.Children(func(xml.StartElement) error {
 		return x.Children(func(se xml.StartElement) error {
@@ -302,6 +303,7 @@ func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 			}
 			for _, p := range tableParts {
 				if se.Name == an(p.name) {
+					defined[p.part] = true
 					return t.readTablePart(x, &s.Parts[p.part])
 				}
 			}
@@ -310,6 +312,11 @@ func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 	})
 	for i, l := range whole.Lines {
 		whole.Lines[i] = l.Value.Opt() // under the other parts, no line is as none set
+	}
+	for _, c := range model.Corners {
+		if !defined[c.Row] || !defined[c.Column] {
+			s.Parts[c.Part] = model.PartFormat{} // PowerPoint leaves it out
+		}
 	}
 	if background.Filled {
 		for i := range s.Parts {
@@ -559,7 +566,8 @@ func WriteBorder(x *xmlx.Writer, name string, b model.Border) {
 // defineTableStyle returns a definition, of ID id, of the style called name
 // of the formats parts: of its text, the emphasis, the fonts and the color,
 // all that definitions hold. The whole table says which lines it has not, for
-// PowerPoint not to draw them.
+// PowerPoint not to draw them, and the rows and the columns at the ends of the
+// table are all there, for it to show the corners.
 func defineTableStyle(id, name string, parts *[model.TableParts]model.PartFormat) *TableStyle {
 	var b strings.Builder
 	x := xmlx.NewWriter(&b)
@@ -570,8 +578,8 @@ func defineTableStyle(id, name string, parts *[model.TableParts]model.PartFormat
 		f := &parts[p.part]
 		text := model.RunFormat{Bold: f.Run.Bold, Italic: f.Run.Italic, Color: f.Run.Color,
 			Font: f.Run.Font, EastAsianFont: f.Run.EastAsianFont, ComplexFont: f.Run.ComplexFont}
-		whole := p.part == model.WholeTable
-		if !whole && text == (model.RunFormat{}) && !f.Fill.Set && f.Lines == ([model.PartLines]model.Opt[model.Border]{}) {
+		whole, end := p.part == model.WholeTable, p.part >= model.FirstColumn && p.part <= model.TotalRow
+		if !whole && !end && text == (model.RunFormat{}) && !f.Fill.Set && f.Lines == ([model.PartLines]model.Opt[model.Border]{}) {
 			continue
 		}
 		x.Start("a:" + p.name)

@@ -139,7 +139,7 @@ func (r *reader) readMaster(master string) {
 	for _, s := range r.p.TableStyles {
 		r.tableStyle(s, text)
 	}
-	r.tables = r.p.TableStyles.Index()
+	r.tables = r.p.TableStyles.SlideIndex()
 }
 
 func name(space, local string) xml.Name { return xml.Name{Space: space, Local: local} }

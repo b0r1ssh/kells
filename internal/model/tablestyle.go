@@ -29,6 +29,12 @@ const (
 	TableParts // their number
 )
 
+// Corners are the corners of a table, with the row and the column each is in.
+var Corners = [...]struct{ Part, Row, Column TablePart }{
+	{TopLeftCell, HeaderRow, FirstColumn}, {TopRightCell, HeaderRow, LastColumn},
+	{BottomLeftCell, TotalRow, FirstColumn}, {BottomRightCell, TotalRow, LastColumn},
+}
+
 // TableLook tells the parts of its style a table shows, beside the whole
 // table. The corners show with both the row and the column they are in.
 type TableLook struct {
@@ -93,6 +99,7 @@ type TableIndex struct {
 	// resolved are the formats of the parts of the styles used, over those
 	// of the styles they are based on.
 	resolved map[*TableStyle]*[TableParts]PartFormat
+	slides   bool // whether its tables are of slides
 }
 
 // Index returns the index of ts, the first of those of the same name.
@@ -146,6 +153,10 @@ type TableLooks struct {
 	header int                    // the rows of the header that shows
 	merges []int32                // the merged range of each cell, from 1, row by row, 0 for none; nil to look for it
 	cells  map[cellPlace]CellLook // the looks worked out
+	// Those of a table of a slide instead, and the parts of each cell, row by
+	// row, nil to work them out.
+	slide map[slidePlace]CellLook
+	sets  []partSet
 }
 
 // cellPlace tells the parts of a table a cell is in: for each, inPart, and
@@ -161,6 +172,7 @@ const (
 func (x TableIndex) Looks(t *Table) *TableLooks {
 	l := x.looksOf(t)
 	l.indexMerges()
+	l.indexParts()
 	return l
 }
 
@@ -171,7 +183,12 @@ func (x TableIndex) Look(t *Table, row, col int) CellLook { return x.looksOf(t).
 func (x TableIndex) looksOf(t *Table) *TableLooks {
 	l := &TableLooks{t: t}
 	if s := x.Style(t.Style); s != nil {
-		l.parts, l.look, l.cells = x.Parts(s), t.Look, map[cellPlace]CellLook{}
+		l.parts, l.look = x.Parts(s), t.Look
+		if x.slides {
+			l.slide = map[slidePlace]CellLook{}
+		} else {
+			l.cells = map[cellPlace]CellLook{}
+		}
 	}
 	if l.look.HeaderRow {
 		l.header = min(max(t.HeaderRows, 1), len(t.Cells))
@@ -200,12 +217,15 @@ func (l *TableLooks) indexMerges() {
 
 // Cell returns the look of the cell at row and col, from 0. A merged cell
 // is in the parts its first cell is in, and in the last column when it ends
-// there; no line goes through it.
+// there, or on a slide in the last row too; no line goes through it.
 func (l *TableLooks) Cell(row, col int) CellLook {
 	if l.parts == nil {
 		return CellLook{}
 	}
 	m := l.Span(row, col)
+	if l.slide != nil {
+		return l.slideLook(row, col).In(m, row, col)
+	}
 	at := l.place(row, m.Left, m.Right)
 	look, ok := l.cells[at]
 	if !ok {
@@ -228,88 +248,6 @@ func (look CellLook) In(m CellRange, row, col int) CellLook {
 		}
 	}
 	return look
-}
-
-// Shown returns the looks a slide shows the cells of the table with: those
-// its style gives them, what they set themselves, and along each of their
-// sides the one line that shows there.
-func (l *TableLooks) Shown() func(row, col int) CellLook {
-	borders := l.newBorders()
-	for r, row := range l.t.Cells {
-		for c := range row {
-			borders.keep(r, c, row[c].Show(l.Cell(r, c)))
-		}
-	}
-	return func(row, col int) CellLook {
-		shown := l.t.Cells[row][col].Show(l.Cell(row, col))
-		for side := range shown.Sides {
-			shown.Sides[side] = borders.line(row, col, side)
-		}
-		return shown
-	}
-}
-
-// tableBorders are the borders of the cells of a table, row by row.
-type tableBorders struct {
-	l     *TableLooks
-	cells [][4]Border
-}
-
-func (l *TableLooks) newBorders() tableBorders {
-	return tableBorders{l, make([][4]Border, len(l.t.Cells)*l.t.Columns())}
-}
-
-// keep takes the borders of look for those of the cell at row and col.
-func (b tableBorders) keep(row, col int, look CellLook) {
-	b.cells[row*b.l.t.Columns()+col] = look.Sides
-}
-
-// line returns the one line that slides show along side of the cell at row and
-// col: the wider of its border there and of that of the cell across it, one
-// line before two of the same width, or else that of the cell that comes last,
-// row by row.
-func (b tableBorders) line(row, col, side int) Border {
-	columns := b.l.t.Columns()
-	own := b.cells[row*columns+col][side]
-	r, c := across(row, col, side)
-	if !b.l.t.has(r, c) {
-		return own
-	}
-	other := b.cells[r*columns+c][(side+2)%4]
-	if own == other {
-		return own
-	}
-	x, y := own.weight(), other.weight()
-	if x > y || x == y && b.l.Span(r, c).Before(b.l.Span(row, col)) {
-		return own
-	}
-	return other
-}
-
-// across returns the place of the cell across side of the one at row and col.
-func across(row, col, side int) (int, int) {
-	switch side {
-	case TopLine:
-		row--
-	case LeftLine:
-		col--
-	case BottomLine:
-		row++
-	case RightLine:
-		col++
-	}
-	return row, col
-}
-
-// has reports whether t has a cell at row and col.
-func (t *Table) has(row, col int) bool {
-	return row >= 0 && row < len(t.Cells) && col >= 0 && col < t.Columns()
-}
-
-// weight orders the borders of two cells by which shows between them, none
-// before none.
-func (b Border) weight() int {
-	return [...]int{NoBorder: 0, BorderThin: 1, BorderDashed: 1, BorderDotted: 1, BorderDouble: 2, BorderMedium: 3, BorderThick: 4}[b.Style]
 }
 
 // Span is that of the table, for all its cells to be asked for.
@@ -557,86 +495,6 @@ func (d *Document) Drawn() *Document {
 		}
 	}
 	return &c
-}
-
-// Fit returns t, a table of p, for a program that gives its cells the looks
-// of have where they should have those of want: a copy that shares all but
-// its cells, which show over have as they do over want. They set, as do their
-// paragraphs and runs, what have does not give them, and no more what they
-// set for want alone, which gives them another. Two cells both set the line
-// that shows between them, all along the side of a merged range.
-func (p *Presentation) Fit(t *Table, want, have func(row, col int) CellLook) *Table {
-	l := &TableLooks{t: t}
-	l.indexMerges()
-	text := p.TableText()
-	wanted, had, shown := l.newBorders(), l.newBorders(), l.newBorders()
-	fitted := t.withCells(func(row, col int, c *TableCell) {
-		want, have := want(row, col), have(row, col)
-		wanted.keep(row, col, want)
-		had.keep(row, col, have)
-		shown.keep(row, col, c.Show(want))
-		if want.Fill != have.Fill {
-			if !c.Fill.Set {
-				c.Fill = Some(want.Fill)
-			} else if c.Fill.Value == have.Fill {
-				c.Fill = Opt[CellFill]{}
-			}
-		}
-		if want.Paragraph != have.Paragraph || want.Run != have.Run {
-			want.Paragraph, want.Run = text.Paragraph.Overlay(want.Paragraph), text.Run.Overlay(want.Run)
-			have.Paragraph, have.Run = text.Paragraph.Overlay(have.Paragraph), text.Run.Overlay(have.Run)
-			c.fitText(want, have)
-		}
-	})
-	set := func(row, col, side int) bool {
-		if t.Cells[row][col].sides()[side].Set {
-			return true
-		}
-		r, c := across(row, col, side)
-		return t.has(r, c) && t.Cells[r][c].sides()[(side+2)%4].Set
-	}
-	for r := range t.Cells {
-		for c := range t.Cells[r] {
-			m := l.Span(r, c)
-			if r != m.Top || c != m.Left {
-				continue // covered by another
-			}
-			for side := range 4 {
-				sets, along := false, m.along(side)
-				for r, c := range along.cells() {
-					line := had.line(r, c, side)
-					sets = sets || shown.line(r, c, side) != line || set(r, c, side) && wanted.line(r, c, side) == line
-				}
-				for r, c := range along.cells() {
-					b := Opt[Border]{}
-					if sets {
-						b = Some(shown.line(r, c, side))
-					}
-					*fitted.Cells[r][c].sides()[side] = b
-				}
-			}
-		}
-	}
-	return fitted
-}
-
-// fitText gives c copies of its paragraphs that show over the formats of have
-// as they do over those of want.
-func (c *TableCell) fitText(want, have CellLook) {
-	lacks := CellLook{Paragraph: want.Paragraph.Minus(have.Paragraph), Run: want.Run.Unlike(have.Run)}
-	gives := CellLook{Paragraph: have.Paragraph.Minus(want.Paragraph), Run: have.Run.Unlike(want.Run)}
-	if lacks == (CellLook{}) && gives == (CellLook{}) {
-		return
-	}
-	c.copyText(lacks.Paragraph != (ParagraphFormat{}))
-	for _, p := range c.Paragraphs {
-		p.Format = lacks.besideList(p).Overlay(p.Format).Minus(gives.Paragraph)
-		for i := range p.Runs {
-			if r := &p.Runs[i]; r.Shape == nil {
-				r.Format = lacks.Run.Overlay(r.Format).Minus(gives.Run)
-			}
-		}
-	}
 }
 
 // withCells returns a copy of t that shares all but its cells, which fn
