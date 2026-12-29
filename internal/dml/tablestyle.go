@@ -175,7 +175,7 @@ func (ts *TableStyles) Define(styles model.TableStyles, themes func(name string)
 			id = d.ID
 		}
 		if d == nil || !d.shows(s, themes(s.Name)) {
-			d = defineTableStyle(id, s.Name, index.Parts(s))
+			d = defineTableStyle(id, s, index)
 		}
 		out.add(d)
 	}
@@ -280,6 +280,9 @@ var UnsetLine = model.Border{Style: model.BorderThin}
 // its cells have no fill, and through those of some transparency.
 func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 	s := &model.TableStyle{Name: d.Name}
+	for part := model.FirstColumn; part <= model.TotalRow; part++ {
+		s.Undefined[part] = true
+	}
 	whole := &s.Parts[model.WholeTable]
 	for i := range whole.Lines {
 		whole.Lines[i] = model.Some(UnsetLine)
@@ -289,7 +292,6 @@ func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 	if _, err := x.Root(); err != nil {
 		return s
 	}
-	var defined [model.TableParts]bool
 	// The definition was read once already, without an error.
 	_ = x.Children(func(xml.StartElement) error {
 		return x.Children(func(se xml.StartElement) error {
@@ -303,7 +305,7 @@ func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 			}
 			for _, p := range tableParts {
 				if se.Name == an(p.name) {
-					defined[p.part] = true
+					s.Undefined[p.part] = false
 					return t.readTablePart(x, &s.Parts[p.part])
 				}
 			}
@@ -312,11 +314,6 @@ func (t *Theme) tableStyle(d *TableStyle) *model.TableStyle {
 	})
 	for i, l := range whole.Lines {
 		whole.Lines[i] = l.Value.Opt() // under the other parts, no line is as none set
-	}
-	for _, c := range model.Corners {
-		if !defined[c.Row] || !defined[c.Column] {
-			s.Parts[c.Part] = model.PartFormat{} // PowerPoint leaves it out
-		}
 	}
 	if background.Filled {
 		for i := range s.Parts {
@@ -563,22 +560,23 @@ func WriteBorder(x *xmlx.Writer, name string, b model.Border) {
 	x.End()
 }
 
-// defineTableStyle returns a definition, of ID id, of the style called name
-// of the formats parts: of its text, the emphasis, the fonts and the color,
-// all that definitions hold. The whole table says which lines it has not, for
-// PowerPoint not to draw them, and the rows and the columns at the ends of the
-// table are all there, for it to show the corners.
-func defineTableStyle(id, name string, parts *[model.TableParts]model.PartFormat) *TableStyle {
+// defineTableStyle returns a definition, of ID id, of s, a style of index: of
+// its text, the emphasis, the fonts and the color, all that definitions hold.
+// The whole table says which lines it has not, for PowerPoint not to draw them,
+// and the rows and the columns at the ends of the table are there, for it to
+// tell them from the others, but those s lacks.
+func defineTableStyle(id string, s *model.TableStyle, index model.TableIndex) *TableStyle {
 	var b strings.Builder
 	x := xmlx.NewWriter(&b)
 	x.Start("a:tblStyle")
 	x.Attr("styleId", id)
-	x.Attr("styleName", name)
+	x.Attr("styleName", s.Name)
+	parts := index.Parts(s)
 	for _, p := range tableParts {
 		f := &parts[p.part]
 		text := model.RunFormat{Bold: f.Run.Bold, Italic: f.Run.Italic, Color: f.Run.Color,
 			Font: f.Run.Font, EastAsianFont: f.Run.EastAsianFont, ComplexFont: f.Run.ComplexFont}
-		whole, end := p.part == model.WholeTable, p.part >= model.FirstColumn && p.part <= model.TotalRow
+		whole, end := p.part == model.WholeTable, p.part >= model.FirstColumn && p.part <= model.TotalRow && !index.Lacks(s, p.part)
 		if !whole && !end && text == (model.RunFormat{}) && !f.Fill.Set && f.Lines == ([model.PartLines]model.Opt[model.Border]{}) {
 			continue
 		}
@@ -606,7 +604,7 @@ func defineTableStyle(id, name string, parts *[model.TableParts]model.PartFormat
 	}
 	x.End()
 	_ = x.Flush() // a strings.Builder fails no write
-	return &TableStyle{ID: id, Name: name, xml: b.String()}
+	return &TableStyle{ID: id, Name: s.Name, xml: b.String()}
 }
 
 // writeTableText writes the a:tcTxStyle of f, in the body font of the theme

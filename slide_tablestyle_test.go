@@ -106,9 +106,8 @@ func shownCells(tb *Table) [][]model.CellLook {
 
 // keepsLine reports whether a file of format keeps the line along side of the
 // cell at row and col of m, whose cells show the given looks. Between two
-// merged cells, an odp has the lines of one of them, which must be alike; a
-// pptx has those where one of them starts, and elsewhere the first line of the
-// one above, or on the left.
+// merged cells, an odp has the lines of one of them, which must be alike, and a
+// pptx one line all along the side they share, the first.
 func keepsLine(m *model.Table, cells [][]model.CellLook, format Format, row, col, side int) bool {
 	switch side {
 	case model.TopLine:
@@ -143,9 +142,9 @@ func keepsLine(m *model.Table, cells [][]model.CellLook, format Format, row, col
 	case format == Odp:
 		return alike(first) || alike(last)
 	case below:
-		return col == last.Left || line(row, col) == line(row, first.Left)
+		return line(row, col) == line(row, max(first.Left, last.Left))
 	}
-	return row == last.Top || line(row, col) == line(first.Top, col)
+	return line(row, col) == line(max(first.Top, last.Top), col)
 }
 
 // differences returns what differs of got and want, field by field, "" for
@@ -204,7 +203,7 @@ func wantShown(t *testing.T, name string, pres, want *Presentation) {
 
 // randomTables returns a presentation of tables of all kinds: of styles of any
 // format, based on each other, or of none, whose cells set theirs over them,
-// merged or not.
+// merged or not. Some styles leave out parts, as those of files may.
 func randomTables(t testing.TB, format Format, seed uint64, count int) *Presentation {
 	t.Helper()
 
@@ -232,6 +231,7 @@ func randomTables(t testing.TB, format Format, seed uint64, count int) *Presenta
 		names = append(names, s.Name())
 		for part := TableWhole; part <= TableBottomRightCell; part++ {
 			if part > TableWhole && one(3) {
+				s.model.Undefined[part] = one(2)
 				continue // it sets nothing
 			}
 			p, err := s.Part(part)

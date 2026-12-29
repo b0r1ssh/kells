@@ -41,9 +41,12 @@ func TestShareBorders(t *testing.T) {
 		{"below, one line", model.CellRange{}, model.CellRange{Top: 1, Bottom: 1, Right: 2}, lines{red, green, blue}, lines{red}, lines{red, green, blue}},
 		{"below, no line", model.CellRange{}, model.CellRange{Top: 1, Bottom: 1, Right: 2}, lines{red, green, blue}, lines{}, lines{red, green, blue}},
 		{"below, those of the cells it covers", model.CellRange{}, model.CellRange{Top: 1, Bottom: 1, Right: 2}, lines{red, green, blue}, lines{red, green, blue}, lines{red, green, blue}},
-		{"above another further on", row, model.CellRange{Top: 1, Left: 1, Bottom: 1, Right: 3}, lines{red}, lines{blue, green, blue}, lines{red, green, red}},
+		{"above another further on", row, model.CellRange{Top: 1, Left: 1, Bottom: 1, Right: 3}, lines{red, blue, blue}, lines{blue, green, blue}, lines{red, green, green}},
+		{"below another further on", model.CellRange{Left: 1, Right: 3}, model.CellRange{Top: 1, Bottom: 1, Right: 2}, lines{0, red, blue}, lines{green, blue, blue}, lines{0, red, red}},
 		{"on the left, others on the right", column, model.CellRange{Left: 1}, lines{red}, lines{red, green, blue}, lines{red, green, blue}},
 		{"on the left, others on both sides", column, model.CellRange{Left: 1}, lines{red, green, blue}, lines{red, green, blue}, lines{red, green, blue}},
+		{"on the left of another further down", column, model.CellRange{Top: 1, Left: 1, Bottom: 3, Right: 1}, lines{red, blue, blue}, lines{blue, green, blue}, lines{red, green, green}},
+		{"on the right of another further down", model.CellRange{Top: 1, Bottom: 3}, model.CellRange{Left: 1, Bottom: 2, Right: 1}, lines{0, red, blue}, lines{green, blue, blue}, lines{0, red, red}},
 	} {
 		tb := table()
 		for _, m := range []model.CellRange{tt.first, tt.last} {
@@ -53,7 +56,7 @@ func TestShareBorders(t *testing.T) {
 		}
 		want := table(tb.Merges...)
 		for i := range 3 {
-			if tt.last.Top > 0 { // one above the other
+			if tt.first.Bottom == 0 && tt.last.Top == 1 { // one above the other
 				tb.Cells[0][i].Bottom, tb.Cells[1][i].Top = line(tt.ends[i]), line(tt.starts[i])
 				want.Cells[0][i].Bottom, want.Cells[1][i].Top = line(tt.want[i]), line(tt.want[i])
 			} else {

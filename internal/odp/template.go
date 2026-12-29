@@ -89,6 +89,13 @@ func templateOf(s *model.TableStyle, index model.TableIndex) *template {
 	for i := range single.Parts {
 		single.Parts[i].Band = 0 // the bands of a template are of one row, or of one column
 	}
+	// They start at the first one, as those of s where it is as the others.
+	if index.Lacks(s, model.HeaderRow) {
+		single.Parts[model.OddRows], single.Parts[model.EvenRows] = single.Parts[model.EvenRows], single.Parts[model.OddRows]
+	}
+	if index.Lacks(s, model.FirstColumn) {
+		single.Parts[model.OddColumns], single.Parts[model.EvenColumns] = single.Parts[model.EvenColumns], single.Parts[model.OddColumns]
+	}
 	sample := &model.Table{Style: s.Name, Cells: make([][]model.TableCell, 7)}
 	for r := range sample.Cells {
 		sample.Cells[r] = make([]model.TableCell, 7)

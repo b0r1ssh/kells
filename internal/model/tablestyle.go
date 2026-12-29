@@ -29,12 +29,6 @@ const (
 	TableParts // their number
 )
 
-// Corners are the corners of a table, with the row and the column each is in.
-var Corners = [...]struct{ Part, Row, Column TablePart }{
-	{TopLeftCell, HeaderRow, FirstColumn}, {TopRightCell, HeaderRow, LastColumn},
-	{BottomLeftCell, TotalRow, FirstColumn}, {BottomRightCell, TotalRow, LastColumn},
-}
-
 // TableLook tells the parts of its style a table shows, beside the whole
 // table. The corners show with both the row and the column they are in.
 type TableLook struct {
@@ -87,6 +81,10 @@ type TableStyle struct {
 	Name    string
 	BasedOn string // the style it inherits from, "" for none
 	Parts   [TableParts]PartFormat
+	// Undefined are the rows and the columns at the ends of a table that the
+	// definition of a style of slides leaves out: they are as the others, in
+	// the bands too, as long as the style gives them no format.
+	Undefined [TableParts]bool
 }
 
 // TableStyles are the table styles of a file.
@@ -186,6 +184,7 @@ func (x TableIndex) looksOf(t *Table) *TableLooks {
 		l.parts, l.look = x.Parts(s), t.Look
 		if x.slides {
 			l.slide = map[slidePlace]CellLook{}
+			l.look = x.slideEnds(s, l.look)
 		} else {
 			l.cells = map[cellPlace]CellLook{}
 		}

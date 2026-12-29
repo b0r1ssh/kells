@@ -238,10 +238,10 @@ func (r *reader) readTable(x *xmlx.Reader, frame *model.Rect) (*model.Table, err
 
 // shareBorders gives the cells of t, which have their borders as read, those
 // that PowerPoint shows. A merged range has those of its first cell all along
-// the sides of the table. The line between two cells is that of the one above
-// it, or on its left, and both get it; but a merged range gives its own only
-// along its first column, or its first row, and the cells across give theirs
-// further on. The cells a range covers get no other look.
+// the sides of the table. Two cells show one line all along the side they
+// share, and both get it: where it starts, that of the cell above it, or on its
+// left, when this one starts there too, or else that of the other. The cells a
+// range covers get no other look.
 func shareBorders(t *model.Table) {
 	spans := model.TableIndex{}.Looks(t)
 	cells := make([][]model.TableCell, len(t.Cells))
@@ -267,6 +267,8 @@ func shareBorders(t *model.Table) {
 				if r+1 < len(cells) {
 					if below := spans.Span(r+1, c); c > m.Left && c == below.Left {
 						cell.Bottom = t.Cells[r+1][c].Top
+					} else if c > m.Left {
+						cell.Bottom = cells[r][c-1].Bottom
 					}
 					cells[r+1][c].Top = cell.Bottom
 				}
@@ -276,6 +278,8 @@ func shareBorders(t *model.Table) {
 				if c+1 < len(row) {
 					if beside := spans.Span(r, c+1); r > m.Top && r == beside.Top {
 						cell.Right = row[c+1].Left
+					} else if r > m.Top {
+						cell.Right = cells[r-1][c].Right
 					}
 					cells[r][c+1].Left = cell.Right
 				}

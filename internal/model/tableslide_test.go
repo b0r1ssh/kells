@@ -120,29 +120,43 @@ func TestSlideParts(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		look  TableLook
+		lacks []TablePart // those the style leaves out
 		want  [5][5]Color
 		above [6]Color // the line above each row, then the last one; 0 for none
 	}{
-		{"all of them", TableLook{true, true, true, true, true, true}, [5][5]Color{
+		{"all of them", TableLook{true, true, true, true, true, true}, nil, [5][5]Color{
 			{Color(TopLeftCell), head, head, head, Color(TopRightCell)},
 			{first, p, q, p, last},
 			{first, p, q, p, last},
 			{first, p, q, p, last},
 			{Color(BottomLeftCell), total, total, total, Color(BottomRightCell)},
 		}, [6]Color{0, 10, 20, 21, 11, 0}},
-		{"rows", TableLook{HeaderRow: true, BandedRows: true}, [5][5]Color{
+		{"rows", TableLook{HeaderRow: true, BandedRows: true}, nil, [5][5]Color{
 			{head, head, head, head, head}, {o, o, o, o, o}, {e, e, e, e, e}, {o, o, o, o, o}, {e, e, e, e, e},
 		}, [6]Color{0, 10, 20, 21, 20, 21}},
-		{"a total row", TableLook{TotalRow: true, BandedRows: true}, [5][5]Color{
+		{"a total row", TableLook{TotalRow: true, BandedRows: true}, nil, [5][5]Color{
 			{o, o, o, o, o}, {e, e, e, e, e}, {o, o, o, o, o}, {e, e, e, e, e}, {total, total, total, total, total},
 		}, [6]Color{10, 20, 21, 20, 21, 0}},
-		{"columns", TableLook{LastColumn: true, BandedColumns: true}, [5][5]Color{
+		{"columns", TableLook{LastColumn: true, BandedColumns: true}, nil, [5][5]Color{
 			{p, q, p, q, last}, {p, q, p, q, last}, {p, q, p, q, last}, {p, q, p, q, last}, {p, q, p, q, last},
 		}, [6]Color{}},
+		{"rows without ends", TableLook{true, true, true, true, true, false}, []TablePart{HeaderRow, TotalRow}, [5][5]Color{
+			{first, o, o, o, last}, {first, e, e, e, last}, {first, o, o, o, last}, {first, e, e, e, last}, {first, o, o, o, last},
+		}, [6]Color{10, 20, 21, 20, 21, 11}},
+		{"columns without ends", TableLook{true, true, true, true, false, true}, []TablePart{FirstColumn, LastColumn}, [5][5]Color{
+			{head, head, head, head, head}, {p, q, p, q, p}, {p, q, p, q, p}, {p, q, p, q, p}, {total, total, total, total, total},
+		}, [6]Color{}},
 	} {
+		s := *s
+		for part := range TableParts {
+			s.Undefined[part] = true // which those with a format are not
+		}
+		for _, part := range tt.lacks {
+			s.Parts[part] = PartFormat{}
+		}
 		tb := grid(5, 5)
 		tb.Style, tb.Look = "parts", tt.look
-		looks := TableStyles{s}.SlideIndex().Looks(tb)
+		looks := TableStyles{&s}.SlideIndex().Looks(tb)
 		for r := range tb.Cells {
 			for c := range tb.Cells[r] {
 				got := looks.Cell(r, c)
@@ -153,6 +167,24 @@ func TestSlideParts(t *testing.T) {
 					t.Errorf("%s: cell %d, %d is between the lines %d and %d, want %d and %d", tt.name, r, c, a, b, tt.above[r], tt.above[r+1])
 				}
 			}
+		}
+	}
+}
+
+// A row or a column at an end that a style leaves out is as the others, unless
+// the style, or the one it is based on, gives it a format.
+func TestLacks(t *testing.T) {
+	t.Parallel()
+
+	base, s := &TableStyle{Name: "Base"}, &TableStyle{Name: "Style", BasedOn: "Base"}
+	base.Parts[TotalRow].Fill, s.Parts[FirstColumn].Fill = fill(1), fill(2)
+	for _, part := range []TablePart{HeaderRow, TotalRow, FirstColumn} {
+		s.Undefined[part] = true
+	}
+	index := TableStyles{base, s}.SlideIndex()
+	for part, want := range map[TablePart]bool{HeaderRow: true, TotalRow: false, FirstColumn: false, LastColumn: false} {
+		if got := index.Lacks(s, part); got != want {
+			t.Errorf("the style lacks part %d: %v, want %v", part, got, want)
 		}
 	}
 }

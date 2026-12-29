@@ -2,6 +2,7 @@ package dml
 
 import (
 	"encoding/xml"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -142,9 +143,10 @@ func TestTableStyle(t *testing.T) {
 	}
 }
 
-// PowerPoint shows a corner in the styles that define its row and its column,
-// be they empty.
-func TestTableStyleCorners(t *testing.T) {
+// PowerPoint tells the rows and the columns at the ends of a table from the
+// others in the styles that define them, be they empty: it shows the corners
+// where two of them cross, and does not band them.
+func TestTableStyleEnds(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -152,25 +154,33 @@ func TestTableStyleCorners(t *testing.T) {
 		lastCol, firstCol, lastRow, firstRow = "<a:lastCol>1</a:lastCol>", "<a:firstCol>2</a:firstCol>", "<a:lastRow>3</a:lastRow>", "<a:firstRow>6</a:firstRow>"
 		bottom, top                          = "<a:seCell>4</a:seCell><a:swCell>5</a:swCell>", "<a:neCell>7</a:neCell><a:nwCell>8</a:nwCell>"
 	)
+	bands := "<a:band1H>A</a:band1H><a:band2H>B</a:band2H>"
 	for _, tt := range []struct {
 		name, parts string
-		want        [4]model.Color // top left and right, bottom left and right; 0 for none
+		want        [4]string // the colors of the cells of each row, 0 for none
 	}{
-		{"all of them", lastCol + firstCol + lastRow + bottom + firstRow + top, [4]model.Color{8, 7, 5, 4}},
-		{"without the last column", firstCol + lastRow + bottom + firstRow + top, [4]model.Color{8, 0, 5, 0}},
-		{"without the last row", lastCol + firstCol + bottom + firstRow + top, [4]model.Color{8, 7, 0, 0}},
-		{"the corners alone", bottom + top, [4]model.Color{}},
-		{"the others empty", "<a:lastCol/><a:firstCol/><a:lastRow/>" + bottom + "<a:firstRow/>" + top, [4]model.Color{8, 7, 5, 4}},
+		{"all of them", lastCol + firstCol + lastRow + bottom + firstRow + top, [4]string{"867", "201", "201", "534"}},
+		{"without the last column", firstCol + lastRow + bottom + firstRow + top, [4]string{"866", "200", "200", "533"}},
+		{"without the last row", lastCol + firstCol + bottom + firstRow + top, [4]string{"867", "201", "201", "201"}},
+		{"the corners alone", bottom + top, [4]string{"000", "000", "000", "000"}},
+		{"the others empty", "<a:lastCol/><a:firstCol/><a:lastRow/>" + bottom + "<a:firstRow/>" + top, [4]string{"807", "000", "000", "504"}},
+		{"bands", bands + lastRow + firstRow, [4]string{"666", "AAA", "BBB", "333"}},
+		{"bands alone", bands, [4]string{"AAA", "BBB", "AAA", "BBB"}},
+		{"bands between empty rows", bands + "<a:lastRow/><a:firstRow/>", [4]string{"000", "AAA", "BBB", "000"}},
 	} {
-		parts := regexp.MustCompile(`>(\d)<`).ReplaceAllString(tt.parts, `><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="00000$1"/></a:solidFill></a:fill></a:tcStyle><`)
-		s := readStyles(t, styleList(`<a:tblStyle styleId="{1}" styleName="Corners">`+parts+`</a:tblStyle>`)).Find("{1}").Style(tableTheme(t, "4472C4"))
-		for i, c := range model.Corners {
-			want := model.PartFormat{}
-			if tt.want[i] != 0 {
-				want.Fill = model.FillOf(model.Some(tt.want[i]))
+		parts := regexp.MustCompile(`>(\w)<`).ReplaceAllString(tt.parts, `><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="00000$1"/></a:solidFill></a:fill></a:tcStyle><`)
+		index := readStyles(t, styleList(`<a:tblStyle styleId="{1}" styleName="Ends">`+parts+`</a:tblStyle>`)).Find("{1}").Index(tableTheme(t, "4472C4"))
+		tb := &model.Table{Style: "Ends", Look: model.TableLook{HeaderRow: true, TotalRow: true, FirstColumn: true, LastColumn: true, BandedRows: true}}
+		for range tt.want {
+			tb.Cells = append(tb.Cells, make([]model.TableCell, 3))
+		}
+		for r, want := range tt.want {
+			got := ""
+			for c := range want {
+				got += fmt.Sprintf("%X", index.Look(tb, r, c).Fill.Color)
 			}
-			if got := s.Parts[c.Part]; got != want {
-				t.Errorf("%s: corner %d is %+v, want %+v", tt.name, i, got, want)
+			if got != want {
+				t.Errorf("%s: row %d is %s, want %s", tt.name, r, got, want)
 			}
 		}
 	}
@@ -245,11 +255,14 @@ func TestDefineTableStyles(t *testing.T) {
 		if len(read.Styles) != len(out.Styles) || read.New != "{0}" {
 			t.Fatalf("%s: %d styles read again, %s for new tables", tt.name, len(read.Styles), read.New)
 		}
-		got, want := read.Find(d.ID).Style(tt.themes[len(tt.themes)-1]).Parts, *styles.Index().Parts(tt.style)
+		got, want := read.Find(d.ID).Style(tt.themes[len(tt.themes)-1]), *styles.Index().Parts(tt.style)
 		for i := range want {
 			want[i].Paragraph, want[i].Band = model.ParagraphFormat{}, 0
-			if got[i] != want[i] {
-				t.Errorf("%s: part %d read again\n%+v\nwant\n%+v", tt.name, i, got[i], want[i])
+			if got.Parts[i] != want[i] {
+				t.Errorf("%s: part %d read again\n%+v\nwant\n%+v", tt.name, i, got.Parts[i], want[i])
+			}
+			if lacks := styles.Index().Lacks(tt.style, model.TablePart(i)); got.Undefined[i] != lacks {
+				t.Errorf("%s: part %d read again is left out: %v, want %v", tt.name, i, got.Undefined[i], lacks)
 			}
 		}
 	}

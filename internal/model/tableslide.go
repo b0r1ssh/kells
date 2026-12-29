@@ -21,12 +21,33 @@ var slideParts = [TableParts]TablePart{
 	TotalRow, BottomRightCell, BottomLeftCell, HeaderRow, TopRightCell, TopLeftCell,
 }
 
+// corners are the corners of a table, with the row and the column each is in.
+var corners = [...]struct{ part, row, column TablePart }{
+	{TopLeftCell, HeaderRow, FirstColumn}, {TopRightCell, HeaderRow, LastColumn},
+	{BottomLeftCell, TotalRow, FirstColumn}, {BottomRightCell, TotalRow, LastColumn},
+}
+
 // SlideIndex is Index for the tables of slides, which show as PowerPoint
 // shows them.
 func (ts TableStyles) SlideIndex() TableIndex {
 	x := ts.Index()
 	x.slides = true
 	return x
+}
+
+// Lacks reports whether part, a row or a column at an end of the tables of s, a
+// style of x, is as the others there.
+func (x TableIndex) Lacks(s *TableStyle, part TablePart) bool {
+	return s.Undefined[part] && x.Parts(s)[part] == (PartFormat{})
+}
+
+// slideEnds returns look without the rows and the columns that s lacks.
+func (x TableIndex) slideEnds(s *TableStyle, look TableLook) TableLook {
+	look.HeaderRow = look.HeaderRow && !x.Lacks(s, HeaderRow)
+	look.TotalRow = look.TotalRow && !x.Lacks(s, TotalRow)
+	look.FirstColumn = look.FirstColumn && !x.Lacks(s, FirstColumn)
+	look.LastColumn = look.LastColumn && !x.Lacks(s, LastColumn)
+	return look
 }
 
 // indexParts works out the parts of all the cells of a table of a slide at
@@ -81,8 +102,8 @@ func (l *TableLooks) partsOf(m CellRange) partSet {
 		part, _, _ := l.band(OddColumns, first)
 		add(part, true)
 	}
-	for _, c := range Corners {
-		add(c.Part, in.has(c.Row) && in.has(c.Column))
+	for _, c := range corners {
+		add(c.part, in.has(c.row) && in.has(c.column))
 	}
 	return in
 }
