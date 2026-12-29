@@ -336,10 +336,10 @@ func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, shapes *[]*mod
 		return r.readG(x, shapes, depth)
 	case name(odf.NSDraw, "a"):
 		var linked []*model.Shape
-		href := odf.Unhref(strings.TrimSpace(attr(se, odf.NSXLink, "href")))
+		href := strings.TrimSpace(attr(se, odf.NSXLink, "href"))
 		err := x.Children(func(se xml.StartElement) error { return r.readElement(x, se, &linked, depth) })
 		for _, sh := range linked {
-			sh.LinkTo(href)
+			r.link(sh, href)
 		}
 		*shapes = append(*shapes, linked...)
 		return err

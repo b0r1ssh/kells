@@ -197,7 +197,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 			switch {
 			case sh.Kind == model.TableShape:
 				if sh.Table != nil {
-					tables.writeTable(x, sh, styles, graphics)
+					tables.writeTable(x, sh, styles, graphics, events(sh))
 				}
 			case sh.Placeholder != model.NoPlaceholder:
 				writePlaceholder(x, sh, s.Layout, styles, placeholders, ids, events(sh))

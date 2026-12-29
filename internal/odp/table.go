@@ -241,8 +241,9 @@ func writeCellStyle(x *xmlx.Writer, t *model.Theme, name string, l cellLook, par
 
 // writeTable writes the table sh in a frame: the template it names and the
 // parts of it that show, its columns and rows, a merged range as its first
-// cell spanning the cells ODF then covers.
-func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics) {
+// cell spanning the cells ODF then covers; events writes its event
+// listeners.
+func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics, events func()) {
 	t := ts.tables[sh.Table]
 	f := sh.Frame
 	x.Start("draw:frame")
@@ -298,6 +299,7 @@ func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.S
 		x.End()
 	}
 	x.End()
+	events()
 	odf.WriteDesc(x, sh)
 	x.End()
 }
