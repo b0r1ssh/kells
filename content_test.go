@@ -232,7 +232,7 @@ var contentWant = map[Format]map[string][]string{
 		"xl/sharedStrings.xml": {`count="3" uniqueCount="2"`, `<si><t>Region</t></si><si><t xml:space="preserve"> spaced  text` + "\n" + `line</t></si>`},
 		"xl/worksheets/sheet1.xml": {
 			`<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>46.5</v></c></row><row r="2"><c r="A2" t="s"><v>0</v></c></row>`,
-			`<row r="4"><c r="D4" t="s"><v>1</v></c></row><row r="10"><c r="AA10"><v>-1e-07</v></c></row>`,
+			`<row r="4"><c r="D4" s="1" t="s"><v>1</v></c></row><row r="10"><c r="AA10"><v>-1e-07</v></c></row>`,
 		},
 		"xl/worksheets/sheet2.xml": {`<sheetData/>`},
 	},

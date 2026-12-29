@@ -60,6 +60,10 @@ func TestReadWorkbookValues(t *testing.T) {
 				t.Errorf("%v: active %q", format, read.ActiveSheet().Name())
 			}
 			want, got := written.model.Sheets, read.model.Sheets
+			if format == Xlsx {
+				// The lines of a text show in Excel for the cell wraps.
+				want[0].Cell(0, 2).Format = written.model.FormatID(model.CellFormat{Wrap: model.Some(true)})
+			}
 			if len(got) != len(want) {
 				t.Fatalf("%v: %d sheets, want %d", format, len(got), len(want))
 			}

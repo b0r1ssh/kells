@@ -484,3 +484,25 @@ func FuzzRead(f *testing.F) {
 		_, _, _, _ = read(b, "kells") // errors are expected: only panics and hangs fail
 	})
 }
+
+// TestReadLines checks the texts of several lines, which show as one in a
+// cell that does not wrap.
+func TestReadLines(t *testing.T) {
+	t.Parallel()
+
+	label := func(row, xf int, text string) []byte { return rec(recLabel, cell(row, 0, xf), xlstr(text)) }
+	globals := [][]byte{fontRec("Arial", 200, false, false, 0x7FFF), xf8(0, 0x20, 0, 0, 0), xf8(0, 0x28, 0, 0, 0)}
+	b := workbook(8, globals, func(pos []uint32) [][]byte {
+		return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "Lines")}
+	}, bytes.Join([][]byte{bof(8, 0x0010), label(0, 0, "one\ntwo"), label(1, 1, "one\ntwo"), label(2, 0, "one two"), eof()}, nil))
+	wb, err := readStream(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for row, want := range []model.Opt[bool]{model.Some(false), model.Some(true), {}} {
+		c := wb.Sheets[0].Cell(row, 0)
+		if c == nil || wb.Format(c.Format) != (model.CellFormat{Wrap: want}) {
+			t.Errorf("row %d: %+v, want a format of wrapping %+v", row, c, want)
+		}
+	}
+}

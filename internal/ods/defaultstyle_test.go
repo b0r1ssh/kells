@@ -15,6 +15,7 @@ func TestReadDefaultStyle(t *testing.T) {
 	const (
 		plain  = `<table:table-cell office:value-type="string"><text:p>one</text:p></table:table-cell>`
 		styled = `<table:table-cell table:style-name="ce1" office:value-type="string"><text:p>one</text:p></table:table-cell>`
+		lines  = `<table:table-cell table:style-name="ce1" office:value-type="string"><text:p>one</text:p><text:p>two</text:p></table:table-cell>`
 		middle = `style:vertical-align="middle"`
 		yellow = `fo:background-color="#ffff00"`
 		right  = `style:text-align-source="fix"/><style:paragraph-properties fo:text-align="end"`
@@ -36,6 +37,9 @@ func TestReadDefaultStyle(t *testing.T) {
 		{"an alignment taken away", middle, `style:vertical-align="automatic"`, styled, model.CellFormat{}, model.CellFormat{}},
 		{"a side", right, "", plain, model.CellFormat{Align: model.Some(model.AlignRight)}, model.CellFormat{}},
 		{"a side taken away", right, `style:text-align-source="value-type"`, styled, model.CellFormat{}, model.CellFormat{}},
+		{"a text that does not wrap", "", `fo:wrap-option="no-wrap"`, styled, model.CellFormat{Wrap: model.Some(false)}, model.CellFormat{}},
+		{"lines, which show all the same", "", `fo:wrap-option="no-wrap"`, lines, model.CellFormat{}, model.CellFormat{}},
+		{"lines that wrap", "", `fo:wrap-option="wrap"`, lines, model.CellFormat{Wrap: model.Some(true)}, model.CellFormat{}},
 	} {
 		// LibreOffice states in its own defaults a wrapping no cell has.
 		wb := styledBook(t, `<office:styles><style:default-style style:family="table-cell"><style:table-cell-properties fo:wrap-option="wrap"/></style:default-style>`+

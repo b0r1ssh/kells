@@ -333,7 +333,8 @@ func (s *styles) format(name string) model.CellFormat {
 // id returns the id in wb of the format of the cell c of style name, or of
 // Default for none, an empty cell of no style looking as its row or its
 // column. A date the style shows in the ISO format kells shows the dates of
-// no format with takes none, as kells writes it.
+// no format with takes none, as kells writes it, and a text shows its
+// lines, which a style without wrapping only keeps from wrapping further.
 func (s *styles) id(wb *model.Workbook, name string, c *model.Cell) uint32 {
 	empty := c.Type == model.NoValue
 	if name == "" && empty {
@@ -344,6 +345,13 @@ func (s *styles) id(wb *model.Workbook, name string, c *model.Cell) uint32 {
 		f := s.format(name)
 		if f.NumFmt == iso {
 			f.NumFmt = ""
+		}
+		return wb.FormatID(f)
+	}
+	if c.HasLines() {
+		f := s.format(name)
+		if !f.Wrap.Value {
+			f.Wrap = model.Opt[bool]{}
 		}
 		return wb.FormatID(f)
 	}

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 )
 
@@ -106,3 +107,7 @@ func (c *Cell) ISOCode() string {
 	}
 	return DateTimeCode
 }
+
+// HasLines returns whether c holds a text of several lines. LibreOffice
+// shows them whatever the format of c, and Excel as one unless it wraps.
+func (c *Cell) HasLines() bool { return c.Type == TextCell && strings.Contains(c.Text, "\n") }

@@ -220,3 +220,38 @@ func TestNumbersAlike(t *testing.T) {
 		}
 	}
 }
+
+// TestLinesAlike checks that a text of several lines shows them in Excel as
+// in LibreOffice, whichever format it comes from, but where the cell says it
+// does not wrap.
+func TestLinesAlike(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Xlsx, Ods} {
+		wb, err := NewWorkbook(format)
+		check(t, err)
+		sheet, err := wb.AddSheet("Lines")
+		check(t, err)
+		check(t, sheet.SetCellText("A1", "one\ntwo"))
+		check(t, sheet.SetCellText("A2", "one two"))
+		bold, err := sheet.Range("A1")
+		check(t, err)
+		bold.SetBold(true)
+		read := savedAs(t, savedAs(t, wb, format.String()), "xlsx").(*Workbook)
+		for ref, want := range map[string]bool{"A1": true, "A2": false} {
+			r, err := read.Sheets()[0].Range(ref)
+			check(t, err)
+			if on, set := r.WrapText(); on != want || set != want {
+				t.Errorf("%s of an %s file: wraps %v, set %v, want %v", ref, format, on, set, want)
+			}
+		}
+
+		bold.SetWrapText(false)
+		read = savedAs(t, wb, "xlsx").(*Workbook)
+		r, err := read.Sheets()[0].Range("A1")
+		check(t, err)
+		if on, set := r.WrapText(); on || !set {
+			t.Errorf("a cell of an %s file that does not wrap: wraps %v, set %v", format, on, set)
+		}
+	}
+}

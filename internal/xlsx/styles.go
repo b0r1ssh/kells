@@ -37,6 +37,7 @@ type styleTable struct {
 type cellKey struct {
 	format uint32
 	iso    string
+	lines  bool // it holds a text of several lines
 }
 
 // newStyleTable returns the table of the formats of book, with the number
@@ -68,15 +69,21 @@ func newStyleTable(book *model.Workbook, k *kept) *styleTable {
 }
 
 // cell returns the index in cellXfs of the format c is shown with, looked
-// up once for each format of the workbook and ISO code.
+// up once for each format of the workbook and ISO code. A text of several
+// lines wraps, for Excel to show them, unless its format says otherwise.
 func (t *styleTable) cell(c *model.Cell) int {
-	if c.Format == 0 && c.Type != model.DateCell {
+	lines := c.HasLines()
+	if c.Format == 0 && c.Type != model.DateCell && !lines {
 		return 0
 	}
-	k := cellKey{c.Format, c.ISOCode()}
+	k := cellKey{c.Format, c.ISOCode(), lines}
 	i, ok := t.cells[k]
 	if !ok {
-		i = t.index(t.book.Shown(c))
+		f := t.book.Shown(c)
+		if lines && !f.Wrap.Set {
+			f.Wrap = model.Some(true)
+		}
+		i = t.index(f)
 		t.cells[k] = i
 	}
 	return i
