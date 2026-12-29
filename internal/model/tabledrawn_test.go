@@ -1,7 +1,9 @@
 package model
 
 import (
+	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -171,6 +173,111 @@ func TestDrawnSheetTables(t *testing.T) {
 			if f := wb.Format(c.Format); !reflect.DeepEqual(f, got.Format(got.Sheets[0].Rows[i].Cells[j].Format)) {
 				t.Errorf("drawn in place, the cell at %d, %d has %+v", r.Index, c.Col, f)
 			}
+		}
+	}
+}
+
+// The format a cell shows is the one it is drawn with, whatever its row, its
+// column and the cells beside it set.
+func TestDrawnAt(t *testing.T) {
+	t.Parallel()
+
+	rnd := rand.New(rand.NewPCG(1, 45))
+	odds := func(n int) bool { return rnd.IntN(n) == 0 }
+	border := func() Border {
+		if odds(3) {
+			return Border{}
+		}
+		return Border{Style: BorderStyle(1 + rnd.IntN(2)), Color: Color(rnd.IntN(9))}
+	}
+	for n := range 200 {
+		style := &TableStyle{Name: "S"}
+		for part := range style.Parts {
+			f := &style.Parts[part]
+			f.Band = rnd.IntN(3)
+			if odds(2) {
+				f.Fill = Some(CellFill{Filled: odds(2), Color: Color(part)})
+				f.Run.Bold = Some(odds(2))
+			}
+			for i := range f.Lines {
+				if odds(3) {
+					f.Lines[i] = Some(border())
+				}
+			}
+		}
+		wb := &Workbook{File: File{TableStyles: TableStyles{style}}}
+		format := func() uint32 {
+			f := CellFormat{Italic: Some(true)}
+			for _, side := range f.sides() {
+				if odds(4) {
+					*side = border()
+				}
+			}
+			if odds(3) {
+				f.Fill = Some(Color(100))
+			}
+			return wb.FormatID(f)
+		}
+		sh := &Sheet{}
+		for _, name := range []string{"S", "s", ""} {
+			top, left := 1+7*len(sh.Tables), rnd.IntN(3)
+			sh.Tables = append(sh.Tables, &SheetTable{Style: name, Range: CellRange{top, left, top + 2 + rnd.IntN(4), left + rnd.IntN(4)},
+				Look: TableLook{HeaderRow: odds(2), TotalRow: odds(2), FirstColumn: odds(2), LastColumn: odds(2), BandedRows: odds(2), BandedColumns: odds(2)}})
+		}
+		const rows, columns = 24, 9
+		for row := range rows {
+			if odds(3) {
+				continue // a row without cells
+			}
+			for col := range columns {
+				if odds(2) {
+					sh.SetCell(row, Cell{Col: col, Type: NumberCell, Format: format()})
+				}
+			}
+			if odds(4) {
+				sh.TouchRow(row).Format = format()
+			}
+		}
+		sh.Columns = []Column{{Index: 1, Format: format()}}
+		wb.Sheets = []*Sheet{sh}
+
+		formats := slices.Clone(wb.Formats)
+		drawn := wb.Drawn()
+		for row := range rows {
+			for col := range columns {
+				got, want := wb.DrawnAt(sh, row, col), drawn.Format(drawn.Sheets[0].FormatAt(row, col))
+				if drawn.Sheets[0].Cell(row, col) == nil { // whose text, if it had one, would show otherwise
+					got.SetRun(want.Run())
+				}
+				if got != want {
+					t.Fatalf("workbook %d: the cell at %d, %d shows\n%+v\nand is drawn as\n%+v", n, row, col, got, want)
+				}
+			}
+		}
+		if !slices.Equal(wb.Formats, formats) {
+			t.Fatalf("workbook %d has other formats once its cells are asked for theirs", n)
+		}
+	}
+}
+
+// Drawn, tables add no more cells than a workbook may hold, and none where their
+// style shows nothing.
+func TestCellsForStyles(t *testing.T) {
+	t.Parallel()
+
+	wb := &Workbook{File: File{TableStyles: TableStyles{partFills(HeaderRow, TotalRow)}}}
+	sh := &Sheet{}
+	sh.SetCell(2, Cell{Col: 2})
+	table := &SheetTable{Style: "S", Range: CellRange{2, 1, 5, 3}, Look: TableLook{HeaderRow: true, TotalRow: true}}
+	for left, want := range map[int][]CellRange{
+		100: {{2, 1, 2, 1}, {2, 3, 2, 3}, {5, 1, 5, 3}},
+		10:  {{2, 1, 2, 1}, {2, 3, 2, 3}, {5, 1, 5, 2}},
+		1:   {{2, 1, 2, 1}},
+	} {
+		d := wb.newTableDrawer()
+		d.left = left
+		if got := d.bare(nil, sh, table.Range, d.styles.SheetLooks(table)); !slices.Equal(got, want) {
+			t.Errorf("with %d cells left, a table adds %v, want %v", left, got, want)
 		}
 	}
 }

@@ -94,6 +94,84 @@ func TestSheetTable(t *testing.T) {
 	}
 }
 
+// The cells of a table show the fill and the borders they have, then those of
+// its style, which none takes off: those the cells of an ods file, which has no
+// table styles, have themselves.
+func TestRangesOfTable(t *testing.T) {
+	t.Parallel()
+
+	wb, s, table := salesBook(t, Xlsx)
+	style, err := wb.AddTableStyle("House")
+	check(t, err)
+	for part, fill := range map[TablePart]Color{TableHeaderRow: RGB(1, 1, 1), TableOddRows: RGB(3, 3, 3)} {
+		p, _ := style.Part(part)
+		p.SetFillColor(fill)
+	}
+	whole, _ := style.Part(TableWhole)
+	check(t, whole.SetBorder(BorderOutline, BorderThick, Color{}))
+	check(t, whole.SetBorder(BorderInsideHorizontal, BorderThin, Color{}))
+	check(t, table.SetStyle("House"))
+	cells := func(ref string) *Range {
+		r, err := s.Range(ref)
+		check(t, err)
+		return r
+	}
+	looks := func(s *Sheet) []string {
+		rows := make([]string, 7)
+		for row := range rows {
+			cells := make([]string, 5)
+			for col := range cells {
+				r, err := s.Range(cellRef(row, col))
+				check(t, err)
+				cells[col] = cellLook(r)
+			}
+			rows[row] = strings.Join(cells, " ")
+		}
+		return rows
+	}
+	// want checks how the cells A1 to E7 show, in wb and in the files of it.
+	want := func(name string, want ...string) {
+		t.Helper()
+		want = append(append([]string{"-:0000 -:0000 -:0000 -:0000 -:0000"}, want...), "-:0000 -:0000 -:0000 -:0000 -:0000")
+		if got := looks(s); !slices.Equal(got, want) {
+			t.Errorf("%s:\n%s\nwant\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+		for _, format := range []Format{Xlsx, Ods} {
+			wb.format = format
+			read, _ := resaved(t, wb).Sheet("Data")
+			if got := looks(read); !slices.Equal(got, want) {
+				t.Errorf("%s, in %v:\n%s\nwant\n%s", name, format, strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		}
+	}
+	styled := []string{
+		"-:0000 010101:3013 010101:3010 010101:3310 -:0000",
+		"-:0000 030303:1013 030303:1010 030303:1310 -:0000",
+		"-:0000 -:1013 -:1010 -:1310 -:0000",
+		"-:0000 030303:1013 030303:1010 030303:1310 -:0000",
+		"-:0000 -:1033 -:1030 -:1330 -:0000",
+	}
+	want("those of the style", styled...)
+
+	// Those of the cells go over them, and the line of a cell over that of the
+	// style of the one across it.
+	cells("C3:C4").SetFillColor(RGB(9, 9, 9))
+	check(t, cells("C4").SetBorder(BorderOutline, BorderDashed, Color{}))
+	check(t, cells("E5").SetBorder(BorderLeft, BorderDotted, Color{}))
+	want("those of cells", styled[0],
+		"-:0000 030303:1013 090909:1000 030303:1310 -:0000",
+		"-:0000 -:1013 090909:4444 -:1310 -:0000",
+		"-:0000 030303:1013 030303:0010 030303:1010 -:0005",
+		styled[4])
+
+	cells("A1:E7").RemoveFill()
+	check(t, cells("A1:E7").SetBorder(BorderAll, BorderNone, Color{}))
+	want("those of the style again", styled...)
+	check(t, table.SetStyle(""))
+	none := "-:0000 -:0000 -:0000 -:0000 -:0000"
+	want("none", none, none, none, none, none)
+}
+
 // Excel repairs, or does not open, a file whose tables break its rules.
 func TestAddTableFails(t *testing.T) {
 	t.Parallel()

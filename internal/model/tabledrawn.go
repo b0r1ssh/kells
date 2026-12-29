@@ -62,6 +62,22 @@ func (wb *Workbook) DrawTable(sh *Sheet, t *SheetTable) {
 	wb.newTableDrawer().draw(sh, []*SheetTable{t})
 }
 
+// DrawnAt returns the format the cell of sh, a sheet of wb, at row and col shows:
+// its own, over what the style of its table gives it.
+func (wb *Workbook) DrawnAt(sh *Sheet, row, col int) CellFormat {
+	format, t := sh.FormatAt(row, col), sh.TableAt(row, col)
+	if t == nil || t.Style == "" {
+		return wb.Format(format)
+	}
+	l := wb.TableStyles.Index().SheetLooks(t)
+	key := drawnFormat{table: l, at: l.laidPlace(row-t.Range.Top, col-t.Range.Left), format: format}
+	for side := range key.lined {
+		r, c := across(row, col, side)
+		key.lined[side] = r >= 0 && c >= 0 && wb.lines(sh.FormatAt(r, c), (side+2)%4)
+	}
+	return wb.tableFormat(key)
+}
+
 // maxDrawn is the most cells the tables of a workbook get for their styles to
 // show on, beside those of a value or a format: a table may have whole columns.
 const maxDrawn = 1 << 20
@@ -105,12 +121,16 @@ func (d *tableDrawer) draw(sh *Sheet, tables []*SheetTable) {
 	for i := range sh.Rows {
 		r := &sh.Rows[i]
 		old := r.Cells
-		if i > 0 && sh.Rows[i-1].Index != r.Index-1 {
+		var before, after *Row // the rows beside it, nil for one without entry
+		if i > 0 && sh.Rows[i-1].Index == r.Index-1 {
+			before = &sh.Rows[i-1]
+		} else {
 			above = nil
 		}
 		var below []Cell
 		if i+1 < len(sh.Rows) && sh.Rows[i+1].Index == r.Index+1 {
-			below = sh.Rows[i+1].Cells
+			after = &sh.Rows[i+1]
+			below = after.Cells
 		}
 		copied := false
 		for j := range old {
@@ -126,10 +146,10 @@ func (d *tableDrawer) draw(sh *Sheet, tables []*SheetTable) {
 			key := drawnFormat{table: l, at: l.laidPlace(r.Index-t.Range.Top, c.Col-t.Range.Left), format: c.Format}
 			above, below = from(above, c.Col), from(below, c.Col)
 			key.lined = [4]bool{
-				TopLine:    len(above) > 0 && d.lines(&above[0], c.Col, BottomLine),
-				LeftLine:   j > 0 && d.lines(&old[j-1], c.Col-1, RightLine),
-				BottomLine: len(below) > 0 && d.lines(&below[0], c.Col, TopLine),
-				RightLine:  j+1 < len(old) && d.lines(&old[j+1], c.Col+1, LeftLine),
+				TopLine:    r.Index > 0 && d.wb.lines(sh.formatIn(before, above, c.Col), BottomLine),
+				LeftLine:   c.Col > 0 && d.wb.lines(sh.formatIn(r, old[max(j-1, 0):], c.Col-1), RightLine),
+				BottomLine: d.wb.lines(sh.formatIn(after, below, c.Col), TopLine),
+				RightLine:  d.wb.lines(sh.formatIn(r, old[j+1:], c.Col+1), LeftLine),
 			}
 			r.Cells[j].Format = d.format(key)
 		}
@@ -180,19 +200,33 @@ func from(cells []Cell, col int) []Cell {
 	return cells[sort.Search(len(cells), func(i int) bool { return cells[i].Col >= col }):]
 }
 
-// lines reports whether c is the cell at column col of its row and sets itself
-// the line of its side side.
-func (d *tableDrawer) lines(c *Cell, col, side int) bool {
-	return c.Col == col && c.Format != 0 && d.wb.Formats[c.Format-1].sides()[side].Style != NoBorder
+// formatIn returns the format at column col of the row r of sh, nil for one
+// without entry, whose cells from there on are cells: see FormatAt.
+func (sh *Sheet) formatIn(r *Row, cells []Cell, col int) uint32 {
+	if len(cells) > 0 && cells[0].Col == col {
+		return cells[0].Format
+	}
+	return sh.Inherited(r, col)
+}
+
+// lines reports whether the format id of wb sets the line of its side side.
+func (wb *Workbook) lines(id uint32, side int) bool {
+	return id != 0 && wb.Formats[id-1].sides()[side].Style != NoBorder
 }
 
 // format returns the format of the cells of key.
 func (d *tableDrawer) format(key drawnFormat) uint32 {
 	id, ok := d.formats[key]
-	if ok {
-		return id
+	if !ok {
+		id = d.wb.FormatID(d.wb.tableFormat(key))
+		d.formats[key] = id
 	}
-	f, look := d.wb.Format(key.format), key.table.laidLook(key.at)
+	return id
+}
+
+// tableFormat returns the format the cells of key show.
+func (wb *Workbook) tableFormat(key drawnFormat) CellFormat {
+	f, look := wb.Format(key.format), key.table.laidLook(key.at)
 	if !f.Fill.Set && look.Fill.Filled {
 		f.Fill = Some(look.Fill.Color)
 	}
@@ -203,9 +237,7 @@ func (d *tableDrawer) format(key drawnFormat) uint32 {
 	}
 	f.SetRun(look.Run.Overlay(f.Run()))
 	f.Align = over(look.Paragraph.Align, f.Align)
-	id = d.wb.FormatID(f)
-	d.formats[key] = id
-	return id
+	return f
 }
 
 // sides returns the lines of f in the order of those of the part of a table.

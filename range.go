@@ -13,7 +13,8 @@ const maxRangeCells = 1 << 20
 
 // Range is a rectangle of cells of a sheet, which its setters format all
 // at once, values kept. Its getters read the format of its first cell, at
-// its top left.
+// its top left. In a table, the fill and the borders of its style show where
+// the cells have none themselves.
 type Range struct {
 	sheet                    *Sheet
 	top, left, bottom, right int // from 0
@@ -131,6 +132,12 @@ func (r *Range) first() model.CellFormat {
 	return r.sheet.book.Format(r.sheet.model.FormatAt(r.top, r.left))
 }
 
+// drawn returns the format the first cell of the range shows, by itself or by
+// the style of its table.
+func (r *Range) drawn() model.CellFormat {
+	return r.sheet.book.DrawnAt(r.sheet.model, r.top, r.left)
+}
+
 // SetFont sets the font of the text of the cells, such as "Arial".
 func (r *Range) SetFont(name string) { r.each(func(f *model.CellFormat, _ edges) { f.Font = name }) }
 
@@ -180,7 +187,8 @@ func (r *Range) SetFillColor(c Color) {
 	r.each(func(f *model.CellFormat, _ edges) { f.Fill = model.Some(model.Color(c.rgb())) })
 }
 
-// RemoveFill leaves the cells without fill.
+// RemoveFill leaves the cells without fill: those of a table show that of its
+// style, which a cell cannot take off.
 func (r *Range) RemoveFill() {
 	r.each(func(f *model.CellFormat, _ edges) { f.Fill = model.Opt[model.Color]{} })
 }
@@ -260,7 +268,8 @@ func (sides BorderSides) on(e edges) BorderSides {
 // SetBorder draws the sides of the cells in style and color c: those of
 // each cell, with BorderOutline the outer sides of the range, or with
 // BorderInsideHorizontal and BorderInsideVertical the lines inside it. Style
-// BorderNone removes them.
+// BorderNone removes them: the cells of a table show those of its style, which
+// a cell cannot take off.
 func (r *Range) SetBorder(sides BorderSides, style BorderStyle, c Color) error {
 	b, err := borderOf(sides, style, c)
 	if err != nil {
@@ -367,13 +376,15 @@ func (r *Range) Underline() (Underline, bool) {
 // FontColor returns the color of the text of the first cell.
 func (r *Range) FontColor() (Color, bool) { return color(r.first().Color) }
 
-// FillColor returns the fill of the first cell, and false when it has none.
-func (r *Range) FillColor() (Color, bool) { return color(r.first().Fill) }
+// FillColor returns the color the first cell is filled with, by itself or by
+// the style of its table, and false when it has no fill.
+func (r *Range) FillColor() (Color, bool) { return color(r.drawn().Fill) }
 
-// Border returns the border of side, BorderTop, BorderBottom, BorderLeft
-// or BorderRight, of the first cell: BorderNone when it has none.
+// Border returns the style and the color of side of the first cell, BorderTop,
+// BorderBottom, BorderLeft or BorderRight, which it has by itself or by the
+// style of its table: BorderNone for none.
 func (r *Range) Border(side BorderSides) (BorderStyle, Color) {
-	f := r.first()
+	f := r.drawn()
 	var b model.Border
 	switch side {
 	case BorderTop:
