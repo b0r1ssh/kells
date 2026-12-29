@@ -357,6 +357,7 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		}
 	} else {
 		g.ApplyFill(&sh.Filling)
+		sh.Gradient = sh.Gradient.Unturned(sh)
 	}
 	model.SettleOutline(sh)
 	if sh.ThreeD != (model.ThreeD{}) && g.sideColor.Set && g.sideColor.Value != sideColor(sh).RGB() {
@@ -552,8 +553,9 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 			textBox = true
 			return text(sh, se)
 		case xml.Name{Space: NSDraw, Local: "enhanced-geometry"}:
-			sh.FlipH = attr(se, NSDraw, "mirror-horizontal") == "true"
-			sh.FlipV = attr(se, NSDraw, "mirror-vertical") == "true"
+			flipH, flipV := attr(se, NSDraw, "mirror-horizontal") == "true", attr(se, NSDraw, "mirror-vertical") == "true"
+			sh.Rotation = model.MirroredTurn(sh.Rotation, flipH, flipV)
+			sh.FlipH, sh.FlipV = sh.FlipH != flipH, sh.FlipV != flipV
 			if kind != model.DrawnShape {
 				return nil
 			}

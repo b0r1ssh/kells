@@ -7,15 +7,16 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// Rotation returns the rotation of the shape of props, PropRotation, in
-// the units of the model.
-func Rotation(props map[uint16]Prop) int32 {
+// Turns returns the rotation, PropRotation, and the flips of the shape of props, whose FSP
+// has the flags flags, as those of the model: Office mirrors it once turned.
+func Turns(props map[uint16]Prop, flags uint32) (rotation int32, flipH, flipV bool) {
+	flipH, flipV = flags&FSPFlipH != 0, flags&FSPFlipV != 0
 	p, ok := props[PropRotation]
 	if !ok || p.Complex != nil {
-		return 0
+		return 0, flipH, flipV
 	}
 	deg := math.Mod(float64(int32(p.Value))/65536, 360)
-	return model.Turn(int32(math.Round(deg*60000)), 0)
+	return model.MirroredTurn(model.Turn(int32(math.Round(deg*60000)), 0), flipH, flipV), flipH, flipV
 }
 
 // Group returns the group of the SpgrContainer g, whose frame, which its
@@ -24,8 +25,8 @@ func Rotation(props map[uint16]Prop) int32 {
 // gives, and its groups, turned and flipped as it is. shape is called on
 // each SpContainer of g in order, those of its groups and the groups
 // themselves included, first among their own, which self says, those of
-// the groups it leaves out too; it returns the shape of a shape, nil for
-// one the model leaves out. Group returns nil for a group of no shape, or
+// the groups it leaves out too; it returns the shape of a shape, turned
+// and flipped as it is, nil for one the model leaves out. Group returns nil for a group of no shape, or
 // nested deeper than model.MaxGroupDepth.
 func Group(g Record, frame model.Rect, shape func(sp Record, self bool) *model.Shape) *model.Shape {
 	return group(g, frame, shape, 0)
@@ -72,8 +73,7 @@ func group(g Record, frame model.Rect, shape func(sp Record, self bool) *model.S
 			if sh == nil || !ok {
 				continue
 			}
-			p := ShapeProps(c)
-			sh.Frame, sh.Rotation = Unturned(f, p), Rotation(p)
+			sh.Frame = Unturned(f, ShapeProps(c))
 			SetGeometry(sh, c)
 			out.Shapes = append(out.Shapes, sh)
 		case RecSpgrContainer:
@@ -94,7 +94,8 @@ func group(g Record, frame model.Rect, shape func(sp Record, self bool) *model.S
 	if len(out.Shapes) == 0 {
 		return nil
 	}
-	model.TurnShapes(out, Rotation(props), flags&FSPFlipH != 0, flags&FSPFlipV != 0)
+	rotation, flipH, flipV := Turns(props, flags)
+	model.TurnShapes(out, rotation, flipH, flipV)
 	return out
 }
 

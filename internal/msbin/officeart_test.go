@@ -317,3 +317,35 @@ func TestSizesOfArrays(t *testing.T) {
 		}
 	}
 }
+
+// A group turned and mirrored has its shapes where Office shows them, which mirrors it once
+// turned.
+func TestGroupTurned(t *testing.T) {
+	t.Parallel()
+
+	u32s := func(vs ...uint32) (b []byte) {
+		for _, v := range vs {
+			b = le.AppendUint32(b, v)
+		}
+		return b
+	}
+	member := rec(0, RecSpContainer, rec(1, RecFSP, u32s(2, 0)), rec(0, RecChildAnchor, u32s(10, 10, 30, 50)))
+	self := rec(0, RecSpContainer, rec(0, RecFSPGR, u32s(0, 0, 100, 100)), rec(0, RecFSP, u32s(1, FSPFlipH)), rec(1, RecFOPT, fopt(PropRotation, uint32(30<<16))))
+	r, _, _ := ReadRecord(rec(0, RecSpgrContainer, self, member), 0)
+	g := Group(r, model.Rect{Width: 10000, Height: 10000}, func(_ Record, self bool) *model.Shape {
+		if self {
+			return nil
+		}
+		return &model.Shape{Kind: model.DrawnShape}
+	})
+	if g == nil || len(g.Shapes) != 1 {
+		t.Fatalf("the group reads as %+v", g)
+	}
+	// Its center, 3000 left of that of the group and 2000 above, turned by 30 degrees then
+	// mirrored.
+	sh := g.Shapes[0]
+	x, y := g.Frame.X+sh.Frame.X+sh.Frame.Width/2, g.Frame.Y+sh.Frame.Y+sh.Frame.Height/2
+	if near := func(a, b int64) bool { return a-b <= 2 && b-a <= 2 }; !near(x, 5000+1598) || !near(y, 5000-3232) || sh.Rotation != 330*60000 || !sh.FlipH || sh.FlipV {
+		t.Errorf("the shape is at %d, %d, turned by %d, %v %v", x, y, sh.Rotation/60000, sh.FlipH, sh.FlipV)
+	}
+}

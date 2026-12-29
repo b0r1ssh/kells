@@ -232,7 +232,7 @@ func (sr *sheetReader) settleDrawings() {
 			}
 			cells, frame, ok := sr.place(c)
 			if s := drawn(c); s != nil && ok {
-				s.Cells, s.Frame, s.Rotation = cells, frame, msbin.Rotation(msbin.ShapeProps(c))
+				s.Cells, s.Frame = cells, frame
 				msbin.SetGeometry(s, c)
 				sr.sh.Drawings = append(sr.sh.Drawings, s)
 			}
@@ -319,7 +319,7 @@ func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []mode
 	if !ok {
 		return nil
 	}
-	s.FlipH, s.FlipV = flags&msbin.FSPFlipH != 0, flags&msbin.FSPFlipV != 0
+	s.Rotation, s.FlipH, s.FlipV = msbin.Turns(props, flags)
 	if pib, ok := props[msbin.PropPib]; ok {
 		s.Kind = model.PictureShape
 		if i := int(pib.Value); pib.Complex == nil && i >= 1 && i <= len(store) {

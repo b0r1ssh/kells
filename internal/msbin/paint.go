@@ -98,6 +98,9 @@ func Paint(sh *model.Shape, props map[uint16]Prop, scheme []model.Color, blip fu
 		switch {
 		case typ >= fillShade && typ <= fillShadeTitle:
 			sh.Gradient = shade(typ, val, props, scheme, sh.Fill, sh.FillTransparency, opacity(PropFillBackOpacity))
+			if sh.Gradient.Kind == model.LinearGradient {
+				sh.Gradient = sh.Gradient.Unturned(sh) // it runs on the page
+			}
 			sh.Fill, sh.FillTransparency = sh.Gradient.Stops[0].Color, 0
 		case typ >= fillPattern && typ <= fillPicture:
 			sh.Pattern, sh.FillPicture = fillOf(typ, val, props, scheme, sh.Fill, blip)

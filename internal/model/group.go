@@ -46,6 +46,16 @@ func Turn(r, more int32) int32 {
 	return int32(t)
 }
 
+// MirroredTurn returns the rotation r of a shape that is mirrored by flipH and flipV once
+// turned, as ODF, VML and the binary formats draw one, as that of the model, which mirrors
+// it first, and the other way around: mirrored along one axis, it turns the other way.
+func MirroredTurn(r int32, flipH, flipV bool) int32 {
+	if flipH != flipV {
+		return Turn(0, -r)
+	}
+	return r
+}
+
 // TurnsBox reports whether a drawing of the rotation, a quarter turn give
 // or take an eighth either way, covers the box of its frame turned: its
 // width and its height swapped, which a spreadsheet anchors it by.

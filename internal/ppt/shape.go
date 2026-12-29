@@ -364,7 +364,8 @@ func (sc *scope) group(g record, m space, depth int) *model.Shape {
 	grp := model.GroupAt(frame, members)
 	grp.Alt = self.props[msbin.PropDescription].Text()
 	sc.click(self, grp)
-	model.TurnShapes(grp, msbin.Rotation(self.props), self.flags&fspFlipH != 0, self.flags&fspFlipV != 0)
+	rotation, flipH, flipV := msbin.Turns(self.props, self.flags)
+	model.TurnShapes(grp, rotation, flipH, flipV)
 	return grp
 }
 
@@ -379,11 +380,8 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	if !ok || s.flags&(fspDeleted|fspBackground) != 0 || s.ole || s.ph == ptNotesImage || s.ph == ptMasterNotesImage {
 		return nil
 	}
-	sh := &model.Shape{
-		Frame: msbin.Unturned(frame, s.props), Rotation: msbin.Rotation(s.props),
-		FlipH: s.flags&fspFlipH != 0, FlipV: s.flags&fspFlipV != 0,
-		Alt: s.props[msbin.PropDescription].Text(),
-	}
+	sh := &model.Shape{Frame: msbin.Unturned(frame, s.props), Alt: s.props[msbin.PropDescription].Text()}
+	sh.Rotation, sh.FlipH, sh.FlipV = msbin.Turns(s.props, s.flags)
 	sc.click(s, sh)
 	if pib, picture := s.props[msbin.PropPib]; picture || s.typ == sptPictureFrame {
 		// A picture, held in the file or linked to, with its outline.

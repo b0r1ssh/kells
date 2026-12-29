@@ -64,7 +64,8 @@ type Paint struct {
 func PaintOf(sh *model.Shape) Paint {
 	p := Paint{line: sh.Kind == model.LineShape}
 	if !p.line {
-		p = FillPaint(&sh.Filling)
+		f := pageFill(sh)
+		p = FillPaint(&f)
 	}
 	p.hasLine = sh.HasLine
 	if sh.HasLine {
@@ -72,6 +73,14 @@ func PaintOf(sh *model.Shape) Paint {
 		p.lineTransparency = sh.LineTransparency
 	}
 	return p
+}
+
+// pageFill returns the fill of sh, its gradient as it runs on the page: the shapes of ODF
+// neither mirror nor turn theirs.
+func pageFill(sh *model.Shape) model.Filling {
+	f := sh.Filling
+	f.Gradient = f.Gradient.Turned(sh)
+	return f
 }
 
 // FillPaint returns the paint of the fill f, of a shape or a background.
@@ -196,7 +205,8 @@ func (g *Graphics) AddPaint(sh *model.Shape) {
 		g.dashes[p.dash] = true
 	}
 	if !p.line {
-		g.AddFill(&sh.Filling)
+		f := pageFill(sh)
+		g.AddFill(&f)
 	}
 }
 
@@ -624,6 +634,9 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	place()
 	WriteID(x, sh, ids)
 	if at {
+		if !frame {
+			rotation = model.MirroredTurn(rotation, sh.FlipH, sh.FlipV)
+		}
 		WritePosition(x, f, rotation)
 	}
 	x.Attr("svg:width", Length(f.Width))
