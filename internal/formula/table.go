@@ -153,8 +153,10 @@ func parseTableRef(table, brackets string) (TableRef, bool) {
 
 // MapTables returns formula f with each reference to a table replaced by what
 // fn returns for it, when it returns true. Those to the tables of other
-// workbooks stay as they are.
+// workbooks stay as they are, as do the parameters of LET and LAMBDA called
+// like a table.
 func MapTables(f string, fn func(r TableRef) (string, bool)) string {
+	params := lambdaParams(f)
 	var b strings.Builder
 	b.Grow(len(f) + 8)
 	for i := 0; i < len(f); {
@@ -190,6 +192,9 @@ func MapTables(f string, fn func(r TableRef) (string, bool)) string {
 			case j < len(f) && f[j] == '!':
 				j = onSheet(f, j+1)
 				r = TableRef{}
+			case j < len(f) && f[j] == ':' && sheetAt(f, j+1) > 0: // the first of several sheets
+				j = onSheet(f, sheetAt(f, j+1))
+				r = TableRef{}
 			case j < len(f) && f[j] == '[':
 				k := bracket(f, j)
 				if ref, ok := parseTableRef(f[i:j], f[j:k]); ok {
@@ -198,7 +203,7 @@ func MapTables(f string, fn func(r TableRef) (string, bool)) string {
 					r = TableRef{}
 				}
 				j = k
-			case j < len(f) && f[j] == '(' || !ValidName(f[i:j]):
+			case j < len(f) && f[j] == '(' || !ValidName(f[i:j]) || params[strings.ToUpper(f[i:j])]:
 				r = TableRef{}
 			default:
 				if k, _, ok := ranged(f, i, j, 0, 0); ok { // columns, "A:C"

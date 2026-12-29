@@ -243,8 +243,8 @@ func ReadTextProperties(x *xmlx.Reader, se xml.StartElement, fonts map[string]st
 	if c, ok := ParseColor(attr(se, NSFO, "background-color")); ok {
 		f.Highlight = model.Some(c)
 	}
-	if p := attr(se, NSStyle, "text-position"); p != "" {
-		switch first := strings.Fields(p)[0]; {
+	if p := strings.Fields(attr(se, NSStyle, "text-position")); len(p) > 0 {
+		switch first := p[0]; {
 		case first == "super" || strings.HasSuffix(first, "%") && !strings.HasPrefix(first, "-") && first != "0%":
 			f.VertAlign = model.Some(model.Superscript)
 		case first == "sub" || strings.HasPrefix(first, "-"):

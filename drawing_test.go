@@ -322,6 +322,42 @@ func TestDocumentShapeErrors(t *testing.T) {
 	}
 }
 
+// TestDrawingsOfTextBoxes takes the drawings that the text of a text box holds, a
+// picture and a group: they are drawings of the document, as those of its text.
+func TestDrawingsOfTextBoxes(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Docx, Odt} {
+		doc, _ := NewDocument(format)
+		box, err := doc.AddParagraph("").AddTextBox(Rect{Width: Cm(9), Height: Cm(6)}, "")
+		check(t, err)
+		// A paragraph of a text box takes no drawing: those of another one go to it.
+		p := doc.AddParagraph("")
+		_, err = p.AddPicture(Rect{}, testPNG(t, 4, 4))
+		check(t, err)
+		rect, err := p.AddShape(Rectangle, Rect{Width: Cm(2), Height: Cm(1)})
+		check(t, err)
+		oval, err := p.AddShape(Ellipse, Rect{X: Cm(3), Width: Cm(2), Height: Cm(1)})
+		check(t, err)
+		in, err := box.InsertParagraphAfter(box.Paragraphs()[0], "")
+		check(t, err)
+		in.model.Runs, p.model.Runs = p.model.Runs, nil
+
+		group, err := in.GroupShapes(rect, oval)
+		check(t, err)
+		check(t, group.SetWrap(WrapSquare))
+		in = reread(t, doc).Paragraphs()[0].Shapes()[0].Paragraphs()[1]
+		shapes := in.Shapes()
+		if len(shapes) != 2 || shapes[0].Kind() != Picture || shapes[1].Kind() != Group || shapes[1].Wrap() != WrapSquare {
+			t.Fatalf("%v: the text box holds %d drawings", format, len(shapes))
+		}
+		shapes[1].BringToFront()
+		if _, err := shapes[1].Ungroup(); err != nil || len(in.Shapes()) != 3 {
+			t.Errorf("%v: %d drawings once ungrouped, %v", format, len(in.Shapes()), err)
+		}
+	}
+}
+
 // TestWordShapes reads a shape as Word writes it: in a choice of
 // mc:AlternateContent, its fill and outline those of the theme its style
 // names.

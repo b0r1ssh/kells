@@ -16,6 +16,7 @@ type Paragraph struct {
 	themed
 	model *model.Paragraph
 	doc   *model.Document // nil for a paragraph of a text box
+	shape *Shape          // the shape whose text it is of, nil for none
 }
 
 // wrapParagraph returns paragraph p of the text of doc.
@@ -32,6 +33,13 @@ func (t themed) paragraph(p *model.Paragraph, doc *model.Document) *Paragraph {
 	}
 }
 
+// paragraph returns p, a paragraph of the text of the shape.
+func (sh *Shape) paragraph(p *model.Paragraph) *Paragraph {
+	w := sh.themed.paragraph(p, nil)
+	w.shape = sh
+	return w
+}
+
 // Text returns the text of the paragraph, with its tabs ("\t") and line
 // breaks ("\n").
 func (p *Paragraph) Text() string { return p.model.Text() }
@@ -40,8 +48,9 @@ func (p *Paragraph) Text() string { return p.model.Text() }
 // to be formatted. In text, "\t" is a tab, and "\n", "\r\n" or "\r" a
 // line break.
 func (p *Paragraph) AddText(text string) *Run {
-	p.model.Runs = append(p.model.Runs, model.Run{Text: normalizeNewlines(text)})
-	return p.runAt(len(p.model.Runs) - 1)
+	r := &model.Run{Text: normalizeNewlines(text)}
+	p.model.Runs = append(p.model.Runs, r)
+	return p.wrapRun(r)
 }
 
 // AddPageNumber adds the number of the page at the end of the paragraph,
@@ -55,8 +64,9 @@ func (p *Paragraph) AddPageNumber() *Run { return p.addField(model.PageNumber) }
 func (p *Paragraph) AddPageCount() *Run { return p.addField(model.PageCount) }
 
 func (p *Paragraph) addField(f model.Field) *Run {
-	p.model.Runs = append(p.model.Runs, model.Run{Field: f})
-	return p.runAt(len(p.model.Runs) - 1)
+	r := &model.Run{Field: f}
+	p.model.Runs = append(p.model.Runs, r)
+	return p.wrapRun(r)
 }
 
 // AddLink adds a run of text at the end of the paragraph that is a
@@ -77,8 +87,8 @@ func (p *Paragraph) AddLink(text, target string) *Run {
 // Runs returns the runs of the paragraph, in order.
 func (p *Paragraph) Runs() []*Run {
 	runs := make([]*Run, len(p.model.Runs))
-	for i := range p.model.Runs {
-		runs[i] = p.runAt(i)
+	for i, r := range p.model.Runs {
+		runs[i] = p.wrapRun(r)
 	}
 	return runs
 }
@@ -90,7 +100,7 @@ func newParagraph(text string) *model.Paragraph {
 	if text == "" {
 		return &model.Paragraph{}
 	}
-	return &model.Paragraph{Runs: []model.Run{{Text: text}}}
+	return &model.Paragraph{Runs: []*model.Run{{Text: text}}}
 }
 
 // normalizeNewlines turns the line breaks of text into "\n".

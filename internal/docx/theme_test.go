@@ -127,7 +127,7 @@ func TestThemeLinksOfVML(t *testing.T) {
 		}
 	}
 
-	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "x"}}}}})
+	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Text: "x"}}}}})
 	change(t, parts, documentName, `<w:t>x</w:t>`, `<w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:rect style="width:100pt;height:50pt" fillcolor="#4472c4 [3204]" strokecolor="#1f3763 [1604]" strokeweight="1pt"><v:shadow color="#ffc000 [3207]"/></v:rect></w:pict>`)
 	p, _ := documentOf(t, parts).Body[0].(*model.Paragraph)
 	if len(p.Runs) != 1 || p.Runs[0].Shape == nil {
@@ -148,7 +148,7 @@ func TestThemeLinks(t *testing.T) {
 	f := model.RunFormat{Font: "+mj-lt", EastAsianFont: "+mn-ea", ComplexFont: "+mj-cs", Color: model.Some(th.At(model.Accent1).Vary(-0.25)), Highlight: model.Some(th.At(model.Text2).Vary(0.8))}
 	cell := model.TableCell{Fill: model.FillOf(model.Some(th.At(model.Accent6).Vary(0.4))), Top: model.Some(model.Border{Style: model.BorderThin, Color: th.At(model.Text1).Vary(0.5)})}
 	d := &model.Document{Body: []model.Block{
-		&model.Paragraph{Runs: []model.Run{{Text: "a", Format: f}, {Text: "b", Format: model.RunFormat{Color: model.Some(th.At(model.Accent1).Changed(model.Shaded, 50000))}}}},
+		&model.Paragraph{Runs: []*model.Run{{Text: "a", Format: f}, {Text: "b", Format: model.RunFormat{Color: model.Some(th.At(model.Accent1).Changed(model.Shaded, 50000))}}}},
 		&model.Table{Cells: [][]model.TableCell{{cell}}},
 	}, Background: model.Filling{HasFill: true, Fill: th.At(model.Background2)}}
 	parts := partsOf(t, d)
@@ -192,7 +192,7 @@ func TestReadThemeColor(t *testing.T) {
 
 	var th *model.Theme
 	const color = `<w:color w:val="C00000"/>`
-	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "a", Format: model.RunFormat{Color: model.Some(model.Color(0xC00000))}}}}}})
+	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Text: "a", Format: model.RunFormat{Color: model.Some(model.Color(0xC00000))}}}}}})
 	for _, tt := range []struct {
 		name, color string
 		want        model.Opt[model.Color]
@@ -230,7 +230,7 @@ func TestReadThemeColor(t *testing.T) {
 func TestKeptTheme(t *testing.T) {
 	t.Parallel()
 
-	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "a", Format: model.RunFormat{Font: "+mn-lt", Color: model.Some(model.DefaultTheme.Colors[model.Text1])}}}}}})
+	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Text: "a", Format: model.RunFormat{Font: "+mn-lt", Color: model.Some(model.DefaultTheme.Colors[model.Text1])}}}}}})
 	change(t, parts, "word/settings.xml", `w:bg1="light1" w:t1="dark1"`, `w:bg1="dark1" w:t1="light1"`)
 	change(t, parts, themeName, `<a:clrScheme name="Kells">`, `<a:clrScheme name="Own">`, `<a:minorFont><a:latin typeface="Calibri"/>`, `<a:minorFont><a:latin typeface="Verdana" panose="020B0604030504040204"/>`)
 	change(t, parts, documentName, `<w:color w:val="000000"/>`, `<w:color w:val="FFFFFF" w:themeColor="text1"/>`)
@@ -264,7 +264,7 @@ func TestThemeFonts(t *testing.T) {
 	t.Parallel()
 
 	const fonts = `<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>`
-	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "a", Format: model.RunFormat{Font: "Arial"}}}}}})
+	parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Text: "a", Format: model.RunFormat{Font: "Arial"}}}}}})
 	for _, tt := range []struct {
 		fonts string
 		want  model.RunFormat

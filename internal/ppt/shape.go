@@ -432,7 +432,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		for line := range strings.SplitSeq(strings.ReplaceAll(gtext, "\r\n", "\n"), "\n") {
 			p := &model.Paragraph{}
 			if line != "" {
-				p.Runs = []model.Run{{Text: line}}
+				p.Runs = []*model.Run{{Text: line}}
 			}
 			paras = append(paras, p)
 		}

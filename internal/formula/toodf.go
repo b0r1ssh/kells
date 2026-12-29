@@ -11,7 +11,9 @@ import (
 // "of:=SUM([.A1:.B2];[$Sheet2.C3])". It undoes FromODF: references go in
 // brackets, arguments are separated by ";", the rows of inline arrays by
 // "|", unions are "~" and intersections "!", and the functions of Excel
-// that OpenFormula names otherwise take its names.
+// that OpenFormula names otherwise take its names. The parameters of LET
+// and LAMBDA have the prefix "_xlpm.", as LibreOffice writes them, which
+// takes one called like a table for the table without it.
 //
 // A formula with references that OpenFormula cannot state, those of a table
 // ("Table1[Col]") or of a workbook that Excel numbers ("[1]Sheet1!A1"), is
@@ -28,6 +30,7 @@ func ToODF(f string) string {
 // one, and reports whether OpenFormula can state it.
 func a1ToODF(f string) (string, bool) {
 	ok := true
+	params := lambdaParams(f)
 	var b strings.Builder
 	b.Grow(len(f) + 16)
 	type frame struct{ call, array bool }
@@ -90,6 +93,8 @@ func a1ToODF(f string) (string, bool) {
 				// Logical constants are functions in OpenFormula, but in
 				// inline arrays.
 				b.WriteString(strings.ToUpper(name) + "()")
+			case params[strings.ToUpper(name)]:
+				b.WriteString("_xlpm." + name)
 			default:
 				b.WriteString(name)
 			}

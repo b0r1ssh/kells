@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 // Block is a block of the body of a document: a *Paragraph or a *Table.
 type Block interface{ block() }
 
@@ -7,7 +9,7 @@ type Block interface{ block() }
 type Paragraph struct {
 	Style  string // the name of its paragraph style, "" for the default one
 	Format ParagraphFormat
-	Runs   []Run
+	Runs   []*Run
 	// List makes the paragraph an item of a list, at level ListLevel from
 	// 0. Restart, from 1, restarts the numbering of its level at it.
 	List      *List
@@ -27,6 +29,18 @@ func (p *Paragraph) Text() string {
 		b = append(b, r.Text...)
 	}
 	return string(b)
+}
+
+// Copy returns a copy of p whose formats, and those of its runs, may change
+// without changing p. Its drawings and its list are those of p.
+func (p *Paragraph) Copy() *Paragraph {
+	c := *p
+	c.Runs = slices.Clone(p.Runs)
+	for i, r := range c.Runs {
+		run := *r
+		c.Runs[i] = &run
+	}
+	return &c
 }
 
 // Run is a piece of the text of a paragraph, of one formatting. Its text

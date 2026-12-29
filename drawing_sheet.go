@@ -156,9 +156,12 @@ func (s *Sheet) Shapes() []*Shape {
 // RemoveShape removes the drawing sh from the sheet. It fails for a shape
 // of another sheet, of a slide or of a document.
 func (s *Sheet) RemoveShape(sh *Shape) error {
-	i := slices.Index(s.model.Drawings, sh.model)
+	i := -1
+	if sh != nil {
+		i = slices.Index(s.model.Drawings, sh.model)
+	}
 	if i < 0 {
-		return fmt.Errorf("kells: the %v is no drawing of sheet %q", sh.Kind(), s.model.Name)
+		return fmt.Errorf("kells: not a drawing of sheet %q", s.model.Name)
 	}
 	s.model.Drawings = slices.Delete(s.model.Drawings, i, i+1)
 	return nil

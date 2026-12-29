@@ -141,12 +141,10 @@ func (t *Theme) OwnParagraphs(ps []*Paragraph, from *Theme) []*Paragraph {
 	}
 	own := make([]*Paragraph, len(ps))
 	for i, p := range ps {
-		c := *p
-		c.Runs = slices.Clone(p.Runs)
-		for j := range c.Runs {
-			c.Runs[j].Format = t.OwnText(c.Runs[j].Format, from)
+		own[i] = p.Copy()
+		for _, r := range own[i].Runs {
+			r.Format = t.OwnText(r.Format, from)
 		}
-		own[i] = &c
 	}
 	return own
 }

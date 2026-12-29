@@ -86,7 +86,10 @@ func (f *file[M]) Save(path string, opts ...Option) error {
 		return err
 	}
 	dir := saveDir(path)
-	p := f.protection.with(optionsOf(opts))
+	p, err := f.protection.with(optionsOf(opts))
+	if err != nil {
+		return fmt.Errorf("kells: saving %s: %w", path, err)
+	}
 	if err := saveFile(path, func(w io.Writer) error {
 		return p.write(w, format, func(w io.Writer) error { return writeModel(w, f.model, format, f.formats, dir) })
 	}); err != nil {
@@ -101,7 +104,10 @@ func (f *file[M]) Save(path string, opts ...Option) error {
 // Word and PowerPoint do not find: save the file with Save, or link to full
 // paths or URLs.
 func (f *file[M]) Write(w io.Writer, opts ...Option) error {
-	p := f.protection.with(optionsOf(opts))
+	p, err := f.protection.with(optionsOf(opts))
+	if err != nil {
+		return fmt.Errorf("kells: %w", err)
+	}
 	if err := p.write(w, f.format, func(w io.Writer) error { return writeModel(w, f.model, f.format, f.formats, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}

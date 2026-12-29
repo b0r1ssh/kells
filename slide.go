@@ -344,14 +344,14 @@ func (sh *Shape) Text() string {
 func (sh *Shape) AddParagraph(text string) *Paragraph {
 	p := newParagraph(text)
 	sh.model.Paragraphs = append(sh.model.Paragraphs, p)
-	return sh.paragraph(p, nil)
+	return sh.paragraph(p)
 }
 
 // Paragraphs returns the paragraphs of the shape.
 func (sh *Shape) Paragraphs() []*Paragraph {
 	ps := make([]*Paragraph, len(sh.model.Paragraphs))
 	for i, p := range sh.model.Paragraphs {
-		ps[i] = sh.paragraph(p, nil)
+		ps[i] = sh.paragraph(p)
 	}
 	return ps
 }

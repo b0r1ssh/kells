@@ -17,11 +17,12 @@ import (
 // which opening ignores.
 type Option func(*options)
 
-// options are what the options of a call tune; hasPassword tells a file
-// written without a password from one written as it was read.
+// options are what the options of a call tune; hasPassword and plain tell a
+// file written with or without a password from one written as it was read.
 type options struct {
 	password    string
 	hasPassword bool
+	plain       bool
 	enc         []Encryption
 }
 
@@ -43,17 +44,18 @@ func optionsOf(opts []Option) options {
 //
 // Given to Save or Write, it encrypts the file written with password: a
 // docx, pptx or xlsx file as AgileAES256 does, an odt, odp or ods file as
-// ODFAES256GCM does, unless WithEncryption chooses another. Without it or
+// ODFAES256GCM does, unless WithEncryption chooses another. An empty
+// password is refused there: it would protect nothing. Without it or
 // WithoutPassword, a file opened with its password is written with it, in
 // the encryption it was read with, and another plain.
 func WithPassword(password string) Option {
-	return func(o *options) { o.password, o.hasPassword = password, true }
+	return func(o *options) { o.password, o.hasPassword, o.plain = password, true, false }
 }
 
 // WithoutPassword writes the file Save or Write writes plain, even one
 // opened with its password.
 func WithoutPassword() Option {
-	return func(o *options) { o.password, o.hasPassword = "", true }
+	return func(o *options) { o.plain = true }
 }
 
 // WithEncryption chooses how Save and Write encrypt a file with its
@@ -113,14 +115,19 @@ type protection struct {
 }
 
 // with returns p with the password and the encryptions o gives.
-func (p protection) with(o options) protection {
-	if o.hasPassword {
+func (p protection) with(o options) (protection, error) {
+	switch {
+	case o.plain:
+		p.password = ""
+	case o.hasPassword && o.password == "":
+		return p, errors.New("an empty password: WithoutPassword writes a file without one")
+	case o.hasPassword:
 		p.password = o.password
 	}
 	if len(o.enc) > 0 {
 		p.enc = o.enc
 	}
-	return p
+	return p, nil
 }
 
 // encryption returns the encryption of a file saved in f: the last one

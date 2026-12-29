@@ -133,6 +133,27 @@ func TestSaveFile(t *testing.T) {
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v after replacing a 0600 file, %v", fi.Mode(), err)
 	}
+
+	// Through symbolic links, the file they lead to is replaced.
+	links := t.TempDir()
+	first, second := filepath.Join(links, "first.docx"), filepath.Join(links, "second.docx")
+	check(t, os.Symlink(path, first))
+	check(t, os.Symlink("first.docx", second))
+	check(t, saveFile(second, content("v4")))
+	if b, err := os.ReadFile(path); err != nil || string(b) != "v4" {
+		t.Errorf("the file holds %q after a save through links to it, %v", b, err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v after a save through links, %v", fi.Mode(), err)
+	}
+	for _, link := range []string{first, second} {
+		if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("%s is no longer a link: %v, %v", link, fi.Mode(), err)
+		}
+	}
+	if got := entries(t, links); got != "first.docx second.docx" {
+		t.Errorf("files next to the links: %s", got)
+	}
 }
 
 // TestSaveFileFailure checks that a write that fails halfway leaves the

@@ -25,10 +25,10 @@ func TestRuns(t *testing.T) {
 		t.Fatalf("runs %v", runs)
 	}
 	want := model.RunFormat{Color: model.Some(model.DefaultTheme.At(model.HyperlinkColor)), Underline: model.Some(model.UnderlineSingle)}
-	if got := link.model().Format; got != want {
+	if got := link.model.Format; got != want {
 		t.Errorf("link format %+v", got)
 	}
-	if got := plain.model().Format; got != (model.RunFormat{}) {
+	if got := plain.model.Format; got != (model.RunFormat{}) {
 		t.Errorf("plain format %+v", got)
 	}
 	r.SetLink("other.docx")
@@ -40,7 +40,7 @@ func TestRuns(t *testing.T) {
 		p.AddText("x")
 	}
 	r.SetBold(true)
-	if !p.Runs()[1].model().Format.Bold.Value {
+	if !p.Runs()[1].model.Format.Bold.Value {
 		t.Error("run lost after the paragraph grew")
 	}
 }
@@ -78,11 +78,11 @@ func TestRunSetters(t *testing.T) {
 		Color: model.Some(model.Color(0xC00000)), Highlight: model.Some(model.Color(0xFFFF00)),
 		VertAlign: model.Some(model.Superscript), LetterSpacing: model.Some(-int64(Pt(0.5))),
 	}
-	if got := r.model().Format; got != want {
+	if got := r.model.Format; got != want {
 		t.Errorf("format\n got %+v\nwant %+v", got, want)
 	}
 	r.SetSubscript(false)
-	if got := r.model().Format.VertAlign; got != model.Some(model.Baseline) {
+	if got := r.model.Format.VertAlign; got != model.Some(model.Baseline) {
 		t.Errorf("SetSubscript(false) = %+v", got)
 	}
 
@@ -98,16 +98,16 @@ func TestRunSetters(t *testing.T) {
 			t.Errorf("%s: no error", name)
 		}
 	}
-	if r.model().Format != (model.RunFormat{
+	if r.model.Format != (model.RunFormat{
 		Font: "Arial", EastAsianFont: "MS Mincho", ComplexFont: "Arial Unicode MS", Language: "fr-FR",
 		Size: model.Some(int64(Pt(14))), Bold: model.Some(true), Italic: model.Some(false), Strike: model.Some(true),
 		Caps: model.Some(false), SmallCaps: model.Some(true), Underline: model.Some(model.UnderlineWavy),
 		Color: model.Some(model.Color(0xC00000)), Highlight: model.Some(model.Color(0xFFFF00)),
 		VertAlign: model.Some(model.Baseline), LetterSpacing: model.Some(-int64(Pt(0.5))),
 	}) {
-		t.Errorf("refused values changed the format: %+v", r.model().Format)
+		t.Errorf("refused values changed the format: %+v", r.model.Format)
 	}
-	if err := r.SetLanguage(""); err != nil || r.model().Format.Language != "" {
+	if err := r.SetLanguage(""); err != nil || r.model.Format.Language != "" {
 		t.Errorf("SetLanguage(\"\") = %v", err)
 	}
 }

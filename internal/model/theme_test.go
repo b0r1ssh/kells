@@ -209,8 +209,8 @@ func TestSetThemeColor(t *testing.T) {
 	red := Theme{Colors: th.Colors, Fonts: th.Fonts}
 	red.Colors[Accent1] = 0xC0504D // whose variants Excel rounds otherwise
 
-	run := func(c Color) Run { return Run{Format: RunFormat{Color: Some(c)}} }
-	d := &Document{Body: []Block{&Paragraph{Runs: []Run{run(accent), run(accent.Vary(0.4)), run(other), run(0x4472C4), run(stray), {}}}}}
+	run := func(c Color) *Run { return &Run{Format: RunFormat{Color: Some(c)}} }
+	d := &Document{Body: []Block{&Paragraph{Runs: []*Run{run(accent), run(accent.Vary(0.4)), run(other), run(0x4472C4), run(stray), {}}}}}
 	SetThemeColor(d, Accent1, Color(0xC0504D).Linked(ColorLink{To: Text1}))
 	got := d.Body[0].(*Paragraph).Runs
 	want := []Color{red.At(Accent1), red.At(Accent1).Vary(0.4), other, 0x4472C4, stray, 0}
@@ -225,7 +225,7 @@ func TestSetThemeColor(t *testing.T) {
 
 	// A slide of another theme keeps its colors, but for those of its notes.
 	fill := func() Filling { return Filling{HasFill: true, Fill: accent} }
-	notes := func() []*Paragraph { return []*Paragraph{{Runs: []Run{run(accent)}}} }
+	notes := func() []*Paragraph { return []*Paragraph{{Runs: []*Run{run(accent)}}} }
 	p := &Presentation{Slides: []*Slide{
 		{Background: fill(), Shapes: []*Shape{{Filling: fill()}}, Notes: notes()},
 		{Background: fill(), Shapes: []*Shape{{Filling: fill()}}, Notes: notes(), Theme: &th},
@@ -303,7 +303,7 @@ func TestOwnParagraphs(t *testing.T) {
 	other := DefaultTheme
 	other.Colors[Accent1], other.Fonts[BodyFont] = 0xC00000, "Verdana"
 	f := RunFormat{Font: "+mn-lt", Color: Some(other.At(Accent1)), Highlight: Some(other.At(Accent2))}
-	ps := []*Paragraph{{Style: "Style", Runs: []Run{{Text: "a", Format: f}, {Text: "b"}}}}
+	ps := []*Paragraph{{Style: "Style", Runs: []*Run{{Text: "a", Format: f}, {Text: "b"}}}}
 	var th *Theme
 	if got := th.OwnParagraphs(ps, &DefaultTheme); &got[0] != &ps[0] {
 		t.Error("the text of the same theme is copied")
@@ -326,7 +326,7 @@ func TestInOneTheme(t *testing.T) {
 	other := DefaultTheme
 	other.Colors[Background1], other.Colors[Text1], other.Colors[Accent1] = 0x203040, 0xF0F0F0, 0xC00000
 	other.Fonts[HeadingFont], other.Fonts[BodyFont], other.Fonts[BodyEastAsianFont] = "Georgia", "Verdana", "SimSun"
-	run := func(font string) *Paragraph { return &Paragraph{Runs: []Run{{Format: RunFormat{Font: font}}}} }
+	run := func(font string) *Paragraph { return &Paragraph{Runs: []*Run{{Format: RunFormat{Font: font}}}} }
 	red := run("")
 	red.Runs[0].Format.Color = Some(Color(0xFF0000))
 	header := &TableStyle{Name: "House"}

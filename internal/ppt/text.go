@@ -461,7 +461,7 @@ func (w *textWriter) paragraph(start, end int) *model.Paragraph {
 			p.Runs[n-1].Text += text
 			return
 		}
-		p.Runs = append(p.Runs, model.Run{Text: text, Format: f, Link: link})
+		p.Runs = append(p.Runs, &model.Run{Text: text, Format: f, Link: link})
 	}
 	// The characters of buf, from the character from, share their runs of
 	// characters and of languages, and their hyperlink: what their format

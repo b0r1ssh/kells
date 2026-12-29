@@ -236,14 +236,14 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 		if len(buf) > 0 {
 			r := run
 			r.Text, r.Link = string(utf16.Decode(buf)), s.link()
-			p.Runs = append(p.Runs, r)
+			p.Runs = append(p.Runs, &r)
 			buf = buf[:0]
 		}
 	}
 	fieldRun := func(kind model.Field) {
 		r := run
 		r.Field, r.Link = kind, s.link()
-		p.Runs = append(p.Runs, r)
+		p.Runs = append(p.Runs, &r)
 	}
 	for cp := from; cp < end; cp++ {
 		if rd.hidden(cp) {
@@ -332,7 +332,7 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 			}
 			if sh != nil {
 				flush()
-				p.Runs = append(p.Runs, model.Run{Shape: sh})
+				p.Runs = append(p.Runs, &model.Run{Shape: sh})
 			}
 		case c < 0x20:
 			// The marks of notes, comments and drawings, and other

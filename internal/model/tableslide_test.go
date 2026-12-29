@@ -266,7 +266,7 @@ func TestFitSlideTable(t *testing.T) {
 
 	thin, thick := line(1), Border{Style: BorderThick, Color: 2}
 	red := RunFormat{Color: Some(Color(3))}
-	text := &Paragraph{Format: ParagraphFormat{SpaceAfter: Some(int64(9))}, Runs: []Run{{Text: "a"}, {Text: "b", Format: red}}}
+	text := &Paragraph{Format: ParagraphFormat{SpaceAfter: Some(int64(9))}, Runs: []*Run{{Text: "a"}, {Text: "b", Format: red}}}
 	tb := grid(3, 1)
 	tb.Style, tb.Cells[0][0].Paragraphs, tb.Cells[1][0].Fill = "S", []*Paragraph{text}, fill(4)
 	want := []CellLook{
@@ -290,7 +290,7 @@ func TestFitSlideTable(t *testing.T) {
 	fitted := [][]TableCell{
 		{{Bottom: Some(thick), Paragraphs: []*Paragraph{{
 			Format: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(9))},
-			Runs:   []Run{{Text: "a", Format: run}, {Text: "b", Format: run.Overlay(red)}},
+			Runs:   []*Run{{Text: "a", Format: run}, {Text: "b", Format: run.Overlay(red)}},
 		}}}},
 		{{Fill: fill(4), Top: Some(thick)}},
 		{{Paragraphs: []*Paragraph{{Format: ParagraphFormat{Align: Some(AlignRight)}}}}},
@@ -309,7 +309,7 @@ func TestFitSlideTable(t *testing.T) {
 	// it, it sets no more; what it sets as both looks have it stays.
 	bold := RunFormat{Bold: Some(true)}
 	own := func(f ParagraphFormat, run RunFormat, c TableCell) TableCell {
-		c.Paragraphs = []*Paragraph{{Format: f, Runs: []Run{{Text: "a", Format: run}}}}
+		c.Paragraphs = []*Paragraph{{Format: f, Runs: []*Run{{Text: "a", Format: run}}}}
 		return c
 	}
 	look := CellLook{Fill: fill(4).Value, Sides: [4]Border{RightLine: thin}, Paragraph: ParagraphFormat{Align: Some(AlignRight)}, Run: red}

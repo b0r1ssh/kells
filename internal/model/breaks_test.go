@@ -26,7 +26,7 @@ func texts(blocks []Block) []string {
 func runs(ts ...string) *Paragraph {
 	p := &Paragraph{Style: "Body"}
 	for _, t := range ts {
-		p.Runs = append(p.Runs, Run{Text: t})
+		p.Runs = append(p.Runs, &Run{Text: t})
 	}
 	return p
 }

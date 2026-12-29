@@ -89,7 +89,7 @@ func holds(t *testing.T, parts map[string]string, name string, wants ...string) 
 // colors of th.
 func themedSlide(th *model.Theme) *model.Slide {
 	frame := model.Rect{X: 360000, Y: 360000, Width: 3600000, Height: 720000}
-	text := []*model.Paragraph{{Runs: []model.Run{{Text: "text", Format: model.RunFormat{Font: "+mj-lt", Color: model.Some(th.At(model.Accent2).Vary(0.4))}}}}}
+	text := []*model.Paragraph{{Runs: []*model.Run{{Text: "text", Format: model.RunFormat{Font: "+mj-lt", Color: model.Some(th.At(model.Accent2).Vary(0.4))}}}}}
 	return &model.Slide{Background: model.Filling{HasFill: true, Fill: th.At(model.Background2)}, Shapes: []*model.Shape{
 		{Kind: model.DrawnShape, Frame: frame, Filling: model.Filling{HasFill: true, Fill: th.At(model.Accent1)}, HasLine: true,
 			Line: th.At(model.Accent1).Changed(model.Shaded, 50000), LineWidth: 12700, Paragraphs: text},
@@ -225,7 +225,7 @@ func TestTableStyleOfOwnTheme(t *testing.T) {
 			s := themedSlide(nil)
 			tb := &model.Table{Style: style, Look: model.TableLook{HeaderRow: true, BandedRows: true}}
 			for range 3 {
-				tb.Cells = append(tb.Cells, []model.TableCell{{Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "cell"}}}}}})
+				tb.Cells = append(tb.Cells, []model.TableCell{{Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "cell"}}}}}})
 			}
 			s.Shapes[1].Table = tb
 			p.Slides = append(p.Slides, s)
@@ -318,7 +318,7 @@ func TestThemeOfNotes(t *testing.T) {
 
 	var th *model.Theme
 	note := func(c model.Color) []*model.Paragraph {
-		return []*model.Paragraph{{Runs: []model.Run{{Text: "note", Format: model.RunFormat{Font: "+mn-lt", Color: model.Some(c)}}}}}
+		return []*model.Paragraph{{Runs: []*model.Run{{Text: "note", Format: model.RunFormat{Font: "+mn-lt", Color: model.Some(c)}}}}}
 	}
 	s := &model.Slide{Notes: note(th.At(model.Accent1))}
 	parts := partsOf(t, &model.Presentation{SlideWidth: 9144000, SlideHeight: 6858000, Slides: []*model.Slide{s}})
@@ -402,7 +402,7 @@ func TestDarkTheme(t *testing.T) {
 	th.Colors[model.Background1], th.Colors[model.Text1] = 0x1F2937, 0xF9FAFB
 	const name = "Medium Style 2 - Accent 1"
 	text := func(c model.Color) []*model.Paragraph {
-		return []*model.Paragraph{{Runs: []model.Run{{Text: "text", Format: model.RunFormat{Color: model.Some(c)}}}}}
+		return []*model.Paragraph{{Runs: []*model.Run{{Text: "text", Format: model.RunFormat{Color: model.Some(c)}}}}}
 	}
 	s := themedSlide(&th)
 	s.Shapes[1].Table.Style, s.Shapes[1].Table.Look = name, model.TableLook{HeaderRow: true, BandedRows: true}

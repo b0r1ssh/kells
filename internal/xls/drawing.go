@@ -120,7 +120,7 @@ func (sr *sheetReader) txoText(r *record) ([]*model.Paragraph, [][]byte) {
 				continue
 			}
 			if i > from {
-				p.Runs = append(p.Runs, model.Run{Text: string(utf16.Decode(u[from:i])), Format: f})
+				p.Runs = append(p.Runs, &model.Run{Text: string(utf16.Decode(u[from:i])), Format: f})
 			}
 			if u[i] == '\r' && i+1 < end && u[i+1] == '\n' {
 				i++
@@ -130,7 +130,7 @@ func (sr *sheetReader) txoText(r *record) ([]*model.Paragraph, [][]byte) {
 			paras = append(paras, p)
 		}
 		if end > from {
-			p.Runs = append(p.Runs, model.Run{Text: string(utf16.Decode(u[from:end])), Format: f})
+			p.Runs = append(p.Runs, &model.Run{Text: string(utf16.Decode(u[from:end])), Format: f})
 		}
 	}
 	fontOf := func(i int) model.RunFormat {

@@ -116,8 +116,12 @@ func saveDir(path string) string {
 
 // saveFile writes the file at path with write, to a temporary file next to
 // it, then renamed: a save that fails leaves no partial file, and any file
-// already at path as it was. A file replaced keeps its permissions.
+// already at path as it was. A file replaced keeps its permissions, and the
+// symbolic link that path may be to it.
 func saveFile(path string, write func(io.Writer) error) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()

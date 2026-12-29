@@ -192,6 +192,40 @@ func TestDocumentGroups(t *testing.T) {
 	}
 }
 
+// TestGroupsBetweenRuns groups and ungroups drawings before a run taken
+// before, which stays its text; the runs of the drawings are of the
+// paragraph no longer.
+func TestGroupsBetweenRuns(t *testing.T) {
+	t.Parallel()
+
+	doc, _ := NewDocument(Docx)
+	p := doc.AddParagraph("")
+	shapes := make([]*Shape, 3)
+	for i := range shapes {
+		sh, err := p.AddShape(Rectangle, Rect{X: Cm(3 * float64(i)), Width: Cm(2), Height: Cm(2)})
+		check(t, err)
+		shapes[i] = sh
+	}
+	drawings, text := p.Runs(), p.AddText("text")
+	g, err := p.GroupShapes(shapes...)
+	check(t, err)
+	text.SetText("after a group")
+	if len(p.Runs()) != 2 || p.Text() != "after a group" {
+		t.Errorf("grouped: %d runs of the text %q", len(p.Runs()), p.Text())
+	}
+	_, err = g.Ungroup()
+	check(t, err)
+	text.SetText("after shapes")
+	if len(p.Runs()) != 4 || p.Text() != "after shapes" || len(p.Shapes()) != 3 {
+		t.Errorf("ungrouped: %d runs of the text %q", len(p.Runs()), p.Text())
+	}
+	for i, r := range drawings {
+		if err := p.RemoveRun(r); err == nil {
+			t.Errorf("run %d of a drawing grouped then ungrouped is still of the paragraph", i)
+		}
+	}
+}
+
 // TestSheetGroups writes and reads a group of drawings of a sheet, a group
 // in it, and a turned picture.
 func TestSheetGroups(t *testing.T) {

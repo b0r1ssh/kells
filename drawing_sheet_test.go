@@ -181,6 +181,9 @@ func TestSheetDrawingErrors(t *testing.T) {
 	if err := other.RemoveShape(rect); err == nil {
 		t.Error("the shape of another sheet removed")
 	}
+	if err := sh.RemoveShape(nil); err == nil {
+		t.Error("no shape removed")
+	}
 	pres, _ := NewPresentation(Pptx)
 	box := pres.AddSlide().AddTextBox(Rect{Width: Cm(2), Height: Cm(1)}, "slide")
 	if from, to := box.Cells(); from != "" || to != "" {

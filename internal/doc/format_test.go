@@ -278,7 +278,7 @@ func TestSymbol(t *testing.T) {
 	s.chars(p, 0, 3, model.Run{Format: model.RunFormat{Font: "Arial"}}, &x)
 	x.symFont = 9 // a font the file lacks
 	s.chars(p, 3, 4, model.Run{Format: model.RunFormat{Font: "Arial"}}, &x)
-	want := []model.Run{
+	want := []*model.Run{
 		{Text: "a", Format: model.RunFormat{Font: "Arial"}}, {Text: "\uF0E0", Format: model.RunFormat{Font: "Wingdings"}},
 		{Text: "b", Format: model.RunFormat{Font: "Arial"}}, {Text: "\uF0E0", Format: model.RunFormat{Font: "Arial"}},
 	}

@@ -100,7 +100,7 @@ func (s TextStyles) paragraph(x *xmlx.Reader, se xml.StartElement) (*model.Parag
 			p.Runs[n-1].Text += text
 			return
 		}
-		p.Runs = append(p.Runs, model.Run{Text: text, Format: cur.format, Link: cur.link})
+		p.Runs = append(p.Runs, &model.Run{Text: text, Format: cur.format, Link: cur.link})
 	}
 	var read func(in span) error
 	read = func(in span) error {

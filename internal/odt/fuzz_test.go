@@ -19,14 +19,14 @@ func seedDocument() *model.Document {
 	for i := range l.Levels {
 		l.Levels[i] = model.ListLevel{Style: model.NumBullet, Text: "•", Start: 1, Indent: 457200, Hanging: 228600}
 	}
-	footer := &model.HeaderFooter{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "page "}, {Field: model.PageNumber}, {Text: " of "}, {Field: model.PageCount}}}}}
+	footer := &model.HeaderFooter{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Text: "page "}, {Field: model.PageNumber}, {Text: " of "}, {Field: model.PageCount}}}}}
 	theme := model.Theme{Fonts: [...]string{model.HeadingFont: "Aptos Display", model.BodyFont: "Aptos", model.BodyComplexFont: "Arial"}, Colors: model.DefaultTheme.Colors}
 	theme.Colors[model.Accent1] = 0x156082
 	return &model.Document{
 		Background: model.Filling{HasFill: true, Fill: theme.At(model.Background2)},
 		DefaultRun: model.RunFormat{Font: model.BodyFont.Name(), EastAsianFont: "SimSun", ComplexFont: model.BodyComplexFont.Name()},
 		Page:       model.PageSetup{Width: 7560000, Height: 10692000, Columns: 2, ColumnGap: model.Some[int64](360000)},
-		Headers:    [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
+		Headers:    [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
 		Footers:    [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
 		Watermark:  "DRAFT",
 		File: model.File{Theme: &theme, TableStyles: seedTableStyles(), Original: &model.Original{Format: formatName, Parts: []model.OriginalPart{
@@ -37,15 +37,15 @@ func seedDocument() *model.Document {
 		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
 		Lists:  []*model.List{l},
 		Body: []model.Block{
-			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "Heading"}}},
-			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []model.Run{
+			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []*model.Run{{Text: "Heading"}}},
+			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []*model.Run{
 				{Text: "  plain\ttab\n"}, {Text: "of the theme", Format: model.RunFormat{Font: model.HeadingFont.Name(),
 					Color: model.Some(theme.At(model.Accent1).Vary(-0.25)), Highlight: model.Some(theme.At(model.Accent2).Vary(0.8))}}, {Text: "bold", Style: "Strong", Format: model.RunFormat{Size: model.Some[int64](152400)}},
 				{Text: "link", Link: "https://example.com"},
 			}},
-			&model.Paragraph{List: l, ListLevel: 1, Restart: 3, Runs: []model.Run{{Text: "item"}}},
+			&model.Paragraph{List: l, ListLevel: 1, Restart: 3, Runs: []*model.Run{{Text: "item"}}},
 			seedTable(), styledTable(),
-			&model.Paragraph{Runs: []model.Run{
+			&model.Paragraph{Runs: []*model.Run{
 				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{Width: 190500, Height: 95250}, Picture: seedPicture(), Alt: "alt"}},
 				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{X: 360000, Y: 180000, Width: 720000, Height: 360000},
 					Picture: seedPicture(), Wrap: model.WrapSquare, HasLine: true, LineWidth: 12700}},
@@ -64,7 +64,7 @@ func seedTable() *model.Table {
 		t.Cells[r] = make([]model.TableCell, 3)
 		for c := range t.Cells[r] {
 			t.Cells[r][c] = model.TableCell{Top: thin, Bottom: thin, Left: thin, Right: thin,
-				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "cell"}}}}}
+				Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "cell"}}}}}
 		}
 	}
 	t.Cells[1][2].Fill = model.FillOf(model.Some(model.Color(0xDDEBF7)))

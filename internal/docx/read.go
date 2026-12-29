@@ -761,7 +761,7 @@ func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 					}
 					return nil
 				})
-				run := model.Run{Field: kind}
+				run := &model.Run{Field: kind}
 				if len(result.Runs) > 0 {
 					run.Format, run.Style = result.Runs[0].Format, result.Runs[0].Style
 				}
@@ -836,15 +836,17 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 	var text strings.Builder
 	// flush adds the text read so far as a run.
 	flush := func() {
-		if run.Text = text.String(); run.Text != "" {
-			p.Runs = append(p.Runs, run)
+		if text.Len() > 0 {
+			added := run
+			added.Text = text.String()
+			p.Runs = append(p.Runs, &added)
 		}
 		text.Reset()
 	}
 	shape := func(sh *model.Shape) {
 		if sh != nil {
 			flush()
-			p.Runs = append(p.Runs, model.Run{Shape: sh})
+			p.Runs = append(p.Runs, &model.Run{Shape: sh})
 		}
 	}
 	err := x.Children(func(se xml.StartElement) error {

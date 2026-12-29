@@ -134,7 +134,7 @@ func (t TextReader) ReadParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 			para.Runs[n-1].Text += text
 			return
 		}
-		para.Runs = append(para.Runs, model.Run{Text: text, Format: f, Link: link})
+		para.Runs = append(para.Runs, &model.Run{Text: text, Format: f, Link: link})
 	}
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {

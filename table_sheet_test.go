@@ -291,8 +291,8 @@ func TestRemoveSheetTable(t *testing.T) {
 
 	wb, s, table := salesBook(t, Xlsx)
 	other, _ := wb.Sheet("Other")
-	if other.RemoveTable(table) == nil {
-		t.Error("a table of another sheet was removed")
+	if other.RemoveTable(table) == nil || s.RemoveTable(nil) == nil {
+		t.Error("a table of another sheet, or none, was removed")
 	}
 	check(t, s.RemoveTable(table))
 	if len(s.Tables()) != 0 || s.RemoveTable(table) == nil {
