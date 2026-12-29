@@ -420,7 +420,7 @@ func (t *Theme) readTableLine(x *xmlx.Reader, b *model.Opt[model.Border]) error 
 			if i <= int64(len(t.lineWidths)) {
 				width = t.lineWidths[i-1]
 			}
-			*b = model.Some(model.Border{Style: lineStyle(width), Color: c.resolve(0)})
+			*b = model.Some(model.Border{Style: model.LineStyle(width), Color: c.resolve(0)})
 		}
 		return nil
 	})
@@ -502,23 +502,12 @@ var borderLines = [...]struct {
 	model.BorderDashed: {model.Point / 2, "dash"}, model.BorderDotted: {model.Point / 2, "sysDot"}, model.BorderDouble: {3 * model.Point / 2, ""},
 }
 
-// lineStyle returns the style of a border of a single line of width.
-func lineStyle(width int64) model.BorderStyle {
-	switch {
-	case width <= model.Point:
-		return model.BorderThin
-	case width <= 2*model.Point:
-		return model.BorderMedium
-	}
-	return model.BorderThick
-}
-
 // ReadBorder reads the line se of a table, a:lnL, a:ln or another: its style,
 // from its width, compound and dashes, as WriteBorder writes them, and its
 // color; none for a line of no fill. It is not set when se says nothing of
 // its fill.
 func (t *Theme) ReadBorder(x *xmlx.Reader, se xml.StartElement) model.Opt[model.Border] {
-	style := lineStyle(number(se, "w"))
+	style := model.LineStyle(number(se, "w"))
 	if attr(se, "cmpd") == "dbl" {
 		style = model.BorderDouble
 	}

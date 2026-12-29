@@ -209,13 +209,7 @@ func (sc *scope) border(s *sp) (model.Border, bool) {
 	if !look.HasLine {
 		return model.Border{}, false
 	}
-	b := model.Border{Style: model.BorderThick, Color: look.Line}
-	switch {
-	case look.LineWidth <= model.Point:
-		b.Style = model.BorderThin
-	case look.LineWidth <= 2*model.Point:
-		b.Style = model.BorderMedium
-	}
+	b := model.Border{Style: model.LineStyle(look.LineWidth), Color: look.Line}
 	val := func(id uint16) uint32 {
 		if p, ok := s.props[id]; ok && p.Complex == nil {
 			return p.Value

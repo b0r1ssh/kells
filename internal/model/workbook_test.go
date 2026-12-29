@@ -70,3 +70,24 @@ func TestBuiltinStyles(t *testing.T) {
 		t.Errorf("the text is in %q, of the theme %q", DefaultRun.Font, DocumentTheme.Fonts)
 	}
 }
+
+// TestLineStyle checks the widths of lines, in points, that office suites
+// write for the thin, medium and thick ones.
+func TestLineStyle(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		want   BorderStyle
+		points []float64
+	}{
+		{BorderThin, []float64{0, 0.05, 0.25, 0.5, 0.74, 0.99, 1}},
+		{BorderMedium, []float64{1.5, 1.75, 2, 2.01}},
+		{BorderThick, []float64{2.25, 2.49, 2.5, 3, 6}},
+	} {
+		for _, p := range tt.points {
+			if got := LineStyle(int64(p * Point)); got != tt.want {
+				t.Errorf("a line of %g points: style %d, want %d", p, got, tt.want)
+			}
+		}
+	}
+}

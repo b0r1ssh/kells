@@ -257,13 +257,7 @@ func borderStyle(typ, width byte) model.BorderStyle {
 	case 7, 8, 9, 22, 23:
 		return model.BorderDashed
 	}
-	switch {
-	case width <= 8:
-		return model.BorderThin
-	case width <= 14:
-		return model.BorderMedium
-	}
-	return model.BorderThick
+	return model.LineStyle(int64(width) * model.Point / 8)
 }
 
 // brc80 returns the border a Brc80 sets: 0 sets none, 0xFFFFFFFF no line, of

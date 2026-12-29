@@ -80,14 +80,7 @@ func cellBorder(v string) model.Border {
 	}
 	for f := range strings.FieldsSeq(v) {
 		if w, ok := odf.ParseLength(f); ok {
-			switch {
-			case w <= model.HalfPoint: // up to half a point: 0.25 pt for a thin line
-				b.Style = model.BorderThin
-			case w <= model.Point:
-				b.Style = model.BorderMedium
-			default:
-				b.Style = model.BorderThick
-			}
+			b.Style = model.LineStyle(2 * w)
 			break
 		}
 	}
