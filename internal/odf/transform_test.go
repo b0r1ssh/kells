@@ -9,10 +9,18 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// TestTurned reads back the draw:transform WritePosition writes, and the
+// TestTransform reads back the draw:transform WritePosition writes, and the
 // one LibreOffice writes for a picture turned 45° counterclockwise.
-func TestTurned(t *testing.T) {
+func TestTransform(t *testing.T) {
 	t.Parallel()
+
+	turned := func(sh *model.Shape, v string) bool {
+		m, ok := parseTransform(v)
+		if ok {
+			m.put(sh)
+		}
+		return ok
+	}
 
 	f := model.Rect{X: 360000, Y: 720000, Width: 1440000, Height: 720000}
 	for _, deg := range []int32{0, 30, 90, 180, 315} {
@@ -37,17 +45,17 @@ func TestTurned(t *testing.T) {
 		v := s[strings.Index(s, `draw:transform="`)+len(`draw:transform="`):]
 		v = v[:strings.IndexByte(v, '"')]
 		sh := &model.Shape{Frame: model.Rect{Width: f.Width, Height: f.Height}}
-		if !Turned(sh, v) || sh.Rotation != deg*60000 || abs(sh.Frame.X-f.X) > 360 || abs(sh.Frame.Y-f.Y) > 360 {
+		if !turned(sh, v) || sh.Rotation != deg*60000 || abs(sh.Frame.X-f.X) > 360 || abs(sh.Frame.Y-f.Y) > 360 {
 			t.Errorf("%d°: %q read as %+v, %d", deg, v, sh.Frame, sh.Rotation)
 		}
 	}
 	sh := &model.Shape{Frame: model.Rect{Width: 1440360, Height: 720360}}
-	if !Turned(sh, "rotate (-0.785398163397449) translate (12.2925416666667cm 0.878416666666667cm)") ||
+	if !turned(sh, "rotate (-0.785398163397449) translate (12.2925416666667cm 0.878416666666667cm)") ||
 		sh.Rotation != 45*60000 || abs(sh.Frame.X-11*360000) > 360 || abs(sh.Frame.Y-2*360000) > 360 {
 		t.Errorf("as LibreOffice writes it: %+v, %d", sh.Frame, sh.Rotation)
 	}
-	for _, bad := range []string{"", "rotate (1)", "skewX (1) translate (1cm 1cm)", "rotate (x) translate (1cm 1cm)", "translate (1cm 1cm) rotate (1)", "rotate (1 translate"} {
-		if Turned(&model.Shape{}, bad) {
+	for _, bad := range []string{"", "rotate (x)", "rotate ()", "translate (1)", "scale (1 2 3)", "matrix (1 0 0 1 1cm)", "turn (1)", "rotate (1 translate", "rotate (1e9)"} {
+		if turned(&model.Shape{}, bad) {
 			t.Errorf("%q read", bad)
 		}
 	}

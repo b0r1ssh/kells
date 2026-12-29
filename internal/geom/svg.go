@@ -247,7 +247,7 @@ func (b *builder) svgArc(rx, ry, rotDeg float64, large, sweep bool, p model.Path
 	b.cur = p
 }
 
-// ParsePoints reads the svg:points of an ODF polygon or polyline: pairs of
+// ParsePoints reads the draw:points of an ODF polygon or polyline: pairs of
 // numbers.
 func ParsePoints(s string) ([]model.PathPoint, error) {
 	sc := svgScanner{s: s}

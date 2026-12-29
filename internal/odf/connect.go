@@ -14,16 +14,24 @@ import (
 // draw:id or the xml:id of the shapes: Resolve joins them once the shapes
 // are read.
 type Connections struct {
-	ids  map[string]*model.Shape
+	ids  map[string]placedShape
 	ends []connectionEnd
 }
 
-// connectionEnd is an end of a connector, which joins the shape of ID id at
-// its glue point.
+// placedShape is a shape and its frame on the page, which that of a shape of a group then
+// is not.
+type placedShape struct {
+	*model.Shape
+	on model.Rect
+}
+
+// connectionEnd is an end of a connector, at, which joins the shape of ID id at its glue
+// point: -1 for the one that LibreOffice finds best.
 type connectionEnd struct {
 	end  *model.Connection
 	id   string
 	glue int
+	at   model.PathPoint
 }
 
 // Read records the IDs of the shape sh, the element se, and the ends of a
@@ -32,21 +40,26 @@ func (c *Connections) Read(se xml.StartElement, sh *model.Shape) {
 	for _, id := range []string{attr(se, NSDraw, "id"), attr(se, NSXML, "id")} {
 		if id != "" {
 			if c.ids == nil {
-				c.ids = map[string]*model.Shape{}
+				c.ids = map[string]placedShape{}
 			}
-			c.ids[id] = sh
+			c.ids[id] = placedShape{sh, sh.Frame}
 		}
 	}
 	if se.Name.Local != "connector" {
 		return
 	}
+	x1, y1, x2, y2 := LinePoints(sh)
 	for _, e := range []struct {
 		end        *model.Connection
 		shape, pin string
-	}{{&sh.Start, "start-shape", "start-glue-point"}, {&sh.End, "end-shape", "end-glue-point"}} {
+		x, y       int64
+	}{{&sh.Start, "start-shape", "start-glue-point", x1, y1}, {&sh.End, "end-shape", "end-glue-point", x2, y2}} {
 		if id := attr(se, NSDraw, e.shape); id != "" {
-			glue, _ := strconv.Atoi(attr(se, NSDraw, e.pin))
-			c.ends = append(c.ends, connectionEnd{end: e.end, id: id, glue: glue})
+			glue, err := strconv.Atoi(attr(se, NSDraw, e.pin))
+			if err != nil {
+				glue = -1
+			}
+			c.ends = append(c.ends, connectionEnd{end: e.end, id: id, glue: glue, at: model.PathPoint{X: float64(e.x), Y: float64(e.y)}})
 		}
 	}
 }
@@ -55,21 +68,24 @@ func (c *Connections) Read(se xml.StartElement, sh *model.Shape) {
 // those of no line nor group, and forgets them: an end that names none is
 // free. A glue point every shape has, the middle of a side, is the site of
 // the geometry of the shape nearest it; one the shape adds, from 4 on, is
-// a site of its preset, in order, as LibreOffice numbers them.
+// a site of its preset, in order, as LibreOffice numbers them; and none, the
+// site nearest the end.
 func (c *Connections) Resolve() {
 	for _, e := range c.ends {
-		sh := c.ids[e.id]
-		if sh == nil || sh.Kind == model.LineShape || sh.Kind == model.GroupShape {
+		sh, ok := c.ids[e.id]
+		if !ok || sh.Kind == model.LineShape || sh.Kind == model.GroupShape {
 			continue
 		}
-		site := geom.SiteAt(sh, e.glue)
-		if e.glue >= 4 {
-			site = 0
-			if n := len(geom.Sites(sh.Geometry, 1, 1)); e.glue-4 < n {
-				site = e.glue - 4
-			}
+		site := 0
+		switch {
+		case e.glue < 0:
+			site = geom.NearestSite(geom.PlacedSites(sh.Shape, sh.on), e.at)
+		case e.glue < 4:
+			site = geom.SiteAt(sh.Shape, e.glue)
+		case e.glue-4 < len(geom.Sites(sh.Geometry, 1, 1)):
+			site = e.glue - 4
 		}
-		*e.end = model.Connection{Shape: sh, Site: site}
+		*e.end = model.Connection{Shape: sh.Shape, Site: site}
 	}
 	*c = Connections{}
 }

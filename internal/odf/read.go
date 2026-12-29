@@ -31,6 +31,9 @@ func ReadXML(zr *zipx.Reader, name string, fn func(x *xmlx.Reader) error) error 
 	return nil
 }
 
+// maxLength is the longest length read, in EMU: some 27,000 km.
+const maxLength = 1e15
+
 // ParseLength returns the length s, as "1.5cm" or "12pt", in EMU, and
 // whether it is one.
 func ParseLength(s string) (int64, bool) {
@@ -44,7 +47,7 @@ func ParseLength(s string) (int64, bool) {
 		return 0, false
 	}
 	v, err := strconv.ParseFloat(s[:i], 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || math.Abs(v*f) > 1e15 {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || math.Abs(v*f) > maxLength {
 		return 0, false
 	}
 	return int64(math.Round(v * f)), true

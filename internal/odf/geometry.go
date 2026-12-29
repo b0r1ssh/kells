@@ -25,7 +25,7 @@ func elementGeometry(se xml.StartElement, f model.Rect) model.Geometry {
 	case "ellipse", "circle":
 		return ellipseGeometry(se, w, h)
 	case "polyline", "polygon":
-		if pts, err := geom.ParsePoints(attr(se, NSSVG, "points")); err == nil && len(pts) >= 2 {
+		if pts, err := geom.ParsePoints(attr(se, NSDraw, "points")); err == nil && len(pts) >= 2 {
 			return viewBoxed(se, geom.Polygon(pts, se.Name.Local == "polygon"))
 		}
 	case "path":
@@ -57,7 +57,8 @@ func customGeometry(se xml.StartElement, equations map[string]string, f model.Re
 		return g
 	}
 	e := &geom.Enhanced{
-		Path: attr(se, NSDraw, "enhanced-path"), Equations: equations, Modifiers: modifiers,
+		ViewBox: [4]float64{0, 0, 21600, 21600}, // unless it has another
+		Path:    attr(se, NSDraw, "enhanced-path"), Equations: equations, Modifiers: modifiers,
 		TextAreas: attr(se, NSDraw, "text-areas"),
 		LogWidth:  float64(f.Width) / DrawUnit, LogHeight: float64(f.Height) / DrawUnit,
 	}
@@ -153,16 +154,9 @@ func ellipseGeometry(se xml.StartElement, w, h float64) model.Geometry {
 func viewBoxed(se xml.StartElement, sp model.SubPath) model.Geometry {
 	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	closed := false
-	for _, c := range sp.Commands {
-		n := 1
-		switch c.Op {
-		case model.ClosePath:
-			closed = true
-			continue
-		case model.CubicTo:
-			n = 3
-		}
-		for _, p := range c.Pts[:n] {
+	for i := range sp.Commands {
+		closed = closed || sp.Commands[i].Op == model.ClosePath
+		for _, p := range sp.Commands[i].Points() {
 			x0, y0, x1, y1 = min(x0, p.X), min(y0, p.Y), max(x1, p.X), max(y1, p.Y)
 		}
 	}

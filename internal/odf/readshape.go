@@ -520,8 +520,15 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		return v
 	}
 	sh := &model.Shape{Kind: kind}
+	moves, moved := parseTransform(attr(se, NSDraw, "transform"))
+	var lean float64
 	if kind == model.LineShape {
 		x1, y1, x2, y2 := length("x1"), length("y1"), length("x2"), length("y2")
+		if moved {
+			ax, ay := moves.at(float64(x1), float64(y1))
+			bx, by := moves.at(float64(x2), float64(y2))
+			x1, y1, x2, y2 = rounded(ax), rounded(ay), rounded(bx), rounded(by)
+		}
 		sh.Frame = model.Rect{X: min(x1, x2), Y: min(y1, y2), Width: max(x1, x2) - min(x1, x2), Height: max(y1, y2) - min(y1, y2)}
 		sh.FlipH, sh.FlipV = x1 > x2, y1 > y2
 		if se.Name.Local == "connector" {
@@ -529,8 +536,8 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		}
 	} else {
 		sh.Frame = model.Rect{X: length("x"), Y: length("y"), Width: max(length("width"), 0), Height: max(length("height"), 0)}
-		if t := attr(se, NSDraw, "transform"); t != "" {
-			Turned(sh, t)
+		if moved {
+			lean = moves.put(sh)
 		}
 	}
 	if kind == model.DrawnShape {
@@ -588,6 +595,7 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 	if err != nil {
 		return nil, false, err
 	}
+	leanPath(sh, lean)
 	if len(sh.Paragraphs) == 1 && len(sh.Paragraphs[0].Runs) == 0 && sh.Paragraphs[0].Format == (model.ParagraphFormat{}) {
 		sh.Paragraphs = nil // the empty paragraph of a shape without text
 	}
@@ -596,8 +604,9 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 
 // connectorPresets are the preset geometries of the draw:type of
 // connectors, which draw them alike: standard, the default, bends at
-// right angles.
-var connectorPresets = map[string]string{"": "bentConnector3", "standard": "bentConnector3", "lines": "bentConnector3", "curve": "curvedConnector3"}
+// right angles. One of lines is straight but close to its ends, and a
+// line one all along.
+var connectorPresets = map[string]string{"": "bentConnector3", "standard": "bentConnector3", "curve": "curvedConnector3"}
 
 // ReadGraphicStyle reads the properties of a graphic style into g: its graphic
 // properties, the alignment its paragraph properties give the text, and the
@@ -718,24 +727,30 @@ func (g GraphicStyle) ApplyFill(f *model.Filling) {
 				f.FillPicture = &model.PictureFill{Picture: g.fillPicture, Tiled: tiled}
 			}
 		}
-		if g.opacity.Set {
-			f.FillTransparency = transparencyOf(g.opacity.Value)
-		}
-		if o := g.opacityGradient; o != nil && !g.opacity.Set {
+		f.FillTransparency = transparencyOf(g.opacity.Value)
+		o := g.opacityGradient
+		switch {
+		case f.FillTransparency > 0:
+			o = nil // LibreOffice takes the opacity of the whole first, unless it is 100%
+		case o != nil && f.Pattern == nil && f.FillPicture == nil && f.Gradient == nil:
+			f.Gradient = o.Clone() // one of the color of the fill
+			for i := range f.Gradient.Stops {
+				f.Gradient.Stops[i].Color = f.Fill
+			}
+		case o != nil:
 			f.FillTransparency = o.Stops[0].Transparency
 		}
 		if gr := f.Gradient; gr != nil {
 			// Its stops take the transparency of the fill, or that of the
 			// gradient of opacity, which runs as the gradient does: of its
 			// stops at the same places, or else where they are.
-			o := g.opacityGradient
 			same := o != nil && len(o.Stops) == len(gr.Stops)
 			for i := range gr.Stops {
 				same = same && math.Abs(o.Stops[i].Position-gr.Stops[i].Position) < 1e-6
 			}
 			for i := range gr.Stops {
 				switch {
-				case o == nil || g.opacity.Set:
+				case o == nil:
 					gr.Stops[i].Transparency = f.FillTransparency
 				case same:
 					gr.Stops[i].Transparency = o.Stops[i].Transparency
