@@ -1,26 +1,40 @@
 package kells
 
 import (
+	"fmt"
 	"math"
 	"slices"
 
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
+// turned fails for a table, which office suites do not turn.
+func (sh *Shape) turned(what string) error {
+	if sh.model.Kind == model.TableShape {
+		return fmt.Errorf("kells: %s for a %v, which stays upright", what, sh.Kind())
+	}
+	return nil
+}
+
 // SetRotation turns the shape clockwise about the center of its frame by
 // degrees, in place of the turn it had; a negative angle turns it the
 // other way. A group keeps no turn of its own: SetRotation turns its
-// shapes about its center by degrees, more than they were.
-func (sh *Shape) SetRotation(degrees float64) {
+// shapes about its center by degrees, more than they were. It fails for a
+// table, and for an angle that is no number.
+func (sh *Shape) SetRotation(degrees float64) error {
 	if math.IsNaN(degrees) || math.IsInf(degrees, 0) {
-		degrees = 0
+		return fmt.Errorf("kells: rotation of %g degrees", degrees)
+	}
+	if err := sh.turned("a rotation"); err != nil {
+		return err
 	}
 	r := model.Turn(int32(math.Round(math.Mod(degrees, 360)*60000)), 0)
 	if sh.model.Kind == model.GroupShape {
 		model.TurnShapes(sh.model, r, false, false)
-		return
+	} else {
+		sh.model.Rotation = r
 	}
-	sh.model.Rotation = r
+	return nil
 }
 
 // Rotation returns the clockwise turn of the shape about the center of its
@@ -31,13 +45,18 @@ func (sh *Shape) Rotation() float64 { return float64(sh.model.Rotation) / 60000 
 // vertical, about the center of its frame, before its turn, or takes its
 // mirroring away: a line then joins other corners of its frame, a picture
 // shows reversed. A group keeps no mirroring of its own: SetFlipped
-// mirrors its shapes about its center, each way set once more.
-func (sh *Shape) SetFlipped(horizontal, vertical bool) {
+// mirrors its shapes about its center, each way set once more. It fails for a
+// table.
+func (sh *Shape) SetFlipped(horizontal, vertical bool) error {
+	if err := sh.turned("a mirroring"); err != nil {
+		return err
+	}
 	if sh.model.Kind == model.GroupShape {
 		model.TurnShapes(sh.model, 0, horizontal, vertical)
-		return
+	} else {
+		sh.model.FlipH, sh.model.FlipV = horizontal, vertical
 	}
-	sh.model.FlipH, sh.model.FlipV = horizontal, vertical
+	return nil
 }
 
 // Flipped reports whether the shape is mirrored across and down; neither

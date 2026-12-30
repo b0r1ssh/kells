@@ -53,7 +53,7 @@ func TestShapes(t *testing.T) {
 		t.Errorf("line across its frame from %v to %v", start, end)
 	}
 
-	rect.SetFillColor(RGB(1, 2, 3))
+	check(t, rect.SetFillColor(RGB(1, 2, 3)))
 	if c, _ := rect.FillColor(); c != RGB(1, 2, 3) {
 		t.Errorf("fill %v", c)
 	}
@@ -79,8 +79,8 @@ func TestShapes(t *testing.T) {
 		t.Errorf("frame %v", f)
 	}
 
-	ellipse.AddParagraph("one")
-	ellipse.AddParagraph("two\nlines")
+	addParagraph(t, ellipse, "one")
+	addParagraph(t, ellipse, "two\nlines")
 	if got := ellipse.Text(); got != "one\ntwo\nlines" || len(ellipse.Paragraphs()) != 2 {
 		t.Errorf("text %q", got)
 	}
@@ -108,7 +108,7 @@ func TestLines(t *testing.T) {
 	if f := line.Frame(); f.Width != 0 || f.Height != 0 {
 		t.Errorf("a line to its start has frame %v", f)
 	}
-	line.SetEndpoints(b, a)
+	check(t, line.SetEndpoints(b, a))
 	if start, end := line.Endpoints(); start != b || end != a {
 		t.Errorf("SetEndpoints: %v %v", start, end)
 	}
@@ -132,11 +132,11 @@ func shapesPresentation(t *testing.T, format Format) *Presentation {
 	t.Helper()
 	pres, _ := NewPresentation(format)
 	s := pres.AddSlide()
-	s.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(8), Height: Cm(4)}).AddParagraph("Rectangle")
+	addParagraph(t, s.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(8), Height: Cm(4)}), "Rectangle")
 	e := s.AddShape(Ellipse, Rect{X: Cm(10), Y: Cm(1), Width: Cm(8), Height: Cm(4)})
-	e.SetFillColor(RGB(0xED, 0x7D, 0x31))
+	check(t, e.SetFillColor(RGB(0xED, 0x7D, 0x31)))
 	check(t, e.SetOutline(RGB(0, 0, 0), Pt(3)))
-	p := e.AddParagraph("Left")
+	p := addParagraph(t, e, "Left")
 	check(t, p.SetAlignment(AlignLeft))
 	n := s.AddShape(Rectangle, Rect{X: Cm(19), Y: Cm(1), Width: Cm(4), Height: Cm(4)})
 	n.RemoveFill()

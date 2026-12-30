@@ -34,7 +34,7 @@
 // their text, their fills and their lines take, and follow as it changes:
 //
 //	accent := doc.ThemeColor(kells.Accent1)
-//	shape.SetFillColor(accent.Lighter(0.6))
+//	err := shape.SetFillColor(accent.Lighter(0.6))
 //	err = doc.SetThemeColor(kells.Accent1, kells.RGB(0xC0, 0, 0))
 //	err = doc.SetThemeFonts("Georgia", "Verdana")
 //

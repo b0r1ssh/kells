@@ -120,7 +120,7 @@ func TestGradientErrors(t *testing.T) {
 	if g, _ := rect.Gradient(); g.Angle != 270 || g.Stops[0] != two[0] {
 		t.Errorf("gradient %+v", g)
 	}
-	rect.SetFillColor(RGB(1, 2, 3))
+	check(t, rect.SetFillColor(RGB(1, 2, 3)))
 	if _, ok := rect.Gradient(); ok {
 		t.Error("a gradient after a fill color")
 	}

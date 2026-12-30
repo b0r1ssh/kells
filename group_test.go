@@ -24,8 +24,8 @@ func TestSlideGroups(t *testing.T) {
 		pres, _ := NewPresentation(format)
 		s := pres.AddSlide()
 		turned := s.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(4), Height: Cm(2)})
-		turned.AddParagraph("turned")
-		turned.SetRotation(30)
+		addParagraph(t, turned, "turned")
+		check(t, turned.SetRotation(30))
 		oval := s.AddShape(Ellipse, Rect{X: Cm(8), Y: Cm(2), Width: Cm(2), Height: Cm(2)})
 		line := s.AddLine(Point{X: Cm(12), Y: Cm(4)}, Point{X: Cm(10), Y: Cm(2)})
 		pic, err := s.AddPicture(Rect{X: Cm(8), Y: Cm(6), Width: Cm(2), Height: Cm(1)}, testPNG(t, 20, 10))
@@ -82,10 +82,15 @@ func TestShapeRotation(t *testing.T) {
 
 	pres, _ := NewPresentation(Pptx)
 	sh := pres.AddSlide().AddShape(Rectangle, Rect{Width: Cm(2), Height: Cm(1)})
-	for _, c := range []struct{ set, want float64 }{{30, 30}, {-90, 270}, {720.5, 0.5}, {math.NaN(), 0}, {360, 0}} {
-		sh.SetRotation(c.set)
+	for _, c := range []struct{ set, want float64 }{{30, 30}, {-90, 270}, {720.5, 0.5}, {360, 0}, {45, 45}} {
+		check(t, sh.SetRotation(c.set))
 		if got := sh.Rotation(); math.Abs(got-c.want) > 1e-6 {
 			t.Errorf("SetRotation(%v): %v, want %v", c.set, got, c.want)
+		}
+	}
+	for _, angle := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if err := sh.SetRotation(angle); err == nil || sh.Rotation() != 45 {
+			t.Errorf("SetRotation(%v): %v, turned %v", angle, err, sh.Rotation())
 		}
 	}
 }
@@ -132,7 +137,7 @@ func TestDocumentGroups(t *testing.T) {
 		p := doc.AddParagraph("drawings")
 		rect, err := p.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(3), Height: Cm(2)})
 		check(t, err)
-		rect.AddParagraph("in the group")
+		addParagraph(t, rect, "in the group")
 		oval, err := p.AddShape(Ellipse, Rect{X: Cm(5), Y: Cm(1), Width: Cm(2), Height: Cm(2)})
 		check(t, err)
 		line, err := p.AddLine(Point{X: Cm(5), Y: Cm(4)}, Point{X: Cm(8), Y: Cm(3)})
@@ -140,7 +145,7 @@ func TestDocumentGroups(t *testing.T) {
 		pic, err := p.AddPicture(Rect{X: Cm(10), Y: Cm(1), Width: Cm(2), Height: Cm(1)}, testPNG(t, 20, 10))
 		check(t, err)
 		check(t, pic.SetWrap(WrapInFront))
-		pic.SetRotation(45)
+		check(t, pic.SetRotation(45))
 		inner, err := p.GroupShapes(oval, line)
 		check(t, err)
 		g, err := p.GroupShapes(rect, inner)
@@ -237,7 +242,7 @@ func TestSheetGroups(t *testing.T) {
 		sh, _ := book.AddSheet("Groups")
 		rect, err := sh.AddShape(Rectangle, "C3:D5")
 		check(t, err)
-		rect.AddParagraph("rectangle")
+		addParagraph(t, rect, "rectangle")
 		oval, err := sh.AddShape(Ellipse, "F3:G5")
 		check(t, err)
 		line, err := sh.AddLine("H10", "C8")
@@ -251,7 +256,7 @@ func TestSheetGroups(t *testing.T) {
 		}
 		pic, err := sh.AddPicture("J3", testPNG(t, 120, 60))
 		check(t, err)
-		pic.SetRotation(30)
+		check(t, pic.SetRotation(30))
 		pic.SendToBack()
 
 		var b bytes.Buffer
@@ -402,16 +407,16 @@ func flipShapes(t *testing.T, add func(kind ShapeKind, i int) (*Shape, error), g
 	for i, f := range flips {
 		sh, err := add([]ShapeKind{Picture, Rectangle, Ellipse, Picture}[i], i)
 		check(t, err)
-		sh.SetFlipped(f[0], f[1])
+		check(t, sh.SetFlipped(f[0], f[1]))
 	}
 	left, err := add(Rectangle, 4)
 	check(t, err)
 	right, err := add(Rectangle, 6)
 	check(t, err)
-	left.AddParagraph("left")
+	addParagraph(t, left, "left")
 	g, err := group(left, right)
 	check(t, err)
-	g.SetFlipped(true, false)
+	check(t, g.SetFlipped(true, false))
 	if h, v := g.Flipped(); h || v {
 		t.Errorf("a group mirrored itself: %v %v", h, v)
 	}

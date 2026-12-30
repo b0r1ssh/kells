@@ -239,7 +239,7 @@ func (dr *drawings) writePicture(x *xmlx.Writer, s, at *model.Shape, place func(
 	if place != nil {
 		place()
 	}
-	if positioned {
+	if positioned || s.Rotation != 0 {
 		odf.WritePosition(x, f, s.Rotation)
 	}
 	x.Attr("svg:width", odf.Length(f.Width))

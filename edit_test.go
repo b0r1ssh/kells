@@ -163,7 +163,8 @@ func TestEditRuns(t *testing.T) {
 		check(t, err)
 		pic, err := p.AddPicture(Rect{}, testPNG(t, 4, 4))
 		check(t, err)
-		page := p.AddPageNumber()
+		page, err := p.AddPageNumber()
+		check(t, err)
 		if p.Text() != "a b c d" || page.Field() != PageNumberField || d.Text() != "d" {
 			t.Fatalf("%v: text %q, its last run %q", format, p.Text(), d.Text())
 		}
@@ -227,8 +228,8 @@ func TestKeptRuns(t *testing.T) {
 	pres, _ := NewPresentation(Pptx)
 	box := pres.AddSlide().AddTextBox(Rect{Width: Cm(5), Height: Cm(2)}, "")
 	doc, _ := NewDocument(Odt)
-	for name, p := range map[string]*Paragraph{"document": doc.AddParagraph(""), "text box": box.AddParagraph("")} {
-		one, two, three, page := p.AddText("one"), p.AddText("two"), p.AddText("three"), p.AddPageNumber()
+	for name, p := range map[string]*Paragraph{"document": doc.AddParagraph(""), "text box": addParagraph(t, box, "")} {
+		one, two, three, link := p.AddText("one"), p.AddText("two"), p.AddText("three"), p.AddLink("", "https://example.com")
 		zero, err := p.InsertTextBefore(one, "zero ")
 		check(t, err)
 		two.SetBold(true)
@@ -247,7 +248,7 @@ func TestKeptRuns(t *testing.T) {
 				t.Errorf("%s: %q took the format of the run removed", name, r.Text())
 			}
 		}
-		if p.Text() != "zero two THREE" || !slices.Equal(bold, []string{"two"}) || page.Field() != PageNumberField {
+		if p.Text() != "zero two THREE" || !slices.Equal(bold, []string{"two"}) || link.Link() == "" {
 			t.Errorf("%s: text %q, bold %q", name, p.Text(), bold)
 		}
 

@@ -58,14 +58,14 @@ func TestFreeforms(t *testing.T) {
 		if f := sh.Frame(); f.Width != Cm(3) || f.Height != Cm(2) {
 			t.Errorf("%v: a frame of no size took %+v", format, f)
 		}
-		sh.AddParagraph("free")
+		addParagraph(t, sh, "free")
 		verify(format, rereadPresentation(t, pres).Slides()[0].Shapes())
 	}
 	for _, format := range []Format{Docx, Odt} {
 		doc, _ := NewDocument(format)
 		sh, err := doc.AddParagraph("shapes").AddFreeform(Rect{Width: Cm(3), Height: Cm(2)}, want)
 		check(t, err)
-		sh.AddParagraph("free")
+		addParagraph(t, sh, "free")
 		verify(format, reread(t, doc).Paragraphs()[0].Shapes())
 	}
 	for _, format := range []Format{Xlsx, Ods} {
@@ -73,7 +73,7 @@ func TestFreeforms(t *testing.T) {
 		sheet, _ := book.AddSheet("Shapes")
 		sh, err := sheet.AddFreeform("B2:D6", want)
 		check(t, err)
-		sh.AddParagraph("free")
+		addParagraph(t, sh, "free")
 		if !samePath(sh.Path(), want) {
 			t.Errorf("%v: path on the cells %v", format, sh.Path())
 		}

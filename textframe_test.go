@@ -43,7 +43,7 @@ func TestTextFrames(t *testing.T) {
 		s := pres.AddSlide()
 		for i, c := range frameCases {
 			sh := s.AddShape(Rectangle, Rect{X: Cm(float64(3 * i)), Width: Cm(3), Height: Cm(2)})
-			sh.AddParagraph("text")
+			addParagraph(t, sh, "text")
 			check(t, c.set(sh))
 		}
 		var b bytes.Buffer
@@ -62,7 +62,7 @@ func TestTextFrames(t *testing.T) {
 		for i, c := range frameCases {
 			sh, err := p.AddShape(Rectangle, Rect{X: Cm(float64(3 * i)), Width: Cm(3), Height: Cm(2)})
 			check(t, err)
-			sh.AddParagraph("text")
+			addParagraph(t, sh, "text")
 			check(t, c.set(sh))
 		}
 		var b bytes.Buffer
@@ -81,7 +81,7 @@ func TestTextFrames(t *testing.T) {
 		for i, c := range frameCases {
 			sh, err := sheet.AddShape(Rectangle, cellRef(1, 3*i)+":"+cellRef(2, 3*i+1))
 			check(t, err)
-			sh.AddParagraph("text")
+			addParagraph(t, sh, "text")
 			check(t, c.set(sh))
 		}
 		var b bytes.Buffer

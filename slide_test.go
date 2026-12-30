@@ -66,7 +66,7 @@ func formattedPresentation(t *testing.T, format Format) *Presentation {
 	check(t, p.SetSpacing(Pt(6), Pt(12)))
 	check(t, p.SetLineSpacingMultiple(1.5))
 
-	q := box.AddParagraph("")
+	q := addParagraph(t, box, "")
 	s := q.AddText("x\ny")
 	s.SetSuperscript(true)
 	s.SetStrikethrough(true)

@@ -21,7 +21,7 @@ func warpShapes(t *testing.T, textBox func(i int) *Shape, rectangle func() *Shap
 		var sh *Shape
 		if i == 2 {
 			sh = rectangle()
-			sh.AddParagraph("WordArt")
+			addParagraph(t, sh, "WordArt")
 		} else {
 			sh = textBox(i)
 		}

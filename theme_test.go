@@ -160,9 +160,9 @@ func paintedFile(t *testing.T, format Format) themedFile {
 	}
 
 	plain, gradient, pattern := shapes[0], shapes[1], shapes[2]
-	plain.SetFillColor(c.Lighter(0.4))
+	check(t, plain.SetFillColor(c.Lighter(0.4)))
 	check(t, plain.SetOutline(c.Darker(0.5), Pt(2)))
-	plain.AddParagraph("shape").Runs()[0].SetColor(c.Lighter(0.8))
+	addParagraph(t, plain, "shape").Runs()[0].SetColor(c.Lighter(0.8))
 	check(t, plain.SetShadow(Shadow{Color: c.Darker(0.25), Distance: Pt(3), Angle: 45}))
 	check(t, plain.SetGlow(Glow{Radius: Pt(5), Color: c.Lighter(0.4)}))
 	check(t, gradient.SetGradient(Gradient{Stops: []GradientStop{{Color: c}, {Position: 1, Color: c.Lighter(0.8)}}}))
@@ -406,7 +406,7 @@ func TestThemeOfNewShapes(t *testing.T) {
 		case *Presentation:
 			s := f.AddSlide()
 			shape, line = s.AddShape(Rectangle, frame), s.AddLine(Point{}, Point{X: Cm(3)})
-			link = shape.AddParagraph("").AddLink("link", "https://example.com")
+			link = addParagraph(t, shape, "").AddLink("link", "https://example.com")
 		case *Workbook:
 			s, err := f.AddSheet("Sheet")
 			check(t, err)
@@ -416,7 +416,7 @@ func TestThemeOfNewShapes(t *testing.T) {
 			check(t, err)
 			box, err = s.AddTextBox("A5:B8", "box")
 			check(t, err)
-			link = shape.AddParagraph("").AddLink("link", "https://example.com")
+			link = addParagraph(t, shape, "").AddLink("link", "https://example.com")
 		}
 		check(t, f.SetThemeColor(Accent1, RGB(0xC0, 0, 0)))
 		check(t, f.SetThemeColor(Hyperlink, RGB(0, 0x80, 0)))
@@ -540,7 +540,7 @@ func TestColorOfAnotherTheme(t *testing.T) {
 		{from.ThemeColor(Accent2), "ED7D31", true},
 		{pres.ThemeColor(Accent1), "4472C4", true},
 	} {
-		sh.SetFillColor(test.c)
+		check(t, sh.SetFillColor(test.c))
 		c, _ := sh.FillColor()
 		if _, linked := c.Theme(); c.Hex() != test.hex || linked != test.linked {
 			t.Errorf("a fill %v, linked %v, want %s, linked %v", c.Hex(), linked, test.hex, test.linked)
@@ -559,8 +559,8 @@ func TestSlideOfAnotherTheme(t *testing.T) {
 	frame := Rect{Width: Cm(2), Height: Cm(2)}
 	one, two := pres.Slides()[0], pres.Slides()[1]
 	shapes := []*Shape{one.AddShape(Rectangle, frame), one.AddShape(Rectangle, frame), two.AddShape(Rectangle, frame), two.AddShape(Rectangle, frame)}
-	shapes[1].SetFillColor(pres.ThemeColor(Accent1))
-	shapes[3].SetFillColor(pres.ThemeColor(Accent1))
+	check(t, shapes[1].SetFillColor(pres.ThemeColor(Accent1)))
+	check(t, shapes[3].SetFillColor(pres.ThemeColor(Accent1)))
 	fills := func(shapes []*Shape) (hex []string) {
 		for _, sh := range shapes {
 			c, _ := sh.FillColor()

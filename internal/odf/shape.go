@@ -649,9 +649,10 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 // style the attributes that place it: text:anchor-type and draw:z-index in a
 // text document, table:end-cell-address and the like in a spreadsheet. at
 // tells whether it stands at the position of its frame, which a shape in the
-// line of the text does not. events, when not nil, writes its
-// office:event-listeners where ODF puts them. text writes its paragraphs, as
-// ShapeParagraph shows them.
+// line of the text does not: it writes its position only when it is turned,
+// as LibreOffice does. events, when not nil, writes its office:event-listeners
+// where ODF puts them. text writes its paragraphs, as ShapeParagraph shows
+// them.
 func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, ids map[*model.Shape]string, text func()) {
 	f := sh.Frame
 	// Fontwork is a custom shape too.
@@ -704,7 +705,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	WriteHidden(x, sh)
 	place()
 	WriteID(x, sh, ids)
-	if at {
+	if at || rotation != 0 {
 		WritePosition(x, f, rotation)
 	}
 	x.Attr("svg:width", Length(f.Width))

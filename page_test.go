@@ -87,12 +87,12 @@ func TestHeadersFooters(t *testing.T) {
 	f, err := doc.AddFooter(EvenPages)
 	check(t, err)
 	p := f.AddParagraph("page ")
-	if r := p.AddPageNumber(); r.Field() != PageNumberField || r.Text() != "" {
-		t.Errorf("page number %v %q", r.Field(), r.Text())
+	if r, err := p.AddPageNumber(); err != nil || r.Field() != PageNumberField || r.Text() != "" {
+		t.Errorf("page number %v %q, %v", r.Field(), r.Text(), err)
 	}
 	p.AddText(" of ")
-	if r := p.AddPageCount(); r.Field() != PageCountField {
-		t.Errorf("page count %v", r.Field())
+	if r, err := p.AddPageCount(); err != nil || r.Field() != PageCountField {
+		t.Errorf("page count %v, %v", r.Field(), err)
 	}
 	if p.Text() != "page  of " || p.Runs()[0].Field() != NoField {
 		t.Errorf("Text() = %q", p.Text())
@@ -193,11 +193,14 @@ func pageDocument(t *testing.T, format Format) *Document {
 	h.AddParagraph("all")
 	f, _ := doc.AddFooter(AllPages)
 	p := f.AddParagraph("page ")
-	p.AddPageNumber().SetBold(true)
+	number, err := p.AddPageNumber()
+	check(t, err)
+	number.SetBold(true)
 	p.AddText(" of ")
-	p.AddPageCount()
+	_, err = p.AddPageCount()
+	check(t, err)
 	first, _ := doc.AddHeader(FirstPage)
-	_, err := first.AddTable(1, 1)
+	_, err = first.AddTable(1, 1)
 	check(t, err)
 	even, _ := doc.AddFooter(EvenPages)
 	even.AddParagraph("even")

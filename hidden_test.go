@@ -112,7 +112,7 @@ func TestHiddenTextOfDrawings(t *testing.T) {
 		box, err := doc.AddParagraph("").AddTextBox(Rect{Width: Cm(5), Height: Cm(2)}, "shown ")
 		check(t, err)
 		check(t, box.Paragraphs()[0].AddText("hidden").SetHidden(true))
-		check(t, box.AddParagraph("whole").SetHidden(true))
+		check(t, addParagraph(t, box, "whole").SetHidden(true))
 
 		ps := reread(t, doc).Paragraphs()[0].Shapes()[0].Paragraphs()
 		if len(ps) != 2 || len(ps[0].Runs()) != 2 || ps[0].Hidden() || !ps[1].Hidden() {
@@ -228,7 +228,7 @@ func TestHiddenShapes(t *testing.T) {
 			s, err := pres.AddSlideWithLayout(TitleLayout)
 			check(t, err)
 			title := s.Shapes()[0]
-			title.AddParagraph("title")
+			addParagraph(t, title, "title")
 			title.SetHidden(true)
 			if got := hiddenShapes(rereadPresentation(t, pres).Slides()[0].Shapes()); got != "[text box] text box" {
 				t.Errorf("%v: the slide shows %s", format, got)

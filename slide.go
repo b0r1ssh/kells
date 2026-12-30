@@ -240,8 +240,15 @@ func (sh *Shape) Endpoints() (start, end Point) {
 }
 
 // SetEndpoints makes the shape go from start to end, as a line does: it
-// sets its frame to the rectangle they span, and its direction.
-func (sh *Shape) SetEndpoints(start, end Point) { sh.setEndpoints(start, end) }
+// sets its frame to the rectangle they span, and its direction. It fails for
+// a group or a table.
+func (sh *Shape) SetEndpoints(start, end Point) error {
+	if sh.model.Kind == model.GroupShape || sh.model.Kind == model.TableShape {
+		return fmt.Errorf("kells: endpoints for a %v, which has no direction", sh.Kind())
+	}
+	sh.setEndpoints(start, end)
+	return nil
+}
 
 func (sh *Shape) setEndpoints(start, end Point) {
 	sh.model.Frame = model.Rect{
@@ -252,8 +259,15 @@ func (sh *Shape) setEndpoints(start, end Point) {
 	sh.placeCells()
 }
 
-// SetFillColor fills the shape with color c, in place of another fill.
-func (sh *Shape) SetFillColor(c Color) { sh.setFillColor(&sh.model.Filling, c) }
+// SetFillColor fills the shape with color c, in place of another fill. It
+// fails for a line, a group or a table.
+func (sh *Shape) SetFillColor(c Color) error {
+	if err := sh.filled("a fill color"); err != nil {
+		return err
+	}
+	sh.setFillColor(&sh.model.Filling, c)
+	return nil
+}
 
 // setFillColor fills f with c, in place of another fill, of the
 // transparency it had.
@@ -275,10 +289,14 @@ func fillColorOf(f *model.Filling) (Color, bool) {
 }
 
 // SetOutline draws the outline of the shape, or a line, in color c and of
-// width, from above 0 to 1584 points.
+// width. It fails for a width out of the range above 0 to 1584 points, and for
+// a group or a table.
 func (sh *Shape) SetOutline(c Color, width Length) error {
 	if width <= 0 || width > maxMeasure {
 		return fmt.Errorf("kells: outline width %v out of the range above 0 to %g points", width, maxMeasure.Points())
+	}
+	if err := sh.outlined("an outline"); err != nil {
+		return err
 	}
 	sh.model.Line, sh.model.LineWidth, sh.model.HasLine = sh.own(c), int64(width), true
 	return nil
@@ -312,13 +330,16 @@ const (
 )
 
 // SetArrowheads sets the arrowheads of a line, at its start and at its
-// end: an arrow is a line with ArrowTriangle at its end. Shapes other than
-// lines do not show them.
+// end: an arrow is a line with ArrowTriangle at its end. It fails for an
+// arrowhead kells does not know, and for a shape other than a line.
 func (sh *Shape) SetArrowheads(start, end Arrowhead) error {
 	for _, a := range []Arrowhead{start, end} {
 		if a < ArrowNone || a > ArrowOpen {
 			return fmt.Errorf("kells: unknown arrowhead %d", a)
 		}
+	}
+	if err := sh.pointed("arrowheads"); err != nil {
+		return err
 	}
 	sh.model.HeadEnd, sh.model.TailEnd = model.Arrowhead(start), model.Arrowhead(end)
 	return nil
@@ -340,12 +361,15 @@ func (sh *Shape) Text() string {
 
 // AddParagraph adds a paragraph of text at the end of the shape. In text,
 // "\t" is a tab and "\n" a line break, within the paragraph. The text of a
-// rectangle or an ellipse is centered from top to bottom; a line shows
-// none.
-func (sh *Shape) AddParagraph(text string) *Paragraph {
+// rectangle or an ellipse is centered from top to bottom. It fails for a
+// shape that holds no text: a line, a picture, a table or a group.
+func (sh *Shape) AddParagraph(text string) (*Paragraph, error) {
+	if err := sh.holdsText("a paragraph"); err != nil {
+		return nil, err
+	}
 	p := newParagraph(text)
 	sh.model.Paragraphs = append(sh.model.Paragraphs, p)
-	return sh.paragraph(p)
+	return sh.paragraph(p), nil
 }
 
 // Paragraphs returns the paragraphs of the shape.
