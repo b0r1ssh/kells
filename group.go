@@ -193,8 +193,9 @@ func (sh *Shape) Ungroup() ([]*Shape, error) {
 		undo()
 		return nil, fmt.Errorf("kells: ungrouping a group that is no longer where it was")
 	}
-	if sh.sheet != nil && sh.group == nil {
-		for _, m := range ms {
+	for _, m := range ms {
+		m.Hidden = m.Hidden || g.Hidden
+		if sh.sheet != nil && sh.group == nil {
 			m.Cells = model.CellAnchor{Move: g.Cells.Move}
 			m.Cells.From, m.Cells.To = sh.sheet.CornersOf(m.Frame)
 		}
@@ -218,7 +219,7 @@ func (sh *Shape) ungroupText(ms []*model.Shape) bool {
 				}
 				runs := make([]*model.Run, len(ms))
 				for k, m := range ms {
-					m.Wrap, m.Across, m.Down, m.Z = g.Wrap, g.Across, g.Down, g.Z
+					m.Wrap, m.Across, m.Down, m.Z, m.Hidden = g.Wrap, g.Across, g.Down, g.Z, m.Hidden || g.Hidden
 					runs[k] = &model.Run{Shape: m}
 				}
 				p.Runs = slices.Insert(slices.Delete(p.Runs, i, i+1), i, runs...)

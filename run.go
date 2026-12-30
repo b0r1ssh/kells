@@ -21,7 +21,7 @@ type Run struct {
 // wrapRun returns r, a run of the paragraph.
 func (p *Paragraph) wrapRun(r *model.Run) *Run {
 	return &Run{
-		runFormatting: runFormatting{themed: p.themed, format: func() *model.RunFormat { return &r.Format }},
+		runFormatting: runFormatting{themed: p.themed, format: func() *model.RunFormat { return &r.Format }, document: p.inDocument()},
 		model:         r, doc: p.doc,
 	}
 }

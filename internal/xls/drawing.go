@@ -314,7 +314,8 @@ func (sr *sheetReader) place(sp msbin.Record) (model.CellAnchor, model.Rect, boo
 func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []model.Color) *model.Shape {
 	s := &model.Shape{}
 	props := msbin.ShapeProps(sp)
-	s.Alt, s.Action = props[msbin.PropDescription].Text(), msbin.Click(props, sr.decode)
+	msbin.ReadNonVisual(s, props)
+	s.Action = msbin.Click(props, sr.decode)
 	typ, flags, ok := msbin.ShapeType(sp)
 	if !ok {
 		return nil

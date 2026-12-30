@@ -122,7 +122,7 @@ func TestPackages(t *testing.T) {
 		addContent(t, f)
 		if pres, ok := f.(*Presentation); ok {
 			s := pres.AddSlide()
-			s.AddShape(Ellipse, Rect{Width: Cm(4), Height: Cm(2)}).AddParagraph("shape")
+			addParagraph(t, s.AddShape(Ellipse, Rect{Width: Cm(4), Height: Cm(2)}), "shape")
 			check(t, s.AddLine(Point{Cm(5), Cm(5)}, Point{0, 0}).SetArrowheads(ArrowStealth, ArrowOpen))
 			pic, err := s.AddPicture(Rect{}, testPNG(t, 8, 8))
 			check(t, err)
@@ -188,8 +188,10 @@ func TestPackages(t *testing.T) {
 				f, err := doc.AddFooter(kind)
 				check(t, err)
 				fp := f.AddParagraph("page ")
-				fp.AddPageNumber()
-				fp.AddPageCount()
+				_, err = fp.AddPageNumber()
+				check(t, err)
+				_, err = fp.AddPageCount()
+				check(t, err)
 				check(t, fp.SetList(numbers, 1))
 			}
 		}

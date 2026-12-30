@@ -18,6 +18,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // readWith reads the file of c with password, as kells reads it: its
@@ -903,4 +904,43 @@ func FuzzRead(f *testing.F) {
 	f.Fuzz(func(t *testing.T, doc, cu, pics []byte) {
 		_, _, _, _ = read(doc, cu, pics, "kells") // errors are expected: only panics and hangs fail
 	})
+}
+
+// TestReadHiddenShapes checks the shapes, the groups and the tables a boolean
+// hides.
+func TestReadHiddenShapes(t *testing.T) {
+	t.Parallel()
+
+	hidden := []uint32{msbin.PropGroupShape, 0x00020002}
+	const pibName = "a\x00.\x00p\x00n\x00g\x00\x00\x00"
+	link := rec(0xF00B, 3, le16(msbin.PropPibName|0x8000), le32(uint32(len(pibName))), le16(msbin.PropPibFlags), le32(msbin.PibLinkToFile), le16(msbin.PropGroupShape), le32(hidden[1]), []byte(pibName))
+	member := func(pairs ...uint32) []byte {
+		return shape(1, 0, childAnchor(0, 0, 10, 10), textbox("x"), props(pairs...))
+	}
+	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256))), [][]byte{slide(0, 0, drawing(
+		shape(1, 0, anchor(0, 0, 10, 10), props(hidden...)),
+		shape(sptPictureFrame, 0, anchor(0, 0, 10, 10), link),
+		shape(sptLine, 0, anchor(0, 0, 10, 10), props(hidden...)),
+		group([4]int32{0, 0, 10, 10}, append(props(hidden...), anchor(0, 0, 10, 10)...), member()),
+		group([4]int32{0, 0, 10, 10}, append(props(append([]uint32{propTableProperties, 1}, hidden...)...), anchor(0, 0, 10, 10)...), member()),
+		group([4]int32{0, 0, 10, 10}, anchor(0, 0, 10, 10), member(hidden...)),
+		shape(1, 0, anchor(0, 0, 10, 10), props(msbin.PropGroupShape, 0x00020000)),
+	))}, nil)
+	p, _, err := readWith(compound(t, streams), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type look struct {
+		kind   model.ShapeKind
+		hidden bool
+	}
+	var got []look
+	for sh := range model.AllShapes(p.Slides[0].Shapes) {
+		got = append(got, look{sh.Kind, sh.Hidden})
+	}
+	want := []look{{model.DrawnShape, true}, {model.PictureShape, true}, {model.LineShape, true}, {model.GroupShape, true}, {model.DrawnShape, false},
+		{model.TableShape, true}, {model.GroupShape, false}, {model.DrawnShape, true}, {model.DrawnShape, false}}
+	if !slices.Equal(got, want) {
+		t.Errorf("read as\n%v\nwant\n%v", got, want)
+	}
 }

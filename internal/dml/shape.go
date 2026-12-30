@@ -453,6 +453,24 @@ func ShapeName(names []string, sh *model.Shape) string {
 	return strings.ToUpper(sh.Geometry.Preset[:1]) + sh.Geometry.Preset[1:]
 }
 
+// WriteNonVisual writes the attributes of the cNvPr of sh, or of its docPr,
+// that say its alternative text and that it is hidden.
+func WriteNonVisual(x *xmlx.Writer, sh *model.Shape) {
+	if sh.Alt != "" {
+		x.Attr("descr", sh.Alt)
+	}
+	if sh.Hidden {
+		x.Attr("hidden", "1")
+	}
+}
+
+// ReadNonVisual reads into sh what WriteNonVisual writes, from its cNvPr or
+// its docPr se.
+func ReadNonVisual(se xml.StartElement, sh *model.Shape) {
+	sh.Alt, _ = xmlx.Attr(se, "", "descr")
+	sh.Hidden = on(attr(se, "hidden"))
+}
+
 // writeGeometry writes the custom geometry of a freeform shape sh, or its
 // preset geometry, with the adjust values of a shape of a preset geometry
 // that sets some, in the order of its

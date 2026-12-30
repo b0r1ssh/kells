@@ -2,6 +2,9 @@ package docx
 
 import (
 	"encoding/xml"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -40,24 +43,89 @@ type tableRow struct {
 	header bool
 }
 
-// tableCell is a w:tc read: where it starts, how many columns it spans,
-// how it merges with the cells above, the borders and the fill it sets, and
-// its paragraphs.
+// tableCell is a w:tc read: where it starts, how many columns it spans, its
+// width, how it merges with the cells above, the borders and the fill it sets,
+// and its paragraphs.
 type tableCell struct {
 	col, span  int
+	width      tableWidth
 	vMerge     string // "restart", "continue" or "" for none
 	lines      [model.PartLines]model.Opt[model.Border]
 	fill       model.Opt[model.CellFill]
 	paragraphs []*model.Paragraph
 }
 
+// tableWidth is the width of a table, of a column or of a cell: a length, in
+// EMU, or a share, of the text or of the table; zero when Word finds it.
+type tableWidth struct{ length, share float64 }
+
+// readWidth reads a w:tblW, a w:gridCol or a w:tcW.
+func readWidth(se xml.StartElement) tableWidth {
+	v, percent := strings.CutSuffix(strings.TrimSpace(attr(se, "w")), "%")
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil || !(n > 0 && n < 1e6) {
+		return tableWidth{}
+	}
+	switch kind := attr(se, "type"); {
+	case percent:
+		return tableWidth{share: n / 100}
+	case kind == "pct":
+		return tableWidth{share: n / 5000} // fiftieths of a percent
+	case kind == "dxa" || kind == "":
+		return tableWidth{length: n * model.Twip}
+	}
+	return tableWidth{}
+}
+
+// setWidths gives the columns of t, of rows, the widths of their cells, which
+// Word takes before those of the grid, or those of the grid. The table is as
+// wide as size says; as its columns when they are fixed, or when size says
+// nothing, but no wider than the text then. The width of the text is known once
+// the document is read.
+func (r *reader) setWidths(t *model.Table, rows []tableRow, grid []float64, size tableWidth, fixed bool) {
+	columns, shares := make([]float64, t.Columns()), make([]float64, t.Columns())
+	for _, row := range rows {
+		for _, tc := range row.cells {
+			if tc.span == 1 && tc.col < len(columns) {
+				columns[tc.col] = max(columns[tc.col], tc.width.length)
+				shares[tc.col] = max(shares[tc.col], tc.width.share)
+			}
+		}
+	}
+	switch {
+	case slices.Min(columns) > 0: // the cells state lengths
+	case slices.Min(shares) > 0: // the cells state shares
+		columns, fixed = shares, false
+		if size == (tableWidth{}) {
+			size.share = min(model.Sum(shares), 1)
+		}
+	case len(grid) != len(columns) || slices.Min(grid) <= 0:
+		return
+	case size == (tableWidth{}) && !fixed && model.Alike(grid):
+		return // many programs write any grid, which Word does not follow
+	default:
+		columns = grid
+	}
+	total := int64(model.Sum(columns))
+	switch {
+	case size.share > 0:
+		r.spread = append(r.spread, func(text int64) { t.Spread(columns, int64(size.share*float64(text)), text) })
+	case fixed:
+		t.SetWidths(columns, total)
+	case size.length > 0:
+		t.SetWidths(columns, int64(size.length))
+	default:
+		r.spread = append(r.spread, func(text int64) { t.Spread(columns, min(total, text), text) })
+	}
+}
+
 // readTable reads a w:tbl: its grid, its rows and their cells, a cell
-// spanning columns or continuing the cell above as a merged range. A table
-// of fixed widths keeps them; one spread over the text, none. A table in a
-// cell gives its paragraphs to the cell.
+// spanning columns or continuing the cell above as a merged range. A table in
+// a cell gives its paragraphs to the cell.
 func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
-	var grid []int64
-	fixed := false
+	var grid []float64
+	var size tableWidth
+	fixed := false // its columns keep their widths, whatever they hold
 	style, look := "", model.TableLookOf(defaultLook)
 	var own model.PartFormat // the borders and the fill the table sets for all its cells
 	var rows []tableRow
@@ -84,9 +152,9 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 			return x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case w("tblLayout"):
-					fixed = fixed || attr(se, "type") == "fixed"
+					fixed = attr(se, "type") == "fixed"
 				case w("tblW"):
-					fixed = fixed || attr(se, "type") == "dxa"
+					size = readWidth(se)
 				case w("tblStyle"):
 					style = r.tableNames[attr(se, "val")]
 				case w("tblLook"):
@@ -101,8 +169,7 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 		case w("tblGrid"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == w("gridCol") {
-					v, _ := number(se, "w")
-					grid = append(grid, max(v, 0))
+					grid = append(grid, readWidth(se).length)
 				}
 				return nil
 			})
@@ -131,12 +198,7 @@ func (r *reader) readTable(x *xmlx.Reader) (*model.Table, error) {
 			t.HeaderRows++
 		}
 	}
-	if fixed && len(grid) == cols {
-		t.ColumnWidths = make([]int64, cols)
-		for i, g := range grid {
-			t.ColumnWidths[i] = g * model.Twip
-		}
-	}
+	r.setWidths(t, rows, grid, size, fixed)
 	open := map[int]int{} // the merged range open in each column: its index in t.Merges
 	for ri, row := range rows {
 		for _, tc := range row.cells {
@@ -224,7 +286,7 @@ func (r *reader) readRow(x *xmlx.Reader) (tableRow, error) {
 	return row, err
 }
 
-// readCell reads a w:tc: its span, merge, borders and fill, and its
+// readCell reads a w:tc: its span, width, merge, borders and fill, and its
 // paragraphs, those of the tables it holds included.
 func (r *reader) readCell(x *xmlx.Reader) (tableCell, error) {
 	tc := tableCell{span: 1}
@@ -238,6 +300,8 @@ func (r *reader) readCell(x *xmlx.Reader) (tableCell, error) {
 					if v, ok := number(se, "val"); ok && v > 1 {
 						tc.span = int(min(v, maxColumns))
 					}
+				case w("tcW"):
+					tc.width = readWidth(se)
 				case w("vMerge"):
 					tc.vMerge = "continue"
 					if attr(se, "val") == "restart" {

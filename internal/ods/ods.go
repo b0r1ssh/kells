@@ -91,7 +91,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:loext", odf.NSLoext)
 	x.Attr("xmlns:draw", odf.NSDraw)
-	if hasTotals(sheets) {
+	if hasTotals(sheets) || wb.Calculated && model.HasFormulas(sheets) {
 		x.Attr("xmlns:calcext", nsCalcExt)
 	}
 	if d.graphics.Extruded() {
@@ -119,7 +119,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 		x.Raw(`<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`)
 	}
 	for i, sh := range sheets {
-		writeSheet(x, sh, styles, layout, wb.Date1904, d, func() { writeNames(x, wb.Names, original[i], sh.Name) })
+		writeSheet(x, sh, styles, layout, d, func() { writeNames(x, wb.Names, original[i], sh.Name) })
 	}
 	writeNames(x, wb.Names, nil, sheets[0].Name)
 	writeTables(x, sheets)
@@ -139,10 +139,10 @@ func mergedCell(sh *model.Sheet, m model.CellRange) *model.Cell {
 // writeCell writes a cell as element, a table:table-cell or a
 // table:covered-table-cell: its style, by its place, 0 for none, the cells
 // it spans when it starts
-// the merged range m, its type, its value, and its text as its number
-// format shows it, a paragraph per line, in a hyperlink when the cell has
-// one.
-func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles *cellStyles, date1904 bool, m, array *model.CellRange, inside func()) {
+// the merged range m, its formula, that of the cells of array when it is one of
+// theirs, its type, its value, and its text as its number format shows it, a
+// paragraph per line, in a hyperlink when the cell has one.
+func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles *cellStyles, m, array *model.CellRange, inside func()) {
 	x.Start(element)
 	defer func() {
 		if inside != nil {
@@ -162,21 +162,32 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 	case style == reset:
 		x.Attr("table:style-name", "Default")
 	}
-	text := c.Text
-	switch c.Type {
-	case model.NoValue:
-		return
-	case model.FormulaCell:
-		// No value nor text: office suites compute the formula on open,
-		// LibreOffice all those of a file it did not write.
+	isError := false
+	if c.Type == model.FormulaCell {
 		x.Attr("table:formula", formula.ToODF(c.Text))
 		if array != nil {
 			x.AttrInt("table:number-matrix-columns-spanned", int64(array.Right-array.Left+1))
 			x.AttrInt("table:number-matrix-rows-spanned", int64(array.Bottom-array.Top+1))
 		}
+	}
+	if c.Type == model.FormulaCell || c.Type == model.NoValue {
+		// The result, that LibreOffice computes again in a file it did not write.
+		result := c.ResultValue()
+		if c = &result; !styles.book.Calculated {
+			return
+		}
+		isError = formula.IsError(c.Text) || strings.HasPrefix(c.Text, "Err:")
+	}
+	text, date1904 := c.Text, styles.book.Date1904
+	switch c.Type {
+	case model.NoValue:
 		return
 	case model.TextCell:
 		x.Attr("office:value-type", "string")
+		if isError {
+			x.Attr("office:string-value", "")
+			x.Attr("calcext:value-type", "error")
+		}
 	case model.NumberCell, model.DateCell:
 		v := writeNumber(x, c, typ, date1904)
 		if code == "" {

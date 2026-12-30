@@ -20,6 +20,9 @@ type RunFormat struct {
 	Highlight     Opt[Color]
 	VertAlign     Opt[VertAlign]
 	LetterSpacing Opt[int64] // EMU, negative to narrow
+	// Hidden hides the text of a document: that of slides and of sheets has
+	// no such format.
+	Hidden Opt[bool]
 }
 
 // Overlay returns f with what top sets in place of what f sets.
@@ -45,6 +48,7 @@ func (f RunFormat) Overlay(top RunFormat) RunFormat {
 	f.Highlight = over(f.Highlight, top.Highlight)
 	f.VertAlign = over(f.VertAlign, top.VertAlign)
 	f.LetterSpacing = over(f.LetterSpacing, top.LetterSpacing)
+	f.Hidden = over(f.Hidden, top.Hidden)
 	return f
 }
 
@@ -70,6 +74,7 @@ func (f RunFormat) Minus(base RunFormat) RunFormat {
 	f.Highlight = minus(f.Highlight, base.Highlight)
 	f.VertAlign = minus(f.VertAlign, base.VertAlign)
 	f.LetterSpacing = minus(f.LetterSpacing, base.LetterSpacing)
+	f.Hidden = minus(f.Hidden, base.Hidden)
 	return f
 }
 
@@ -209,6 +214,7 @@ func (f RunFormat) Unlike(def RunFormat) RunFormat {
 	off(&f.Strike, def.Strike)
 	off(&f.Caps, def.Caps)
 	off(&f.SmallCaps, def.SmallCaps)
+	off(&f.Hidden, def.Hidden)
 	if !f.Underline.Set && def.Underline.Value != UnderlineNone {
 		f.Underline = Some(UnderlineNone)
 	}

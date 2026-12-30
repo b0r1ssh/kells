@@ -290,3 +290,21 @@ func TestDefaultWidthUnderDrawings(t *testing.T) {
 		t.Errorf("the frame of the drawing is %+v over columns %d wide", f, w)
 	}
 }
+
+// A drawing a boolean hides is read as hidden.
+func TestReadHiddenDrawings(t *testing.T) {
+	for value, want := range map[uint32]bool{0x00020002: true, 0x00020000: false} {
+		head, _ := spOf(msbin.SptRectangle, []uint32{msbin.PropGroupShape, value}, 0, [8]int{1, 0, 0, 0, 3, 0, 2, 0}, false)
+		spgr := art(msbin.RecSpgrContainer, 0, art(msbin.RecSpContainer, 0, art(msbin.RecFSPGR, 1, make([]byte, 16)), art(msbin.RecFSP, 0, le32(1024, 0x0005))), head)
+		sheet := bytes.Join([][]byte{bof(8, 0x0010), rec(recMsoDrawing, art(msbin.RecDgContainer, 0, art(0xF008, 1, le32(2, 1025)), spgr)), objRec(2), eof()}, nil)
+		wb, err := readStream(workbook(8, [][]byte{xf8(0, 0x20, 0, 0, 0)}, func(pos []uint32) [][]byte {
+			return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "A")}
+		}, sheet))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ds := wb.Sheets[0].Drawings; len(ds) != 1 || ds[0].Hidden != want {
+			t.Errorf("of the booleans %#x: %d drawings, the first hidden %v", value, len(ds), !want)
+		}
+	}
+}

@@ -81,6 +81,7 @@ func (s *Sheet) SetArrayFormula(ref, formula string) error {
 	if titles := s.titles(a); len(titles) > 0 {
 		return headerError(a.Top, a.Left, titles[0])
 	}
+	s.book.Calculated = false
 	s.removeArray(a)
 	for row := a.Top; row <= a.Bottom; row++ {
 		for col := a.Left; col <= a.Right; col++ {

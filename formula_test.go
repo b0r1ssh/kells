@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/formula"
+	"github.com/b0r1ssh/kells/internal/model"
 )
 
 func TestCheckFormula(t *testing.T) {
@@ -171,6 +172,72 @@ func TestFormulasWritten(t *testing.T) {
 		got, _ := readZip(t, b.Bytes())
 		if bytes.Contains(got["xl/workbook.xml"], []byte("calcPr")) || bytes.Contains(got["content.xml"], []byte("xmlns:of=")) {
 			t.Errorf("%v: formula settings without formulas", format)
+		}
+	}
+}
+
+// TestFormulaResults checks that the results of formulas stay in a saved file as
+// long as nothing they may depend on changes.
+func TestFormulaResults(t *testing.T) {
+	t.Parallel()
+
+	calculated := func(format Format) (*Workbook, *Sheet) {
+		wb, err := NewWorkbook(format)
+		check(t, err)
+		s, err := wb.AddSheet("Data")
+		check(t, err)
+		_, err = wb.AddSheet("Other")
+		check(t, err)
+		for i, name := range []string{"Item", "Pen", "Cup"} {
+			check(t, s.SetCellText(cellRef(i, 0), name))
+		}
+		_, err = s.AddTable("A1:A3", "Items")
+		check(t, err)
+		check(t, s.SetCellFormula("C1", "COUNTA(A1:A3)"))
+		s.model.Cell(0, 2).SetResult(model.Cell{Type: model.NumberCell, Number: 3})
+		wb.model.Calculated = true
+		wb = resaved(t, wb)
+		return wb, wb.Sheets()[0]
+	}
+	range1 := func(s *Sheet, ref string) *Range {
+		r, err := s.Range(ref)
+		check(t, err)
+		return r
+	}
+	for _, tt := range []struct {
+		name  string
+		edit  func(wb *Workbook, s *Sheet) error
+		stays bool
+	}{
+		{"nothing", func(*Workbook, *Sheet) error { return nil }, true},
+		{"a format", func(_ *Workbook, s *Sheet) error { range1(s, "A1:C3").SetBold(true); return nil }, true},
+		{"a width", func(_ *Workbook, s *Sheet) error { return s.SetColumnWidth("A", Cm(3)) }, true},
+		{"a row shown already", func(_ *Workbook, s *Sheet) error { return s.SetRowHidden(2, false) }, true},
+		{"the same dates", func(wb *Workbook, _ *Sheet) error { return wb.SetDate1904(false) }, true},
+		{"an empty cell cleared", func(_ *Workbook, s *Sheet) error { return s.ClearCell("E9") }, true},
+		{"a value", func(_ *Workbook, s *Sheet) error { return s.SetCellText("A2", "Ink") }, false},
+		{"a formula", func(_ *Workbook, s *Sheet) error { return s.SetCellFormula("D1", "C1") }, false},
+		{"an array formula", func(_ *Workbook, s *Sheet) error { return s.SetArrayFormula("D1:D3", "A1:A3") }, false},
+		{"a cell cleared", func(_ *Workbook, s *Sheet) error { return s.ClearCell("A2") }, false},
+		{"a range cleared", func(_ *Workbook, s *Sheet) error { return range1(s, "A2:A3").Clear() }, false},
+		{"a row hidden", func(_ *Workbook, s *Sheet) error { return s.SetRowHidden(2, true) }, false},
+		{"dates from 1904", func(wb *Workbook, _ *Sheet) error { return wb.SetDate1904(true) }, false},
+		{"a sheet added", func(wb *Workbook, _ *Sheet) error { _, err := wb.AddSheet("New"); return err }, false},
+		{"a sheet removed", func(wb *Workbook, _ *Sheet) error { return wb.RemoveSheet("Other") }, false},
+		{"a table added", func(_ *Workbook, s *Sheet) error { _, err := s.AddTable("E1:E3", "T"); return err }, false},
+		{"a table moved", func(_ *Workbook, s *Sheet) error { return s.Tables()[0].SetRef("A1:A4") }, false},
+		{"a total row", func(_ *Workbook, s *Sheet) error { return s.Tables()[0].SetTotalRow(true) }, false},
+	} {
+		for _, format := range []Format{Xlsx, Ods} {
+			wb, s := calculated(format)
+			check(t, tt.edit(wb, s))
+			want := Cell{Type: FormulaCell, Formula: "COUNTA(A1:A3)"}
+			if tt.stays {
+				want.Result, want.Number = NumberCell, 3
+			}
+			if got, err := resaved(t, wb).Sheets()[0].Cell("C1"); err != nil || got != want {
+				t.Errorf("%v, %s: %+v, %v, want %+v", format, tt.name, got, err, want)
+			}
 		}
 	}
 }

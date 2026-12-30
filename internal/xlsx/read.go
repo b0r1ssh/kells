@@ -91,7 +91,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, wb: &model.Workbook{}, shared: maxShared, columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{Calculated: true}, shared: maxShared, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -115,6 +115,9 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 				return r.readNames(x)
 			case name("calcPr"):
 				book.Attrs(se, calcPrKey, calcAttrs)
+				// Programs that do not compute formulas ask Excel to, and may
+				// state 0 for each.
+				r.wb.Calculated = !on(attr(se, "fullCalcOnLoad")) && attr(se, "calcCompleted") != "0"
 			case name("workbookPr"):
 				r.wb.Date1904 = on(attr(se, "date1904"))
 			case name("bookViews"):

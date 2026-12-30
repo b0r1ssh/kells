@@ -196,14 +196,19 @@ func TestReadXlsxFormulas(t *testing.T) {
 	if rng, f, ok := s.ArrayFormula("B5"); !ok || rng != "A4:B5" || f != "B1:C2*2" {
 		t.Errorf("array formula %q of %q, %v", f, rng, ok)
 	}
-	// A formula that refers to what kells does not write gives its value;
-	// the others no value, which office suites compute again.
+	// A formula that refers to what kells does not write gives its value; the
+	// others keep their results.
 	for _, format := range []Format{Xlsx, Ods} {
 		read := resaved(t, &Workbook{file[*model.Workbook]{format: format, model: wb.model, formats: workbookFormats}}).Sheets()[0]
 		for ref, want := range map[string]Cell{
 			"B3": {Type: NumberCell, Number: 10}, "C3": {Type: NumberCell, Number: 11},
 			"A6": {Type: NumberCell, Number: 5}, "B6": {Type: NumberCell, Number: 6},
-			"A2": {Type: FormulaCell, Formula: "CONCAT(B2,$C$1)"}, "B4": {Type: EmptyCell},
+			"A1": {Type: FormulaCell, Formula: "CONCAT(B1,$C$1)"},
+			"A2": {Type: FormulaCell, Formula: "CONCAT(B2,$C$1)", Result: TextCell, Text: "x"},
+			"A3": {Type: FormulaCell, Formula: "CONCAT(B3,$C$1)", Result: TextCell, Text: "#N/A"},
+			"C1": {Type: FormulaCell, Formula: "TODAY()", Result: DateCell, Time: time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)},
+			"D1": {Type: FormulaCell, Formula: "1=1", Result: BoolCell, Bool: true},
+			"B4": {Type: EmptyCell, Result: NumberCell, Number: 2},
 		} {
 			if got, err := read.Cell(ref); err != nil || got != want {
 				t.Errorf("%v: %s: %+v, %v, want %+v", format, ref, got, err, want)

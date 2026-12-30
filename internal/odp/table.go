@@ -242,12 +242,18 @@ func writeCellStyle(x *xmlx.Writer, t *model.Theme, name string, l cellLook, par
 // writeTable writes the table sh in a frame: the template it names and the
 // parts of it that show, its columns and rows, a merged range as its first
 // cell spanning the cells ODF then covers; events writes its event
-// listeners.
+// listeners. A hidden one is in a group, which LibreOffice hides, not tables.
 func (ts *tableStyles) writeTable(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics, events func()) {
 	t := ts.tables[sh.Table]
 	f := sh.Frame
+	if sh.Hidden {
+		x.Start("draw:g")
+		odf.WriteHidden(x, sh)
+		defer x.End()
+	}
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", graphics.Name(sh))
+	odf.WriteHidden(x, sh)
 	x.Attr("svg:x", odf.Length(f.X))
 	x.Attr("svg:y", odf.Length(f.Y))
 	x.Attr("svg:width", odf.Length(f.Width))

@@ -118,7 +118,7 @@ func (ls *layoutStyles) write(x *xmlx.Writer) {
 // with the number of times they repeat, merged cells spanning the others,
 // which ODF then covers. ODF requires a column and a row in every table,
 // even an empty one. names writes the names of the sheet, at its end.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool, d *drawings, names func()) {
+func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, d *drawings, names func()) {
 	x.Start("table:table")
 	x.Attr("table:name", sh.Name)
 	if name := layout.tables[tableLook{sh.Hidden, sh.TabColor}]; name != "" {
@@ -166,7 +166,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			for _, m := range across {
 				end = min(end, m.Bottom+1)
 			}
-			writeRow(x, next, end-next, columns, sh, nil, across, styles, layout, date1904, nil, nil)
+			writeRow(x, next, end-next, columns, sh, nil, across, styles, layout, nil, nil)
 			next = end
 		} else {
 			for len(merges) > 0 && merges[0].Top <= next {
@@ -182,16 +182,16 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			if len(anchorRows) > 0 && anchorRows[0] <= next {
 				anchors, anchorRows = inCells[anchorRows[0]], anchorRows[1:]
 			}
-			writeRow(x, next, 1, columns, sh, row, across, styles, layout, date1904, anchors, draw)
+			writeRow(x, next, 1, columns, sh, row, across, styles, layout, anchors, draw)
 			next++
 		}
 		across = slices.DeleteFunc(across, func(m model.CellRange) bool { return m.Bottom < next })
 	}
 	switch {
 	case (columns > 0 || len(sh.Drawings) > 0) && next < maxRows:
-		writeRow(x, next, maxRows-next, columns, sh, nil, nil, styles, layout, date1904, nil, nil)
+		writeRow(x, next, maxRows-next, columns, sh, nil, nil, styles, layout, nil, nil)
 	case next == 0:
-		writeRow(x, 0, 1, 0, sh, nil, nil, styles, layout, date1904, nil, nil)
+		writeRow(x, 0, 1, 0, sh, nil, nil, styles, layout, nil, nil)
 	}
 	names()
 	x.End()
@@ -244,7 +244,7 @@ func writeColumns(x *xmlx.Writer, stated []model.Column, styles *cellStyles, lay
 // across it, by column, spanning or covered. All the rows of a sheet of
 // drawings state a height, that of Excel for those of none, as LibreOffice
 // would size the drawings with rows of 0.452 cm, not of 15 points.
-func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles, date1904 bool,
+func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles,
 	anchors map[int][]*model.Shape, draw func(s *model.Shape)) {
 	x.Start("table:table-row")
 	var cells []model.Cell
@@ -310,7 +310,7 @@ func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, 
 				}
 			}
 		}
-		writeCell(x, element, c, style, styles, date1904, m, arrayAt(sh, i, c), inside)
+		writeCell(x, element, c, style, styles, m, arrayAt(sh, i, c), inside)
 		next = c.Col + 1
 	}
 	// cellsUpTo writes the cells before column to, covered or not.

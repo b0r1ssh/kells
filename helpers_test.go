@@ -36,6 +36,14 @@ func buildZip(t testing.TB, files ...string) []byte {
 	return b.Bytes()
 }
 
+// addParagraph adds a paragraph of text to the shape sh.
+func addParagraph(t testing.TB, sh *Shape, text string) *Paragraph {
+	t.Helper()
+	p, err := sh.AddParagraph(text)
+	check(t, err)
+	return p
+}
+
 // testPNG returns a PNG picture of width by height pixels.
 func testPNG(t testing.TB, width, height int) []byte {
 	t.Helper()

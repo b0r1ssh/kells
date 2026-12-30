@@ -118,6 +118,7 @@ const (
 	sprmCFStrike     = 0x0837
 	sprmCFSmallCaps  = 0x083A
 	sprmCFCaps       = 0x083B
+	sprmCFVanish     = 0x083C
 	sprmCKul         = 0x2A3E
 	sprmCDxaSpace    = 0x8840
 	sprmCIco         = 0x2A42

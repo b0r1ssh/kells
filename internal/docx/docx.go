@@ -162,7 +162,7 @@ var fieldCodes = [...]string{model.PageNumber: " PAGE ", model.PageCount: " NUMP
 // a column break before p goes there too.
 func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids styleIDs, num numPr, lead func()) {
 	x.Start("w:p")
-	writeParagraphFormat(x, ids.text[strings.ToLower(p.Style)], p.Format, 0, num)
+	writeParagraphFormat(x, paragraphFormat{format: p.Format, style: ids.text[strings.ToLower(p.Style)], num: num, hiddenMark: p.HiddenMark})
 	if lead != nil {
 		lead()
 	}

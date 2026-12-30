@@ -167,7 +167,7 @@ func (t *Table) SetColumnWidths(widths ...Length) error {
 }
 
 // ColumnWidths returns the widths of the columns of the table, nil when it
-// spreads over the width of the text.
+// spreads over the width of the text, its columns alike.
 func (t *Table) ColumnWidths() []Length {
 	if t.model.ColumnWidths == nil {
 		return nil

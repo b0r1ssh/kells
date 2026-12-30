@@ -58,7 +58,7 @@ func (r *reader) readDrawing(x *xmlx.Reader) (*model.Shape, error) {
 			case wp("wrapTopAndBottom"):
 				s.Wrap = model.WrapTopBottom
 			case wp("docPr"):
-				s.Alt, _ = xmlx.Attr(se, "", "descr")
+				dml.ReadNonVisual(se, s)
 				return r.readClick(x, s)
 			case a("graphic"):
 				var err error
@@ -86,7 +86,7 @@ func emu(se xml.StartElement, local string) int64 {
 // group of them, or a picture, that of a locked canvas of DrawingML
 // included. It reports whether the graphic is one kells keeps.
 func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
-	frame, alt, action := s.Frame, s.Alt, s.Action
+	frame, alt, hidden, action := s.Frame, s.Alt, s.Hidden, s.Action
 	found := false
 	err := walk(x, func(se xml.StartElement) error {
 		var err error
@@ -108,7 +108,7 @@ func (r *reader) readGraphic(x *xmlx.Reader, s *model.Shape) (bool, error) {
 	})
 	// Those of the drawing: its graphic is at its origin, and may repeat the
 	// others.
-	s.Frame, s.Alt = frame, cmp.Or(alt, s.Alt)
+	s.Frame, s.Alt, s.Hidden = frame, cmp.Or(alt, s.Alt), hidden || s.Hidden
 	if action.Kind != model.NoAction {
 		s.Action = action
 	}
@@ -127,7 +127,7 @@ func (r *reader) readPicture(x *xmlx.Reader, sh *model.Shape) (bool, error) {
 				if se.Name.Local != "cNvPr" {
 					return nil
 				}
-				sh.Alt = attrNS(se, "descr")
+				dml.ReadNonVisual(se, sh)
 				return r.readClick(x, sh)
 			})
 		case "blipFill":
@@ -192,7 +192,7 @@ func (r *reader) readGroup(x *xmlx.Reader, g *model.Shape, depth int) error {
 			if depth == 0 {
 				return nil // that of the drawing is its docPr
 			}
-			g.Alt = attrNS(se, "descr")
+			dml.ReadNonVisual(se, g)
 			return r.readClick(x, g)
 		case wpg("grpSpPr"):
 			var err error
@@ -236,7 +236,7 @@ func (r *reader) readShape(x *xmlx.Reader, sh *model.Shape) error {
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case wps("cNvPr"):
-			sh.Alt = attrNS(se, "descr")
+			dml.ReadNonVisual(se, sh)
 			return r.readClick(x, sh)
 		case wps("cNvSpPr"):
 			v, _ := xmlx.Attr(se, "", "txBox")

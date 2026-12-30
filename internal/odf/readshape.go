@@ -1,6 +1,7 @@
 package odf
 
 import (
+	"cmp"
 	"encoding/xml"
 	"math"
 	"strings"
@@ -526,19 +527,29 @@ var ShapeKinds = map[xml.Name]model.ShapeKind{
 	{Space: NSDraw, Local: "connector"}: model.LineShape,
 }
 
+// IsHidden reports whether se, the element of a shape or a group, keeps it
+// from showing, at least on screen: as OpenOffice writes it, or as ODF 1.4.
+func IsHidden(se xml.StartElement) bool {
+	switch cmp.Or(attr(se, NSDrawOOo, "display"), attr(se, NSDraw, "display")) {
+	case "none", "printer":
+		return true
+	}
+	return false
+}
+
 // ReadShape reads the shape se of kind: its frame, or its points for a
-// line, its alternative text, and its geometry: the preset or the path of a
-// custom shape, which may flip it, or that of the element. text reads into
-// sh the paragraphs of its draw:text-box, or else of a text:p, text:h or
-// text:list, which a line and a frame have none of; other reads another
-// child of it kells keeps, such as a picture. It reports whether the shape
-// holds a draw:text-box.
+// line, whether it is hidden, its alternative text, and its geometry: the
+// preset or the path of a custom shape, which may flip it, or that of the
+// element. text reads into sh the paragraphs of its draw:text-box, or else of a
+// text:p, text:h or text:list, which a line and a frame have none of; other
+// reads another child of it kells keeps, such as a picture. It reports whether
+// the shape holds a draw:text-box.
 func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, other func(sh *model.Shape, se xml.StartElement) error) (*model.Shape, bool, error) {
 	length := func(local string) int64 {
 		v, _ := ParseLength(attr(se, NSSVG, local))
 		return v
 	}
-	sh := &model.Shape{Kind: kind}
+	sh := &model.Shape{Kind: kind, Hidden: IsHidden(se)}
 	if kind == model.LineShape {
 		x1, y1, x2, y2 := length("x1"), length("y1"), length("x2"), length("y2")
 		sh.Frame = model.Rect{X: min(x1, x2), Y: min(y1, y2), Width: max(x1, x2) - min(x1, x2), Height: max(y1, y2) - min(y1, y2)}

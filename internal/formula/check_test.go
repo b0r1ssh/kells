@@ -24,3 +24,13 @@ func TestCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestIsError(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]bool{"#N/A": true, "#DIV/0!": true, "#GETTING_DATA": true, "#n/a": false, "#1": false, "Err:502": false, "": false} {
+		if got := IsError(text); got != want {
+			t.Errorf("IsError(%q) = %v", text, got)
+		}
+	}
+}

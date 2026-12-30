@@ -106,3 +106,46 @@ func TestTextOfDrawings(t *testing.T) {
 		t.Errorf("a document has no style of frames:\n%s", parts["styles.xml"])
 	}
 }
+
+// TestTurnedInTheLine checks drawings in the line of the text: turned, by
+// themselves or by the camera that shows them, they are written where they
+// turn, and read as they were; the others say no position.
+func TestTurnedInTheLine(t *testing.T) {
+	t.Parallel()
+
+	const angle = 30 * 60000
+	inLine := func(kind model.ShapeKind, rotation int32) *model.Shape {
+		sh := &model.Shape{Kind: kind, Rotation: rotation, Frame: model.Rect{Width: 1440000, Height: 720000}}
+		if kind == model.PictureShape {
+			sh.Picture = seedPicture()
+		} else {
+			sh.Paragraphs = []*model.Paragraph{{Runs: []*model.Run{{Text: "text"}}}}
+		}
+		return sh
+	}
+	tilted := inLine(model.DrawnShape, 0)
+	tilted.ThreeD = model.ThreeD{Depth: 127000, Rotation: model.Some(model.Rotation3D{Latitude: angle, Longitude: angle, Revolution: angle})}
+	for _, tt := range []struct {
+		name   string
+		sh     *model.Shape
+		turned bool
+	}{
+		{"picture", inLine(model.PictureShape, angle), true},
+		{"text box", inLine(model.TextBoxShape, angle), true},
+		{"shape", inLine(model.DrawnShape, angle), true},
+		{"shape its camera turns", tilted, true},
+		{"straight picture", inLine(model.PictureShape, 0), false},
+		{"straight text box", inLine(model.TextBoxShape, 0), false},
+		{"straight shape", inLine(model.DrawnShape, 0), false},
+	} {
+		parts := partsOf(t, &model.Document{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Shape: tt.sh}}}}})
+		content := parts["content.xml"]
+		if turned := strings.Contains(content, ` draw:transform="rotate (`); turned != tt.turned || strings.Contains(content, " svg:x=") {
+			t.Errorf("%s written as\n%s", tt.name, content)
+		}
+		got := documentOf(t, parts).Body[0].(*model.Paragraph).Runs[0].Shape
+		if turned := got.Rotation != 0; turned != tt.turned || got.Wrap != model.WrapInline || got.Frame != tt.sh.Frame {
+			t.Errorf("%s read turned by %d, of wrap %d, at %+v", tt.name, got.Rotation, got.Wrap, got.Frame)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package formula
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,5 +152,42 @@ func TestValidName(t *testing.T) {
 		if got := ValidName(name); got != want {
 			t.Errorf("ValidName(%q) = %v", name, got)
 		}
+	}
+}
+
+// TestFreeNames checks that the names Excel reads as cells take a "_", or more
+// when the workbook has that name too, in the formulas as well.
+func TestFreeNames(t *testing.T) {
+	t.Parallel()
+
+	sh := &model.Sheet{Name: "TAX2010", Tables: []*model.SheetTable{{Name: "Tab1", Range: model.CellRange{Bottom: 1}}}}
+	cell := func(f string) model.Cell { return model.Cell{Type: model.FormulaCell, Text: f} }
+	sh.SetCell(0, cell(`TAX2010*2+tax2010+TAX2010!A1+"TAX2010"+Rate`))
+	sh.SetCell(1, cell("SUM(Tab1[Qty])+LOG10(R1C1)+A1"))
+	wb := &model.Workbook{Sheets: []*model.Sheet{sh}, Names: []model.Name{
+		{Name: "TAX2010", Formula: "1"}, {Name: "_Tax2010", Formula: "2"}, {Name: "tax2010", Sheet: sh, Formula: "3"},
+		{Name: "R1C1", Formula: "TAX2010+1"}, {Name: "Rate", Formula: "4"},
+	}}
+	FreeNames(wb)
+	names := make([]string, len(wb.Names))
+	for i, n := range wb.Names {
+		names[i] = n.Name
+	}
+	if want := []string{"__TAX2010", "_Tax2010", "__TAX2010", "_R1C1", "Rate"}; !slices.Equal(names, want) || sh.Tables[0].Name != "_Tab1" {
+		t.Errorf("names %q and table %q, want %q and _Tab1", names, sh.Tables[0].Name, want)
+	}
+	for f, want := range map[string]string{
+		sh.Cell(0, 0).Text:  `__TAX2010*2+__TAX2010+TAX2010!A1+"TAX2010"+Rate`,
+		sh.Cell(1, 0).Text:  "SUM(_Tab1[Qty])+LOG10(_R1C1)+A1",
+		wb.Names[3].Formula: "__TAX2010+1",
+	} {
+		if f != want {
+			t.Errorf("formula %s, want %s", f, want)
+		}
+	}
+	// Without such a name, all stays.
+	wb = &model.Workbook{Names: []model.Name{{Name: "Rate", Formula: "A1"}}}
+	if FreeNames(wb); wb.Names[0] != (model.Name{Name: "Rate", Formula: "A1"}) {
+		t.Errorf("a name no reference became %+v", wb.Names[0])
 	}
 }

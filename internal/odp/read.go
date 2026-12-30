@@ -295,10 +295,11 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 	})
 }
 
-// readG reads a draw:g, at depth among groups, into a group of its shapes,
-// from its top left corner, with its alternative text and what a click on
-// it does, which it adds to shapes; nothing for a group of no shape.
-func (r *reader) readG(x *xmlx.Reader, shapes *[]*model.Shape, depth int) error {
+// readG reads a draw:g, se, at depth among groups, into a group of its shapes,
+// from its top left corner, with its alternative text, whether it is hidden and
+// what a click on it does, which it adds to shapes; nothing for a group of no
+// shape, and the table of a hidden group of it alone: see writeTable.
+func (r *reader) readG(x *xmlx.Reader, se xml.StartElement, shapes *[]*model.Shape, depth int) error {
 	if depth >= model.MaxGroupDepth {
 		return nil
 	}
@@ -315,9 +316,12 @@ func (r *reader) readG(x *xmlx.Reader, shapes *[]*model.Shape, depth int) error 
 		}
 		return r.readElement(x, se, &members, depth+1)
 	})
-	if len(members) > 0 {
+	if len(members) == 1 && members[0].Kind == model.TableShape && odf.IsHidden(se) {
+		members[0].Hidden = true
+		*shapes = append(*shapes, members[0])
+	} else if len(members) > 0 {
 		g := model.GroupOf(members)
-		g.Alt, g.Action = self.Alt, self.Action
+		g.Alt, g.Hidden, g.Action = self.Alt, odf.IsHidden(se), self.Action
 		if page, ok := r.jumps[&self]; ok {
 			r.jumps[g] = page
 		}
@@ -333,7 +337,7 @@ func (r *reader) readG(x *xmlx.Reader, shapes *[]*model.Shape, depth int) error 
 func (r *reader) readElement(x *xmlx.Reader, se xml.StartElement, shapes *[]*model.Shape, depth int) error {
 	switch se.Name {
 	case name(odf.NSDraw, "g"):
-		return r.readG(x, shapes, depth)
+		return r.readG(x, se, shapes, depth)
 	case name(odf.NSDraw, "a"):
 		var linked []*model.Shape
 		href := strings.TrimSpace(attr(se, odf.NSXLink, "href"))

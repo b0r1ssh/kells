@@ -1,6 +1,7 @@
 package ods
 
 import (
+	"fmt"
 	"regexp"
 	"testing"
 	"time"
@@ -94,5 +95,73 @@ func TestWriteNumbers(t *testing.T) {
 		if got := value.FindStringSubmatch(partsOf(t, wb)["content.xml"]); got == nil || got[1] != tt.want {
 			t.Errorf("%+v as %q: %q, want %s", tt.cell, tt.code, got, tt.want)
 		}
+	}
+}
+
+// TestResults checks that the results of formulas are written with them, and
+// read back, as long as they are those of the cells of the workbook.
+func TestResults(t *testing.T) {
+	t.Parallel()
+
+	wb := &model.Workbook{Calculated: true}
+	date := wb.FormatID(model.CellFormat{NumFmt: "yyyy-mm-dd"})
+	day := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	sh := &model.Sheet{Name: "A", Arrays: []model.CellRange{{Top: 0, Left: 0, Bottom: 1, Right: 0}}}
+	wb.Sheets = []*model.Sheet{sh}
+	tests := []struct {
+		result model.Cell
+		want   string // after the formula
+	}{
+		{model.Cell{Type: model.NumberCell, Number: 1.5}, ` office:value-type="float" office:value="1.5"><text:p>1.5</text:p>`},
+		{model.Cell{Type: model.TextCell, Text: "of the array"}, ` office:value-type="string"><text:p>of the array</text:p>`},
+		{model.Cell{Type: model.TextCell, Text: "a\nb"}, ` office:value-type="string"><text:p>a</text:p><text:p>b</text:p>`},
+		{model.Cell{Type: model.TextCell, Text: "#N/A"}, ` office:value-type="string" office:string-value="" calcext:value-type="error"><text:p>#N/A</text:p>`},
+		{model.Cell{Type: model.TextCell, Text: "Err:502"}, ` office:value-type="string" office:string-value="" calcext:value-type="error"><text:p>Err:502</text:p>`},
+		{model.Cell{Type: model.BoolCell, Bool: true}, ` office:value-type="boolean" office:boolean-value="true"><text:p>TRUE</text:p>`},
+		{model.Cell{Type: model.DateCell, Time: day, Format: date}, ` office:value-type="date" office:date-value="2026-12-29"><text:p>2026-12-29</text:p>`},
+		{model.Cell{}, `/>`},
+	}
+	for i, tt := range tests {
+		c := model.Cell{Format: tt.result.Format, Type: model.FormulaCell, Text: fmt.Sprint("B", i+1)}
+		if i == 1 {
+			c = model.Cell{}
+		}
+		c.SetResult(tt.result)
+		sh.SetCell(i, c)
+	}
+	parts := partsOf(t, wb)
+	read := bookOf(t, parts)
+	for i, tt := range tests {
+		before := fmt.Sprintf(`table:formula="of:=[.B%d]"`, i+1)
+		switch i {
+		case 0:
+			before += ` table:number-matrix-columns-spanned="1" table:number-matrix-rows-spanned="2"`
+		case 1:
+			before = `<table:table-cell`
+		}
+		holds(t, parts, "content.xml", before+tt.want)
+		if got, want := read.Sheets[0].Cell(i, 0), *sh.Cell(i, 0); *got != want {
+			t.Errorf("A%d: %+v, want %+v", i+1, *got, want)
+		}
+	}
+	if !read.Calculated {
+		t.Error("the results read are not those of the cells")
+	}
+	// Those of cells changed since are left to office suites.
+	wb.Calculated = false
+	holds(t, partsOf(t, wb), "content.xml", `table:number-matrix-rows-spanned="2"/>`, `<table:table-cell/>`, `table:formula="of:=[.B3]"/>`)
+}
+
+// TestReadNames checks that a name Excel reads as a cell takes one it does not.
+func TestReadNames(t *testing.T) {
+	t.Parallel()
+
+	sh := &model.Sheet{Name: "A"}
+	sh.SetCell(0, model.Cell{Type: model.FormulaCell, Text: "Rate*2"})
+	parts := partsOf(t, &model.Workbook{Sheets: []*model.Sheet{sh}, Names: []model.Name{{Name: "Rate", Formula: "A!$B$1"}}})
+	change(t, parts, "content.xml", `of:=Rate*2`, `of:=TAX2010*2`, `table:name="Rate"`, `table:name="TAX2010"`)
+	wb := bookOf(t, parts)
+	if len(wb.Names) != 1 || wb.Names[0].Name != "_TAX2010" || wb.Sheets[0].Cell(0, 0).Text != "_TAX2010*2" {
+		t.Errorf("names %+v, formula %s", wb.Names, wb.Sheets[0].Cell(0, 0).Text)
 	}
 }

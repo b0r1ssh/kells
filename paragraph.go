@@ -40,6 +40,26 @@ func (sh *Shape) paragraph(p *model.Paragraph) *Paragraph {
 	return w
 }
 
+// inDocument reports whether the paragraph is of the text of a document, that
+// of its drawings included.
+func (p *Paragraph) inDocument() bool { return p.doc != nil || p.shape != nil && p.shape.doc != nil }
+
+// SetHidden hides the paragraph, with the text and the drawings it has, so
+// that office suites show nothing of it, not even an empty line; or shows them.
+// It fails for the paragraphs of slides and sheets, which their files do not
+// hide.
+func (p *Paragraph) SetHidden(hidden bool) error {
+	if !p.inDocument() {
+		return fmt.Errorf("kells: a hidden paragraph out of a document")
+	}
+	p.model.SetHidden(hidden)
+	return nil
+}
+
+// Hidden reports whether the paragraph is hidden, as SetHidden hides it: with
+// all its text and its drawings.
+func (p *Paragraph) Hidden() bool { return p.model.Hidden() }
+
 // Text returns the text of the paragraph, with its tabs ("\t") and line
 // breaks ("\n").
 func (p *Paragraph) Text() string { return p.model.Text() }
@@ -55,18 +75,22 @@ func (p *Paragraph) AddText(text string) *Run {
 
 // AddPageNumber adds the number of the page at the end of the paragraph,
 // which office suites fill in, mostly in a header or a footer; and returns
-// it, as a run, to be formatted.
-func (p *Paragraph) AddPageNumber() *Run { return p.addField(model.PageNumber) }
+// it, as a run, to be formatted. It fails for the paragraphs of slides and
+// sheets, which have none.
+func (p *Paragraph) AddPageNumber() (*Run, error) { return p.addField(model.PageNumber) }
 
 // AddPageCount adds the number of pages of the document at the end of the
 // paragraph, which office suites fill in; and returns it, as a run, to be
-// formatted.
-func (p *Paragraph) AddPageCount() *Run { return p.addField(model.PageCount) }
+// formatted. It fails for the paragraphs of slides and sheets.
+func (p *Paragraph) AddPageCount() (*Run, error) { return p.addField(model.PageCount) }
 
-func (p *Paragraph) addField(f model.Field) *Run {
+func (p *Paragraph) addField(f model.Field) (*Run, error) {
+	if !p.inDocument() {
+		return nil, fmt.Errorf("kells: a %v out of a document", Field(f))
+	}
 	r := &model.Run{Field: f}
 	p.model.Runs = append(p.model.Runs, r)
-	return p.wrapRun(r)
+	return p.wrapRun(r), nil
 }
 
 // AddLink adds a run of text at the end of the paragraph that is a

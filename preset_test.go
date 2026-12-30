@@ -55,7 +55,7 @@ func TestDrawnShapes(t *testing.T) {
 	}
 	add := func(sh *Shape, kind ShapeKind) {
 		t.Helper()
-		sh.AddParagraph(kind.String())
+		addParagraph(t, sh, kind.String())
 		check(t, sh.SetAdjustments(presetAdjustments[kind]...))
 	}
 	frame := func(i int) Rect {

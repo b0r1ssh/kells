@@ -149,7 +149,9 @@ func (sc *scope) table(self *sp, kids []record, frame model.Rect, m space) *mode
 	if !alike {
 		t.ColumnWidths = widths
 	}
-	return &model.Shape{Kind: model.TableShape, Frame: frame, Table: sc.styleTable(t, self), Alt: self.props[msbin.PropDescription].Text()}
+	sh := &model.Shape{Kind: model.TableShape, Frame: frame, Table: sc.styleTable(t, self)}
+	msbin.ReadNonVisual(sh, self.props)
+	return sh
 }
 
 // borders gives the cells of t the borders of the lines rules along the

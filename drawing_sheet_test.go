@@ -25,10 +25,10 @@ func TestSheetDrawings(t *testing.T) {
 		pic.SetAltText("a gradient")
 		rect, err := sh.AddShape(Rectangle, "E3:D6") // the corners in any order
 		check(t, err)
-		rect.AddParagraph("rectangle")
+		addParagraph(t, rect, "rectangle")
 		oval, err := sh.AddShape(Ellipse, "G3:H6")
 		check(t, err)
-		oval.SetFillColor(RGB(0xC0, 0x50, 0x4D))
+		check(t, oval.SetFillColor(RGB(0xC0, 0x50, 0x4D)))
 		box, err := sh.AddTextBox("B9:D11", "one\ntwo")
 		check(t, err)
 		line, err := sh.AddLine("H12", "F9")
@@ -103,7 +103,7 @@ func TestSheetShapeText(t *testing.T) {
 		sh, _ := book.AddSheet("Sheet1")
 		rect, err := sh.AddShape(Rectangle, "B2:D6")
 		check(t, err)
-		p := rect.AddParagraph("plain ")
+		p := addParagraph(t, rect, "plain ")
 		check(t, p.SetAlignment(AlignRight))
 		r := p.AddText("formatted")
 		r.SetFont("Georgia")
@@ -151,7 +151,7 @@ func TestSheetDrawingFrame(t *testing.T) {
 	}
 	line, err := sh.AddLine("A1", "C3")
 	check(t, err)
-	line.SetEndpoints(Point{X: 0, Y: row}, Point{X: col, Y: 0})
+	check(t, line.SetEndpoints(Point{X: 0, Y: row}, Point{X: col, Y: 0}))
 	if from, to := line.Cells(); from != "A1" || to != "B2" {
 		t.Errorf("line over %s-%s", from, to)
 	}
@@ -294,7 +294,7 @@ func TestTurnedAnchors(t *testing.T) {
 	check(t, err)
 	frame := Rect{X: Cm(4), Y: Cm(4), Width: Cm(6), Height: Cm(2)}
 	sh.SetFrame(frame)
-	sh.SetRotation(90)
+	check(t, sh.SetRotation(90))
 	var b bytes.Buffer
 	check(t, book.Write(&b))
 	parts, _ := readZip(t, b.Bytes())

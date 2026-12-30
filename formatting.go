@@ -10,7 +10,8 @@ import (
 // which runs and styles share.
 type runFormatting struct {
 	themed
-	format func() *model.RunFormat
+	format   func() *model.RunFormat
+	document bool // whether the text is that of a document, which hides text
 }
 
 // SetFont sets the font of the Latin, Greek and Cyrillic text of the text,
@@ -131,6 +132,17 @@ func (f runFormatting) SetLanguage(tag string) error {
 	return nil
 }
 
+// SetHidden hides the text, or shows it whatever its styles say: office suites
+// show hidden text on demand only, and leave no room for it. It fails for the
+// text of slides and sheets, which their files do not hide.
+func (f runFormatting) SetHidden(hidden bool) error {
+	if !f.document {
+		return fmt.Errorf("kells: hidden text out of a document")
+	}
+	f.format().Hidden = model.Some(hidden)
+	return nil
+}
+
 // The getters below tell what a run or a style sets: a value, and whether
 // it sets it (true) or leaves it to what it inherits from its styles and
 // the defaults of the document (false, with the zero value). The fonts and
@@ -202,6 +214,9 @@ func (f runFormatting) Subscript() (on, set bool) {
 	v := f.format().VertAlign
 	return v.Value == model.Subscript && v.Set, v.Set
 }
+
+// Hidden returns whether the text is hidden.
+func (f runFormatting) Hidden() (hidden, set bool) { return opt(f.format().Hidden) }
 
 // LetterSpacing returns how much the space between the characters of the
 // run is widened, or narrowed when negative.

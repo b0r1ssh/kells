@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/xml"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -82,9 +83,44 @@ func (r *reader) repeats(cells ...tableCell) bool {
 	return true
 }
 
+// share returns the number s of unit unit, of a share; 0 when it is none.
+func share(s, unit string) float64 {
+	n, ok := strings.CutSuffix(strings.TrimSpace(s), unit)
+	v, err := strconv.ParseFloat(n, 64)
+	if !ok || err != nil || !(v > 0 && v < 1e9) {
+		return 0
+	}
+	return v
+}
+
+// setWidths gives the columns of t, a table of style, the widths of their own
+// styles, columns: the lengths they state, or their shares of the width of the
+// table. That is the width it states, or a share of the text, all of it for a
+// table on the margins, which is known once the page of the document is.
+func (r *reader) setWidths(t *model.Table, style tableStyle, columns []string) {
+	widths, shares := make([]float64, len(columns)), make([]float64, len(columns))
+	for i, c := range columns {
+		widths[i], shares[i] = r.columns[c].width, r.columns[c].share
+	}
+	if slices.Min(shares) <= 0 {
+		shares = widths
+	}
+	margins := style.align == "margins"
+	switch {
+	case slices.Min(widths) > 0 && !margins:
+		t.SetWidths(widths, int64(model.Sum(widths)))
+	case slices.Min(shares) <= 0: // a column states nothing
+	case style.width > 0 && !margins:
+		t.SetWidths(shares, style.width)
+	default:
+		r.spread = append(r.spread, func(text int64) {
+			t.Spread(shares, int64(cmp.Or(style.share, 1)*float64(text)), text)
+		})
+	}
+}
+
 // readTable reads a table:table, se: its columns, its rows and their
-// cells, a cell spanning others as a merged range. A table aligned other
-// than on the margins keeps the widths of its columns.
+// cells, a cell spanning others as a merged range.
 func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, error) {
 	copied := r.copied
 	var columns []string
@@ -143,16 +179,6 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 		t.Cells[i] = make([]model.TableCell, cols)
 	}
 	style := r.tables[attr(se, odf.NSTable, "style-name")]
-	if style.align != "margins" && len(columns) == cols {
-		widths := make([]int64, cols)
-		for i, c := range columns {
-			if widths[i] = r.columns[c]; widths[i] <= 0 {
-				widths = nil
-				break
-			}
-		}
-		t.ColumnWidths = widths
-	}
 	left := len(rows) * cols // the cells merged ranges may still take, which do not overlap
 	for ri, row := range rows {
 		for _, tc := range row {
@@ -178,6 +204,9 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 	}
 	if r.copied > copied {
 		t = t.Clone() // for the cells repeated to hold paragraphs of their own
+	}
+	if len(columns) == cols {
+		r.setWidths(t, style, columns)
 	}
 	return t, nil
 }
@@ -261,7 +290,29 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 		}
 	}
 	placeDrawing(sh, se, look)
+	if sh.Hidden {
+		hide(sh)
+	}
 	return sh, nil
+}
+
+// hide hides sh, and shows the text of its shapes that is all hidden, as
+// text.hidden has it: sh hides it.
+func hide(sh *model.Shape) {
+	sh.Hidden = true
+	for s := range model.AllShapes([]*model.Shape{sh}) {
+		if slices.ContainsFunc(s.Paragraphs, func(p *model.Paragraph) bool { return !p.Hidden() }) {
+			continue
+		}
+		for _, p := range s.Paragraphs {
+			p.HiddenMark = model.Opt[bool]{}
+			for _, r := range p.Runs {
+				if r.Format.Hidden = (model.Opt[bool]{}); r.Shape != nil {
+					r.Shape.Hidden = false
+				}
+			}
+		}
+	}
 }
 
 // placeDrawing places sh, a drawing of a paragraph, se, of the graphic
@@ -337,6 +388,9 @@ func (r *reader) readGroup(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	}
 	g := model.GroupOf(members)
 	g.Alt = alt
+	if odf.IsHidden(se) {
+		hide(g)
+	}
 	placeDrawing(g, se, r.graphics.Look(attr(se, odf.NSDraw, "style-name")))
 	if g.Wrap == model.WrapInline {
 		g.Frame.X, g.Frame.Y = 0, 0

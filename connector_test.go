@@ -85,7 +85,7 @@ func TestConnectors(t *testing.T) {
 		s := pres.AddSlide()
 		connectShapes(t, func(kind ShapeKind, frame Rect, text string) *Shape {
 			sh := s.AddShape(kind, frame)
-			sh.AddParagraph(text)
+			addParagraph(t, sh, text)
 			return sh
 		}, s.AddConnector)
 		checkConnectors(t, format, s.Shapes(), false)
@@ -98,7 +98,7 @@ func TestConnectors(t *testing.T) {
 			sh, err := sheet.AddShape(kind, "A1")
 			check(t, err)
 			sh.SetFrame(frame)
-			sh.AddParagraph(text)
+			addParagraph(t, sh, text)
 			return sh
 		}, sheet.AddConnector)
 		var b bytes.Buffer

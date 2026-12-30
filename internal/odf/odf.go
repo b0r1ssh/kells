@@ -35,6 +35,7 @@ const (
 	NSXLink        = "http://www.w3.org/1999/xlink"
 	NSXML          = "http://www.w3.org/XML/1998/namespace"
 	NSLoext        = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" // the extensions of LibreOffice
+	NSDrawOOo      = "http://openoffice.org/2010/draw"                                      // those of OpenOffice to shapes
 )
 
 // Media types of the three kinds of file.

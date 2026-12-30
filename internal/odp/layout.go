@@ -283,6 +283,7 @@ func writePlaceholder(x *xmlx.Writer, sh *model.Shape, l model.Layout, styles *o
 	f := sh.Frame
 	x.Start("draw:frame")
 	x.Attr("presentation:style-name", ps.name(sh, l))
+	odf.WriteHidden(x, sh)
 	odf.WriteID(x, sh, ids)
 	odf.WritePosition(x, f, sh.Rotation)
 	x.Attr("svg:width", odf.Length(f.Width))

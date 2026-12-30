@@ -33,6 +33,53 @@ func TestTableColumns(t *testing.T) {
 	}
 }
 
+// TestSpread checks the widths of the columns of a table that shares a width:
+// none when they are alike and as wide as the text, nor when there is nothing to
+// share.
+func TestSpread(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name        string
+		shares      []float64
+		width, text int64
+		want        []int64
+	}{
+		{"alike over the text", []float64{1, 1, 1}, 900, 900, nil},
+		{"nearly so", []float64{2399, 2400, 2403}, 895, 900, nil},
+		{"alike, narrower than the text", []float64{1, 1, 1}, 600, 900, []int64{200, 200, 200}},
+		{"alike, wider than the text", []float64{1, 1}, 1000, 900, []int64{500, 500}},
+		{"uneven", []float64{1, 2, 6}, 900, 900, []int64{100, 200, 600}},
+		{"no width", []float64{1, 2}, 0, 900, nil},
+		{"no text", []float64{1, 2}, -5, -5, nil},
+		{"no share", []float64{0, 0}, 600, 900, nil},
+	} {
+		tb := grid(1, len(tt.shares))
+		tb.ColumnWidths = make([]int64, len(tt.shares))
+		if tb.Spread(tt.shares, tt.width, tt.text); !reflect.DeepEqual(tb.ColumnWidths, tt.want) {
+			t.Errorf("%s: widths %v, want %v", tt.name, tb.ColumnWidths, tt.want)
+		}
+	}
+}
+
+// TestTextWidth checks the width of the text of a page, and of one of its
+// columns.
+func TestTextWidth(t *testing.T) {
+	t.Parallel()
+
+	page := PageSetup{Width: 1000, Height: 2000, Margins: Some(Margins{Left: 100, Right: 200, Top: 300, Bottom: 400}), ColumnGap: Some[int64](50)}
+	columns := page
+	columns.Columns = 3
+	for _, tt := range []struct {
+		page PageSetup
+		want int64
+	}{{page, 700}, {columns, 200}, {PageSetup{}, 160 * Millimeter}} {
+		if got := tt.page.TextWidth(); got != tt.want {
+			t.Errorf("%+v has a text %d wide, want %d", tt.page, got, tt.want)
+		}
+	}
+}
+
 func TestTableMerge(t *testing.T) {
 	t.Parallel()
 

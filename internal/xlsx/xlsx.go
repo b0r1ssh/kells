@@ -296,9 +296,12 @@ func (b *bookWriter) writeWorkbook(x *xmlx.Writer) {
 	if formulas := model.HasFormulas(sheets); formulas || calc != "" {
 		x.Start("calcPr")
 		if formulas {
-			// The formulas hold no values: Excel computes them all on open.
+			// Excel computes again the results of a version older than its own;
+			// the attribute that asks it to says that they are not to be trusted.
 			x.Attr("calcId", "0")
-			x.Attr("fullCalcOnLoad", "1")
+			if !b.wb.Calculated {
+				x.Attr("fullCalcOnLoad", "1")
+			}
 		}
 		x.RawAttrs(calc)
 		x.End()
@@ -439,7 +442,10 @@ func (b *bookWriter) writeSheet(x *xmlx.Writer, i int, sst *sharedStrings, style
 					x.Leaf("v", "0")
 				}
 			case model.FormulaCell:
-				// No value: Excel computes it when it opens the file.
+				typ, result := b.result(c)
+				if typ != "" {
+					x.Attr("t", typ)
+				}
 				x.Start("f")
 				if a, ok := sh.ArrayAt(r.Index, c.Col); ok {
 					x.Attr("t", "array")
@@ -447,6 +453,17 @@ func (b *bookWriter) writeSheet(x *xmlx.Writer, i int, sst *sharedStrings, style
 				}
 				x.Text(formula.Prefix(cmp.Or(total, c.Text)))
 				x.End()
+				if typ != "" || result != "" {
+					x.Leaf("v", result)
+				}
+			case model.NoValue:
+				typ, result := b.result(c)
+				if typ != "" {
+					x.Attr("t", typ)
+				}
+				if typ != "" || result != "" {
+					x.Leaf("v", result)
+				}
 			}
 			x.End()
 		}
@@ -470,6 +487,34 @@ func (b *bookWriter) writeSheet(x *xmlx.Writer, i int, sst *sharedStrings, style
 	writeTables(x, rels)
 	raw(afterTables...)
 	x.End()
+}
+
+// result returns the type, "" for a number, and the value of the result of c, a
+// formula or a cell an array formula shows its results in, "" twice when the file
+// is to state none: one unknown, one of a workbook changed since, or an error of
+// LibreOffice alone.
+func (b *bookWriter) result(c *model.Cell) (typ, value string) {
+	if !b.wb.Calculated {
+		return "", ""
+	}
+	switch v := c.ResultValue(); v.Type {
+	case model.TextCell:
+		switch {
+		case formula.IsError(v.Text):
+			return "e", v.Text
+		case strings.HasPrefix(v.Text, "Err:"):
+			return "", ""
+		}
+		return "str", escape(v.Text, false)
+	case model.BoolCell:
+		if v.Bool {
+			return "b", "1"
+		}
+		return "b", "0"
+	case model.NumberCell, model.DateCell:
+		return "", constant(&v, b.wb.Date1904)
+	}
+	return "", ""
 }
 
 // constant returns the value of c, a number, a date or a boolean, as a formula

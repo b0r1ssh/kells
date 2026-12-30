@@ -89,9 +89,9 @@ func (sh *Shape) SetSoftEdges(radius Length) error {
 func (sh *Shape) SoftEdges() Length { return Length(sh.model.SoftEdges) }
 
 // SetReflection gives the shape the reflection r, in place of the one it
-// has. It fails for a size out of the range 0 to 1 or of 0, a
-// transparency out of the range 0 to 1, a negative distance or blur, and
-// for a table or a group.
+// has. The files of LibreOffice, which has no reflections, are written without
+// it. It fails for a size out of the range 0 to 1 or of 0, a transparency out
+// of the range 0 to 1, a negative distance or blur, and for a table or a group.
 func (sh *Shape) SetReflection(r Reflection) error {
 	if err := sh.effected("a reflection"); err != nil {
 		return err

@@ -1,6 +1,8 @@
 package formula
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -105,7 +107,7 @@ func LinksOf(f string) Links {
 				i, l.Bare = k, l.Bare || !sheet
 			case isCell:
 				i, l.Bare = j, l.Bare || !sheet
-			case !sheet && (up == "TRUE" || up == "FALSE" || params[up]):
+			case !sheet && (up == "TRUE" || up == "FALSE" || params[up] != ""):
 				i = j
 			default:
 				l.Names, l.Scoped = append(l.Names, up), l.Scoped || sheet
@@ -308,11 +310,54 @@ func RemoveSheet(f, sheet string) string {
 // formula: a letter, "_" or "\\" first, then letters, digits, ".", "_",
 // "?" and "\\", 255 characters at most, and no reference to a cell.
 func ValidName(name string) bool {
-	if name == "" || length(name) > 255 || !isWordStart(name, 0) || word(name, 0) != len(name) || strings.Contains(name, "$") {
-		return false
+	return name != "" && length(name) <= 255 && isWordStart(name, 0) && word(name, 0) == len(name) && !strings.Contains(name, "$") && !isReference(name)
+}
+
+// isReference reports whether Excel reads name as a reference, such as "TAX2010",
+// a cell of its 16384 columns, or "R1C1".
+func isReference(name string) bool {
+	_, isCell := parseRef(name)
+	return isCell || isRowCol(name)
+}
+
+// FreeNames gives the names of wb, those of its tables included, that Excel
+// reads as references, such as "TAX2010", a cell of its 16384 columns, the ones
+// it gives them when it converts a file of fewer columns: "_TAX2010", in the
+// formulas too.
+func FreeNames(wb *model.Workbook) {
+	names := make([]*string, 0, len(wb.Names))
+	for i := range wb.Names {
+		names = append(names, &wb.Names[i].Name)
 	}
-	if _, ok := parseRef(name); ok {
-		return false
+	for _, sh := range wb.Sheets {
+		for _, t := range sh.Tables {
+			names = append(names, &t.Name)
+		}
 	}
-	return !isRowCol(name)
+	if !slices.ContainsFunc(names, func(name *string) bool { return isReference(*name) }) {
+		return
+	}
+	taken := map[string]bool{}
+	for _, name := range names {
+		taken[strings.ToUpper(*name)] = true
+	}
+	free := map[string]string{} // the new names, by the old ones in capitals
+	for _, name := range names {
+		up := strings.ToUpper(*name)
+		if isReference(up) && free[up] == "" {
+			free[up] = "_" + *name
+			for taken[strings.ToUpper(free[up])] {
+				free[up] = "_" + free[up]
+			}
+		}
+		*name = cmp.Or(free[up], *name)
+	}
+	Edit(wb, true, func(f string, _ Place) string {
+		return mapWords(f, func(word string, next byte) string {
+			if next == '(' || next == '!' {
+				return word
+			}
+			return cmp.Or(free[strings.ToUpper(word)], word)
+		})
+	})
 }

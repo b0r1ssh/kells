@@ -1,6 +1,10 @@
 package model
 
-import "iter"
+import (
+	"iter"
+	"math"
+	"slices"
+)
 
 // Table is a table of a document or of a slide: a grid of cells, row by row,
 // some of which span others.
@@ -21,6 +25,46 @@ type Table struct {
 }
 
 func (*Table) block() {}
+
+// SetWidths gives the columns of t widths in proportion to shares, width in
+// all: none when there is no width to share.
+func (t *Table) SetWidths(shares []float64, width int64) {
+	t.ColumnWidths = nil
+	total := Sum(shares)
+	if width <= 0 || total <= 0 {
+		return
+	}
+	t.ColumnWidths = make([]int64, len(shares))
+	for i, s := range shares {
+		t.ColumnWidths[i] = int64(math.Round(s / total * float64(width)))
+	}
+}
+
+// Spread gives the columns of t widths in proportion to shares, width in all,
+// in a text as wide as text: none when they are alike and as wide as the text,
+// which is how a table without widths spreads.
+func (t *Table) Spread(shares []float64, width, text int64) {
+	if Alike(shares) && Alike([]float64{float64(width), float64(text)}) {
+		t.ColumnWidths = nil
+		return
+	}
+	t.SetWidths(shares, width)
+}
+
+// Alike reports whether widths are the same, to a hundredth: office suites
+// round those of columns alike.
+func Alike(widths []float64) bool {
+	return slices.Max(widths)-slices.Min(widths) <= slices.Max(widths)/100
+}
+
+// Sum returns the sum of widths.
+func Sum(widths []float64) float64 {
+	total := 0.0
+	for _, w := range widths {
+		total += w
+	}
+	return total
+}
 
 // TableCell is a cell of a table: its paragraphs, and the fill and the
 // borders it sets, the others left to the style of its table.

@@ -14,7 +14,8 @@ type RunBreak struct {
 // go to a paragraph of the same style and format, out of any list, that
 // starts on a new page or column. A break that starts a paragraph starts
 // the paragraph itself on a new page or column; one that ends it, the
-// paragraph after it, in the same blocks. Its zero value is ready to use.
+// paragraph after it, in the same blocks. The mark that ends the paragraph
+// ends what is after its last break. Its zero value is ready to use.
 type Breaker struct {
 	pending   Break
 	pendingIn *[]Block
@@ -37,7 +38,8 @@ func (b *Breaker) Add(blocks *[]Block, p *Paragraph, breaks []RunBreak) {
 		*blocks = append(*blocks, p)
 		return
 	}
-	p.Runs = runs[:kept[0].At:kept[0].At]
+	mark := p.HiddenMark
+	p.Runs, p.HiddenMark = runs[:kept[0].At:kept[0].At], Opt[bool]{}
 	out := []*Paragraph{p}
 	for i, br := range kept {
 		end := len(runs)
@@ -59,6 +61,9 @@ func (b *Breaker) Add(blocks *[]Block, p *Paragraph, breaks []RunBreak) {
 			q.Format.BreakBefore = Some(br.Kind)
 			out = append(out, q)
 		}
+	}
+	if b.pending == NoBreak {
+		out[len(out)-1].HiddenMark = mark
 	}
 	for _, q := range out {
 		*blocks = append(*blocks, q)
