@@ -413,7 +413,9 @@ func (b *bookWriter) writeSheet(x *xmlx.Writer, i int, sst *sharedStrings, style
 			ref = append(appendColumn(ref[:0], c.Col), row...)
 			x.Start("c")
 			x.Attr("r", string(ref))
-			if s := styles.cell(c); s != 0 {
+			// LibreOffice gives a cell that states no style that of its row or
+			// column, and Excel the first one.
+			if s := styles.cell(c); s != 0 || sh.Inherited(&r, c.Col) != 0 {
 				x.AttrInt("s", int64(s))
 			}
 			total := rowTotals[c.Col]

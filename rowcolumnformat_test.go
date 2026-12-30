@@ -79,7 +79,8 @@ func TestRowColumnFormats(t *testing.T) {
 
 	wb := shadedWorkbook(t, Xlsx)
 	wantIn(t, written(t, wb), "xl/worksheets/sheet1.xml", `<cols><col min="2" max="2" width="9.140625" style="1"/><col min="3" max="3" width="21.59375" customWidth="1" style="1"/><col min="4" max="4" width="9.140625" style="1" hidden="1"/></cols>`,
-		`<c r="C2"/>`, `<row r="3" s="2" customFormat="1"><c r="B3" s="2"><v>3</v></c><c r="C3"/></row>`)
+		// Cells of no format say so, or LibreOffice gives them that of their column.
+		`<c r="C2" s="0"/>`, `<row r="3" s="2" customFormat="1"><c r="B3" s="2"><v>3</v></c><c r="C3" s="0"/></row>`)
 	wb.format = Ods
 	wantIn(t, written(t, wb), "content.xml", `<table:table-column table:style-name="co0"/><table:table-column table:style-name="co0" table:default-cell-style-name="ce1"/><table:table-column table:style-name="co1" table:default-cell-style-name="ce1"/>`,
 		// Rows up to column D, the last one of a format, for LibreOffice.
