@@ -21,13 +21,7 @@ func borderKind(val string, sz int64) model.BorderStyle {
 	case "dotted":
 		return model.BorderDotted
 	}
-	switch {
-	case sz <= 8:
-		return model.BorderThin
-	case sz <= 14:
-		return model.BorderMedium
-	}
-	return model.BorderThick
+	return model.LineStyle(sz * model.Point / 8)
 }
 
 // readBorder reads a border of a cell or a table: none for an automatic

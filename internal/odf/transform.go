@@ -27,12 +27,17 @@ func WritePosition(x *xmlx.Writer, f model.Rect, rotation int32) {
 		x.Attr("svg:y", Length(f.Y))
 		return
 	}
+	left, top := TurnedCorner(f, rotation)
+	x.Attr("draw:transform", "rotate ("+strconv.FormatFloat(-radians(rotation), 'f', -1, 64)+") translate ("+Length(left)+" "+Length(top)+")")
+}
+
+// TurnedCorner returns where the top left corner of the frame f goes, f
+// turned by rotation about its center.
+func TurnedCorner(f model.Rect, rotation int32) (x, y int64) {
 	sin, cos := math.Sincos(radians(rotation))
 	w, h := float64(f.Width), float64(f.Height)
 	dx, dy := turn(-w/2, -h/2, sin, cos)
-	cx, cy := float64(f.X)+w/2, float64(f.Y)+h/2
-	x.Attr("draw:transform", "rotate ("+strconv.FormatFloat(-radians(rotation), 'f', -1, 64)+") translate ("+
-		Length(int64(math.Round(cx+dx)))+" "+Length(int64(math.Round(cy+dy)))+")")
+	return int64(math.Round(float64(f.X) + w/2 + dx)), int64(math.Round(float64(f.Y) + h/2 + dy))
 }
 
 // LinePoints returns the points of the line sh, its frame turned by its

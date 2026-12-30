@@ -42,8 +42,10 @@ const (
 type Codec struct{}
 
 // Write writes wb to w as an xlsx file, with what it keeps of the xlsx file
-// it was read from.
-func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
+// it was read from. opts.Dir is the folder of the file written, from which
+// relative links to pictures become file URLs, or empty when unknown: see
+// [opc.LinkTarget].
+func (Codec) Write(w io.Writer, wb *model.Workbook, opts codec.Options) error {
 	props, rels := opc.Properties(&wb.Meta)
 	sheets := make([]*model.Sheet, len(wb.Sheets))
 	for i, sh := range wb.Sheets {
@@ -149,7 +151,7 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 				}) + "1"
 				rels = append(rels, opc.Rel{ID: drawing, Type: relDrawing, Target: opc.RelTarget(sheetName(i), d.part)})
 			}
-			parts = append(parts, d.parts(names)...)
+			parts = append(parts, d.parts(names, opts.Dir)...)
 		}
 		parts = append(parts, opc.Part{Name: sheetName(i), ContentType: typeWorksheet, Write: opc.XML(func(x *xmlx.Writer) {
 			b.writeSheet(x, i, sst, styles, rels, drawing)
@@ -411,7 +413,9 @@ func (b *bookWriter) writeSheet(x *xmlx.Writer, i int, sst *sharedStrings, style
 			ref = append(appendColumn(ref[:0], c.Col), row...)
 			x.Start("c")
 			x.Attr("r", string(ref))
-			if s := styles.cell(c); s != 0 {
+			// LibreOffice gives a cell that states no style that of its row or
+			// column, and Excel the first one.
+			if s := styles.cell(c); s != 0 || sh.Inherited(&r, c.Col) != 0 {
 				x.AttrInt("s", int64(s))
 			}
 			total := rowTotals[c.Col]

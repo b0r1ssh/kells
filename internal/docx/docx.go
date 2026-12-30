@@ -31,11 +31,11 @@ type Codec struct{}
 func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	dir := opts.Dir
 	props, rels := opc.Properties(&d.Meta)
-	dr := newDrawings(dir, d)
+	num := numberingOf(d)
+	dr := newDrawings(dir, d, num)
 	body := linksOf(d.Body, dr)
 	hfs := headersFootersOf(d, dr)
 	ids := idsOf(d)
-	num := numberingOf(d)
 	numParts := num.parts()
 	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: opc.RelStyles, Target: "styles.xml"}}, body.rels...)
 	if len(numParts) > 0 {
@@ -77,6 +77,7 @@ type links struct {
 	rels     []opc.Rel
 	drawings *drawings
 	drawn    bool // the part has drawings
+	inShape  bool // the text is that of a shape
 }
 
 // linksOf returns the links of blocks, the text of one part, whose
@@ -123,7 +124,7 @@ func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids styleIDs, num
 	writeBackground(x, &d.Background)
 	x.Start("w:body")
 	writeBlocks(x, d.Body, ids.tables, func(p *model.Paragraph) {
-		writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel}, nil)
+		writeParagraph(x, p, l, ids, num.of(p), nil)
 	})
 	writeSection(x, d, hfs)
 	x.End()
@@ -176,7 +177,9 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids styleIDs, n
 				link = ""
 			}
 			if r.Shape != nil {
-				l.drawings.writeDrawing(x, r.Shape, func(q *model.Paragraph) { writeParagraph(x, q, l, ids, numPr{}, nil) })
+				held := l
+				held.inShape = true
+				l.drawings.writeDrawing(x, r.Shape, l.inShape, func(q *model.Paragraph, num numPr) { writeParagraph(x, q, held, ids, num, nil) })
 				continue
 			}
 			x.Start("w:fldSimple")

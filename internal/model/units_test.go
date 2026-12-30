@@ -20,3 +20,13 @@ func TestUnits(t *testing.T) {
 		}
 	}
 }
+
+func TestIsExcelWidth(t *testing.T) {
+	t.Parallel()
+
+	for px, want := range map[int64]bool{61: false, 62: true, 64: true, 66: true, 67: false} {
+		if IsExcelWidth(px*Pixel) != want {
+			t.Errorf("%d pixels: %t", px, !want)
+		}
+	}
+}

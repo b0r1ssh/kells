@@ -1,32 +1,30 @@
 package docx
 
 import (
+	"cmp"
 	"encoding/xml"
-	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// headerRef is a header or footer that a section names.
-type headerRef struct {
-	kind   model.HeaderKind
-	footer bool
-	id     string
-}
-
 // headerKinds are the kinds of headers of the values of w:type.
 var headerKinds = map[string]model.HeaderKind{"default": model.AllPages, "first": model.FirstPage, "even": model.EvenPages}
 
+// sectionBreaks are what a section starts on of the values of w:type: a new
+// page unless it says otherwise.
+var sectionBreaks = map[string]model.Break{"continuous": model.NoBreak, "nextColumn": model.ColumnBreak}
+
 // readSection reads a w:sectPr into the page of the document: the size,
-// margins and columns of the pages, the headers and footers it names, and
-// whether the first page has its own. The last section read wins: kells
-// keeps one page setup.
+// margins and columns of the pages, the headers and footers it names, those
+// it does not being those of the section before, and whether the first page
+// has its own. The last section read wins: kells keeps one page setup, and
+// what each section starts on.
 func (r *reader) readSection(x *xmlx.Reader) error {
 	p := model.PageSetup{}
-	var refs []headerRef
 	titlePage := false
+	r.sectionBreak = model.PageBreak
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case w("headerReference"), w("footerReference"):
@@ -34,8 +32,10 @@ func (r *reader) readSection(x *xmlx.Reader) error {
 			if !ok {
 				kind = model.AllPages
 			}
-			if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok {
-				refs = append(refs, headerRef{kind: kind, footer: se.Name == w("footerReference"), id: id})
+			if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && se.Name == w("headerReference") {
+				r.headers[kind] = id
+			} else if ok {
+				r.footers[kind] = id
 			}
 		case w("pgSz"):
 			wd, _ := number(se, "w")
@@ -69,11 +69,25 @@ func (r *reader) readSection(x *xmlx.Reader) error {
 			}
 		case w("titlePg"):
 			titlePage = on(se)
+		case w("type"):
+			if b, ok := sectionBreaks[attr(se, "val")]; ok {
+				r.sectionBreak = b
+			}
 		}
 		return nil
 	})
-	r.d.Page, r.refs, r.titlePage = p, refs, titlePage
+	r.d.Page, r.titlePage = p, titlePage
 	return err
+}
+
+// startSection makes the section read, which ends the blocks read, start on
+// what it does, the first one where the text does, and the next one after
+// blocks.
+func (r *reader) startSection(blocks *[]model.Block) {
+	if r.sectionAt > 0 && r.sectionBreak != model.NoBreak {
+		model.StartAt(blocks, r.sectionAt, r.sectionBreak)
+	}
+	r.sectionAt = len(*blocks)
 }
 
 // readSettings reads settings.xml, the part called name: the hash of the
@@ -121,36 +135,40 @@ func writeProtection(se xml.StartElement) *model.PasswordHash {
 	return opc.PasswordHash(opc.HashOfSid(get("cryptAlgorithmSid")), get("hash"), get("salt"), get("cryptSpinCount"))
 }
 
-// readHeadersFooters reads the headers and footers the section named,
-// with the relationships of their parts: of the first page only when it
-// has its own, of the even pages only when they have their own, as Word
-// shows them.
+// readHeadersFooters reads the headers and footers of the last section, with
+// the relationships of their parts: of the first page only when it has its
+// own, of the even pages only when they have their own, as Word shows them,
+// empty when the file has none for them.
 func (r *reader) readHeadersFooters() error {
 	mainRels := r.rels
 	defer func() { r.rels = mainRels }()
-	for _, ref := range r.refs {
-		if ref.kind == model.FirstPage && !r.titlePage || ref.kind == model.EvenPages && !r.evenPages {
-			continue
+	own := [model.HeaderKinds]bool{model.AllPages: true, model.FirstPage: r.titlePage, model.EvenPages: r.evenPages}
+	for _, part := range []struct {
+		ids [model.HeaderKinds]string
+		to  *[model.HeaderKinds]*model.HeaderFooter
+	}{{r.headers, &r.d.Headers}, {r.footers, &r.d.Footers}} {
+		for kind, id := range part.ids {
+			rel, ok := mainRels[id]
+			if !own[kind] || !ok || rel.External || r.zr.File(rel.Target) == nil {
+				continue
+			}
+			rels, err := opc.ReadRels(r.zr, rel.Target)
+			if err != nil {
+				return err
+			}
+			r.setRels(rel.Target, rels)
+			hf := &model.HeaderFooter{}
+			if err := opc.ReadXML(r.zr, rel.Target, func(x *xmlx.Reader) error { return r.readBlocks(x, &hf.Body) }); err != nil {
+				return err
+			}
+			r.breaker.End(&hf.Body)
+			hf.Body = trimHeaderFooter(dropSeparators(hf.Body))
+			part.to[kind] = hf
 		}
-		rel, ok := mainRels[ref.id]
-		if !ok || rel.External || r.zr.File(rel.Target) == nil {
-			continue
-		}
-		rels, err := opc.ReadRels(r.zr, rel.Target)
-		if err != nil {
-			return err
-		}
-		r.setRels(rel.Target, rels)
-		hf := &model.HeaderFooter{}
-		if err := opc.ReadXML(r.zr, rel.Target, func(x *xmlx.Reader) error { return r.readBlocks(x, &hf.Body) }); err != nil {
-			return err
-		}
-		r.breaker.End(&hf.Body)
-		hf.Body = trimHeaderFooter(dropSeparators(hf.Body))
-		if ref.footer {
-			r.d.Footers[ref.kind] = hf
-		} else {
-			r.d.Headers[ref.kind] = hf
+	}
+	for kind, ok := range own {
+		if ok {
+			r.d.OwnHeaders(model.HeaderKind(kind))
 		}
 	}
 	return nil
@@ -167,69 +185,22 @@ func trimHeaderFooter(blocks []model.Block) []model.Block {
 	return blocks
 }
 
-// fieldKind returns the field of the code of a Word field, as " PAGE \*
-// MERGEFORMAT ", and NoField for the others, whose results are read as
-// text.
-func fieldKind(code string) model.Field {
-	f := strings.Fields(code)
-	if len(f) == 0 {
-		return model.NoField
-	}
-	switch strings.ToUpper(f[0]) {
-	case "PAGE":
-		return model.PageNumber
-	case "NUMPAGES":
-		return model.PageCount
-	}
-	return model.NoField
-}
-
-// field is the state of the complex field read in a paragraph: how deep
-// fields nest, the code of the outermost read so far, and whether its
-// result is skipped, the field standing for it.
-type field struct {
-	depth  int
-	code   strings.Builder
-	result bool
-	kind   model.Field
-	done   bool // the field run is added
-}
-
 // fieldChar reads a w:fldChar of the run format f into p: a field of kells
 // stands for the result of the outermost one, added at its separator, or at
 // its end when it has no result.
-func (r *reader) fieldChar(se xml.StartElement, p *model.Paragraph, f model.RunFormat, style string) {
-	fd := &r.field
+func (r *reader) fieldChar(se xml.StartElement, p *model.Paragraph, f model.RunFormat, style, link string) {
+	kind := model.NoField
 	switch attr(se, "fldCharType") {
 	case "begin":
-		fd.depth++
-		if fd.depth == 1 {
-			fd.code.Reset()
-			fd.result, fd.kind, fd.done = false, model.NoField, false
-		}
+		r.fields.Begin()
 	case "separate":
-		if fd.depth == 1 {
-			fd.result, fd.kind = true, fieldKind(fd.code.String())
-			if fd.kind != model.NoField {
-				p.Runs = append(p.Runs, &model.Run{Field: fd.kind, Format: f, Style: style})
-				fd.done = true
-			}
-		}
+		kind = r.fields.Separate()
 	case "end":
-		if fd.depth == 1 {
-			if k := fieldKind(fd.code.String()); k != model.NoField && !fd.done {
-				p.Runs = append(p.Runs, &model.Run{Field: k, Format: f, Style: style})
-			}
-			fd.result, fd.kind = false, model.NoField
-		}
-		fd.depth = max(fd.depth-1, 0)
+		kind = r.fields.End()
 	}
-}
-
-// skipping reports whether the text read is the result of a field of
-// kells, which stands for it.
-func (r *reader) skipping() bool {
-	return r.field.depth > 0 && r.field.result && r.field.kind != model.NoField
+	if kind != model.NoField {
+		p.Runs = append(p.Runs, &model.Run{Field: kind, Format: f, Style: style, Link: cmp.Or(r.fields.Link(), link)})
+	}
 }
 
 // watermarkOf returns the text of the WordArt of a w:pict, that of a

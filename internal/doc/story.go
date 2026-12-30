@@ -2,12 +2,11 @@ package doc
 
 import (
 	"cmp"
-	"slices"
-	"strings"
 	"unicode/utf16"
 
 	"github.com/b0r1ssh/kells/internal/binx"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/wordfield"
 )
 
 // The characters that end paragraphs.
@@ -25,23 +24,10 @@ const (
 	fieldEnd       = 0x15
 )
 
-// maxFields bounds the nesting of fields.
-const maxFields = 64
-
-// field is a field read: its instruction until its separator, then its
-// result.
-type field struct {
-	instr   strings.Builder
-	result  bool
-	link    string      // the target of a HYPERLINK field
-	picture string      // the picture an INCLUDEPICTURE field links to
-	kind    model.Field // a field of kells, which stands for its result
-}
-
 // story reads the paragraphs of a story, the characters start to end.
 type story struct {
 	rd     *reader
-	fields []*field
+	fields wordfield.Stack
 	breaks []model.RunBreak // those of the paragraph read
 	// watermarked tells the paragraph read holds the watermark.
 	watermarked bool
@@ -49,13 +35,15 @@ type story struct {
 
 // rawPara is a paragraph read, with what places it in tables: the
 // character that ends it, its sprms, which give those of its row to the
-// mark of the end of a row, and the breaks of its runs.
+// mark of the end of a row, the breaks of its runs, and what the text after
+// it starts on, that of the next section.
 type rawPara struct {
 	p      *model.Paragraph
 	x      paraState
 	mark   uint16 // 0 for none
 	sprms  []byte
 	breaks []model.RunBreak
+	next   model.Break
 	skip   bool // a paragraph that is no text of the document
 }
 
@@ -67,9 +55,15 @@ func (s *story) blocks(start, end int) []model.Block {
 	from := start
 	for cp := start; cp < end; cp++ {
 		c := rd.text.chars[cp]
-		if c == paragraphMark || c == cellMark || c == sectionMark && rd.secEnds[cp+1] {
+		next, ends := model.NoBreak, c == paragraphMark || c == cellMark
+		if c == sectionMark {
+			next, ends = rd.secEnds[cp+1]
+		}
+		if ends {
 			if !rd.hidden(from) || !rd.hidden(cp) { // not the paragraph of the picture bullets
-				paras = append(paras, s.paragraph(from, cp, c))
+				rp := s.paragraph(from, cp, c)
+				rp.next = next
+				paras = append(paras, rp)
 			}
 			from = cp + 1
 		}
@@ -194,40 +188,6 @@ func (s *story) runs(p *model.Paragraph, from, end int, styled model.RunFormat) 
 	}
 }
 
-// visible reports whether the characters read show: neither in the
-// instruction of a field nor in the result of a field of kells.
-func (s *story) visible() bool { return visible(s.fields) }
-
-// visible reports whether the characters in fields show.
-func visible(fields []*field) bool {
-	for _, f := range fields {
-		if !f.result || f.kind != model.NoField {
-			return false
-		}
-	}
-	return true
-}
-
-// picture returns the picture the innermost field around the characters
-// read links to, an INCLUDEPICTURE field, "" for none.
-func (s *story) picture() string {
-	if n := len(s.fields); n > 0 {
-		return s.fields[n-1].picture
-	}
-	return ""
-}
-
-// link returns the target of the innermost HYPERLINK field around the
-// characters read, "" for none.
-func (s *story) link() string {
-	for _, f := range slices.Backward(s.fields) {
-		if f.link != "" {
-			return f.link
-		}
-	}
-	return ""
-}
-
 // chars reads the characters from to end, of the format of run, into p.
 func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charState) {
 	rd := s.rd
@@ -235,15 +195,17 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 	flush := func() {
 		if len(buf) > 0 {
 			r := run
-			r.Text, r.Link = string(utf16.Decode(buf)), s.link()
+			r.Text, r.Link = string(utf16.Decode(buf)), s.fields.Link()
 			p.Runs = append(p.Runs, &r)
 			buf = buf[:0]
 		}
 	}
 	fieldRun := func(kind model.Field) {
-		r := run
-		r.Field, r.Link = kind, s.link()
-		p.Runs = append(p.Runs, &r)
+		if kind != model.NoField {
+			r := run
+			r.Field, r.Link = kind, s.fields.Link()
+			p.Runs = append(p.Runs, &r)
+		}
 	}
 	for cp := from; cp < end; cp++ {
 		if rd.hidden(cp) {
@@ -253,40 +215,24 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 		switch c {
 		case fieldBegin:
 			flush()
-			if len(s.fields) < maxFields {
-				s.fields = append(s.fields, &field{})
-			}
+			s.fields.Begin()
 			continue
 		case fieldSeparator:
 			flush()
-			if n := len(s.fields); n > 0 && !s.fields[n-1].result {
-				f := s.fields[n-1]
-				f.result = true
-				f.link, f.kind = fieldLink(f.instr.String()), fieldKind(f.instr.String())
-				f.picture = fieldPicture(f.instr.String())
-				if f.kind != model.NoField && visible(s.fields[:n-1]) {
-					fieldRun(f.kind)
-				}
-			}
+			fieldRun(s.fields.Separate())
 			continue
 		case fieldEnd:
 			flush()
-			if n := len(s.fields); n > 0 {
-				f := s.fields[n-1]
-				s.fields = s.fields[:n-1]
-				if k := fieldKind(f.instr.String()); !f.result && k != model.NoField && s.visible() {
-					fieldRun(k) // a field without a result
-				}
-			}
+			fieldRun(s.fields.End())
 			continue
 		}
-		if n := len(s.fields); n > 0 && !s.fields[n-1].result {
+		if s.fields.InCode() {
 			if c >= 0x20 || c == 0x09 {
-				s.fields[n-1].instr.WriteRune(rune(c))
+				s.fields.AddCode(string(rune(c)))
 			}
 			continue
 		}
-		if !s.visible() || x.deleted {
+		if !s.fields.Visible() || x.deleted {
 			continue
 		}
 		switch {
@@ -320,7 +266,7 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 		case c == 0x01 && x.spec, c == 0x08 && x.spec:
 			var sh *model.Shape
 			if c == 0x01 {
-				sh = rd.inlinePicture(x, s.picture())
+				sh = rd.inlinePicture(x, s.fields.Picture())
 			} else {
 				var watermark string
 				if sh, watermark = rd.floating(cp); watermark != "" {
@@ -332,6 +278,7 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 			}
 			if sh != nil {
 				flush()
+				sh.LinkTo(s.fields.Link())
 				p.Runs = append(p.Runs, &model.Run{Shape: sh})
 			}
 		case c < 0x20:
@@ -342,105 +289,4 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 		}
 	}
 	flush()
-}
-
-// fieldKind returns the field of kells of the instruction of a Word field,
-// as " PAGE \* MERGEFORMAT ", NoField for the others, whose results are
-// read as text.
-func fieldKind(instr string) model.Field {
-	f := strings.Fields(instr)
-	if len(f) == 0 {
-		return model.NoField
-	}
-	switch strings.ToUpper(f[0]) {
-	case "PAGE":
-		return model.PageNumber
-	case "NUMPAGES":
-		return model.PageCount
-	}
-	return model.NoField
-}
-
-// fieldLink returns the target of the instruction of a HYPERLINK field: its
-// URL, after which "#" and the bookmark of its \l switch; "" for the other
-// fields.
-func fieldLink(instr string) string {
-	args := fieldArgs(instr)
-	if len(args) == 0 || !strings.EqualFold(args[0], "HYPERLINK") {
-		return ""
-	}
-	var url, anchor string
-	for i := 1; i < len(args); i++ {
-		switch a := args[i]; {
-		case strings.EqualFold(a, `\l`) && i+1 < len(args):
-			anchor = args[i+1]
-			i++
-		case strings.HasPrefix(a, `\`):
-			if (strings.EqualFold(a, `\o`) || strings.EqualFold(a, `\t`)) && i+1 < len(args) {
-				i++ // a switch of an argument
-			}
-		case url == "":
-			url = a
-		}
-	}
-	if anchor != "" {
-		return url + "#" + anchor
-	}
-	return url
-}
-
-// fieldPicture returns the picture the instruction of an INCLUDEPICTURE
-// field links to, "" for the other fields.
-func fieldPicture(instr string) string {
-	args := fieldArgs(instr)
-	if len(args) == 0 || !strings.EqualFold(args[0], "INCLUDEPICTURE") {
-		return ""
-	}
-	for i := 1; i < len(args); i++ {
-		switch a := args[i]; {
-		case strings.EqualFold(a, `\c`) && i+1 < len(args):
-			i++ // a converter
-		case !strings.HasPrefix(a, `\`):
-			return a
-		}
-	}
-	return ""
-}
-
-// fieldArgs splits the instruction of a field into its words, those in
-// quotes one each, where a backslash writes a quote or a backslash.
-func fieldArgs(s string) []string {
-	var out []string
-	var cur strings.Builder
-	quoted, in := false, false
-	push := func() {
-		out = append(out, cur.String())
-		cur.Reset()
-	}
-	rs := []rune(s)
-	for i := 0; i < len(rs); i++ {
-		r := rs[i]
-		switch {
-		case quoted && r == '\\' && i+1 < len(rs) && (rs[i+1] == '\\' || rs[i+1] == '"'):
-			i++
-			cur.WriteRune(rs[i])
-		case r == '"':
-			if in {
-				push()
-			}
-			quoted, in = !quoted, !quoted
-		case !quoted && (r == ' ' || r == '\t' || r == '\u00a0'):
-			if in {
-				push()
-				in = false
-			}
-		default:
-			cur.WriteRune(r)
-			in = true
-		}
-	}
-	if in {
-		push()
-	}
-	return out
 }

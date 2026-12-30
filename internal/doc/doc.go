@@ -36,8 +36,8 @@ type reader struct {
 	// whose first item was read.
 	lfos    []lfo
 	started map[int]bool
-	// secEnds are where the sections end.
-	secEnds map[int]bool
+	// secEnds are where the sections end, each with what the next starts on.
+	secEnds map[int]model.Break
 	// bstore are the pictures of the drawing group, shapes those of the
 	// drawings of the main text and of the headers, by id, and anchors the
 	// FSPAs that anchor them, by the characters of their anchors.
@@ -76,7 +76,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 type Codec struct{}
 
 func read(c *cfb.Reader, password string) (*reader, error) {
-	rd := &reader{d: &model.Document{}, started: map[int]bool{}, secEnds: map[int]bool{}}
+	rd := &reader{d: &model.Document{}, started: map[int]bool{}, secEnds: map[int]model.Break{}}
 	var err error
 	if rd.doc, err = stream(c, "WordDocument"); err != nil {
 		return nil, err
@@ -140,8 +140,11 @@ func (rd *reader) read() {
 	rd.readBullets()
 	rd.readLists()
 	sections := rd.readSections()
-	for _, sec := range sections {
-		rd.secEnds[sec.end] = true
+	for i, sec := range sections {
+		rd.secEnds[sec.end] = model.NoBreak
+		if i+1 < len(sections) {
+			rd.secEnds[sec.end] = sections[i+1].start
+		}
 	}
 	rd.d.Page = sections[len(sections)-1].page
 	s := &story{rd: rd}

@@ -89,3 +89,35 @@ func TestReadShapeText(t *testing.T) {
 		t.Errorf("read %v, want %v", got, want)
 	}
 }
+
+// TestReadLinkedPicture checks a picture linked to as LibreOffice writes it,
+// of its name alone, in a hyperlink: the field names it, and the hyperlink is
+// what a click on it opens.
+func TestReadLinkedPicture(t *testing.T) {
+	t.Parallel()
+
+	picf := make([]byte, 68, 72)
+	picf = append(picf, "\x05a.png"...)
+	le.PutUint32(picf, uint32(len(picf)))
+	le.PutUint16(picf[4:], 68)
+	le.PutUint16(picf[6:], mmLinked)
+	le.PutUint16(picf[28:], 1000)
+	le.PutUint16(picf[30:], 500)
+	const chars = "\x13HYPERLINK \"https://example.com\"\x14\x13INCLUDEPICTURE \"file:///a.png\" \\d\x14\x01\x15\x15\x01"
+	rd := &reader{d: &model.Document{}, text: textOf(chars), data: picf}
+	p := &model.Paragraph{}
+	x := newCharState()
+	x.spec, x.picLoc = true, 0
+	(&story{rd: rd}).chars(p, 0, len(chars), model.Run{}, &x)
+	if len(p.Runs) != 1 || p.Runs[0].Shape == nil { // the character out of the fields names no picture
+		t.Fatalf("%d runs", len(p.Runs))
+	}
+	sh := p.Runs[0].Shape
+	want := model.Shape{
+		Kind: model.PictureShape, Frame: model.Rect{Width: 1000 * model.Twip, Height: 500 * model.Twip}, PictureLink: "file:///a.png",
+		Action: model.Action{Kind: model.LinkAction, Target: "https://example.com"},
+	}
+	if sh.Kind != want.Kind || sh.Frame != want.Frame || sh.PictureLink != want.PictureLink || sh.Action != want.Action {
+		t.Errorf("picture\n%+v\nwant\n%+v", *sh, want)
+	}
+}

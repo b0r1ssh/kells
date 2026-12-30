@@ -51,9 +51,20 @@ func writeEvents(x *xmlx.Writer, a model.Action, pages map[*model.Slide]string) 
 	x.End()
 }
 
+// link makes a click on sh, which does nothing yet, open href: a jump to the
+// page of the name after "#" when there is one, once the pages are read.
+func (r *reader) link(sh *model.Shape, href string) {
+	if sh.Action.Kind != model.NoAction {
+		return
+	}
+	sh.LinkTo(odf.Unhref(href))
+	if page, ok := strings.CutPrefix(href, "#"); ok {
+		r.jumps[sh] = page
+	}
+}
+
 // readEvents reads the office:event-listeners of the shape sh: what a
-// click on it does, a jump to a page by its name resolved once the pages
-// are read.
+// click on it does.
 func (r *reader) readEvents(x *xmlx.Reader, sh *model.Shape) error {
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != name(odf.NSPresentation, "event-listener") || !strings.HasSuffix(attr(se, odf.NSScript, "event-name"), ":click") {
@@ -62,11 +73,7 @@ func (r *reader) readEvents(x *xmlx.Reader, sh *model.Shape) error {
 		href := strings.TrimSpace(attr(se, odf.NSXLink, "href"))
 		switch action := attr(se, odf.NSPresentation, "action"); action {
 		case "show":
-			if page, ok := strings.CutPrefix(href, "#"); ok {
-				r.jumps[sh] = page
-			} else if href != "" {
-				sh.Action = model.Action{Kind: model.LinkAction, Target: odf.Unhref(href)}
-			}
+			r.link(sh, href)
 		case "execute":
 			if href != "" {
 				sh.Action = model.Action{Kind: model.ProgramAction, Target: odf.Unhref(href)}

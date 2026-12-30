@@ -2,7 +2,9 @@
 package ods
 
 import (
+	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -105,14 +107,12 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	}
 	x.Attr("office:version", odf.Version)
 	styles.fonts.Write(x)
-	if len(styles.order) > 0 || !layout.empty() || d.count > 0 {
-		x.Start("office:automatic-styles")
-		layout.write(x)
-		styles.write(x)
-		d.graphics.Write(x)
-		d.text.WriteStyles(x)
-		x.End()
-	}
+	x.Start("office:automatic-styles")
+	layout.write(x)
+	styles.write(x)
+	d.graphics.Write(x)
+	d.text.WriteStyles(x)
+	x.End()
 	x.Start("office:body")
 	x.Start("office:spreadsheet")
 	if wb.Date1904 {
@@ -154,10 +154,10 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		x.AttrInt("table:number-columns-spanned", int64(m.Right-m.Left+1))
 		x.AttrInt("table:number-rows-spanned", int64(m.Bottom-m.Top+1))
 	}
-	var f model.CellFormat
+	code, typ := "", "float" // the number format, and the type of the numbers it shows
 	switch {
 	case style > 0:
-		f = styles.order[style-1]
+		code, typ = styles.order[style-1].NumFmt, styles.types[style-1]
 		x.Attr("table:style-name", styles.names[style-1])
 	case style == reset:
 		x.Attr("table:style-name", "Default")
@@ -177,18 +177,13 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		return
 	case model.TextCell:
 		x.Attr("office:value-type", "string")
-	case model.NumberCell:
-		value := strconv.FormatFloat(c.Number, 'g', -1, 64)
-		text = value
-		if f.NumFmt != "" {
-			text = numfmt.Format(c.Number, f.NumFmt, date1904)
-		}
-		if valueType(f.NumFmt) == "percentage" {
-			x.Attr("office:value-type", "percentage")
+	case model.NumberCell, model.DateCell:
+		v := writeNumber(x, c, typ, date1904)
+		if code == "" {
+			text = strconv.FormatFloat(v, 'g', -1, 64)
 		} else {
-			x.Attr("office:value-type", "float")
+			text = numfmt.Format(v, code, date1904)
 		}
-		x.Attr("office:value", value)
 	case model.BoolCell:
 		text = "FALSE"
 		if c.Bool {
@@ -196,14 +191,6 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		}
 		x.Attr("office:value-type", "boolean")
 		x.Attr("office:boolean-value", strconv.FormatBool(c.Bool))
-	case model.DateCell:
-		x.Attr("office:value-type", "date")
-		if c.Time.Equal(c.Time.Truncate(24 * time.Hour)) {
-			x.Attr("office:date-value", c.Time.Format(time.DateOnly))
-		} else {
-			x.Attr("office:date-value", c.Time.Format("2006-01-02T15:04:05.999999999"))
-		}
-		text = numfmt.Format(numfmt.Serial(c.Time, date1904), f.NumFmt, date1904)
 	}
 	for line := range strings.SplitSeq(text, "\n") {
 		x.Start("text:p")
@@ -218,6 +205,53 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		}
 		x.End()
 	}
+}
+
+// writeNumber writes the value of c, a number or a date, as typ, the type
+// its number format shows it as, whichever the cell holds: office suites
+// tell a date from a number by its format alone. It returns the number, a
+// date counted as Excel does.
+func writeNumber(x *xmlx.Writer, c *model.Cell, typ string, date1904 bool) float64 {
+	v, t, ok := c.Number, c.Time, true
+	switch {
+	case c.Type == model.DateCell:
+		v = numfmt.Serial(t, date1904)
+	case typ == "date", typ == "time":
+		t, ok = numfmt.Time(v, date1904)
+	}
+	if !ok {
+		typ = "float" // the number of no date
+	}
+	x.Attr("office:value-type", typ)
+	switch typ {
+	case "date":
+		layout := "2006-01-02T15:04:05.999999999"
+		if t.Equal(t.Truncate(24 * time.Hour)) {
+			layout = time.DateOnly
+		}
+		x.Attr("office:date-value", t.Format(layout))
+	case "time":
+		x.Attr("office:time-value", formatTime(v))
+	default:
+		x.Attr("office:value", strconv.FormatFloat(v, 'g', -1, 64))
+	}
+	return v
+}
+
+// formatTime returns the time value of days as LibreOffice writes it, in
+// hours, however many they are: PT36H00M00S. It is that of Excel, to the
+// millisecond.
+func formatTime(days float64) string {
+	sign := ""
+	if days < 0 {
+		sign = "-"
+	}
+	ms := int64(math.Round(math.Abs(days) * 86400000))
+	s := fmt.Sprintf("%sPT%02dH%02dM%02d", sign, ms/3600000, ms/60000%60, ms/1000%60)
+	if ms %= 1000; ms > 0 {
+		s += fmt.Sprintf(".%03d", ms)
+	}
+	return s + "S"
 }
 
 const (

@@ -8,9 +8,9 @@ import (
 // LinkTarget returns the target of a relationship to target, a file kept
 // out of the package, such as a linked picture: a URL, or a path. Word and
 // PowerPoint find no such file by a relative path, so a path becomes a file
-// URL, as they write it: an absolute path as it is, a relative one from
-// dir, the folder of the file written. A relative path stays as it is when
-// dir is empty.
+// URL, as they and Excel write it: an absolute path as it is, a relative one
+// from dir, the folder of the file written. A relative path stays as it is
+// when dir is empty.
 //
 // The URL keeps the path as it is, spaces and accents included: Word finds
 // no file at a URL with them escaped, %20 for a space.

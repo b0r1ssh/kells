@@ -468,7 +468,8 @@ type xfInfo struct {
 
 // format returns the id in the workbook of the cell format of index style
 // in cellXfs for c, 0 for none. A date the format shows in the ISO format
-// kells shows the dates of no format with takes none, as kells writes it.
+// kells shows the dates of no format with takes none, as kells writes it,
+// and a text of several lines that does not wrap keeps showing as one.
 func (r *reader) format(style int, c *model.Cell) uint32 {
 	if style < 0 || style >= len(r.xfs) {
 		return 0
@@ -477,6 +478,11 @@ func (r *reader) format(style int, c *model.Cell) uint32 {
 	if iso := c.ISOCode(); iso != "" && xf.format.NumFmt == iso {
 		f := xf.format
 		f.NumFmt = ""
+		return r.wb.FormatID(f)
+	}
+	if !xf.format.Wrap.Set && c.HasLines() {
+		f := xf.format
+		f.Wrap = model.Some(false)
 		return r.wb.FormatID(f)
 	}
 	if !xf.known {

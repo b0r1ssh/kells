@@ -2,6 +2,7 @@ package ods
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -79,6 +80,31 @@ func TestListOfShape(t *testing.T) {
 	for i, p := range got {
 		if p.ListLevel != 0 || len(p.Runs) != 1 || p.Runs[0].Text != "item" {
 			t.Errorf("paragraph %d reads as %+v", i+1, p)
+		}
+	}
+}
+
+// TestPictureLooks checks that the pictures of a sheet keep their fill and
+// their outline.
+func TestPictureLooks(t *testing.T) {
+	t.Parallel()
+
+	look := model.Shape{Kind: model.PictureShape, PictureLink: "https://example.com/a.png", HasLine: true, Line: 0x336699, LineWidth: 36000,
+		Dash: model.LongDash, LineTransparency: 0.25, Filling: model.Filling{HasFill: true, Fill: 0xFFCC00, FillTransparency: 0.5}}
+	plain := model.Shape{Kind: model.PictureShape, PictureLink: "https://example.com/b.png"}
+	sheet := &model.Sheet{Name: "A"}
+	for i, sh := range []model.Shape{look, plain} {
+		sh.Cells = model.CellAnchor{From: model.CellPoint{Row: 4 * i}, To: model.CellPoint{Col: 1, Row: 4*i + 2}}
+		sheet.Drawings = append(sheet.Drawings, &sh)
+	}
+	got := bookOf(t, partsOf(t, &model.Workbook{Sheets: []*model.Sheet{sheet}})).Sheets[0].Drawings
+	if len(got) != 2 {
+		t.Fatalf("%d drawings", len(got))
+	}
+	for i, want := range []model.Shape{look, plain} {
+		want.Cells, want.Frame = got[i].Cells, got[i].Frame
+		if !reflect.DeepEqual(*got[i], want) {
+			t.Errorf("a picture reads as\n%+v\nwant\n%+v", *got[i], want)
 		}
 	}
 }

@@ -236,36 +236,6 @@ func TestSprms(t *testing.T) {
 	}
 }
 
-func TestFields(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		instr, link string
-	}{
-		{` HYPERLINK "https://example.com/a b" `, "https://example.com/a b"},
-		{`HYPERLINK "file.doc" \l "part 2" \o "tip"`, "file.doc#part 2"},
-		{`hyperlink \t "_blank" "https://example.com"`, "https://example.com"},
-		{`HYPERLINK "say \"hi\""`, `say "hi"`},
-		{`HYPERLINK \l "only"`, "#only"},
-		{` PAGE `, ""},
-		{``, ""},
-	} {
-		if got := fieldLink(tt.instr); got != tt.link {
-			t.Errorf("%q links to %q, want %q", tt.instr, got, tt.link)
-		}
-	}
-	for instr, want := range map[string]model.Field{
-		" PAGE \\* MERGEFORMAT ": model.PageNumber, "numpages": model.PageCount, " DATE ": model.NoField, "  ": model.NoField,
-	} {
-		if got := fieldKind(instr); got != want {
-			t.Errorf("%q is the field %d, want %d", instr, got, want)
-		}
-	}
-	if got := fieldArgs(`a "" "b c"d`); !reflect.DeepEqual(got, []string{"a", "", "b c", "d"}) {
-		t.Errorf("words %q", got)
-	}
-}
-
 // TestSymbol checks that a symbol, a character of a font of its own, is a
 // run apart in that font.
 func TestSymbol(t *testing.T) {

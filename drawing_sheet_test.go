@@ -37,6 +37,8 @@ func TestSheetDrawings(t *testing.T) {
 		moved, err := sh.AddShape(Rectangle, "A20")
 		check(t, err)
 		check(t, moved.SetCells("J2:K3"))
+		link, err := sh.AddLinkedPicture("B13:C15", "photo.png")
+		check(t, err)
 		gone, err := sh.AddShape(Ellipse, "A30")
 		check(t, err)
 		check(t, sh.RemoveShape(gone))
@@ -50,7 +52,7 @@ func TestSheetDrawings(t *testing.T) {
 			shape    *Shape
 			from, to string
 		}{
-			{pic, "B3", "C7"}, {rect, "D3", "F7"}, {oval, "G3", "I7"}, {box, "B9", "E12"}, {line, "F9", "H12"}, {moved, "J2", "L4"},
+			{pic, "B3", "C7"}, {rect, "D3", "F7"}, {oval, "G3", "I7"}, {box, "B9", "E12"}, {line, "F9", "H12"}, {moved, "J2", "L4"}, {link, "B13", "D16"},
 		}
 		if len(got) != len(want) {
 			t.Fatalf("%v: %d drawings, want %d", format, len(got), len(want))
@@ -79,6 +81,9 @@ func TestSheetDrawings(t *testing.T) {
 		}
 		if f := got[0].Frame(); !near(f.Width, 120*9525) || !near(f.Height, 80*9525) {
 			t.Errorf("%v: picture %v by %v, want 120 by 80 pixels", format, f.Width, f.Height)
+		}
+		if target, _ := got[6].PictureLink(); target != "photo.png" {
+			t.Errorf("%v: picture linked to %q", format, target)
 		}
 		if s, e := got[4].Endpoints(); s.X <= e.X || s.Y <= e.Y {
 			t.Errorf("%v: line from %v to %v, want from the bottom right", format, s, e)
@@ -163,6 +168,12 @@ func TestSheetDrawingErrors(t *testing.T) {
 	}
 	if _, err := sh.AddPicture("2B", testPNG(t, 2, 2)); err == nil {
 		t.Error("a picture at no cell")
+	}
+	if _, err := sh.AddLinkedPicture("A1:B2", " "); err == nil {
+		t.Error("a picture linked to nothing")
+	}
+	if _, err := sh.AddLinkedPicture("A1:B", "a.png"); err == nil {
+		t.Error("a linked picture over no range")
 	}
 	if _, err := sh.AddShape(Rectangle, "A1:B"); err == nil {
 		t.Error("a shape over no range")

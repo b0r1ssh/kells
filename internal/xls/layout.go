@@ -16,10 +16,6 @@ func colWidth(w float64) int64 {
 	return int64(math.Ceil(min(w*model.DigitWidth, model.MaxColumnWidth)))
 }
 
-// isDefaultWidth reports whether w is the width Excel gives the columns that
-// state none: 64 pixels, more or less 2 for other fonts.
-func isDefaultWidth(w int64) bool { return w >= 62*model.Pixel && w <= 66*model.Pixel }
-
 // lastColumn is the last column of the grid of a .xls file, IV.
 const lastColumn = 255
 
@@ -42,7 +38,7 @@ func (sr *sheetReader) layout(r *record) bool {
 		// STANDARDWIDTH record says it more closely.
 		if base := int(binx.U16(d, 0)); base > 0 && base < 256 && !sr.stdWidth {
 			px := math.Ceil((float64(base)*7+5)/8) * 8
-			if w := int64(px) * model.Pixel; !isDefaultWidth(w) {
+			if w := int64(px) * model.Pixel; !model.IsExcelWidth(w) {
 				sr.width = w
 			}
 		}
@@ -50,7 +46,7 @@ func (sr *sheetReader) layout(r *record) bool {
 		// Of the characters Excel shows, without the margins of 5 pixels
 		// the widths of columns count: 8.43 is 64 pixels.
 		sr.stdWidth, sr.width = true, 0
-		if w := colWidth(float64(int(binx.U16(d, 0)))/256 + 5.0/7); !isDefaultWidth(w) {
+		if w := colWidth(float64(int(binx.U16(d, 0)))/256 + 5.0/7); !model.IsExcelWidth(w) {
 			sr.width = w
 		}
 	case recDefRowH:
@@ -113,7 +109,7 @@ func (sr *sheetReader) readColumn(d []byte) {
 	first, last := int(binx.U16(d, 0)), min(int(binx.U16(d, 2)), lastColumn)
 	flags := int(binx.U16(d, 8))
 	c := model.Column{Width: colWidth(float64(int(binx.U16(d, 4))) / 256), Format: sr.format(int(binx.U16(d, 6)), &model.Cell{}), Hidden: flags&0x01 != 0}
-	if flags&0x02 == 0 && isDefaultWidth(c.Width) { // not fUserSet
+	if flags&0x02 == 0 && model.IsExcelWidth(c.Width) { // not fUserSet
 		c.Width = 0
 	}
 	if c.Width == 0 && !c.Hidden && c.Format == 0 {
@@ -122,7 +118,7 @@ func (sr *sheetReader) readColumn(d []byte) {
 	if last == lastColumn && !c.Hidden && c.Format == 0 {
 		// The width of the columns to the last one, which LibreOffice
 		// writes as that of the columns that state none: the default
-		// width of the sheet, which the columns that hold cells take.
+		// width of the sheet, which the columns that hold something take.
 		sr.width = c.Width
 		return
 	}
@@ -150,43 +146,11 @@ func (sr *sheetReader) readSheetExt(d []byte) {
 	}
 }
 
-// settleLayout ends the layout of the sheet: the frozen panes, the ranges
-// in order, and the default width of the sheet given to the columns that
-// hold cells, as xlsx reads them.
+// settleLayout ends the layout of the sheet: the frozen panes, and the
+// ranges in order.
 func (sr *sheetReader) settleLayout() {
-	sh := sr.sh
 	if sr.frozen {
-		sh.FrozenCols, sh.FrozenRows = min(sr.pane[0], model.MaxColumns-1), min(sr.pane[1], model.MaxRows-1)
+		sr.sh.FrozenCols, sr.sh.FrozenRows = min(sr.pane[0], model.MaxColumns-1), min(sr.pane[1], model.MaxRows-1)
 	}
-	sh.Settle()
-	if sr.width == 0 {
-		return
-	}
-	used := 0
-	for _, row := range sh.Rows {
-		if n := len(row.Cells); n > 0 {
-			used = max(used, row.Cells[n-1].Col+1)
-		}
-	}
-	for _, m := range sh.Merges {
-		used = max(used, m.Right+1)
-	}
-	stated := sh.Columns
-	columns := make([]model.Column, 0, max(used, len(stated)))
-	for i := 0; i < used || len(stated) > 0; i++ {
-		c := model.Column{Index: i}
-		switch {
-		case len(stated) > 0 && stated[0].Index == i:
-			c, stated = stated[0], stated[1:]
-		case i >= used || sr.columns == 0:
-			continue
-		default:
-			sr.columns--
-		}
-		if c.Width == 0 {
-			c.Width = sr.width
-		}
-		columns = append(columns, c)
-	}
-	sh.Columns = columns
+	sr.sh.Settle()
 }

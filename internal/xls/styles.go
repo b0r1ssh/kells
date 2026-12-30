@@ -383,6 +383,13 @@ func (rd *reader) format(i int, c *model.Cell) uint32 {
 			return rd.wb.FormatID(f)
 		}
 	}
+	if c.HasLines() {
+		// The lines of a text that does not wrap keep showing as one.
+		if f := rd.cellFormat(x); !f.Wrap.Set {
+			f.Wrap = model.Some(false)
+			return rd.wb.FormatID(f)
+		}
+	}
 	if !x.known {
 		x.id, x.known = rd.wb.FormatID(rd.cellFormat(x)), true
 	}

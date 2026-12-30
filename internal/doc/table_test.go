@@ -1,7 +1,9 @@
 package doc
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -287,21 +289,6 @@ func TestBorderStyle(t *testing.T) {
 	}
 }
 
-func TestPictureLinks(t *testing.T) {
-	t.Parallel()
-
-	for instr, want := range map[string]string{
-		` INCLUDEPICTURE "C:\\pics\\a b.png" \* MERGEFORMAT \d `: `C:\pics\a b.png`,
-		`INCLUDEPICTURE \c "PNG" "x.png"`:                        "x.png",
-		`INCLUDEPICTURE \d`:                                      "",
-		` HYPERLINK "x" `:                                        "",
-	} {
-		if got := fieldPicture(instr); got != want {
-			t.Errorf("%q links to %q, want %q", instr, got, want)
-		}
-	}
-}
-
 func TestHugePapx(t *testing.T) {
 	t.Parallel()
 
@@ -314,5 +301,41 @@ func TestHugePapx(t *testing.T) {
 	other := sprm(sprmPJc, 2)
 	if got := rd.hugePapx(other); !reflect.DeepEqual(got, other) {
 		t.Errorf("another grpprl % x", got)
+	}
+}
+
+// TestBreaksBeforeTables checks that a table after a page break, or that starts
+// a section on a new page, starts there itself, by its first cell, and that
+// what is no table leaves the break to what follows it.
+func TestBreaksBeforeTables(t *testing.T) {
+	t.Parallel()
+
+	para := func(text string, x paraState, mark uint16) *rawPara {
+		return &rawPara{p: &model.Paragraph{Runs: []*model.Run{{Text: text}}}, x: x, mark: mark}
+	}
+	in, out := paraState{inTable: true}, paraState{}
+	row := func(text string) []*rawPara {
+		return []*rawPara{para(text, in, cellMark), para("", paraState{inTable: true, ttp: true}, cellMark)}
+	}
+	broken := para("a", out, paragraphMark)
+	broken.breaks = []model.RunBreak{{At: 1, Kind: model.PageBreak}}
+	section := para("b", out, paragraphMark)
+	section.next = model.PageBreak
+	last := para("c", out, paragraphMark)
+	last.next = model.PageBreak
+	paras := slices.Concat([]*rawPara{broken}, row("one"), []*rawPara{section}, row("two"), row("more"), []*rawPara{last, para("no row ends", in, cellMark)})
+
+	var got []string
+	starts := [...]string{model.NoBreak: "", model.PageBreak: "page:"}
+	for _, b := range (&reader{d: &model.Document{}}).build(paras) {
+		switch b := b.(type) {
+		case *model.Paragraph:
+			got = append(got, starts[b.Format.BreakBefore.Value]+b.Text())
+		case *model.Table:
+			got = append(got, fmt.Sprintf("table of %d rows, on a new page: %t", len(b.Cells), b.StartsPage()))
+		}
+	}
+	if want := []string{"a", "table of 1 rows, on a new page: true", "b", "table of 2 rows, on a new page: true", "c", "page:no row ends"}; !slices.Equal(got, want) {
+		t.Errorf("blocks %q, want %q", got, want)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -326,16 +327,16 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 			return nil
 		})
 	})
-	sr.settle()
 	if err != nil {
 		return err
 	}
+	sh.Settle()
 	for _, rel := range rels {
 		if rel.Type != relDrawing || rel.External {
 			continue
 		}
 		if p := opc.Resolve(part, rel.Target); r.zr.File(p) != nil {
-			modeled, err := r.readDrawing(p, sh)
+			modeled, err := sr.readDrawing(p)
 			if err != nil {
 				return err
 			}
@@ -345,6 +346,7 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		}
 		break
 	}
+	sh.SettleSizes(sr.width, &r.columns)
 	r.keepSheet(sh, part, rels, sr.kept)
 	return r.readTables(sh, part, rels, tables)
 }
@@ -488,10 +490,11 @@ func parseInt(v string) (int, bool) {
 	return i, err == nil
 }
 
-// parseFloat returns the number of v, and whether it is one.
+// parseFloat returns the number of v, and whether it is one, NaN and the
+// infinite ones, which no cell holds, being none.
 func parseFloat(v string) (float64, bool) {
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	return f, err == nil
+	return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 // parseRef returns the row and the column, from 0, of a reference such as

@@ -119,7 +119,7 @@ func parseSection(s string) nfSection {
 			}
 			in := string(rs[i+1 : min(j, len(rs))])
 			low := strings.ToLower(in)
-			named, isColor := numfmt.ColorNames[low]
+			named, isColor := numfmt.NamedColor(in)
 			switch {
 			case isColor:
 				sec.color = odf.Color(model.Color(named))

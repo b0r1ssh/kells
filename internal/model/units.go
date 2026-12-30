@@ -44,3 +44,7 @@ const (
 	MaxColumnWidth   = 255 * DigitWidth
 	MaxRowHeight     = 409 * Point
 )
+
+// IsExcelWidth reports whether w is the width Excel gives the columns that
+// state none: 64 pixels, more or less 2 for other fonts.
+func IsExcelWidth(w int64) bool { return w >= 62*Pixel && w <= 66*Pixel }

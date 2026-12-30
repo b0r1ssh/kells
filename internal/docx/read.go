@@ -14,6 +14,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
+	"github.com/b0r1ssh/kells/internal/wordfield"
 	"github.com/b0r1ssh/kells/internal/xmlx"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
@@ -41,13 +42,20 @@ type reader struct {
 	// rels are the relationships of the part read, the targets in the
 	// package resolved: those of hyperlinks and pictures.
 	rels map[string]opc.Rel
-	// refs are the headers and footers of the section, titlePage and
-	// evenPages whether the first page and the even pages have their own.
-	refs                 []headerRef
+	// headers and footers are the relationships of those of the section read,
+	// by kind, "" for none; titlePage and evenPages tell whether the first
+	// page and the even pages have their own.
+	headers, footers     [model.HeaderKinds]string
 	titlePage, evenPages bool
-	field                field // the complex field of the paragraph read
-	watermarked          bool  // the paragraph read holds the watermark
-	autoColor            bool  // the run format read last has the automatic color
+	// sectionAt is where the section read starts among the blocks of the
+	// body, sectionBreak what it starts on, and sectionEnds tells that the
+	// paragraph read ends it.
+	sectionAt    int
+	sectionBreak model.Break
+	sectionEnds  bool
+	fields       wordfield.Stack // the complex fields around the text read
+	watermarked  bool            // the paragraph read holds the watermark
+	autoColor    bool            // the run format read last has the automatic color
 	// theme gives the colors of the theme, which text and shapes take by the
 	// names colorMap gives them; hasTheme tells whether the file has one.
 	theme    *dml.Theme
@@ -506,8 +514,7 @@ func walk(x *xmlx.Reader, fn func(se xml.StartElement) error) error {
 }
 
 // readBlocks reads the paragraphs and tables of a body, those of the
-// containers that hold them, into blocks; the section comes in a later
-// step.
+// containers that hold them, into blocks, and its sections.
 func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block) error {
 	return x.Children(func(se xml.StartElement) error { return r.readBlock(x, se, blocks) })
 }
@@ -517,7 +524,7 @@ func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block) error {
 func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.Block) error {
 	switch se.Name {
 	case w("p"):
-		r.watermarked = false
+		r.watermarked, r.sectionEnds = false, false
 		p, err := r.readParagraph(x)
 		if err != nil {
 			return err
@@ -526,19 +533,27 @@ func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.
 			return nil // made to hold the watermark, which the writer adds back
 		}
 		r.breaker.Add(blocks, p, r.breaks)
+		if r.sectionEnds {
+			r.startSection(blocks)
+		}
 	case w("tbl"):
-		r.breaker.End(blocks)
+		start := r.breaker.Take(blocks)
 		t, err := r.readTable(x)
 		if err != nil {
 			return err
 		}
-		if t != nil {
-			*blocks = append(*blocks, t)
+		if t == nil {
+			r.breaker.Break(blocks, start)
+			return nil
 		}
+		*blocks = append(*blocks, t)
+		model.StartAt(blocks, len(*blocks)-1, start)
 	case w("sdt"), w("sdtContent"), w("customXml"), w("ins"), w("moveTo"):
 		return r.readBlocks(x, blocks)
-	case w("sectPr"):
-		return r.readSection(x)
+	case w("sectPr"): // that of the last section, after its blocks
+		err := r.readSection(x)
+		r.startSection(blocks)
+		return err
 	}
 	return nil
 }
@@ -579,6 +594,9 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader) (paragraphFormat, error) {
 			} else {
 				f.BreakBefore = model.Some(model.NoBreak)
 			}
+		case w("sectPr"):
+			r.sectionEnds = true
+			return r.readSection(x)
 		case w("numPr"):
 			return x.Children(func(se xml.StartElement) error {
 				v, _ := number(se, "val")
@@ -725,7 +743,7 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 // those deleted left out. A column break that starts it is its break.
 func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 	p := &model.Paragraph{}
-	r.field, r.breaks = field{}, r.breaks[:0]
+	r.fields, r.breaks = nil, r.breaks[:0]
 	var read func(link string) error
 	read = func(link string) error {
 		return x.Children(func(se xml.StartElement) error {
@@ -749,9 +767,10 @@ func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 				}
 				return read(target)
 			case w("fldSimple"):
-				kind := fieldKind(attr(se, "instr"))
+				code := attr(se, "instr")
+				kind := wordfield.Kind(code)
 				if kind == model.NoField {
-					return read(link) // its result, as text
+					return read(cmp.Or(wordfield.Link(code), link)) // its result, as text
 				}
 				// The field, of the format of the run of its result.
 				var result model.Paragraph
@@ -761,7 +780,7 @@ func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 					}
 					return nil
 				})
-				run := &model.Run{Field: kind}
+				run := &model.Run{Field: kind, Link: link}
 				if len(result.Runs) > 0 {
 					run.Format, run.Style = result.Runs[0].Format, result.Runs[0].Style
 				}
@@ -832,20 +851,26 @@ func (r *reader) setList(p *model.Paragraph, num numPr) {
 // of its own; field codes and deleted text left out. Its page and column
 // breaks go to r.breaks, for the breaker.
 func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error {
-	run := model.Run{Link: link}
+	var run model.Run
 	var text strings.Builder
 	// flush adds the text read so far as a run.
 	flush := func() {
 		if text.Len() > 0 {
 			added := run
-			added.Text = text.String()
+			added.Text, added.Link = text.String(), cmp.Or(r.fields.Link(), link)
 			p.Runs = append(p.Runs, &added)
 		}
 		text.Reset()
 	}
+	write := func(s string) {
+		if r.fields.Visible() {
+			text.WriteString(s)
+		}
+	}
 	shape := func(sh *model.Shape) {
 		if sh != nil {
 			flush()
+			sh.LinkTo(cmp.Or(r.fields.Link(), link))
 			p.Runs = append(p.Runs, &model.Run{Shape: sh})
 		}
 	}
@@ -865,12 +890,10 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 			return err
 		case w("fldChar"):
 			flush()
-			r.fieldChar(se, p, run.Format, run.Style)
+			r.fieldChar(se, p, run.Format, run.Style, link)
 		case w("instrText"):
 			code, err := x.Text()
-			if r.field.depth == 1 && !r.field.result {
-				r.field.code.WriteString(code)
-			}
+			r.fields.AddCode(code)
 			return err
 		case xml.Name{Space: xmlx.NSCompatibility, Local: "AlternateContent"}:
 			// Its first choice kells reads, a shape of Word, or else its
@@ -908,16 +931,14 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 			return err
 		case w("t"):
 			t, err := x.Text()
-			if !r.skipping() {
-				text.WriteString(t)
-			}
+			write(t)
 			return err
 		case w("tab"), w("ptab"):
-			text.WriteByte('\t')
+			write("\t")
 		case w("br"):
 			switch attr(se, "type") {
 			case "", "textWrapping":
-				text.WriteByte('\n')
+				write("\n")
 			case "page", "column":
 				flush()
 				kind := model.PageBreak
@@ -927,20 +948,20 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 				r.breaks = append(r.breaks, model.RunBreak{At: len(p.Runs), Kind: kind})
 			}
 		case w("cr"):
-			text.WriteByte('\n')
+			write("\n")
 		case w("noBreakHyphen"):
-			text.WriteString("\u2011")
+			write("\u2011")
 		case w("softHyphen"):
-			text.WriteString("\u00ad")
+			write("\u00ad")
 		case w("sym"):
-			if v, err := strconv.ParseUint(attr(se, "char"), 16, 32); err == nil && utf8.ValidRune(rune(v)) && !r.skipping() {
+			if v, err := strconv.ParseUint(attr(se, "char"), 16, 32); err == nil && utf8.ValidRune(rune(v)) {
 				own := run.Format.Font
 				font := cmp.Or(attr(se, "font"), own)
 				if font != own { // a run apart
 					flush()
 					run.Format.Font = font
 				}
-				text.WriteRune(rune(v))
+				write(string(rune(v)))
 				if font != own {
 					flush()
 					run.Format.Font = own

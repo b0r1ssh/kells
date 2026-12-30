@@ -90,15 +90,11 @@ func (r *sheetReader) readView(x *xmlx.Reader) error {
 	})
 }
 
-// isDefaultWidth reports whether w is the width Excel gives the columns that
-// state none: 64 pixels, more or less 2 for other fonts.
-func isDefaultWidth(w int64) bool { return w >= 62*model.Pixel && w <= 66*model.Pixel }
-
 // readDefaults reads a sheetFormatPr: the sizes of the columns and rows
 // that state none. The height of rows follows their content unless it is
 // custom.
 func (r *sheetReader) readDefaults(se xml.StartElement) {
-	if w := width(attr(se, "defaultColWidth")); !isDefaultWidth(w) {
+	if w := width(attr(se, "defaultColWidth")); !model.IsExcelWidth(w) {
 		r.width = w
 	}
 	if on(attr(se, "customHeight")) {
@@ -119,7 +115,7 @@ func (r *sheetReader) readColumns(x *xmlx.Reader) error {
 		}
 		style, _ := parseInt(attr(se, "style"))
 		c := model.Column{Width: width(attr(se, "width")), Format: r.format(style, &model.Cell{}), Hidden: on(attr(se, "hidden"))}
-		if !on(attr(se, "customWidth")) && isDefaultWidth(c.Width) {
+		if !on(attr(se, "customWidth")) && model.IsExcelWidth(c.Width) {
 			c.Width = 0
 		}
 		for i := max(first-1, next); i < min(last, maxColumns); i++ {
@@ -179,40 +175,6 @@ func parseRange(ref string) (model.CellRange, bool) {
 		}
 	}
 	return model.CellRange{Top: min(top, bottom), Left: min(left, right), Bottom: max(top, bottom), Right: max(left, right)}, true
-}
-
-// settle ends the reading of the sheet: the ranges in order, and the
-// default width of the file given to the columns that hold cells.
-func (r *sheetReader) settle() {
-	r.sh.Settle()
-	if r.width == 0 {
-		return
-	}
-	used := 0
-	for _, row := range r.sh.Rows {
-		if n := len(row.Cells); n > 0 {
-			used = max(used, row.Cells[n-1].Col+1)
-		}
-	}
-	for _, m := range r.sh.Merges {
-		used = max(used, m.Right+1)
-	}
-	stated := r.sh.Columns
-	columns := make([]model.Column, 0, max(used, len(stated)))
-	for i := 0; i < used || len(stated) > 0; i++ {
-		c := model.Column{Index: i}
-		switch {
-		case len(stated) > 0 && stated[0].Index == i:
-			c, stated = stated[0], stated[1:]
-		case i >= used:
-			continue
-		}
-		if c.Width == 0 {
-			c.Width = r.width
-		}
-		columns = append(columns, c)
-	}
-	r.sh.Columns = columns
 }
 
 // cellFormula is the f of a cell: its text, its type, and the cells it is

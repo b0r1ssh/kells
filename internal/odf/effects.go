@@ -2,6 +2,7 @@ package odf
 
 import (
 	"encoding/xml"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -80,6 +81,21 @@ func (s *effectStyle) read(se xml.StartElement) {
 	}{{&s.color, NSDraw, "shadow-color"}, {&s.glowColor, NSLoext, "glow-color"}} {
 		if v, ok := ParseColor(attr(se, c.space, c.name)); ok {
 			*c.o = model.Some(v)
+		}
+	}
+	if s.shadow.Set {
+		return
+	}
+	// The shadow of a frame of Writer, as "#808080 0.18cm 0.18cm", or none.
+	switch f := strings.Fields(attr(se, NSStyle, "shadow")); len(f) {
+	case 1:
+		s.shadow = model.Some("hidden")
+	case 3:
+		c, colored := ParseColor(f[0])
+		dx, across := ParseLength(f[1])
+		dy, down := ParseLength(f[2])
+		if colored && across && down {
+			s.shadow, s.color, s.dx, s.dy = model.Some("visible"), model.Some(c), model.Some(dx), model.Some(dy)
 		}
 	}
 }

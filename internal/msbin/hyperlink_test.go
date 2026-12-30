@@ -70,9 +70,11 @@ func TestHyperlink(t *testing.T) {
 			t.Errorf("%s: %q, %v; want %q", c.name, got, ok, c.want)
 		}
 	}
-	props := map[uint16]Prop{PropHyperlink: {Complex: linkObject(0x01, url("https://example.com/"))}}
-	if a := Click(props, ascii); a != (model.Action{Kind: model.LinkAction, Target: "https://example.com/"}) {
-		t.Errorf("click %+v", a)
+	object := linkObject(0x01, url("https://example.com/"))
+	for name, b := range map[string][]byte{"alone": object, "after its class": append(append([]byte{}, stdLink...), object...)} {
+		if a := Click(map[uint16]Prop{PropHyperlink: {Complex: b}}, ascii); a != (model.Action{Kind: model.LinkAction, Target: "https://example.com/"}) {
+			t.Errorf("%s: click %+v", name, a)
+		}
 	}
 	if a := Click(map[uint16]Prop{PropHyperlink: {Value: 1}}, ascii); a.Kind != model.NoAction {
 		t.Errorf("a simple property clicks %+v", a)

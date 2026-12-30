@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"cmp"
 	"encoding/xml"
 	"strconv"
 	"strings"
@@ -23,12 +24,48 @@ const modeledKey = "drawing@modeled"
 
 func xdr(local string) xml.Name { return xml.Name{Space: nsXDR, Local: local} }
 
-// readDrawing reads the drawing part called part of the sheet sh: the
+// anchor is an anchor of a drawing: the element of its name places a shape
+// between two cells, from a cell at a size of its own, or on the sheet.
+type anchor struct {
+	element string
+	cells   model.CellAnchor
+	at      model.Rect // its place on the sheet and its size, of the anchors that give them
+}
+
+// place returns the frame of the shape of a, turned by turn, on the sheet
+// of r, and the cells of its corners. The cells give the frame of a shape
+// between two of them, as some writers give it no other: POI writes a frame
+// of no size for its pictures. Excel anchors a shape turned about a quarter
+// turn by the box it covers: its frame is that box turned.
+func (r *sheetReader) place(a anchor, turn int32) (model.Rect, model.CellAnchor) {
+	width, height := cmp.Or(r.width, model.ExcelColumnWidth), cmp.Or(r.height, model.ExcelRowHeight)
+	f, c := a.at, a.cells
+	if a.element != "absoluteAnchor" {
+		f.X, f.Y = r.sh.Place(c.From, width, height)
+	}
+	if a.element == "twoCellAnchor" {
+		x, y := r.sh.Place(c.To, width, height)
+		f.Width, f.Height = max(x-f.X, 0), max(y-f.Y, 0)
+	}
+	turned := model.TurnsBox(turn)
+	if turned {
+		f = model.SwapBox(f)
+	}
+	if turned || a.element == "absoluteAnchor" {
+		c.From = r.sh.PointAt(f.X, f.Y, width, height)
+	}
+	if turned || a.element != "twoCellAnchor" {
+		c.To = r.sh.PointAt(f.X+f.Width, f.Y+f.Height, width, height)
+	}
+	return f, c
+}
+
+// readDrawing reads the drawing part called part of the sheet: the
 // pictures and the shapes of its anchors kells models, into the drawings
-// of sh, and their places among the children of the drawing. The other
-// anchors, of charts, groups or objects, stay in the part, which the sheet
-// keeps.
-func (r *reader) readDrawing(part string, sh *model.Sheet) ([]int, error) {
+// of the sheet, and their places among the children of the drawing. The
+// other anchors, of charts, groups or objects, stay in the part, which the
+// sheet keeps.
+func (r *sheetReader) readDrawing(part string) ([]int, error) {
 	rels, err := opc.ReadRels(r.zr, part)
 	if err != nil {
 		return nil, err
@@ -52,38 +89,38 @@ func (r *reader) readDrawing(part string, sh *model.Sheet) ([]int, error) {
 	err = opc.ReadXML(r.zr, part, func(x *xmlx.Reader) error {
 		return x.Children(func(se xml.StartElement) error {
 			i++
-			var cells model.CellAnchor
+			a := anchor{element: se.Name.Local}
 			switch se.Name {
 			case xdr("twoCellAnchor"):
 				switch attr(se, "editAs") {
 				case "oneCell":
-					cells.Move = model.MoveOnly
+					a.cells.Move = model.MoveOnly
 				case "absolute":
-					cells.Move = model.Fixed
+					a.cells.Move = model.Fixed
 				}
 			case xdr("oneCellAnchor"):
-				cells.Move = model.MoveOnly
+				a.cells.Move = model.MoveOnly
 			case xdr("absoluteAnchor"):
-				cells.Move = model.Fixed
+				a.cells.Move = model.Fixed
 			default:
 				return nil // an mc:AlternateContent or another
 			}
 			var s *model.Shape
-			var pos, ext [2]int64
+			turn := int32(0) // of a group, which its shapes take
 			err := x.Children(func(se xml.StartElement) error {
 				switch se.Name {
 				case xdr("from"), xdr("to"):
 					p, err := readCellPoint(x)
 					if se.Name == xdr("from") {
-						cells.From = p
+						a.cells.From = p
 					} else {
-						cells.To = p
+						a.cells.To = p
 					}
 					return err
 				case xdr("pos"):
-					pos = [2]int64{number(se, "x"), number(se, "y")}
+					a.at.X, a.at.Y = number(se, "x"), number(se, "y")
 				case xdr("ext"):
-					ext = [2]int64{max(number(se, "cx"), 0), max(number(se, "cy"), 0)}
+					a.at.Width, a.at.Height = max(number(se, "cx"), 0), max(number(se, "cy"), 0)
 				case xdr("sp"), xdr("cxnSp"):
 					var err error
 					s, err = r.readShape(x, se.Name == xdr("cxnSp"), text)
@@ -94,7 +131,10 @@ func (r *reader) readDrawing(part string, sh *model.Sheet) ([]int, error) {
 					return err
 				case xdr("grpSp"):
 					var err error
-					s, err = r.readGroup(x, byID, text, 0)
+					s, err = r.readGroup(x, byID, text, 0, func(gs *dml.GroupSpace) {
+						turn = gs.Rotation
+						gs.Frame, _ = r.place(a, turn)
+					})
 					return err
 				}
 				return nil
@@ -102,32 +142,11 @@ func (r *reader) readDrawing(part string, sh *model.Sheet) ([]int, error) {
 			if err != nil || s == nil {
 				return err
 			}
-			switch se.Name {
-			case xdr("twoCellAnchor"):
-				// The frame from the cells, which some writers give no
-				// other: POI writes a frame of no size for its pictures.
-				x0, y0 := sh.Place(cells.From, model.ExcelColumnWidth, model.ExcelRowHeight)
-				x1, y1 := sh.Place(cells.To, model.ExcelColumnWidth, model.ExcelRowHeight)
-				s.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
-			case xdr("oneCellAnchor"):
-				x0, y0 := sh.Place(cells.From, model.ExcelColumnWidth, model.ExcelRowHeight)
-				s.Frame = model.Rect{X: x0, Y: y0, Width: ext[0], Height: ext[1]}
-				cells.To = sh.PointAt(x0+ext[0], y0+ext[1], model.ExcelColumnWidth, model.ExcelRowHeight)
-			case xdr("absoluteAnchor"):
-				s.Frame = model.Rect{X: pos[0], Y: pos[1], Width: ext[0], Height: ext[1]}
-				cells.From = sh.PointAt(pos[0], pos[1], model.ExcelColumnWidth, model.ExcelRowHeight)
-				cells.To = sh.PointAt(pos[0]+ext[0], pos[1]+ext[1], model.ExcelColumnWidth, model.ExcelRowHeight)
+			if s.Kind != model.GroupShape {
+				turn = s.Rotation
 			}
-			if model.TurnsBox(s.Rotation) {
-				// Anchored by the box it covers, turned about a quarter
-				// turn, as Excel anchors it: its frame is that box turned.
-				f := model.SwapBox(s.Frame)
-				s.Frame = f
-				cells.From = sh.PointAt(f.X, f.Y, model.ExcelColumnWidth, model.ExcelRowHeight)
-				cells.To = sh.PointAt(f.X+f.Width, f.Y+f.Height, model.ExcelColumnWidth, model.ExcelRowHeight)
-			}
-			s.Cells = cells
-			sh.Drawings = append(sh.Drawings, s)
+			s.Frame, s.Cells = r.place(a, turn)
+			r.sh.Drawings = append(r.sh.Drawings, s)
 			modeled = append(modeled, i)
 			return nil
 		})
@@ -224,11 +243,12 @@ func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Sh
 	})
 }
 
-// readGroup reads an xdr:grpSp, at depth among groups: its frame and its
+// readGroup reads an xdr:grpSp, at depth among groups: its frame, which
+// place, nil for a group in another, gives in place of its own, and its
 // shapes, from its top left corner, turned and flipped as it is; nil for a
 // group of no shape, or of one kells does not read, as a chart, which the
 // drawing then keeps as it is.
-func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.TextReader, depth int) (*model.Shape, error) {
+func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.TextReader, depth int, place func(gs *dml.GroupSpace)) (*model.Shape, error) {
 	g := &model.Shape{Kind: model.GroupShape}
 	var gs dml.GroupSpace
 	whole := depth < model.MaxGroupDepth
@@ -252,7 +272,7 @@ func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.Tex
 			sh, err = r.readPicture(x, rels)
 		case xdr("grpSp"):
 			if whole {
-				sh, err = r.readGroup(x, rels, text, depth+1)
+				sh, err = r.readGroup(x, rels, text, depth+1, nil)
 			}
 		}
 		if sh == nil {
@@ -264,6 +284,9 @@ func (r *reader) readGroup(x *xmlx.Reader, rels map[string]opc.Rel, text dml.Tex
 	})
 	if err != nil || !whole || len(g.Shapes) == 0 {
 		return nil, err
+	}
+	if place != nil {
+		place(&gs)
 	}
 	gs.Settle(g)
 	return g, nil
@@ -312,6 +335,8 @@ func (r *reader) readPicture(x *xmlx.Reader, rels map[string]opc.Rel) (*model.Sh
 			})
 		case xdr("spPr"):
 			return dml.ReadShapeProperties(x, sh, &look, r.theme)
+		case xdr("style"):
+			return dml.ReadStyle(x, &look, r.theme)
 		}
 		return nil
 	})
@@ -319,6 +344,5 @@ func (r *reader) readPicture(x *xmlx.Reader, rels map[string]opc.Rel) (*model.Sh
 		return nil, err
 	}
 	look.Apply(sh, r.theme)
-	sh.HasFill, sh.Fill = false, 0
 	return sh, nil
 }

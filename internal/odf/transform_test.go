@@ -67,3 +67,16 @@ func TestLinePoints(t *testing.T) {
 		t.Errorf("flipped line from %d to %d", x1, x2)
 	}
 }
+
+// TestTurnedCorner checks where the top left corner of a frame goes, turned
+// about its center.
+func TestTurnedCorner(t *testing.T) {
+	t.Parallel()
+
+	f := model.Rect{X: 1000, Y: 2000, Width: 400, Height: 200}
+	for deg, want := range map[int32][2]int64{0: {1000, 2000}, 90: {1300, 1900}, 180: {1400, 2200}, 270: {1100, 2300}} {
+		if x, y := TurnedCorner(f, deg*60000); x != want[0] || y != want[1] {
+			t.Errorf("turned by %d degrees, at %d, %d, want %d, %d", deg, x, y, want[0], want[1])
+		}
+	}
+}

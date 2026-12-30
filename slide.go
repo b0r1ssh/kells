@@ -211,16 +211,17 @@ func (sh *Shape) Kind() ShapeKind {
 func (sh *Shape) Frame() Rect {
 	f := sh.model.Frame
 	if sh.sheet != nil && sh.group == nil {
-		f = sheetFrame(sh.sheet, sh.model)
+		f = sh.sheet.FrameOf(sh.model)
 	}
 	return Rect{X: Length(f.X), Y: Length(f.Y), Width: Length(f.Width), Height: Length(f.Height)}
 }
 
 // SetFrame moves and sizes the shape to frame; a line then goes across
-// frame, in the direction it had, and a drawing of a sheet lies over the
-// cells under it. A negative width or height counts as zero.
+// frame, in the direction it had, a group sizes its shapes with it, and a
+// drawing of a sheet lies over the cells under it. A negative width or
+// height counts as zero.
 func (sh *Shape) SetFrame(frame Rect) {
-	sh.model.Frame = modelRect(frame)
+	sh.model.SetFrame(modelRect(frame))
 	sh.placeCells()
 }
 

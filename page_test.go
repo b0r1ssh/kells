@@ -258,14 +258,14 @@ func TestPageWritten(t *testing.T) {
 					`fo:margin-top="1cm" fo:margin-bottom="1.25cm" fo:margin-left="2cm" fo:margin-right="2cm"><style:columns fo:column-count="2" fo:column-gap="1cm"/></style:page-layout-properties>` +
 					`<style:header-style><style:header-footer-properties fo:min-height="2cm" fo:margin-bottom="1.9cm" style:dynamic-spacing="true"/></style:header-style>` +
 					`<style:footer-style><style:header-footer-properties fo:min-height="1.25cm" fo:margin-top="1.15cm" style:dynamic-spacing="true"/></style:footer-style></style:page-layout>`,
-				`<style:master-page style:name="Standard" style:page-layout-name="Mpm1"><style:header><text:p><draw:custom-shape text:anchor-type="char" draw:z-index="0" ` +
+				`<style:master-page style:name="Standard" style:page-layout-name="Mpm1"><style:header><text:p text:style-name="Standard"><draw:custom-shape text:anchor-type="char" draw:z-index="0" ` +
 					`draw:name="PowerPlusWaterMarkObject1" draw:style-name="Mwatermark" svg:width="18.2038cm" svg:height="4.5509cm" draw:transform="rotate (0.7853981633974483) translate (3.925cm 12.872cm)">`,
 				`<text:p text:style-name="MPwatermark">CONFIDENTIAL</text:p><draw:enhanced-geometry`,
-				`</draw:custom-shape>all</text:p></style:header><style:header-left><text:p><draw:custom-shape`,
-				`PowerPlusWaterMarkObject2`, `</draw:custom-shape></text:p></style:header-left><style:header-first><text:p><draw:custom-shape`,
-				`PowerPlusWaterMarkObject3`, `</draw:custom-shape></text:p><table:table table:name="MTable1"`, `</table:table><text:p/></style:header-first>`,
-				`<style:footer><text:p>page<text:s/><text:span text:style-name="MT1"><text:page-number text:select-page="current">1</text:page-number></text:span> of<text:s/><text:page-count>1</text:page-count></text:p></style:footer>` +
-					`<style:footer-left><text:p>even</text:p></style:footer-left><style:footer-first/></style:master-page>`,
+				`</draw:custom-shape>all</text:p></style:header><style:header-left><text:p text:style-name="Standard"><draw:custom-shape`,
+				`PowerPlusWaterMarkObject2`, `</draw:custom-shape></text:p></style:header-left><style:header-first><text:p text:style-name="Standard"><draw:custom-shape`,
+				`PowerPlusWaterMarkObject3`, `</draw:custom-shape></text:p><table:table table:name="MTable1"`, `</table:table><text:p text:style-name="Standard"/></style:header-first>`,
+				`<style:footer><text:p text:style-name="Standard">page<text:s/><text:span text:style-name="MT1"><text:page-number text:select-page="current">1</text:page-number></text:span> of<text:s/><text:page-count>1</text:page-count></text:p></style:footer>` +
+					`<style:footer-left><text:p text:style-name="Standard">even</text:p></style:footer-left><style:footer-first><text:p text:style-name="Standard"/></style:footer-first></style:master-page>`,
 			},
 		},
 	}

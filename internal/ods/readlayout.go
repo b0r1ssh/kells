@@ -2,6 +2,7 @@ package ods
 
 import (
 	"encoding/xml"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -72,36 +73,101 @@ func hides(se xml.StartElement) bool {
 // columns no one changed, 1280 twips, 2.258 cm, as its versions round it.
 func libreOfficeWidth(w int64) bool { return w >= 810000 && w <= 818000 }
 
-// settle ends the reading of the table t: the ranges of sh in order, its
-// columns, and the borders of its merged ranges. LibreOffice gives a width
-// to every column of a sheet: of a run of its own width and of no format up
-// to the end of the sheet, those past the last cell are left out.
-func (t *table) settle(r *reader, sh *model.Sheet) {
+// settle ends the reading of the table t, of rows rows: the ranges of sh in
+// order, its columns, and the borders of its merged ranges. LibreOffice, as
+// kells, gives a width to every column of a sheet, those no one changed being
+// of the style of the columns up to its end: the width of Excel, which the
+// model leaves out, or its own, which those that hold something take.
+func (t *table) settle(r *reader, sh *model.Sheet, rows int) {
 	sh.Settle()
-	used := 0
-	for _, r := range sh.Rows {
-		if n := len(r.Cells); n > 0 {
-			used = max(used, r.Cells[n-1].Col+1)
-		}
-	}
-	for _, m := range sh.Merges {
-		used = max(used, m.Right+1)
+	rest := span{start: -1}
+	if n := len(t.columns); n > 0 && t.spans(t.columns[n-1].end) {
+		rest = t.columns[n-1]
 	}
 	for _, s := range t.columns {
 		c := model.Column{Width: s.width, Hidden: s.hidden, Format: r.styles.id(r.wb, s.style, &model.Cell{})}
+		if s.look == rest.look && model.IsExcelWidth(rest.width) {
+			c.Width = 0
+		}
+		if s.start == rest.start && c == (model.Column{Width: c.Width}) && libreOfficeWidth(c.Width) {
+			t.width, c.Width = c.Width, 0
+		}
 		if c == (model.Column{}) {
 			continue
 		}
-		end := min(s.end, maxColumns)
-		if !c.Hidden && c.Format == 0 && libreOfficeWidth(s.width) && sheetEnd(s.end, 1<<10, maxColumns) {
-			end = min(end, used)
-		}
-		for c.Index = s.start; c.Index < end && *t.entries > 0; c.Index++ {
+		for c.Index = s.start; c.Index < min(s.end, maxColumns) && *t.entries > 0; c.Index++ {
 			*t.entries--
 			sh.Columns = append(sh.Columns, c)
 		}
 	}
+	if !sheetEnd(rows, 1<<16, maxRows) {
+		t.endColumns(sh, rows, r.styles.id(r.wb, "Default", &model.Cell{}))
+	}
 	t.spreadBorders(r.wb, sh)
+}
+
+// endColumns gives the formats of the columns of sh to the cells of its rows
+// rows, for a file that has no more: the style of a column is that of the
+// cells the file has, which LibreOffice chooses for most of them to need none
+// of their own, and those below are of the format def, that of Default. The
+// columns keep the formats that more cells would take than sh may hold yet.
+func (t *table) endColumns(sh *model.Sheet, rows int, def uint32) {
+	if len(sh.Columns) == 0 {
+		return
+	}
+	var styled []model.CellRange // the runs of columns of a format of their own
+	formatted := make([]bool, sh.Columns[len(sh.Columns)-1].Index+1)
+	count := 0
+	for _, c := range sh.Columns {
+		if c.Format == def {
+			continue
+		}
+		if n := len(styled); n > 0 && styled[n-1].Right == c.Index-1 {
+			styled[n-1].Right++
+		} else {
+			styled = append(styled, model.CellRange{Left: c.Index, Right: c.Index})
+		}
+		formatted[c.Index] = true
+		count++
+	}
+	if count == 0 {
+		return
+	}
+	var bare []model.CellRange // where sh lacks cells
+	missing, next := 0, 0
+	lack := func(top, bottom, n int) { // n cells of each row
+		if n == 0 || top > bottom || missing > t.budget {
+			return
+		}
+		missing += (bottom - top + 1) * n
+		for _, r := range styled {
+			bare = append(bare, model.CellRange{Top: top, Left: r.Left, Bottom: bottom, Right: r.Right})
+		}
+	}
+	for _, r := range sh.Rows {
+		lack(next, r.Index-1, count)
+		next = r.Index + 1
+		if r.Format != 0 {
+			continue // it holds its cells of another format than its own
+		}
+		n := count
+		for _, c := range r.Cells {
+			if c.Col < len(formatted) && formatted[c.Col] {
+				n--
+			}
+		}
+		lack(r.Index, r.Index, n)
+	}
+	lack(next, rows-1, count)
+	if missing > t.budget {
+		return
+	}
+	t.budget -= missing
+	sh.TouchCells(bare)
+	for i := range sh.Columns {
+		sh.Columns[i].Format = def
+	}
+	sh.Columns = slices.DeleteFunc(sh.Columns, func(c model.Column) bool { return c == model.Column{Index: c.Index} })
 }
 
 // spreadBorders gives the borders of the merged ranges of sh to the cells

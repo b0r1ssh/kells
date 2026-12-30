@@ -10,14 +10,6 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// The width of the columns of no width of their own, which LibreOffice
-// gives them, 1280 twips, and the height of the rows, those of Calibri of
-// 11 points, which the cells of kells are written in.
-const (
-	columnWidth = 812800
-	rowHeight   = model.ExcelRowHeight
-)
-
 // drawings are what the drawings of the sheets of a workbook need: the
 // graphic styles of their shapes, the styles of their text and their
 // pictures.
@@ -108,21 +100,13 @@ func (d *drawings) anchorsOf(sh *model.Sheet) (map[int]map[int][]*model.Shape, [
 // the frame its cells give with the sizes of Excel, as kells places its
 // drawings.
 func (d *drawings) unturned(sh *model.Sheet, s *model.Shape) *model.Shape {
-	const columnWidth, rowHeight = model.ExcelColumnWidth, model.ExcelRowHeight
-	c := s.Cells
-	x0, y0 := sh.Place(c.From, columnWidth, rowHeight)
-	x1, y1 := sh.Place(c.To, columnWidth, rowHeight)
-	if c.Move == model.MoveOnly {
-		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
-	}
 	on := *s
-	on.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
+	on.Frame = sh.FrameOf(s)
 	ax, ay, bx, by := odf.LinePoints(&on)
 	out := *s
 	out.Rotation, out.FlipH, out.FlipV = 0, bx < ax, by < ay
 	out.Frame = model.Rect{X: min(ax, bx), Y: min(ay, by), Width: max(ax, bx) - min(ax, bx), Height: max(ay, by) - min(ay, by)}
-	out.Cells.From = sh.PointAt(out.Frame.X, out.Frame.Y, columnWidth, rowHeight)
-	out.Cells.To = sh.PointAt(out.Frame.X+out.Frame.Width, out.Frame.Y+out.Frame.Height, columnWidth, rowHeight)
+	out.Cells.From, out.Cells.To = sh.CornersOf(out.Frame)
 	d.z[&out] = d.z[s]
 	d.moved(s, &out)
 	return &out
@@ -131,19 +115,26 @@ func (d *drawings) unturned(sh *model.Sheet, s *model.Shape) *model.Shape {
 // write writes the drawing s of the sheet sh: in its first cell, from its
 // top left corner, up to the point of its last cell when it changes size
 // with its cells, as LibreOffice places them, or else on the sheet, from
-// its top left corner.
+// its top left corner. LibreOffice sizes a turned shape from where its top
+// left corner goes: its last cell is the one its size leads to from there.
+// One not turned that starts before the first cell moves into the sheet, as
+// in the xlsx files.
 func (d *drawings) write(x *xmlx.Writer, sh *model.Sheet, s *model.Shape) {
 	c := s.Cells
-	x0, y0 := sh.Place(c.From, columnWidth, rowHeight)
-	x1, y1 := sh.Place(c.To, columnWidth, rowHeight)
-	if c.Move == model.MoveOnly {
-		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
+	at := s.At(sh.FrameOf(s), d.moved)
+	rotation := s.Rotation
+	if s.Kind == model.PictureShape {
+		rotation = odf.PictureRotation(s)
 	}
-	at := *s
-	d.moved(s, &at)
-	at.Frame = model.Rect{X: c.From.X, Y: c.From.Y, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
-	if c.Move == model.Fixed {
-		at.Frame.X, at.Frame.Y = x0, y0
+	if f := at.Frame; rotation != 0 {
+		f.X, f.Y = odf.TurnedCorner(f, rotation)
+		_, c.To = sh.CornersOf(f)
+	} else if f.X < 0 || f.Y < 0 {
+		at.Frame.X, at.Frame.Y = max(f.X, 0), max(f.Y, 0)
+		c.From, c.To = sh.CornersOf(at.Frame)
+	}
+	if c.Move != model.Fixed {
+		at.Frame.X, at.Frame.Y = c.From.X, c.From.Y
 	}
 	z := d.z[s]
 	place := func() {
@@ -154,7 +145,7 @@ func (d *drawings) write(x *xmlx.Writer, sh *model.Sheet, s *model.Shape) {
 		}
 		x.AttrInt("draw:z-index", int64(z))
 	}
-	d.writeShape(x, &at, place, 0)
+	d.writeShape(x, at, place, 0)
 }
 
 // writeShape writes s at its frame, place writing the attributes that
@@ -187,13 +178,16 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 		return
 	case model.PictureShape:
 	default:
-		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, odf.DrawUnit, d.ids, func(p *model.Paragraph) {
-			x.Start("text:p")
-			if name := d.text.Paragraph(p); name != "" {
-				x.Attr("text:style-name", name)
+		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, odf.DrawUnit, d.ids, func() {
+			for _, p := range s.Paragraphs {
+				p = model.ShapeParagraph(s, p)
+				x.Start("text:p")
+				if name := d.text.Paragraph(p); name != "" {
+					x.Attr("text:style-name", name)
+				}
+				d.text.WriteRuns(x, p.Runs)
+				x.End()
 			}
-			d.text.WriteRuns(x, p.Runs)
-			x.End()
 		})
 		return
 	}

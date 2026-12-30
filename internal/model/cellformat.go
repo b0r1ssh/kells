@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 )
 
@@ -54,6 +55,20 @@ const (
 	BorderDouble
 )
 
+// LineStyle returns the style of a border of a single line of width: thin
+// up to a point, medium up to two, thick beyond. The bounds lie between the
+// widths that office suites offer, 1, 1½, 2 and 2¼ points, which their files
+// give rounded.
+func LineStyle(width int64) BorderStyle {
+	switch {
+	case width < 5*Point/4:
+		return BorderThin
+	case width < 17*Point/8:
+		return BorderMedium
+	}
+	return BorderThick
+}
+
 // Border is the line of a side of a cell, none when its Style is NoBorder.
 type Border struct {
 	Style BorderStyle
@@ -92,3 +107,7 @@ func (c *Cell) ISOCode() string {
 	}
 	return DateTimeCode
 }
+
+// HasLines returns whether c holds a text of several lines. LibreOffice
+// shows them whatever the format of c, and Excel as one unless it wraps.
+func (c *Cell) HasLines() bool { return c.Type == TextCell && strings.Contains(c.Text, "\n") }

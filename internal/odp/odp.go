@@ -197,7 +197,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 			switch {
 			case sh.Kind == model.TableShape:
 				if sh.Table != nil {
-					tables.writeTable(x, sh, styles, graphics)
+					tables.writeTable(x, sh, styles, graphics, events(sh))
 				}
 			case sh.Placeholder != model.NoPlaceholder:
 				writePlaceholder(x, sh, s.Layout, styles, placeholders, ids, events(sh))
@@ -249,13 +249,16 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, dx, dy int64, ids map[*m
 // events writes its event listeners.
 func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics, pics *odf.Pictures, ids map[*model.Shape]string, events func()) {
 	if sh.Kind != model.PictureShape {
-		odf.WriteShape(x, sh, graphics.Name(sh), nil, events, true, odf.DrawUnit, ids, func(p *model.Paragraph) {
-			x.Start("text:p")
-			if name := styles.Paragraph(p); name != "" {
-				x.Attr("text:style-name", name)
+		odf.WriteShape(x, sh, graphics.Name(sh), nil, events, true, odf.DrawUnit, ids, func() {
+			for _, p := range sh.Paragraphs {
+				p = model.ShapeParagraph(sh, p)
+				x.Start("text:p")
+				if name := styles.Paragraph(p); name != "" {
+					x.Attr("text:style-name", name)
+				}
+				styles.WriteRuns(x, p.Runs)
+				x.End()
 			}
-			styles.WriteRuns(x, p.Runs)
-			x.End()
 		})
 		return
 	}

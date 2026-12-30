@@ -60,6 +60,10 @@ func TestReadWorkbookValues(t *testing.T) {
 				t.Errorf("%v: active %q", format, read.ActiveSheet().Name())
 			}
 			want, got := written.model.Sheets, read.model.Sheets
+			if format == Xlsx {
+				// The lines of a text show in Excel for the cell wraps.
+				want[0].Cell(0, 2).Format = written.model.FormatID(model.CellFormat{Wrap: model.Some(true)})
+			}
 			if len(got) != len(want) {
 				t.Fatalf("%v: %d sheets, want %d", format, len(got), len(want))
 			}
@@ -104,6 +108,7 @@ var numberCodes = []string{
 	`"Total: "0`, "0.00;[Red]-0.00", "#,##0;(#,##0)", "0;-0;;@", `#,##0.00 [$€-40C]`, `[$$-409]#,##0.00`,
 	"[$-40C]d mmmm yyyy", "[$-F800]dddd, mmmm dd, yyyy", "yyyy-mm-dd hh:mm", "0.0,,", "000-00-0000",
 	"[Blue]0;[Red]-0", "[>=100]0;0.00", "/@", "_(@_)", "0_);(0)", `"/ "#,##0.00`,
+	"[$-409]mmmm d, yyyy", "[Color10]0.0;[Color46]-0.0",
 }
 
 func TestReadWorkbookFormats(t *testing.T) {
@@ -230,7 +235,7 @@ func TestReadWorkbookCells(t *testing.T) {
 	check(t, err)
 	rows := read.model.Sheets[0].Rows
 	if len(rows) != 3 || len(rows[0].Cells) != 4 || rows[0].Cells[2].Col != 2 || rows[0].Cells[3].Col != 5 ||
-		!rows[0].Cells[3].Time.Equal(time.Date(1899, 12, 30, 13, 30, 0, 0, time.UTC)) {
+		!rows[0].Cells[3].Time.Equal(time.Date(1899, 12, 31, 13, 30, 0, 0, time.UTC)) {
 		t.Fatalf("ods rows %+v", rows)
 	}
 	if r := rows[1]; r.Index != 1048571 || r.Cells[0].Text != "a link\nsecond" || r.Cells[0].Link != "https://example.com" || r.Cells[1].Text != "#N/A" {

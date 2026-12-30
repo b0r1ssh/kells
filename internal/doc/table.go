@@ -36,6 +36,9 @@ func (rd *reader) build(paras []*rawPara) []model.Block {
 func (rd *reader) add(blocks *[]model.Block, rp *rawPara) {
 	if !rp.x.ttp && !rp.x.innerTtp && !rp.skip {
 		rd.breaker.Add(blocks, rp.p, rp.breaks)
+		if rp.next != model.NoBreak {
+			rd.breaker.Break(blocks, rp.next)
+		}
 	}
 }
 
@@ -73,9 +76,12 @@ func (rd *reader) tables(blocks *[]model.Block, paras []*rawPara) {
 			cell = nil
 		}
 	}
+	start := rd.breaker.Take(blocks)
 	if t := rd.table(rows); t != nil {
-		rd.breaker.End(blocks)
 		*blocks = append(*blocks, t)
+		model.StartAt(blocks, len(*blocks)-1, start)
+	} else {
+		rd.breaker.Break(blocks, start)
 	}
 	for _, c := range append(row.cells, cell) {
 		for _, rp := range c {
@@ -251,13 +257,7 @@ func borderStyle(typ, width byte) model.BorderStyle {
 	case 7, 8, 9, 22, 23:
 		return model.BorderDashed
 	}
-	switch {
-	case width <= 8:
-		return model.BorderThin
-	case width <= 14:
-		return model.BorderMedium
-	}
-	return model.BorderThick
+	return model.LineStyle(int64(width) * model.Point / 8)
 }
 
 // brc80 returns the border a Brc80 sets: 0 sets none, 0xFFFFFFFF no line, of

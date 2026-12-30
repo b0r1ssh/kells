@@ -99,6 +99,9 @@ func (ts *tableStyles) write(x *xmlx.Writer) {
 			x.Attr("table:align", "margins")
 		}
 		x.Attr("table:border-model", "collapsing")
+		if t.StartsPage() {
+			x.Attr("fo:break-before", "page") // that of its cell alone does nothing
+		}
 		x.End()
 		x.End()
 		if t.ColumnWidths == nil {

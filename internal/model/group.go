@@ -36,6 +36,70 @@ func GroupAt(f Rect, shapes []*Shape) *Shape {
 	return &Shape{Kind: GroupShape, Frame: f, Shapes: shapes}
 }
 
+// SetFrame gives s the frame f. A group of another size scales its shapes,
+// which are at their frames from its top left corner.
+func (s *Shape) SetFrame(f Rect) {
+	if s.Kind == GroupShape {
+		s.scale(ratio(f.Width, s.Frame.Width), ratio(f.Height, s.Frame.Height), 0)
+	}
+	s.Frame = f
+}
+
+// ratio returns what a length scales by to go from one to another: 1, which
+// leaves the shapes of a group the size they have, where either is none, or
+// where files round one to the other, less than a tenth of a pixel and a
+// hundredth of it apart.
+func ratio(to, from int64) float64 {
+	d := max(to-from, from-to)
+	if to <= 0 || from <= 0 || d < Pixel/10 && d < from/100 {
+		return 1
+	}
+	return float64(to) / float64(from)
+}
+
+// scale scales the frames of the shapes of the group s, at depth among
+// groups, by sx across and sy down, those of its groups too.
+func (s *Shape) scale(sx, sy float64, depth int) {
+	if depth > MaxGroupDepth || sx == 1 && sy == 1 {
+		return
+	}
+	scaled := func(v int64, by float64) int64 { return int64(math.Round(float64(v) * by)) }
+	for _, sh := range s.Shapes {
+		f := &sh.Frame
+		*f = Rect{X: scaled(f.X, sx), Y: scaled(f.Y, sy), Width: scaled(f.Width, sx), Height: scaled(f.Height, sy)}
+		if sh.Kind == GroupShape {
+			sh.scale(sx, sy, depth+1)
+		}
+	}
+}
+
+// At returns a copy of s at the frame f, as SetFrame gives it: a group of
+// another size holds copies of its shapes. copied is called with each shape
+// copied and its copy.
+func (s *Shape) At(f Rect, copied func(from, to *Shape)) *Shape {
+	at := *s
+	copied(s, &at)
+	if s.Kind == GroupShape && (f.Width != s.Frame.Width || f.Height != s.Frame.Height) {
+		at.copyShapes(copied, 0)
+	}
+	at.SetFrame(f)
+	return &at
+}
+
+// copyShapes gives s, at depth among groups, copies of the shapes it has.
+func (s *Shape) copyShapes(copied func(from, to *Shape), depth int) {
+	shapes := make([]*Shape, len(s.Shapes))
+	for i, sh := range s.Shapes {
+		to := *sh
+		copied(sh, &to)
+		if to.Kind == GroupShape && depth < MaxGroupDepth {
+			to.copyShapes(copied, depth+1)
+		}
+		shapes[i] = &to
+	}
+	s.Shapes = shapes
+}
+
 // Turn returns the rotation r turned by more, from 0 to less than a full
 // turn.
 func Turn(r, more int32) int32 {

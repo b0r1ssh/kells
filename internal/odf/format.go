@@ -1,8 +1,10 @@
 package odf
 
 import (
+	"encoding/xml"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -465,3 +467,12 @@ func StartParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat, attrs ...
 }
 
 var breaks = [...]string{model.NoBreak: "auto", model.PageBreak: "page", model.ColumnBreak: "column"}
+
+// ReadBreak returns the fo:break-before of se, the properties of a paragraph
+// or a table.
+func ReadBreak(se xml.StartElement) model.Opt[model.Break] {
+	if i := slices.Index(breaks[:], attr(se, NSFO, "break-before")); i >= 0 {
+		return model.Some(model.Break(i))
+	}
+	return model.Opt[model.Break]{}
+}

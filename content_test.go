@@ -232,16 +232,16 @@ var contentWant = map[Format]map[string][]string{
 		"xl/sharedStrings.xml": {`count="3" uniqueCount="2"`, `<si><t>Region</t></si><si><t xml:space="preserve"> spaced  text` + "\n" + `line</t></si>`},
 		"xl/worksheets/sheet1.xml": {
 			`<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>46.5</v></c></row><row r="2"><c r="A2" t="s"><v>0</v></c></row>`,
-			`<row r="4"><c r="D4" t="s"><v>1</v></c></row><row r="10"><c r="AA10"><v>-1e-07</v></c></row>`,
+			`<row r="4"><c r="D4" s="1" t="s"><v>1</v></c></row><row r="10"><c r="AA10"><v>-1e-07</v></c></row>`,
 		},
 		"xl/worksheets/sheet2.xml": {`<sheetData/>`},
 	},
 	Ods: {"content.xml": {
-		`<table:table table:name="Data"><table:table-column table:number-columns-repeated="27"/>`,
+		`<table:table table:name="Data"><table:table-column table:style-name="co0" table:number-columns-repeated="16384"/>`,
 		`<table:table-row><table:table-cell office:value-type="string"><text:p>Region</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="46.5"><text:p>46.5</text:p></table:table-cell></table:table-row>`,
 		`<table:table-row><table:table-cell table:number-columns-repeated="3"/><table:table-cell office:value-type="string"><text:p><text:s/>spaced<text:s text:c="2"/>text</text:p><text:p>line</text:p></table:table-cell></table:table-row>`,
 		`<table:table-row table:number-rows-repeated="5"><table:table-cell/></table:table-row><table:table-row><table:table-cell table:number-columns-repeated="26"/><table:table-cell office:value-type="float" office:value="-1e-07">`,
-		`<table:table table:name="Empty"><table:table-column/><table:table-row><table:table-cell/></table:table-row></table:table>`,
+		`<table:table table:name="Empty"><table:table-column table:style-name="co0" table:number-columns-repeated="16384"/><table:table-row><table:table-cell/></table:table-row></table:table>`,
 	}},
 }
 
