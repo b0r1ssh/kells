@@ -33,12 +33,12 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, depth int, add
 }
 
 // readShape reads the drawing se at depth among groups: a draw:g as a
-// group of its shapes, from its top left corner, with its description, or a
-// picture in a frame, held or linked, a text box, a rectangle, an ellipse or
-// a line, with the outline, the fill and the arrowheads of its graphic style
-// and its paragraphs; nil for another element, or a frame of something else,
-// such as a chart. Its frame is where se places it, from the top left of its
-// cell or of the sheet.
+// group of its shapes, from its top left corner, with its description and
+// whether it is hidden, or a picture in a frame, held or linked, a text box, a
+// rectangle, an ellipse or a line, with the outline, the fill and the
+// arrowheads of its graphic style and its paragraphs; nil for another element,
+// or a frame of something else, such as a chart. Its frame is where se places
+// it, from the top left of its cell or of the sheet.
 func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*model.Shape, error) {
 	if se.Name == name(odf.NSDraw, "g") {
 		if depth >= model.MaxGroupDepth {
@@ -58,7 +58,7 @@ func (r *reader) readShape(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 			return nil, err
 		}
 		g := model.GroupOf(members)
-		g.Alt = alt
+		g.Alt, g.Hidden = alt, odf.IsHidden(se)
 		return g, err
 	}
 	kind, ok := odf.ShapeKinds[se.Name]

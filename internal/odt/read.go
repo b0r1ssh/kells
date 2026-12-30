@@ -62,6 +62,7 @@ type reader struct {
 	master       string
 	inHeader     bool // the text read is that of a header or a footer
 	watermarked  bool // the paragraph read holds the watermark
+	hides        bool // a style of the file hides its text
 }
 
 // tableStyle is what the style of a table sets: its table:align, the fill
@@ -232,6 +233,13 @@ func (r *reader) readProperties(x *xmlx.Reader, para *model.ParagraphFormat, tex
 		case name(odf.NSStyle, "paragraph-properties"):
 			odf.ReadParagraphProperties(se, para)
 		case name(odf.NSStyle, "text-properties"):
+			// Which slides and sheets do not follow.
+			switch attr(se, odf.NSText, "display") {
+			case "none":
+				text.Hidden, r.hides = model.Some(true), true
+			case "true":
+				text.Hidden = model.Some(false)
+			}
 			return odf.ReadTextProperties(x, se, r.fonts, text)
 		}
 		return nil
@@ -496,7 +504,15 @@ func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, in item) erro
 			return r.readBlocks(x, blocks, it)
 		case name(odf.NSText, "section"), name(odf.NSText, "index-body"), name(odf.NSText, "table-of-content"),
 			name(odf.NSText, "alphabetical-index"), name(odf.NSText, "illustration-index"), name(odf.NSText, "bibliography"):
-			return r.readBlocks(x, blocks, in)
+			from := len(*blocks)
+			err := r.readBlocks(x, blocks, in)
+			// Hidden, always or as its condition says.
+			if d := attr(se, odf.NSText, "display"); d == "none" || d == "condition" && attr(se, odf.NSText, "is-hidden") == "true" {
+				for _, p := range model.FlatParagraphs((*blocks)[from:]) {
+					p.SetHidden(true)
+				}
+			}
+			return err
 		default:
 			sh, err := r.readFloating(x, se, 0)
 			if sh != nil {
@@ -642,6 +658,7 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 	if lv, err := strconv.Atoi(attr(se, odf.NSText, "outline-level")); err == nil && p.Style == "" && se.Name.Local == "h" {
 		p.Style = r.outline[lv]
 	}
+	hidden := false // by a field of it
 	t := odf.NewText()
 	cur := base
 	flush := func() {
@@ -669,6 +686,9 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				if sh != nil {
 					flush()
 					sh.LinkTo(s.link)
+					if r.hides && r.index.Hides(p, &model.Run{Format: s.format, Style: s.style}) {
+						hide(sh)
+					}
 					p.Runs = append(p.Runs, &model.Run{Shape: sh})
 				}
 				return err
@@ -713,6 +733,9 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				p.Runs = append(p.Runs, &model.Run{Field: f, Format: s.format, Style: s.style})
 				t.Field()
 				return nil
+			case "hidden-paragraph":
+				hidden = hidden || attr(se, odf.NSText, "is-hidden") == "true"
+				return nil
 			case "note", "tracked-changes", "soft-page-break", "bookmark", "bookmark-start", "bookmark-end",
 				"reference-mark", "reference-mark-start", "reference-mark-end", "change", "change-start", "change-end",
 				"alphabetical-index-mark", "toc-mark", "user-index-mark":
@@ -727,5 +750,26 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 		return nil, err
 	}
 	flush()
+	if hidden || r.hides && r.hidden(p, &model.Run{Format: base.format}) {
+		p.SetHidden(true)
+	} else if mark := r.auto[attr(se, odf.NSLoext, "marker-style-name")]; mark != nil {
+		p.HiddenMark = mark.text.Hidden
+	}
 	return p, nil
+}
+
+// hidden reports whether the text of p is all hidden, that of the format of
+// empty when it has none: LibreOffice then shows nothing of p, as Word when the
+// mark that ends it is hidden too.
+func (r *reader) hidden(p *model.Paragraph, empty *model.Run) bool {
+	text := false
+	for _, run := range p.Runs {
+		if run.Shape == nil {
+			if !r.index.Hides(p, run) {
+				return false
+			}
+			text = true
+		}
+	}
+	return text || r.index.Hides(p, empty)
 }

@@ -50,7 +50,7 @@ func writeTableStyle(x *xmlx.Writer, s *model.TableStyle, ids styleIDs) {
 	base := ids.tables[strings.ToLower(s.BasedOn)]
 	val(x, "w:basedOn", cmp.Or(base, normalTableID))
 	whole := &s.Parts[model.WholeTable]
-	writeParagraphFormat(x, "", whole.Paragraph, 0, numPr{})
+	writeParagraphFormat(x, paragraphFormat{format: whole.Paragraph})
 	writeRunFormat(x, "", whole.Run)
 	x.Start("w:tblPr")
 	for i, odd := range [...]model.TablePart{model.OddRows, model.OddColumns} {
@@ -77,7 +77,7 @@ func writeTableStyle(x *xmlx.Writer, s *model.TableStyle, ids styleIDs) {
 		}
 		x.Start("w:tblStylePr")
 		x.Attr("w:type", name)
-		writeParagraphFormat(x, "", f.Paragraph, 0, numPr{})
+		writeParagraphFormat(x, paragraphFormat{format: f.Paragraph})
 		writeRunFormat(x, "", f.Run)
 		x.Raw(`<w:tblPr/>`)
 		x.Start("w:tcPr")

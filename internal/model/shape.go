@@ -62,6 +62,8 @@ type Shape struct {
 	Crop                Crop
 	// Alt is the alternative text of the shape, which screen readers say.
 	Alt string
+	// Hidden keeps the shape, with those of a group, from showing.
+	Hidden bool
 	// Action is what a click on the shape does: open a link, or in a
 	// slide show go to a slide.
 	Action Action

@@ -439,6 +439,7 @@ func (r *reader) readVMLShape(x *xmlx.Reader, se xml.StartElement, group *vmlSpa
 	if sh.Alt == "" {
 		sh.Alt, _ = xmlx.Attr(se, nsO, "title")
 	}
+	sh.Hidden = style["visibility"] == "hidden"
 	// Its fill and outline, which v:fill and v:stroke may change: white
 	// and black of three quarters of a point where it says nothing.
 	sh.HasFill, sh.Fill = vmlOn(attrNS(se, "filled"), true), 0xFFFFFF
@@ -971,7 +972,7 @@ func (r *reader) readVMLGroup(x *xmlx.Reader, se xml.StartElement, style map[str
 	}
 	inner := space
 	inner.frame.X, inner.frame.Y = 0, 0 // its shapes from its top left corner
-	g := &model.Shape{Kind: model.GroupShape, Frame: space.frame, Alt: attrNS(se, "alt")}
+	g := &model.Shape{Kind: model.GroupShape, Frame: space.frame, Alt: attrNS(se, "alt"), Hidden: style["visibility"] == "hidden"}
 	err := x.Children(func(se xml.StartElement) error {
 		sh, err := r.readVMLShape(x, se, &inner, depth+1)
 		if sh != nil {

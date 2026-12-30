@@ -40,6 +40,26 @@ func (sh *Shape) paragraph(p *model.Paragraph) *Paragraph {
 	return w
 }
 
+// inDocument reports whether the paragraph is of the text of a document, that
+// of its drawings included.
+func (p *Paragraph) inDocument() bool { return p.doc != nil || p.shape != nil && p.shape.doc != nil }
+
+// SetHidden hides the paragraph, with the text and the drawings it has, so
+// that office suites show nothing of it, not even an empty line; or shows them.
+// It fails for the paragraphs of slides and sheets, which their files do not
+// hide.
+func (p *Paragraph) SetHidden(hidden bool) error {
+	if !p.inDocument() {
+		return fmt.Errorf("kells: a hidden paragraph out of a document")
+	}
+	p.model.SetHidden(hidden)
+	return nil
+}
+
+// Hidden reports whether the paragraph is hidden, as SetHidden hides it: with
+// all its text and its drawings.
+func (p *Paragraph) Hidden() bool { return p.model.Hidden() }
+
 // Text returns the text of the paragraph, with its tabs ("\t") and line
 // breaks ("\n").
 func (p *Paragraph) Text() string { return p.model.Text() }

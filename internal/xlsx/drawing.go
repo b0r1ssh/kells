@@ -361,9 +361,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		x.Start("xdr:cNvPr")
 		x.AttrInt("id", int64(id))
 		x.Attr("name", name)
-		if s.Alt != "" {
-			x.Attr("descr", s.Alt)
-		}
+		dml.WriteNonVisual(x, s)
 		if rel := w.clicks[s]; rel != "" {
 			dml.WriteClick(x, s.Action, rel)
 		}

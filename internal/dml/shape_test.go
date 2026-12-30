@@ -52,3 +52,44 @@ func TestStyleFontColor(t *testing.T) {
 		t.Errorf("fill %v %06X", sh.HasFill, uint32(sh.Fill))
 	}
 }
+
+// TestNonVisual checks the alternative text of a shape and whether it is
+// hidden, the values of a boolean of the schema included.
+func TestNonVisual(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		attrs string
+		want  model.Shape
+		back  string
+	}{
+		{"", model.Shape{}, ""},
+		{` descr="a &amp; b"`, model.Shape{Alt: "a & b"}, ` descr="a &amp; b"`},
+		{` descr="a" hidden="1"`, model.Shape{Alt: "a", Hidden: true}, ` descr="a" hidden="1"`},
+		{` hidden="true"`, model.Shape{Hidden: true}, ` hidden="1"`},
+		{` hidden="0"`, model.Shape{}, ""},
+		{` hidden="false"`, model.Shape{}, ""},
+	} {
+		x := xmlx.NewReader(strings.NewReader("<cNvPr" + tt.attrs + "/>"))
+		se, err := x.Root()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sh model.Shape
+		ReadNonVisual(se, &sh)
+		if sh.Alt != tt.want.Alt || sh.Hidden != tt.want.Hidden {
+			t.Errorf("%s: %q, hidden %v", tt.attrs, sh.Alt, sh.Hidden)
+		}
+		var b strings.Builder
+		w := xmlx.NewWriter(&b)
+		w.Start("cNvPr")
+		WriteNonVisual(w, &sh)
+		w.End()
+		if err := w.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.String(); got != "<cNvPr"+tt.back+"/>" {
+			t.Errorf("%s: written as %s", tt.attrs, got)
+		}
+	}
+}

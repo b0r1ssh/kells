@@ -128,7 +128,15 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, inShape bool, 
 	if inShape {
 		wrap = model.WrapInline
 	}
+	at := *sh
+	at.Frame.X, at.Frame.Y = 0, 0 // the graphic at the origin of the drawing
 	x.Start("w:r")
+	if sh.Hidden && wrap == model.WrapInline {
+		// As the text of its line, where LibreOffice and the command of Word
+		// that shows hidden text look for it.
+		writeRunFormat(x, "", model.RunFormat{Hidden: model.Some(true)})
+		at.Hidden = false
+	}
 	x.Start("w:drawing")
 	if wrap == model.WrapInline {
 		x.Start("wp:inline")
@@ -181,13 +189,9 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, inShape bool, 
 	x.Start("wp:docPr")
 	x.Attr("id", id)
 	x.Attr("name", name)
-	if sh.Alt != "" {
-		x.Attr("descr", sh.Alt)
-	}
+	dml.WriteNonVisual(x, &at)
 	dr.writeClick(x, sh)
 	x.End()
-	at := *sh
-	at.Frame.X, at.Frame.Y = 0, 0 // the graphic at the origin of the drawing
 	switch {
 	case picture:
 		x.Raw(`<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`)
@@ -238,16 +242,15 @@ func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text fun
 }
 
 // writeNonVisual writes element, the wps:cNvPr of a shape sh of a group or
-// another: its ID, its name, its alternative text and the link a click on it
-// opens, which are on the docPr of a drawing of its own, of ID 0.
+// another: its ID, its name, its alternative text, that it is hidden and the
+// link a click on it opens, which are on the docPr of a drawing of its own, of
+// ID 0.
 func (dr *drawings) writeNonVisual(x *xmlx.Writer, element string, sh *model.Shape, id int, name string) {
 	x.Start(element)
 	x.AttrInt("id", int64(id))
 	x.Attr("name", name)
 	if id != 0 {
-		if sh.Alt != "" {
-			x.Attr("descr", sh.Alt)
-		}
+		dml.WriteNonVisual(x, sh)
 		dr.writeClick(x, sh)
 	}
 	x.End()

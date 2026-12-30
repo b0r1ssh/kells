@@ -163,6 +163,7 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 	case model.GroupShape:
 		x.Start("draw:g")
 		x.Attr("draw:style-name", d.graphics.Name(s))
+		odf.WriteHidden(x, s)
 		place()
 		odf.WriteDesc(x, s)
 		if depth < model.MaxGroupDepth {
@@ -197,6 +198,7 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 	}
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", d.graphics.Name(s))
+	odf.WriteHidden(x, s)
 	place()
 	odf.WriteID(x, s, d.ids)
 	f := s.Frame

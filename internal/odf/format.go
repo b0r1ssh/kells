@@ -112,6 +112,9 @@ func (s *Styles) Add(p *model.Paragraph) {
 			s.pOrder = append(s.pOrder, k)
 		}
 	}
+	if p.HiddenMark.Set {
+		s.addText(textKey{"", model.RunFormat{Hidden: p.HiddenMark}})
+	}
 	for _, r := range p.Runs {
 		if r.Format == (model.RunFormat{}) {
 			continue
@@ -120,14 +123,28 @@ func (s *Styles) Add(p *model.Paragraph) {
 		if r.Style != "" {
 			k.parent = StyleName(r.Style)
 		}
-		if s.texts[k] != "" {
-			continue
-		}
-		s.texts[k] = s.prefix + "T" + strconv.Itoa(len(s.tOrder)+1)
-		s.tOrder = append(s.tOrder, k)
-		s.fonts.Add(r.Format)
+		s.addText(k)
 	}
 }
+
+// addText names the style of text k.
+func (s *Styles) addText(k textKey) {
+	if s.texts[k] != "" {
+		return
+	}
+	s.texts[k] = s.prefix + "T" + strconv.Itoa(len(s.tOrder)+1)
+	s.tOrder = append(s.tOrder, k)
+	s.fonts.Add(k.format)
+}
+
+// hiddenText is the style of hidden text, which hides the drawings in it.
+var hiddenText = textKey{"", model.RunFormat{Hidden: model.Some(true)}}
+
+// AddHidden names the style of hidden text, for Hidden.
+func (s *Styles) AddHidden() { s.addText(hiddenText) }
+
+// Hidden returns the name of the style of hidden text.
+func (s *Styles) Hidden() string { return s.texts[hiddenText] }
 
 // Fonts lists the fonts that the styles of a file of theme Theme name, each
 // once, in order.
@@ -212,6 +229,12 @@ func (s *Styles) Paragraph(p *model.Paragraph) string {
 		return ""
 	}
 	return StyleName(p.Style)
+}
+
+// Mark returns the name of the style of the mark that ends p, which hides
+// it, "" for none.
+func (s *Styles) Mark(p *model.Paragraph) string {
+	return s.texts[textKey{"", model.RunFormat{Hidden: p.HiddenMark}}]
 }
 
 // run returns the name of the style of r: its automatic style, or its
@@ -377,6 +400,7 @@ func WriteTextProperties(x *xmlx.Writer, t *model.Theme, f model.RunFormat, attr
 			x.Attr("fo:letter-spacing", Length(f.LetterSpacing.Value))
 		}
 	}
+	onOff(x, f.Hidden, "none", "true", "text:display")
 	if f.Language != "" {
 		writeLanguage(x, f.Language)
 	}

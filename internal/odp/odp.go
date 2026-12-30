@@ -223,6 +223,7 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, dx, dy int64, ids map[*m
 		if sh.Kind == model.GroupShape {
 			if depth < model.MaxGroupDepth {
 				x.Start("draw:g")
+				odf.WriteHidden(x, sh)
 				odf.WriteDesc(x, sh)
 				events(sh)()
 				writeShapes(x, sh.Shapes, dx+sh.Frame.X, dy+sh.Frame.Y, ids, write, events, depth+1)
@@ -269,6 +270,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *o
 	f := sh.Frame
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", graphics.Name(sh))
+	odf.WriteHidden(x, sh)
 	odf.WriteID(x, sh, ids)
 	odf.WritePosition(x, f, odf.PictureRotation(sh))
 	x.Attr("svg:width", odf.Length(f.Width))

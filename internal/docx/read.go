@@ -558,18 +558,6 @@ func (r *reader) readBlock(x *xmlx.Reader, se xml.StartElement, blocks *[]model.
 	return nil
 }
 
-// paragraphFormat is what w:pPr sets: the format, the style, the list and
-// the outline level of a style.
-type paragraphFormat struct {
-	format  model.ParagraphFormat
-	style   string
-	num     numPr
-	outline int
-	// numID and numLevel tell whether w:numPr gives a list, which 0
-	// removes, and a level.
-	numID, numLevel bool
-}
-
 // alignments are the alignments of the values of w:jc.
 var alignments = map[string]model.Align{
 	"left": model.AlignLeft, "start": model.AlignLeft, "center": model.AlignCenter,
@@ -647,6 +635,10 @@ func (r *reader) readParagraphFormat(x *xmlx.Reader) (paragraphFormat, error) {
 			if v, ok := number(se, "val"); ok && v >= 0 && v < 9 {
 				p.outline = int(v) + 1
 			}
+		case w("rPr"): // of the mark that ends the paragraph
+			mark, _, err := r.readRunFormat(x)
+			p.hiddenMark = mark.Hidden
+			return err
 		}
 		return nil
 	})
@@ -710,6 +702,8 @@ func (r *reader) readRunFormat(x *xmlx.Reader) (model.RunFormat, string, error) 
 			if v, ok := number(se, "val"); ok {
 				f.LetterSpacing = model.Some(v * model.Twip)
 			}
+		case w("vanish"):
+			f.Hidden = model.Some(on(se))
 		case w("sz"):
 			if v, ok := number(se, "val"); ok && v > 0 {
 				f.Size = model.Some(v * model.HalfPoint)
@@ -753,7 +747,7 @@ func (r *reader) readParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 				if err != nil {
 					return err
 				}
-				p.Format, p.Style = pf.format, r.styleName(pf.style)
+				p.Format, p.Style, p.HiddenMark = pf.format, r.styleName(pf.style), pf.hiddenMark
 				r.setList(p, r.listOf(pf))
 			case w("r"):
 				return r.readRun(x, p, link)
@@ -871,6 +865,7 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 		if sh != nil {
 			flush()
 			sh.LinkTo(cmp.Or(r.fields.Link(), link))
+			sh.Hidden = sh.Hidden || r.index.Hides(p, &run)
 			p.Runs = append(p.Runs, &model.Run{Shape: sh})
 		}
 	}
@@ -945,7 +940,9 @@ func (r *reader) readRun(x *xmlx.Reader, p *model.Paragraph, link string) error 
 				if attr(se, "type") == "column" {
 					kind = model.ColumnBreak
 				}
-				r.breaks = append(r.breaks, model.RunBreak{At: len(p.Runs), Kind: kind})
+				if !r.index.Hides(p, &run) {
+					r.breaks = append(r.breaks, model.RunBreak{At: len(p.Runs), Kind: kind})
+				}
 			}
 		case w("cr"):
 			write("\n")

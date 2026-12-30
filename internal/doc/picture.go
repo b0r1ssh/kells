@@ -322,7 +322,7 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 		return nil
 	}
 	sh.FlipH, sh.FlipV = flags&msbin.FSPFlipH != 0, flags&msbin.FSPFlipV != 0
-	sh.Alt = props[msbin.PropDescription].Text()
+	msbin.ReadNonVisual(sh, props)
 	if id, ok := msbin.ShapeID(sp); ok && drawing >= 0 && drawing <= 1 {
 		if rd.spids[drawing] == nil {
 			rd.spids[drawing] = map[uint32]*model.Shape{}

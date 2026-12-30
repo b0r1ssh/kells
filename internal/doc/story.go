@@ -123,6 +123,10 @@ func (s *story) paragraph(from, mark int, c uint16) *rawPara {
 	if rp.x.hasIlfo {
 		rd.setList(rp.p, rp.x.ilfo, rp.x.ilvl)
 	}
+	if c != 0 {
+		end, _ := s.format(mark, rd.d.DefaultRun.Overlay(chain))
+		rp.p.HiddenMark = end.Format.Hidden
+	}
 	s.breaks, s.watermarked = nil, false
 	s.runs(rp.p, from, mark, chain)
 	rp.breaks = s.breaks
@@ -151,6 +155,7 @@ func (rd *reader) prcData(at int) []byte {
 // character format of its paragraph style.
 func (s *story) runs(p *model.Paragraph, from, end int, styled model.RunFormat) {
 	rd := s.rd
+	styled = rd.d.DefaultRun.Overlay(styled)
 	for cp := from; cp < end; {
 		// A stretch of one piece and one CHPX.
 		pi, ci := rd.text.piece(cp), findRange(rd.chpx, rd.text.fc(cp))
@@ -158,34 +163,42 @@ func (s *story) runs(p *model.Paragraph, from, end int, styled model.RunFormat) 
 		for next < end && rd.text.piece(next) == pi && findRange(rd.chpx, rd.text.fc(next)) == ci {
 			next++
 		}
-		var chpx []byte
-		if ci >= 0 {
-			chpx = rd.chpx[ci].props
-		}
-		prm := rd.text.prm(cp)
-		x := newCharState()
-		for _, g := range [][]byte{chpx, prm} {
-			eachSprm(g, func(op uint16, arg []byte) {
-				if op == sprmCIstd {
-					x.istd = int(binx.U16(arg, 0))
-				}
-			})
-		}
-		run := model.Run{}
-		withStyle := rd.d.DefaultRun.Overlay(styled)
-		if cs := rd.style(x.istd); cs != nil && cs.kind == model.CharacterStyle && !rd.defaultFont(x.istd) {
-			run.Style = cs.name
-			withStyle = withStyle.Overlay(cs.chain)
-		}
-		for _, g := range [][]byte{chpx, prm} {
-			eachSprm(g, func(op uint16, arg []byte) { rd.applyChar(&run.Format, &x, op, arg, &withStyle) })
-		}
-		if !run.Format.Highlight.Set && x.shading.Set {
-			run.Format.Highlight = x.shading
-		}
+		run, x := s.format(cp, styled)
 		s.chars(p, cp, next, run, &x)
 		cp = next
 	}
+}
+
+// format returns what the character at cp is of: a run without text, of its
+// style and its format, and the state its sprms leave; styled is the format
+// its paragraph gives it.
+func (s *story) format(cp int, styled model.RunFormat) (model.Run, charState) {
+	rd := s.rd
+	var chpx []byte
+	if ci := findRange(rd.chpx, rd.text.fc(cp)); ci >= 0 {
+		chpx = rd.chpx[ci].props
+	}
+	grpprls := [][]byte{chpx, rd.text.prm(cp)}
+	x := newCharState()
+	for _, g := range grpprls {
+		eachSprm(g, func(op uint16, arg []byte) {
+			if op == sprmCIstd {
+				x.istd = int(binx.U16(arg, 0))
+			}
+		})
+	}
+	run := model.Run{}
+	if cs := rd.style(x.istd); cs != nil && cs.kind == model.CharacterStyle && !rd.defaultFont(x.istd) {
+		run.Style = cs.name
+		styled = styled.Overlay(cs.chain)
+	}
+	for _, g := range grpprls {
+		eachSprm(g, func(op uint16, arg []byte) { rd.applyChar(&run.Format, &x, op, arg, &styled) })
+	}
+	if !run.Format.Highlight.Set && x.shading.Set {
+		run.Format.Highlight = x.shading
+	}
+	return run, x
 }
 
 // chars reads the characters from to end, of the format of run, into p.
@@ -246,7 +259,9 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 			if c == 0x0E {
 				kind = model.ColumnBreak
 			}
-			s.breaks = append(s.breaks, model.RunBreak{At: len(p.Runs), Kind: kind})
+			if !rd.index.Hides(p, &run) {
+				s.breaks = append(s.breaks, model.RunBreak{At: len(p.Runs), Kind: kind})
+			}
 		case c == 0x1E:
 			buf = append(buf, 0x2011) // a non-breaking hyphen
 		case c == 0x1F:
@@ -279,6 +294,7 @@ func (s *story) chars(p *model.Paragraph, from, end int, run model.Run, x *charS
 			if sh != nil {
 				flush()
 				sh.LinkTo(s.fields.Link())
+				sh.Hidden = sh.Hidden || rd.index.Hides(p, &run)
 				p.Runs = append(p.Runs, &model.Run{Shape: sh})
 			}
 		case c < 0x20:

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 )
@@ -99,6 +100,14 @@ func (index StyleIndex) Formats(kind StyleKind, name string) (ParagraphFormat, R
 		paragraph, run, name = s.Paragraph.Overlay(paragraph), s.Run.Overlay(run), s.BasedOn
 	}
 	return paragraph, run
+}
+
+// Hides reports whether r, a run of the paragraph p, is hidden: by its
+// format, or else by its styles.
+func (index StyleIndex) Hides(p *Paragraph, r *Run) bool {
+	hidden := func(s *Style) Opt[bool] { return s.Run.Hidden }
+	styled := inherited(index, ParagraphStyle, cmp.Or(p.Style, NormalStyle), hidden)
+	return over(over(styled, inherited(index, CharacterStyle, r.Style, hidden)), r.Format.Hidden).Value
 }
 
 // OutlineLevel returns the heading level of the paragraph style called

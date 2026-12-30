@@ -15,6 +15,10 @@ type Paragraph struct {
 	List      *List
 	ListLevel int
 	Restart   int
+	// HiddenMark hides the mark that ends a paragraph of a document, which
+	// its styles do otherwise: office suites then show nothing of it when its
+	// text is hidden too, and else run it on into the next one.
+	HiddenMark Opt[bool]
 }
 
 func (*Paragraph) block() {}
@@ -41,6 +45,29 @@ func (p *Paragraph) Copy() *Paragraph {
 		c.Runs[i] = &run
 	}
 	return &c
+}
+
+// SetHidden hides the whole of p, a paragraph of a document, or shows it:
+// its text, its drawings and the mark that ends it.
+func (p *Paragraph) SetHidden(hidden bool) {
+	for _, r := range p.Runs {
+		if r.Shape != nil {
+			r.Shape.Hidden = hidden
+		} else {
+			r.Format.Hidden = Some(hidden)
+		}
+	}
+	p.HiddenMark = Some(hidden)
+}
+
+// Hidden reports whether p hides all it holds, as SetHidden does.
+func (p *Paragraph) Hidden() bool {
+	for _, r := range p.Runs {
+		if r.Shape != nil && !r.Shape.Hidden || r.Shape == nil && !r.Format.Hidden.Value {
+			return false
+		}
+	}
+	return p.HiddenMark.Value
 }
 
 // Run is a piece of the text of a paragraph, of one formatting. Its text

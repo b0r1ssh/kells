@@ -617,6 +617,16 @@ func FillImaged(gs ...*Graphics) bool {
 	return false
 }
 
+// WriteHidden writes the attribute of the element of sh, hidden, that keeps
+// it from showing: one OpenOffice adds to those of ODF 1.3. A frame of a text
+// document has none.
+func WriteHidden(x *xmlx.Writer, sh *model.Shape) {
+	if sh.Hidden {
+		x.Attr("xmlns:drawooo", NSDrawOOo)
+		x.Attr("drawooo:display", "none")
+	}
+}
+
 // WriteDesc writes the alternative text of sh, when it has one.
 func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 	if sh.Alt != "" {
@@ -628,13 +638,14 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 
 // WriteShape writes sh, a text box, a shape of a preset geometry or a line,
 // of the graphic style style: a text box as a draw:frame holding a
-// draw:text-box, a shape of a preset geometry, and a text box in a group of
-// a text document, which holds no frames, as a draw:custom-shape holding its
-// paragraphs, which wraps their text, as LibreOffice writes them, its
-// geometry in units of unit EMU, DrawUnit or TextUnit, a line as a draw:line
-// between its points, or as a draw:connector, of the glue points of the
-// shapes it joins by the IDs ids gives them; each with its ID, and its
-// alternative text where ODF puts it. place, when not nil, writes after its
+// draw:text-box; a shape of a preset geometry, and in a text document a text
+// box of a group, which holds no frames, or a hidden one, which a frame is
+// not, as a draw:custom-shape holding its paragraphs, which wraps their text,
+// as LibreOffice writes them, its geometry in units of unit EMU, DrawUnit or
+// TextUnit; a line as a draw:line between its points, or as a draw:connector,
+// of the glue points of the shapes it joins by the IDs ids gives them; each
+// with its ID, whether it is hidden, and its alternative text where ODF puts
+// it. place, when not nil, writes after its
 // style the attributes that place it: text:anchor-type and draw:z-index in a
 // text document, table:end-cell-address and the like in a spreadsheet. at
 // tells whether it stands at the position of its frame, which a shape in the
@@ -644,7 +655,7 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, ids map[*model.Shape]string, text func()) {
 	f := sh.Frame
 	// Fontwork is a custom shape too.
-	frame := sh.Kind == model.TextBoxShape && !fontwork(sh) && (place != nil || unit != TextUnit)
+	frame := sh.Kind == model.TextBoxShape && !fontwork(sh) && (unit != TextUnit || place != nil && !sh.Hidden)
 	if place == nil {
 		place = func() {}
 	}
@@ -656,6 +667,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		if isConnector(sh) {
 			x.Start("draw:connector")
 			x.Attr("draw:style-name", style)
+			WriteHidden(x, sh)
 			place()
 			x.Attr("draw:type", connectorType(sh))
 			for _, e := range []struct {
@@ -670,6 +682,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		} else {
 			x.Start("draw:line")
 			x.Attr("draw:style-name", style)
+			WriteHidden(x, sh)
 			place()
 		}
 		x.Attr("svg:x1", Length(x1))
@@ -688,6 +701,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 	solid, rotation, extruded := extrusionOf(sh) // which turns the shape too
 	x.Start(element)
 	x.Attr("draw:style-name", style)
+	WriteHidden(x, sh)
 	place()
 	WriteID(x, sh, ids)
 	if at {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/xml"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -261,7 +262,29 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 		}
 	}
 	placeDrawing(sh, se, look)
+	if sh.Hidden {
+		hide(sh)
+	}
 	return sh, nil
+}
+
+// hide hides sh, and shows the text of its shapes that is all hidden, as
+// text.hidden has it: sh hides it.
+func hide(sh *model.Shape) {
+	sh.Hidden = true
+	for s := range model.AllShapes([]*model.Shape{sh}) {
+		if slices.ContainsFunc(s.Paragraphs, func(p *model.Paragraph) bool { return !p.Hidden() }) {
+			continue
+		}
+		for _, p := range s.Paragraphs {
+			p.HiddenMark = model.Opt[bool]{}
+			for _, r := range p.Runs {
+				if r.Format.Hidden = (model.Opt[bool]{}); r.Shape != nil {
+					r.Shape.Hidden = false
+				}
+			}
+		}
+	}
 }
 
 // placeDrawing places sh, a drawing of a paragraph, se, of the graphic
@@ -337,6 +360,9 @@ func (r *reader) readGroup(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	}
 	g := model.GroupOf(members)
 	g.Alt = alt
+	if odf.IsHidden(se) {
+		hide(g)
+	}
 	placeDrawing(g, se, r.graphics.Look(attr(se, odf.NSDraw, "style-name")))
 	if g.Wrap == model.WrapInline {
 		g.Frame.X, g.Frame.Y = 0, 0

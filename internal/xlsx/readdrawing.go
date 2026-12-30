@@ -223,10 +223,10 @@ func (r *reader) readShape(x *xmlx.Reader, connector bool, text dml.TextReader) 
 }
 
 // readNonVisual reads the xdr:cNvPr se of the shape sh: its ID, which
-// connectors join it by, its alternative text, and the link a click on it
-// opens.
+// connectors join it by, its alternative text, whether it is hidden, and
+// the link a click on it opens.
 func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Shape) error {
-	sh.Alt = attr(se, "descr")
+	dml.ReadNonVisual(se, sh)
 	r.conns.Shape(attr(se, "id"), sh)
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != (xml.Name{Space: opc.NSDrawing, Local: "hlinkClick"}) {

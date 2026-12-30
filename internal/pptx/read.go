@@ -303,10 +303,11 @@ func (r *reader) readGroup(x *xmlx.Reader, depth int, shapes *[]*model.Shape) er
 }
 
 // readNonVisual reads the p:cNvPr se of the shape sh: its ID, which
-// connectors join it by, its alternative text, and what a click on it
-// does, a jump to a slide resolved once the slides are read.
+// connectors join it by, its alternative text, whether it is hidden, and
+// what a click on it does, a jump to a slide resolved once the slides are
+// read.
 func (r *reader) readNonVisual(x *xmlx.Reader, se xml.StartElement, sh *model.Shape) error {
-	sh.Alt = attr(se, "descr")
+	dml.ReadNonVisual(se, sh)
 	r.conns.Shape(attr(se, "id"), sh)
 	return x.Children(func(se xml.StartElement) error {
 		if se.Name != an("hlinkClick") {

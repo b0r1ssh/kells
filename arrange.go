@@ -44,6 +44,16 @@ func (sh *Shape) SetFlipped(horizontal, vertical bool) {
 // for a group.
 func (sh *Shape) Flipped() (horizontal, vertical bool) { return sh.model.FlipH, sh.model.FlipV }
 
+// SetHidden hides the shape, a group with its shapes, or shows it: its file
+// keeps it, and office suites list it without drawing it. In an odt file, a
+// hidden picture leaves the place where it floats for the line of its text,
+// the only one LibreOffice hides it in.
+func (sh *Shape) SetHidden(hidden bool) { sh.model.Hidden = hidden }
+
+// Hidden reports whether the shape is hidden, on its own: a group hides its
+// shapes too.
+func (sh *Shape) Hidden() bool { return sh.model.Hidden }
+
 // BringToFront puts the shape in front of the others of its slide, its
 // sheet or its group, or, for a floating drawing of a document, of the
 // other floating drawings of the document.

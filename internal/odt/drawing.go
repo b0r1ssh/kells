@@ -148,13 +148,24 @@ func (dr *drawings) write(x *xmlx.Writer) {
 	dr.graphics.Write(x)
 }
 
+// inHiddenText reports whether the drawing sh is hidden by the text it is in,
+// as LibreOffice hides those in the line of their text, and pictures nowhere
+// else: a hidden one leaves the place where it floats. The others hide
+// themselves: see odf.WriteHidden.
+func inHiddenText(sh *model.Shape) bool {
+	return sh.Hidden && (sh.Wrap == model.WrapInline || sh.Kind == model.PictureShape)
+}
+
 // writeDrawing writes the drawing sh in a paragraph: a frame holding its
 // picture, as a character or anchored to the paragraph, with its
 // description; a group as a draw:g of its shapes; another shape as
 // odf.WriteShape writes it, as a character or anchored to its paragraph or
-// its page, its paragraphs with text.
-func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(sh *model.Shape)) {
+// its page, its paragraphs with text, which takes whether the shape is hidden.
+func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(sh *model.Shape, hidden bool)) {
 	anchor := odf.AnchorType(sh)
+	if inHiddenText(sh) {
+		anchor = "as-char"
+	}
 	place := func() {
 		x.Attr("text:anchor-type", anchor)
 		x.AttrInt("draw:z-index", int64(dr.stack[sh]))
@@ -169,13 +180,19 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(sh *
 // writeShape writes s, a drawing of the text or a shape of its group top,
 // moved by dx and dy, place writing the attributes that place a drawing of
 // the text, at telling whether it stands at its position.
-func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64, place func(), at bool, text func(sh *model.Shape), depth int) {
+func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64, place func(), at bool, text func(sh *model.Shape, hidden bool), depth int) {
 	if odf.StartLink(x, s) {
 		defer x.End()
+	}
+	if write := text; s.Hidden { // with its shapes
+		text = func(sh *model.Shape, _ bool) { write(sh, true) }
 	}
 	moved := *placedLike(s, top)
 	moved.Frame.X += dx
 	moved.Frame.Y += dy
+	if s == top && inHiddenText(s) {
+		moved.Hidden = false
+	}
 	switch s.Kind {
 	case model.TableShape:
 	case model.GroupShape:
@@ -184,6 +201,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64
 		}
 		x.Start("draw:g")
 		x.Attr("draw:style-name", dr.graphics.Name(&moved))
+		odf.WriteHidden(x, &moved)
 		if place != nil {
 			place()
 		}
@@ -195,7 +213,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64
 	case model.PictureShape:
 		dr.writePicture(x, s, &moved, place, at)
 	default:
-		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, odf.TextUnit, nil, func() { text(s) })
+		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, odf.TextUnit, nil, func() { text(s, false) })
 	}
 }
 
@@ -216,6 +234,7 @@ func (dr *drawings) writePicture(x *xmlx.Writer, s, at *model.Shape, place func(
 	}
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", style)
+	odf.WriteHidden(x, at)
 	x.Attr("draw:name", "Picture "+strconv.Itoa(dr.ids[s]))
 	if place != nil {
 		place()

@@ -144,9 +144,10 @@ func (s *TableStyle) Part(part TablePart) (*TableStylePart, error) {
 		return nil, fmt.Errorf("kells: unknown %v", part)
 	}
 	f := &s.model.Parts[part]
+	_, document := s.owner.(*model.Document)
 	return &TableStylePart{
 		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &f.Paragraph }},
-		runFormatting:       runFormatting{themed: themed{file: s.owner.Shared()}, format: func() *model.RunFormat { return &f.Run }},
+		runFormatting:       runFormatting{themed: themed{file: s.owner.Shared()}, format: func() *model.RunFormat { return &f.Run }, document: document},
 		owner:               s.owner, model: f,
 	}, nil
 }

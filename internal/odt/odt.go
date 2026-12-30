@@ -52,6 +52,9 @@ type text struct {
 	// in headers, footers and drawings, LibreOffice gives those that name
 	// none a style of its own.
 	named bool
+	// hidden is whether the text is that of a hidden shape, which LibreOffice
+	// shows unless it is hidden too.
+	hidden bool
 }
 
 // newText names the styles of blocks: those of the body, with every list
@@ -64,6 +67,9 @@ func newText(d *model.Document, blocks []model.Block, headers bool, sh *shared) 
 	}
 	model.BlockParagraphs(blocks, styles.Add)
 	model.Drawings(blocks, func(sh *model.Shape) {
+		if sh.Hidden {
+			styles.AddHidden()
+		}
 		for _, p := range sh.Paragraphs {
 			styles.Add(model.ShapeParagraph(sh, p)) // as odf.WriteShape writes it
 		}
@@ -185,6 +191,22 @@ func (t *text) writeParagraph(x *xmlx.Writer, p *model.Paragraph, lead func()) {
 	if name != "" {
 		x.Attr("text:style-name", name)
 	}
+	mark := t.styles.Mark(p)
+	if t.hidden {
+		mark = t.styles.Hidden()
+	}
+	if mark != "" {
+		x.Attr("loext:marker-style-name", mark)
+	}
+	// hide starts the text:span of a hidden text, or drawing.
+	hide := func() {
+		x.Start("text:span")
+		x.Attr("text:style-name", t.styles.Hidden())
+	}
+	if t.hidden {
+		hide()
+		defer x.End()
+	}
 	if lead != nil {
 		lead()
 	}
@@ -194,15 +216,21 @@ func (t *text) writeParagraph(x *xmlx.Writer, p *model.Paragraph, lead func()) {
 			continue
 		}
 		t.styles.WriteRuns(x, p.Runs[start:i])
-		t.dr.writeDrawing(x, r.Shape, func(sh *model.Shape) {
+		if inHiddenText(r.Shape) {
+			hide()
+		}
+		t.dr.writeDrawing(x, r.Shape, func(sh *model.Shape, hidden bool) {
 			shown := make([]model.Block, len(sh.Paragraphs))
 			for j, q := range sh.Paragraphs {
 				shown[j] = model.ShapeParagraph(sh, q)
 			}
 			held := *t
-			held.named = true
+			held.named, held.hidden = true, hidden
 			held.writeBlocks(x, shown, nil)
 		})
+		if inHiddenText(r.Shape) {
+			x.End()
+		}
 		start = i + 1
 	}
 	t.styles.WriteRuns(x, p.Runs[start:])
