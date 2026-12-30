@@ -243,7 +243,16 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 	case kind == model.TextBoxShape && !textBox:
 		return nil, nil
 	default:
+		noWrap := sh.Text.NoWrap
 		look.Apply(sh)
+		if kind == model.TextBoxShape && look.Parent != "" {
+			// A frame, whose lines wrap whatever its style says unless it
+			// widens with them, and whose text goes to its edges.
+			sh.Text.NoWrap = noWrap
+			if !sh.Text.Insets.Set {
+				sh.Text.Insets = model.Some(model.Insets{})
+			}
+		}
 		model.SettleText(sh)
 		align, color := look.Text(sh, r.d.Background)
 		r.d.SettleParagraphs(sh, r.index, align, color)

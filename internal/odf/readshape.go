@@ -275,9 +275,12 @@ func (g *GraphicStyle) Inherit(base *GraphicStyle) {
 }
 
 // Look returns what the graphic style called name sets, with what the
-// styles it inherits from and the default style set.
+// styles it inherits from and the default style set, and its parent.
 func (gs *GraphicStyles) Look(name string) GraphicStyle {
 	var out GraphicStyle
+	if g := gs.styles[name]; g != nil {
+		out.Parent = g.Parent
+	}
 	seen := map[string]bool{}
 	for name != "" && !seen[name] {
 		seen[name] = true
@@ -343,9 +346,6 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		}
 	}
 	switch {
-	case (sh.Kind == model.PictureShape || sh.Kind == model.TextBoxShape) && g.border.Value.Style != model.NoBorder:
-		b := g.border.Value
-		sh.HasLine, sh.Line, sh.LineWidth, sh.Dash = true, b.Color, g.borderWidth, borderDashes[b.Style]
 	case g.stroke.Set && g.stroke.Value != "none":
 		sh.HasLine, sh.Line, sh.LineWidth = true, g.strokeColor.Value, g.strokeWidth.Value
 		if g.stroke.Value == "dash" {
@@ -357,6 +357,9 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		if g.strokeOpacity.Set {
 			sh.LineTransparency = transparencyOf(g.strokeOpacity.Value)
 		}
+	case (sh.Kind == model.PictureShape || sh.Kind == model.TextBoxShape) && g.border.Value.Style != model.NoBorder:
+		b := g.border.Value
+		sh.HasLine, sh.Line, sh.LineWidth, sh.Dash = true, b.Color, g.borderWidth, borderDashes[b.Style]
 	}
 	sh.Join, sh.Cap = invertName[model.LineJoin](joinNames[:], g.join.Value), invertName[model.LineCap](capNames[:], g.cap.Value)
 	if sh.Kind == model.LineShape {
@@ -568,9 +571,12 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		case xml.Name{Space: NSDraw, Local: "text-box"}:
 			textBox = true
 			// The frames of Writer that grow to fit their text state the least
-			// they take there.
+			// they take there, down and across, where their lines do not wrap.
 			if h, ok := ParseLength(attr(se, NSFO, "min-height")); ok && sh.Frame.Height == 0 {
 				sh.Frame.Height, sh.Text.AutoFit = max(h, 0), model.GrowShape
+			}
+			if w, ok := ParseLength(attr(se, NSFO, "min-width")); ok {
+				sh.Frame.Width, sh.Text.NoWrap = max(w, sh.Frame.Width), true
 			}
 			return text(sh, se)
 		case xml.Name{Space: NSDraw, Local: "enhanced-geometry"}:
@@ -592,6 +598,10 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 				}
 				return nil
 			})
+			if attr(se, NSDraw, "type") == textBoxType {
+				sh.Kind, sh.Geometry = model.TextBoxShape, model.Geometry{}
+				return err
+			}
 			sh.Geometry = customGeometry(se, equations, sh.Frame)
 			return err
 		case xml.Name{Space: NSText, Local: "p"}, xml.Name{Space: NSText, Local: "h"}, xml.Name{Space: NSText, Local: "list"}:

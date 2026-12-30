@@ -32,15 +32,15 @@ func TestEmptyHeaders(t *testing.T) {
 		"none": {},
 		"a first page without a footer": {
 			footers: kinds{model.AllPages: holding("all"), model.FirstPage: empty},
-			want:    `<style:footer><text:p>all</text:p></style:footer><style:footer-first><text:p/></style:footer-first>`,
+			want:    `<style:footer><text:p text:style-name="Standard">all</text:p></style:footer><style:footer-first><text:p text:style-name="Standard"/></style:footer-first>`,
 		},
 		"even pages without a header": {
 			headers: kinds{model.AllPages: holding("all"), model.EvenPages: empty},
-			want:    `<style:header><text:p>all</text:p></style:header><style:header-left><text:p/></style:header-left>`,
+			want:    `<style:header><text:p text:style-name="Standard">all</text:p></style:header><style:header-left><text:p text:style-name="Standard"/></style:header-left>`,
 		},
 		"a header on the first page alone": {
 			headers: kinds{model.FirstPage: holding("first")},
-			want:    `<style:header><text:p/></style:header><style:header-first><text:p>first</text:p></style:header-first>`,
+			want:    `<style:header><text:p text:style-name="Standard"/></style:header><style:header-first><text:p text:style-name="Standard">first</text:p></style:header-first>`,
 		},
 	} {
 		d := &model.Document{Headers: tt.headers, Footers: tt.footers}
@@ -56,7 +56,7 @@ func TestEmptyHeaders(t *testing.T) {
 	}
 
 	parts := partsOf(t, &model.Document{Watermark: "DRAFT", Footers: kinds{model.FirstPage: empty}})
-	if _, master, _ := strings.Cut(parts["styles.xml"], "<office:master-styles>"); strings.Count(master, "<text:p/>") != 2 || strings.Count(master, "DRAFT") != 2 {
+	if _, master, _ := strings.Cut(parts["styles.xml"], "<office:master-styles>"); strings.Count(master, `<text:p text:style-name="Standard"/>`) != 2 || strings.Count(master, "DRAFT") != 2 {
 		t.Errorf("a watermark and a first page of its own written as\n%s", master)
 	}
 }

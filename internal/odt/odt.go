@@ -48,6 +48,10 @@ type text struct {
 	ls     *lists
 	ids    map[*model.List]string // the xml:id of the last piece of each list
 	n      *int                   // the pieces of lists written
+	// Named is whether every paragraph names its style, Standard at least:
+	// in headers, footers and drawings, LibreOffice gives those that name
+	// none a style of its own.
+	named bool
 }
 
 // newText names the styles of blocks: those of the body, with every list
@@ -70,6 +74,7 @@ func newText(d *model.Document, blocks []model.Block, headers bool, sh *shared) 
 		dr:     drawingsOf(blocks, prefix, sh),
 		ls:     listsOf(d, blocks, !headers, prefix, sh),
 		ids:    map[*model.List]string{}, n: &sh.lists,
+		named: headers,
 	}
 }
 
@@ -173,7 +178,11 @@ func (t *text) writeParagraph(x *xmlx.Writer, p *model.Paragraph, lead func()) {
 	} else {
 		x.Start("text:p")
 	}
-	if name := t.styles.Paragraph(p); name != "" {
+	name := t.styles.Paragraph(p)
+	if name == "" && t.named {
+		name = odf.StyleName(model.NormalStyle)
+	}
+	if name != "" {
 		x.Attr("text:style-name", name)
 	}
 	if lead != nil {
@@ -185,7 +194,15 @@ func (t *text) writeParagraph(x *xmlx.Writer, p *model.Paragraph, lead func()) {
 			continue
 		}
 		t.styles.WriteRuns(x, p.Runs[start:i])
-		t.dr.writeDrawing(x, r.Shape, func(q *model.Paragraph) { t.writeParagraph(x, q, nil) })
+		t.dr.writeDrawing(x, r.Shape, func(sh *model.Shape) {
+			shown := make([]model.Block, len(sh.Paragraphs))
+			for j, q := range sh.Paragraphs {
+				shown[j] = model.ShapeParagraph(sh, q)
+			}
+			held := *t
+			held.named = true
+			held.writeBlocks(x, shown, nil)
+		})
 		start = i + 1
 	}
 	t.styles.WriteRuns(x, p.Runs[start:])

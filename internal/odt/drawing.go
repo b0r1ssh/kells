@@ -129,7 +129,7 @@ func (dr *drawings) write(x *xmlx.Writer) {
 		x.Start("style:graphic-properties")
 		odf.WritePlace(x, l.wrap, l.across, l.down)
 		if l.hasLine {
-			x.Attr("fo:border", strconv.FormatFloat(float64(l.width)/model.Point, 'f', -1, 64)+"pt solid "+odf.Color(l.line))
+			x.Attr("fo:border", odf.Border(l.width, "solid", l.line))
 			odf.WriteEnds(x, l.join, l.cap)
 		} else {
 			x.Attr("fo:border", "none")
@@ -153,7 +153,7 @@ func (dr *drawings) write(x *xmlx.Writer) {
 // description; a group as a draw:g of its shapes; another shape as
 // odf.WriteShape writes it, as a character or anchored to its paragraph or
 // its page, its paragraphs with text.
-func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
+func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(sh *model.Shape)) {
 	anchor := odf.AnchorType(sh)
 	place := func() {
 		x.Attr("text:anchor-type", anchor)
@@ -169,7 +169,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 // writeShape writes s, a drawing of the text or a shape of its group top,
 // moved by dx and dy, place writing the attributes that place a drawing of
 // the text, at telling whether it stands at its position.
-func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64, place func(), at bool, text func(p *model.Paragraph), depth int) {
+func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64, place func(), at bool, text func(sh *model.Shape), depth int) {
 	if odf.StartLink(x, s) {
 		defer x.End()
 	}
@@ -195,7 +195,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64
 	case model.PictureShape:
 		dr.writePicture(x, s, &moved, place, at)
 	default:
-		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, odf.TextUnit, nil, text)
+		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, odf.TextUnit, nil, func() { text(s) })
 	}
 }
 

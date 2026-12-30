@@ -92,6 +92,8 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.
 	for _, s := range d.Styles {
 		writeStyle(x, d, s)
 	}
+	// Without the margins and the border LibreOffice gives it.
+	x.Raw(`<style:style style:name="` + odf.FrameStyle + `" style:family="graphic"/>`)
 	x.End()
 	x.Start("office:automatic-styles")
 	heads.writeStyles(x)
@@ -222,9 +224,7 @@ func writeMasterPage(x *xmlx.Writer, d *model.Document, heads *text) {
 			// The watermark goes in the first paragraph, be it in a table,
 			// so as not to make the header higher.
 			if lead != nil && !hasParagraph(blocks) {
-				x.Start("text:p")
-				lead()
-				x.End()
+				heads.writeParagraph(x, &model.Paragraph{}, lead)
 				lead = nil
 			}
 			heads.writeBlocks(x, blocks, lead)
@@ -236,7 +236,7 @@ func writeMasterPage(x *xmlx.Writer, d *model.Document, heads *text) {
 				_, last = blocks[n-1].(*model.Table)
 			}
 			if last || len(blocks) == 0 && !watermark {
-				x.Raw(`<text:p/>`)
+				heads.writeParagraph(x, &model.Paragraph{}, nil)
 			}
 			x.End()
 		}

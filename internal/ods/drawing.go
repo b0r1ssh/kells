@@ -178,13 +178,16 @@ func (d *drawings) writeShape(x *xmlx.Writer, s *model.Shape, place func(), dept
 		return
 	case model.PictureShape:
 	default:
-		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, odf.DrawUnit, d.ids, func(p *model.Paragraph) {
-			x.Start("text:p")
-			if name := d.text.Paragraph(p); name != "" {
-				x.Attr("text:style-name", name)
+		odf.WriteShape(x, s, d.graphics.Name(s), place, nil, true, odf.DrawUnit, d.ids, func() {
+			for _, p := range s.Paragraphs {
+				p = model.ShapeParagraph(s, p)
+				x.Start("text:p")
+				if name := d.text.Paragraph(p); name != "" {
+					x.Attr("text:style-name", name)
+				}
+				d.text.WriteRuns(x, p.Runs)
+				x.End()
 			}
-			d.text.WriteRuns(x, p.Runs)
-			x.End()
 		})
 		return
 	}
