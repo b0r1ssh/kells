@@ -29,13 +29,15 @@ type drawings struct {
 	fills    map[*model.Shape]string // that of the picture of its fill
 	clicks   map[*model.Shape]string // the relationship of the link a click opens
 	stack    map[*model.Shape]int    // the place of each floating drawing, back to front
+	num      *numbering              // the lists of the document
 	pictures []*model.Picture
 	parts    []opc.Part
 }
 
-// newDrawings returns the drawings of d, the file in the folder dir.
-func newDrawings(dir string, d *model.Document) *drawings {
-	dr := &drawings{dir: dir, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}, fills: map[*model.Shape]string{},
+// newDrawings returns the drawings of d, whose lists num numbers, the file in
+// the folder dir.
+func newDrawings(dir string, d *model.Document, num *numbering) *drawings {
+	dr := &drawings{dir: dir, num: num, ids: map[*model.Shape]int{}, rels: map[*model.Shape]string{}, fills: map[*model.Shape]string{},
 		clicks: map[*model.Shape]string{}, stack: map[*model.Shape]int{}}
 	for i, sh := range d.Floating() {
 		dr.stack[sh] = i
@@ -110,10 +112,11 @@ var drawingNames = [...]string{
 }
 
 // writeDrawing writes the drawing sh in a run: in the line of the text,
-// or floating from its paragraph or its page, the text flowing around it
-// as its wrap says; a picture as pic:pic, the other shapes as wps:wsp,
-// whose paragraphs text writes.
-func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
+// where Word has all those of the text of a shape, inShape, or floating
+// from its paragraph or its page, the text flowing around it as its wrap
+// says; a picture as pic:pic, the other shapes as wps:wsp, whose
+// paragraphs, and the lists they are items of, text writes.
+func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, inShape bool, text func(p *model.Paragraph, num numPr)) {
 	picture := sh.Kind == model.PictureShape
 	rel := dr.rels[sh]
 	if picture && rel == "" || sh.Kind == model.TableShape {
@@ -121,9 +124,13 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 	}
 	id := strconv.Itoa(dr.ids[sh])
 	name := dml.ShapeName(drawingNames[:], sh) + " " + id
+	wrap := sh.Wrap
+	if inShape {
+		wrap = model.WrapInline
+	}
 	x.Start("w:r")
 	x.Start("w:drawing")
-	if sh.Wrap == model.WrapInline {
+	if wrap == model.WrapInline {
 		x.Start("wp:inline")
 		for _, a := range []string{"distT", "distB", "distL", "distR"} {
 			x.Attr(a, "0")
@@ -133,14 +140,14 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 		x.Attr("distT", "0")
 		x.Attr("distB", "0")
 		side := "114300" // an eighth of an inch on either side, as Word does
-		if sh.Wrap != model.WrapSquare && sh.Wrap != model.WrapTight && sh.Wrap != model.WrapThrough {
+		if wrap != model.WrapSquare && wrap != model.WrapTight && wrap != model.WrapThrough {
 			side = "0"
 		}
 		x.Attr("distL", side)
 		x.Attr("distR", side)
 		x.Attr("simplePos", "0")
 		x.AttrInt("relativeHeight", int64(251658240+1024*(dr.stack[sh]+1)))
-		if sh.Wrap == model.WrapBehind {
+		if wrap == model.WrapBehind {
 			x.Attr("behindDoc", "1")
 		} else {
 			x.Attr("behindDoc", "0")
@@ -157,7 +164,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 	x.AttrInt("cy", sh.Frame.Height)
 	x.End()
 	x.Raw(`<wp:effectExtent l="0" t="0" r="0" b="0"/>`)
-	switch sh.Wrap {
+	switch wrap {
 	case model.WrapSquare:
 		x.Raw(`<wp:wrapSquare wrapText="bothSides"/>`)
 	case model.WrapTopBottom:
@@ -167,7 +174,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 	case model.WrapTight, model.WrapThrough:
 		// Along the outline the model has not: that of the frame, in the
 		// space of 21600 by 21600 of the polygons of Word.
-		element := map[model.Wrap]string{model.WrapTight: "wp:wrapTight", model.WrapThrough: "wp:wrapThrough"}[sh.Wrap]
+		element := map[model.Wrap]string{model.WrapTight: "wp:wrapTight", model.WrapThrough: "wp:wrapThrough"}[wrap]
 		x.Raw(`<` + element + ` wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/>` +
 			`<wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></` + element + `>`)
 	}
@@ -205,7 +212,7 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 // writeMembers writes the shapes of a group, at depth among groups, as
 // the shapes of a wpg:wgp or a wpg:grpSp, at their frames in the space of
 // the group, which is that of its frame from its top left corner.
-func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text func(p *model.Paragraph), depth int) {
+func (dr *drawings) writeMembers(x *xmlx.Writer, shapes []*model.Shape, text func(p *model.Paragraph, num numPr), depth int) {
 	for _, sh := range shapes {
 		id := dr.ids[sh]
 		name := dml.ShapeName(drawingNames[:], sh) + " " + strconv.Itoa(id)
@@ -266,7 +273,7 @@ func (dr *drawings) writePicture(x *xmlx.Writer, sh *model.Shape, id int, name, 
 // those of a rectangle and an ellipse white and centered as Word makes
 // them; the text of a text box from its top, that of the others in their
 // middle.
-func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name, fillRel string, text func(p *model.Paragraph)) {
+func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name, fillRel string, text func(p *model.Paragraph, num numPr)) {
 	x.Raw(`<wps:wsp>`)
 	if id != 0 {
 		dr.writeNonVisual(x, "wps:cNvPr", sh, id, name)
@@ -284,7 +291,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, sh *model.Shape, id int, name, fi
 		x.Start("wps:txbx")
 		x.Start("w:txbxContent")
 		for _, p := range sh.Paragraphs {
-			text(model.ShapeParagraph(sh, p))
+			text(model.ShapeParagraph(sh, p), dr.num.of(p))
 		}
 		if len(sh.Paragraphs) == 0 {
 			x.Raw(`<w:p/>`) // a text box holds a paragraph at least

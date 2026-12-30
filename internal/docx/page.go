@@ -230,7 +230,7 @@ func (e *headerFooter) write(x *xmlx.Writer, d *model.Document, ids styleIDs, nu
 		lead = func() { writeWatermark(x, d, n) }
 	}
 	writeBlocks(x, e.blocks, ids.tables, func(p *model.Paragraph) {
-		writeParagraph(x, p, e.links, ids, numPr{id: num.items[p], level: p.ListLevel}, lead)
+		writeParagraph(x, p, e.links, ids, num.of(p), lead)
 		lead = nil
 	})
 	if lead != nil || len(e.blocks) == 0 {

@@ -330,11 +330,12 @@ func TestDocumentShapeErrors(t *testing.T) {
 }
 
 // TestDrawingsOfTextBoxes takes the drawings that the text of a text box holds, a
-// picture and a group: they are drawings of the document, as those of its text.
+// picture and a group: they are drawings of the document, as those of its text,
+// in the line in docx files, as Word has no others there.
 func TestDrawingsOfTextBoxes(t *testing.T) {
 	t.Parallel()
 
-	for _, format := range []Format{Docx, Odt} {
+	for format, wrap := range map[Format]Wrap{Docx: WrapInline, Odt: WrapSquare} {
 		doc, _ := NewDocument(format)
 		box, err := doc.AddParagraph("").AddTextBox(Rect{Width: Cm(9), Height: Cm(6)}, "")
 		check(t, err)
@@ -355,8 +356,8 @@ func TestDrawingsOfTextBoxes(t *testing.T) {
 		check(t, group.SetWrap(WrapSquare))
 		in = reread(t, doc).Paragraphs()[0].Shapes()[0].Paragraphs()[1]
 		shapes := in.Shapes()
-		if len(shapes) != 2 || shapes[0].Kind() != Picture || shapes[1].Kind() != Group || shapes[1].Wrap() != WrapSquare {
-			t.Fatalf("%v: the text box holds %d drawings", format, len(shapes))
+		if len(shapes) != 2 || shapes[0].Kind() != Picture || shapes[1].Kind() != Group || shapes[1].Wrap() != wrap {
+			t.Fatalf("%v: the text box holds %v", format, shapes)
 		}
 		shapes[1].BringToFront()
 		if _, err := shapes[1].Ungroup(); err != nil || len(in.Shapes()) != 3 {
