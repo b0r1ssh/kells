@@ -36,6 +36,7 @@ func (wb *Workbook) AddSheet(name string) (*Sheet, error) {
 	}
 	s := &model.Sheet{Name: name}
 	wb.model.Sheets = append(wb.model.Sheets, s)
+	wb.model.Calculated = false
 	return &Sheet{model: s, book: wb.model}, nil
 }
 
@@ -76,7 +77,9 @@ func (wb *Workbook) SetDate1904(on bool) error {
 			}
 		}
 	}
-	wb.model.Date1904 = on
+	if on != wb.model.Date1904 {
+		wb.model.Date1904, wb.model.Calculated = on, false
+	}
 	return nil
 }
 

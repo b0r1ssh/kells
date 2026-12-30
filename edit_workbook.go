@@ -55,6 +55,7 @@ func (wb *Workbook) RemoveSheet(name string) error {
 	tables := formula.TablesOf([]*model.Sheet{sh})
 	formula.Edit(m, false, func(f string, _ formula.Place) string { return formula.RemoveSheet(tables.Removed(f), sh.Name) })
 	xlsx.RemoveSheet(m, sh)
+	m.Calculated = false
 	return nil
 }
 

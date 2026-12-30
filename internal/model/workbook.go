@@ -21,6 +21,10 @@ type Workbook struct {
 	Active int
 	// Names are the names its formulas may refer to.
 	Names []Name
+	// Calculated is set while the results of its formulas are those of its
+	// cells: from the reading of a file, but one that asks for them to be
+	// computed, until a value changes. The writers state them then alone.
+	Calculated bool
 }
 
 // DefaultSheetName is the name of the sheet a workbook without sheets gets

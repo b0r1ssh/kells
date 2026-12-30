@@ -136,8 +136,9 @@ func (s *Sheet) SetRowHidden(row int, hidden bool) error {
 	if err != nil {
 		return err
 	}
-	if hidden || s.model.Row(i) != nil {
+	if hidden != s.RowHidden(row) {
 		s.model.TouchRow(i).Hidden = hidden
+		s.book.Calculated = false // SUBTOTAL may leave out the rows hidden
 	}
 	return nil
 }

@@ -18,6 +18,7 @@ package xls
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"github.com/b0r1ssh/cfb"
 
@@ -110,6 +111,8 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 		return nil, err
 	}
 	wb.Meta = key.Meta(c)
+	// LibreOffice may state 0 for a text, as others do for all the results.
+	wb.Calculated = wb.Calculated && strings.Contains(wb.Meta.Application, "Excel")
 	src.Protected = protected
 	return wb, nil
 }
@@ -186,7 +189,7 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 			return nil, nil, false, err
 		}
 	}
-	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{}, formats: map[int]string{}, comments: map[string]string{},
+	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{Calculated: true}, formats: map[int]string{}, comments: map[string]string{},
 		budget: maxShared, columns: maxColumns}
 	end := rd.globals()
 	end += 4 + int(binx.U16(b, end+2)) // past the EOF record of the globals
@@ -228,6 +231,7 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 		byIndex[i] = sh
 	}
 	rd.readNames(byIndex)
+	formula.FreeNames(rd.wb)
 	formula.SettleTables(rd.wb)
 	return rd.wb, key, protected, nil
 }

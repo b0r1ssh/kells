@@ -57,6 +57,7 @@ func (s *Sheet) AddTable(ref, name string) (*SheetTable, error) {
 	m.Columns = make([]model.SheetColumn, at.Right-at.Left+1)
 	s.model.Tables = append(s.model.Tables, m)
 	s.sortTables()
+	s.book.Calculated = false
 	t := s.wrapSheetTable(m)
 	return t, t.SetStyle(StyleTableMedium2)
 }
@@ -179,6 +180,7 @@ func checkSlicers(wb *model.Workbook, t *model.SheetTable) error {
 // change makes fn change tables, of s, or the cells that name their columns,
 // then gives the formulas of the workbook the names they have since.
 func (s *Sheet) change(fn func(), tables ...*model.SheetTable) {
+	s.book.Calculated = false
 	type versions struct{ before, after *formula.SheetTable }
 	vs := make([]versions, len(tables))
 	for i, t := range tables {
@@ -297,6 +299,7 @@ func (t *SheetTable) SetTotalRow(on bool) error {
 		return err
 	}
 	t.model.Look.TotalRow = on
+	t.sheet.book.Calculated = false
 	return nil
 }
 

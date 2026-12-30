@@ -203,7 +203,7 @@ func MapTables(f string, fn func(r TableRef) (string, bool)) string {
 					r = TableRef{}
 				}
 				j = k
-			case j < len(f) && f[j] == '(' || !ValidName(f[i:j]) || params[strings.ToUpper(f[i:j])]:
+			case j < len(f) && f[j] == '(' || !ValidName(f[i:j]) || params[strings.ToUpper(f[i:j])] != "":
 				r = TableRef{}
 			default:
 				if k, _, ok := ranged(f, i, j, 0, 0); ok { // columns, "A:C"

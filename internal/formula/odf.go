@@ -184,6 +184,11 @@ func odfBracket(f string, i int) int {
 // Excel, but for the prefixes FunctionFromODF takes off.
 var functionRenames = map[string]string{
 	"FORMULA": "FORMULATEXT",
+	"B":       "BINOM.DIST.RANGE",
+	// Those of Excel of these names round negative numbers another way, and
+	// need a second argument: they are COM.MICROSOFT.CEILING and FLOOR.
+	"CEILING": "CEILING.MATH",
+	"FLOOR":   "FLOOR.MATH",
 	// The functions of OpenFormula of these names are the newer ones of
 	// Excel; the older ones of Excel are LEGACY.FDIST and LEGACY.FINV.
 	"FDIST": "F.DIST",
@@ -471,10 +476,7 @@ func needsQuotes(name string) bool {
 		}
 		return true
 	}
-	if _, ok := parseRef(name); ok {
-		return true
-	}
-	return isRowCol(name)
+	return isReference(name)
 }
 
 // isRowCol reports whether name reads as a reference of the R1C1 notation,

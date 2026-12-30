@@ -78,7 +78,7 @@ func attr(se xml.StartElement, space, local string) string {
 // the sheet shown first.
 func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	zr := src.Zip
-	r := &reader{zr: zr, wb: &model.Workbook{}, theme: model.DefaultTheme, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr),
+	r := &reader{zr: zr, wb: &model.Workbook{Calculated: true}, theme: model.DefaultTheme, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr),
 		text: odf.TextStyles{}, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
@@ -95,6 +95,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
+	formula.FreeNames(r.wb)
 	formula.SettleTables(r.wb)
 	// The font of the cells is that of the body of the theme: ODF has none for
 	// themes.

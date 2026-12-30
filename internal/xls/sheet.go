@@ -293,6 +293,9 @@ func (sr *sheetReader) formula(d []byte, row, col, xf int) {
 	if len(d) < 20 {
 		return
 	}
+	if int(binx.U16(d, 14))&2 != 0 { // to compute on load: its value may be 0 alone
+		sr.wb.Calculated = false
+	}
 	var c model.Cell
 	if int(binx.U16(d, 12)) == 0xFFFF {
 		switch int(binx.U8(d, 6)) {

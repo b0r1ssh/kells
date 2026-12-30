@@ -101,8 +101,8 @@ type Cell struct {
 	Bool   bool
 	// Result is the type of the value that the formula of a FormulaCell, or
 	// the array formula whose results a cell of NoValue shows, gave when its
-	// file was saved, NoValue when unknown: see SetResult. The writers leave
-	// it out, as office suites compute the formulas again.
+	// file was saved, NoValue when unknown: see SetResult, and
+	// Workbook.Calculated.
 	Result CellType
 }
 

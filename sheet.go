@@ -152,7 +152,10 @@ type Cell struct {
 	// Result is the type of the value a formula gave when the file read was
 	// saved, which Text, Number, Bool or Time holds: the formula of a
 	// FormulaCell, or the array formula whose results an EmptyCell shows.
-	// EmptyCell when there is none: kells does not compute formulas.
+	// EmptyCell when there is none: kells does not compute formulas. A workbook
+	// saved again keeps the results of its file as long as no cell, table or
+	// sheet changes, but those a program that does not compute may have made up;
+	// office suites compute the others.
 	Result CellType
 }
 
