@@ -91,13 +91,13 @@ const fHidden = 0x0004
 // slide reads the slide of the entry e, numbered n: its shapes, their
 // colors given by index from its color scheme, the placeholders among
 // them, which give its layout; whether the slide show skips it; its
-// background, or that of its master; its notes. A slide the file lost, or
-// lists again, is an empty one, so that the others keep their numbers.
+// background, or that of its master; its notes. It returns nil for a slide
+// the file lost, or lists again.
 func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	s := &model.Slide{}
 	rec, ok := rd.object(e.ref, rtSlide)
 	if !ok || rd.read[e.ref] {
-		return s
+		return nil
 	}
 	rd.read[e.ref] = true
 	var masterID, notesID uint32

@@ -122,7 +122,10 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		}
 	}
 	r.index, r.tableStyles = r.d.IndexStyles(), r.d.TableStyles.Index()
-	if err := opc.ReadXML(zr, main, func(x *xmlx.Reader) error {
+	if err := opc.ReadXMLRoot(zr, main, func(x *xmlx.Reader, root xml.StartElement) error {
+		if err := xmlx.CheckRoot(root, w("document")); err != nil {
+			return err
+		}
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == w("background") {
 				return r.readBackground(x, se)

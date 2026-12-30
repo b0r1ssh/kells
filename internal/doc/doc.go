@@ -104,8 +104,7 @@ func read(c *cfb.Reader, password string) (*reader, error) {
 		}
 	}
 	rd.d.Meta = key.Meta(c)
-	rd.read()
-	return rd, nil
+	return rd, rd.read()
 }
 
 // stream returns the bytes of the stream name of c, nil when it has none.
@@ -125,7 +124,7 @@ func stream(c *cfb.Reader, name string) ([]byte, error) {
 // its pictures, its page setup, the paragraphs and tables of its main
 // text, then its headers and footers. The format holds no theme: the document
 // gets the colors of the default one, and the fonts of its text and headings.
-func (rd *reader) read() {
+func (rd *reader) read() error {
 	f := rd.fib
 	rd.fonts = readFonts(f.get(rd.tbl, fcSttbfFfn))
 	var fonts [4]int
@@ -134,6 +133,9 @@ func (rd *reader) read() {
 	rd.buildStyles()
 	rd.index, rd.tableStyles = rd.d.IndexStyles(), rd.d.TableStyles.Index()
 	rd.text = readText(f.get(rd.tbl, fcClx), rd.doc)
+	if !rd.text.holds(f.ccpText) {
+		return fmt.Errorf("%w: text is missing", errs.ErrCorrupt)
+	}
 	rd.papx = readFKPs(rd.doc, f.get(rd.tbl, fcPlcfBtePapx), true)
 	rd.chpx = readFKPs(rd.doc, f.get(rd.tbl, fcPlcfBteChpx), false)
 	rd.readArt()
@@ -156,6 +158,7 @@ func (rd *reader) read() {
 	th := model.DefaultTheme
 	rd.d.LinkFonts(&th)
 	rd.d.SetTheme(th)
+	return nil
 }
 
 // defaults returns the formats paragraphs and runs start from, as Word

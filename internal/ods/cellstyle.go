@@ -3,6 +3,7 @@ package ods
 import (
 	"strconv"
 
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -23,8 +24,9 @@ type cellStyles struct {
 
 // cellKey is what the format a cell is shown with depends on.
 type cellKey struct {
-	format uint32
-	iso    string
+	format  uint32
+	iso     string
+	logical bool
 }
 
 func newCellStyles(book *model.Workbook) *cellStyles {
@@ -33,18 +35,34 @@ func newCellStyles(book *model.Workbook) *cellStyles {
 
 // add returns the place, from 1, of the style of the format c is shown
 // with, naming it the first time; 0 for the default format. It looks the
-// format up once for each format of the workbook and ISO code.
+// format up once for each format of the workbook, ISO code, and whether the
+// cell shows TRUE or FALSE.
 func (cs *cellStyles) add(c *model.Cell) int {
-	if c.Format == 0 && c.Type != model.DateCell {
+	k := cellKey{c.Format, c.ISOCode(), logical(c)}
+	if k == (cellKey{}) {
 		return 0
 	}
-	k := cellKey{c.Format, c.ISOCode()}
 	if i, ok := cs.cells[k]; ok {
 		return i
 	}
-	i := cs.place(cs.book.Shown(c))
+	i := cs.place(cs.shown(c))
 	cs.cells[k] = i
 	return i
+}
+
+// logical reports whether c shows the TRUE or FALSE a formula gives.
+func logical(c *model.Cell) bool {
+	return c.Result == model.BoolCell || c.Type == model.FormulaCell && formula.IsLogical(c.Text)
+}
+
+// shown returns the format c is shown with. LibreOffice shows TRUE as 1 in
+// a cell whose format does not say that it holds a boolean.
+func (cs *cellStyles) shown(c *model.Cell) model.CellFormat {
+	f := cs.book.Shown(c)
+	if isGeneral(f.NumFmt) && logical(c) {
+		f.NumFmt = booleanCode
+	}
+	return f
 }
 
 // addMerged is add for c, the cell the merged range m of sh starts with.
@@ -52,7 +70,7 @@ func (cs *cellStyles) add(c *model.Cell) int {
 // as the model has them, from the cells at its edges: the style takes the
 // right border of the last column and the bottom one of the last row.
 func (cs *cellStyles) addMerged(sh *model.Sheet, m model.CellRange, c *model.Cell) int {
-	f := cs.book.Shown(c)
+	f := cs.shown(c)
 	edge := func(row, col int) model.CellFormat {
 		if e := sh.Cell(row, col); e != nil {
 			return cs.book.Format(e.Format)

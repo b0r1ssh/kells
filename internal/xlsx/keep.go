@@ -72,10 +72,9 @@ var viewAttrs = map[string]bool{
 	"view": true, "colorId": true, "zoomScale": true, "zoomScaleNormal": true, "zoomScaleSheetLayoutView": true, "zoomScalePageLayoutView": true,
 }
 
-// calcAttrs are the attributes of calcPr kept: how formulas are computed.
-var calcAttrs = map[string]bool{
-	"calcMode": true, "refMode": true, "iterate": true, "iterateCount": true, "iterateDelta": true, "fullPrecision": true,
-}
+// calcAttrs are the attributes of calcPr kept: when formulas are computed,
+// and how Excel shows references.
+var calcAttrs = map[string]bool{"calcMode": true, "refMode": true}
 
 // rewrittenRel reports whether what a relationship of the workbook points
 // to is written again, or goes with what is: the sheets, the styles, the

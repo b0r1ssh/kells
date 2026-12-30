@@ -39,6 +39,10 @@ func (d *dataStyles) name(code string) string {
 	return n
 }
 
+// booleanCode is the number format LibreOffice shows TRUE and FALSE with,
+// by the name it gives it.
+const booleanCode = "BOOLEAN"
+
 func isGeneral(code string) bool {
 	return code == "" || strings.EqualFold(code, "General")
 }
@@ -294,6 +298,10 @@ func valueType(code string) string {
 // write writes the data style called name of format code, the styles of
 // its sections first.
 func (d *dataStyles) write(name, code string) {
+	if code == booleanCode {
+		d.b.WriteString(`<number:boolean-style style:name="` + name + `"><number:boolean/></number:boolean-style>`)
+		return
+	}
 	secs := numfmt.Split(code)
 	if len(secs) > 4 {
 		secs = secs[:4]

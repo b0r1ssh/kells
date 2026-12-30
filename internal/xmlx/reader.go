@@ -146,6 +146,19 @@ func (r *Reader) Root() (xml.StartElement, error) {
 	}
 }
 
+// CheckRoot returns an error unless root, the root element of a part, is
+// the one called want: the part would read as an empty one. It is of
+// another version of its format when only the namespace is another.
+func CheckRoot(root xml.StartElement, want xml.Name) error {
+	switch {
+	case root.Name == want:
+		return nil
+	case root.Name.Local == want.Local:
+		return fmt.Errorf("%w: element %s of the namespace %q", errs.ErrUnsupported, want.Local, root.Name.Space)
+	}
+	return fmt.Errorf("%w: root element %s, not %s", errs.ErrCorrupt, root.Name.Local, want.Local)
+}
+
 // Children calls fn with the start of each child element of the element
 // whose start was read last, up to the end of that element. What fn leaves
 // unread of a child is skipped.

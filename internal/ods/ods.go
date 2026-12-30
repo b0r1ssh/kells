@@ -56,10 +56,10 @@ func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
 	return odf.Write(w, odf.MediaSpreadsheet, odf.WithModifyPassword(parts, model.ODFHash(wb.ModifyPassword)))
 }
 
-// writeContent writes content.xml: the styles of the dates, the date the
-// workbook counts dates from when it is not the usual one, then the
-// sheets, as the file states them, and the names, those of each sheet of
-// original with it.
+// writeContent writes content.xml: the styles of the cells, how formulas are
+// computed and the date the workbook counts dates from, then the sheets, as
+// the file states them, and the names, those of each sheet of original with
+// it.
 func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.Sheet, d *drawings) {
 	styles := newCellStyles(wb)
 	d.addFonts(sheets, &styles.fonts)
@@ -115,9 +115,7 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	x.End()
 	x.Start("office:body")
 	x.Start("office:spreadsheet")
-	if wb.Date1904 {
-		x.Raw(`<table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`)
-	}
+	writeCalculation(x, wb)
 	for i, sh := range sheets {
 		writeSheet(x, sh, styles, layout, d, func() { writeNames(x, wb.Names, original[i], sh.Name) })
 	}
@@ -173,6 +171,9 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 	if c.Type == model.FormulaCell || c.Type == model.NoValue {
 		// The result, that LibreOffice computes again in a file it did not write.
 		result := c.ResultValue()
+		if code == booleanCode && result.Type == model.NumberCell {
+			result.Type, result.Bool = model.BoolCell, result.Number != 0
+		}
 		if c = &result; !styles.book.Calculated {
 			return
 		}
@@ -218,6 +219,10 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 	}
 }
 
+// day0 is the date LibreOffice gives a time of day alone. That of Excel,
+// whose 1900 has a 29 February, is the next day.
+var day0 = time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+
 // writeNumber writes the value of c, a number or a date, as typ, the type
 // its number format shows it as, whichever the cell holds: office suites
 // tell a date from a number by its format alone. It returns the number, a
@@ -230,12 +235,18 @@ func writeNumber(x *xmlx.Writer, c *model.Cell, typ string, date1904 bool) float
 	case typ == "date", typ == "time":
 		t, ok = numfmt.Time(v, date1904)
 	}
-	if !ok {
+	switch {
+	case !ok:
 		typ = "float" // the number of no date
+	case typ == "date" && !date1904 && v >= -1 && v < 0:
+		typ = "time" // its date, day0, is that of another number in ods
 	}
 	x.Attr("office:value-type", typ)
 	switch typ {
 	case "date":
+		if !date1904 && v >= 0 && v < 1 {
+			t = t.AddDate(0, 0, -1) // to day0
+		}
 		layout := "2006-01-02T15:04:05.999999999"
 		if t.Equal(t.Truncate(24 * time.Hour)) {
 			layout = time.DateOnly

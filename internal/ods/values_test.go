@@ -35,6 +35,8 @@ func TestReadNumbers(t *testing.T) {
 		{`office:value-type="time" office:time-value="P1M"`, time.Time{}, none},
 		{`office:value-type="time" office:time-value="12:30"`, time.Time{}, none},
 		{`office:value-type="time" office:time-value="PT1.5.2H"`, time.Time{}, none},
+		{`office:value-type="date" office:date-value="1899-12-30T12:30:00"`, date(1899, 12, 31, 12, 30, 0), 0}, // the first day, that Excel has a day later
+		{`office:value-type="date" office:date-value="1899-12-29"`, date(1899, 12, 29, 0, 0, 0), 0},
 		{`office:value-type="float" office:value="-1.5e3"`, time.Time{}, -1500},
 		{`office:value-type="float" office:value="NaN"`, time.Time{}, none},
 		{`office:value-type="float" office:value="Infinity"`, time.Time{}, none},
@@ -83,6 +85,9 @@ func TestWriteNumbers(t *testing.T) {
 		{number(60.5), "[h]:mm", `"float" office:value="60.5"><text:p>1452:00`},
 		{number(1e300), "[h]:mm", `"float" office:value="1e+300"><text:p>1E+300`},
 		{number(46385), "yyyy-mm-dd", `"date" office:date-value="2026-12-29"><text:p>2026-12-29`},
+		{number(0.5), "yyyy-mm-dd hh:mm", `"date" office:date-value="1899-12-30T12:00:00"><text:p>1899-12-31 12:00`},
+		{number(-0.5), "yyyy-mm-dd hh:mm", `"time" office:time-value="-PT12H00M00S"><text:p>-0.5`},
+		{number(1), "yyyy-mm-dd", `"date" office:date-value="1900-01-01"><text:p>1900-01-01`},
 		{date(noon), "", `"date" office:date-value="2026-12-29T12:00:00"><text:p>2026-12-29 12:00:00`},
 		{date(noon.Add(-12 * time.Hour)), "", `"date" office:date-value="2026-12-29"><text:p>2026-12-29`},
 		{date(noon), "h:mm", `"time" office:time-value="PT1113252H00M00S"><text:p>12:00`},
@@ -150,6 +155,23 @@ func TestResults(t *testing.T) {
 	// Those of cells changed since are left to office suites.
 	wb.Calculated = false
 	holds(t, partsOf(t, wb), "content.xml", `table:number-matrix-rows-spanned="2"/>`, `<table:table-cell/>`, `table:formula="of:=[.B3]"/>`)
+}
+
+// TestLogicalResults checks that a formula that gives TRUE or FALSE shows it, in
+// a cell of a boolean format, whichever way its file states the result.
+func TestLogicalResults(t *testing.T) {
+	t.Parallel()
+
+	wb := &model.Workbook{Calculated: true}
+	sh := &model.Sheet{Name: "A"}
+	wb.Sheets = []*model.Sheet{sh}
+	for i, result := range []model.Cell{{Type: model.BoolCell, Bool: true}, {Type: model.NumberCell, Number: 1}, {Type: model.NumberCell}} {
+		c := model.Cell{Type: model.FormulaCell, Text: "B1>1"}
+		c.SetResult(result)
+		sh.SetCell(i, c)
+	}
+	const cell = `<table:table-cell table:style-name="ce1" table:formula="of:=[.B1]&gt;1" office:value-type="boolean" office:boolean-value=`
+	holds(t, partsOf(t, wb), "content.xml", `<number:boolean/>`, cell+`"true"><text:p>TRUE<`, cell+`"true"><text:p>TRUE<`, cell+`"false"><text:p>FALSE<`)
 }
 
 // TestReadNames checks that a name Excel reads as a cell takes one it does not.

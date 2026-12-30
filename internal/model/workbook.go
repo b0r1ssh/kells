@@ -9,6 +9,8 @@ type Workbook struct {
 	// Date1904 counts dates from 1904, as Excel for the Mac did, rather
 	// than from 1900.
 	Date1904 bool
+	// Calculation is how its formulas are computed.
+	Calculation Calculation
 	// Formats are the formats of the cells, each once: format n of a
 	// cell is Formats[n-1]. FormatID adds them.
 	Formats   []CellFormat
@@ -25,6 +27,19 @@ type Workbook struct {
 	// cells: from the reading of a file, but one that asks for them to be
 	// computed, until a value changes. The writers state them then alone.
 	Calculated bool
+}
+
+// Calculation is how the formulas of a workbook are computed.
+type Calculation struct {
+	// Iterate computes the cells that refer to each other in a loop again
+	// and again, where they are otherwise an error: MaxIterations times at
+	// most, 100 when not set, or until they change by MaxChange at most,
+	// 0.001 when not set.
+	Iterate       bool
+	MaxIterations Opt[int]
+	MaxChange     Opt[float64]
+	// AsDisplayed computes with numbers rounded as their cells show them.
+	AsDisplayed bool
 }
 
 // DefaultSheetName is the name of the sheet a workbook without sheets gets

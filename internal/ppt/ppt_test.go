@@ -233,9 +233,7 @@ func TestReadBuilt(t *testing.T) {
 		slideListOf(0,
 			persistAtom(2, 256),
 			rec(rtTextHeaderAtom, 0, le32(0)),
-			rec(rtTextCharsAtom, 0, utf16le("Title")),
-			persistAtom(9, 257),  // a slide the file lost after it
-			persistAtom(2, 258)), // the first slide again
+			rec(rtTextCharsAtom, 0, utf16le("Title"))),
 		slideListOf(1, persistAtom(3, 0x80000000)),
 		hf)
 	c := compound(t, builtFile(doc, [][]byte{slide(0x80000000, fMasterScheme, drawing(shapes...))}, [][]byte{master}))
@@ -246,7 +244,7 @@ func TestReadBuilt(t *testing.T) {
 	if p.SlideWidth != 9144000 || p.SlideHeight != 5143500 {
 		t.Errorf("slide size %d × %d", p.SlideWidth, p.SlideHeight)
 	}
-	if len(p.Slides) != 3 || len(p.Slides[1].Shapes) != 0 || len(p.Slides[2].Shapes) != 0 {
+	if len(p.Slides) != 1 {
 		t.Fatalf("slides %+v", p.Slides)
 	}
 	got := p.Slides[0].Shapes
@@ -856,6 +854,8 @@ func TestReadErrors(t *testing.T) {
 		{"no persist directory", map[string][]byte{"PowerPoint Document": rec(rtUserEditAtom, 0, le32(0, 0, 0, 0, 1, 1, 1, 0)), "Current User": currentUser(0)}, errs.ErrCorrupt},
 		{"encrypted in another way", map[string][]byte{"Current User": encryptedUser, "PowerPoint Document": encrypted.doc}, errs.ErrUnsupported},
 		{"no document", map[string][]byte{"Current User": noDocUser, "PowerPoint Document": noDoc.doc}, errs.ErrCorrupt},
+		{"a slide lost", builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256), persistAtom(9, 257))), [][]byte{slide(0, 0)}, nil), errs.ErrCorrupt},
+		{"a slide listed twice", builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256), persistAtom(2, 257))), [][]byte{slide(0, 0)}, nil), errs.ErrCorrupt},
 	} {
 		if _, _, err := readWith(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)

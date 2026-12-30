@@ -13,6 +13,10 @@ const (
 	recFormula         = 0x0006
 	recFormula4        = 0x0406 // the type of Excel 4, which some writers give BIFF8 formulas
 	recEOF             = 0x000A
+	recCalcCount       = 0x000C
+	recPrecision       = 0x000E
+	recDelta           = 0x0010
+	recIteration       = 0x0011
 	recExternSh        = 0x0017
 	recName            = 0x0018
 	recDateMode        = 0x0022

@@ -3,7 +3,9 @@ package docx
 import (
 	"cmp"
 	"encoding/xml"
+	"fmt"
 
+	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -144,13 +146,17 @@ func (r *reader) readHeadersFooters() error {
 	defer func() { r.rels = mainRels }()
 	own := [model.HeaderKinds]bool{model.AllPages: true, model.FirstPage: r.titlePage, model.EvenPages: r.evenPages}
 	for _, part := range []struct {
-		ids [model.HeaderKinds]string
-		to  *[model.HeaderKinds]*model.HeaderFooter
-	}{{r.headers, &r.d.Headers}, {r.footers, &r.d.Footers}} {
+		root string
+		ids  [model.HeaderKinds]string
+		to   *[model.HeaderKinds]*model.HeaderFooter
+	}{{"hdr", r.headers, &r.d.Headers}, {"ftr", r.footers, &r.d.Footers}} {
 		for kind, id := range part.ids {
-			rel, ok := mainRels[id]
-			if !own[kind] || !ok || rel.External || r.zr.File(rel.Target) == nil {
+			if !own[kind] || id == "" {
 				continue
+			}
+			rel := mainRels[id]
+			if rel.External || r.zr.File(rel.Target) == nil {
+				return fmt.Errorf("%w: a header or footer is missing", errs.ErrCorrupt)
 			}
 			rels, err := opc.ReadRels(r.zr, rel.Target)
 			if err != nil {
@@ -158,7 +164,12 @@ func (r *reader) readHeadersFooters() error {
 			}
 			r.setRels(rel.Target, rels)
 			hf := &model.HeaderFooter{}
-			if err := opc.ReadXML(r.zr, rel.Target, func(x *xmlx.Reader) error { return r.readBlocks(x, &hf.Body) }); err != nil {
+			if err := opc.ReadXMLRoot(r.zr, rel.Target, func(x *xmlx.Reader, root xml.StartElement) error {
+				if err := xmlx.CheckRoot(root, w(part.root)); err != nil {
+					return err
+				}
+				return r.readBlocks(x, &hf.Body)
+			}); err != nil {
 				return err
 			}
 			r.breaker.End(&hf.Body)

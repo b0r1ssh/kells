@@ -3,10 +3,12 @@ package ods
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
@@ -46,6 +48,7 @@ type reader struct {
 	// columns is how many more columns the sheets may hold, over the
 	// workbook.
 	columns int
+	kept    map[string][]byte // what the writer needs of the file, by key
 }
 
 // table is what the reader knows of the table it reads: its columns, and
@@ -79,7 +82,7 @@ func attr(se xml.StartElement, space, local string) string {
 func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	zr := src.Zip
 	r := &reader{zr: zr, wb: &model.Workbook{Calculated: true}, theme: model.DefaultTheme, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr),
-		text: odf.TextStyles{}, columns: maxColumnsOfBook}
+		text: odf.TextStyles{}, columns: maxColumnsOfBook, kept: map[string][]byte{}}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {
@@ -113,10 +116,11 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	return r.wb, nil
 }
 
-// readContent reads content.xml: its font faces and automatic styles,
-// then the date system and the sheets.
+// readContent reads content.xml: its font faces and automatic styles, then
+// how formulas are computed, the date system and the sheets.
 func (r *reader) readContent(x *xmlx.Reader) error {
-	return x.Children(func(se xml.StartElement) error {
+	found := false
+	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSOffice, "font-face-decls"):
 			return odf.ReadFontFaces(x, r.styles.fonts)
@@ -127,15 +131,11 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 				if se.Name != name(odf.NSOffice, "spreadsheet") {
 					return nil
 				}
+				found = true
 				return x.Children(func(se xml.StartElement) error {
 					switch se.Name {
 					case name(odf.NSTable, "calculation-settings"):
-						return x.Children(func(se xml.StartElement) error {
-							if se.Name == name(odf.NSTable, "null-date") {
-								r.wb.Date1904 = attr(se, odf.NSTable, "date-value") == "1904-01-01"
-							}
-							return nil
-						})
+						return r.readCalculation(x, se)
 					case name(odf.NSTable, "named-expressions"):
 						return r.readNames(x, nil)
 					case name(odf.NSTable, "database-ranges"):
@@ -188,6 +188,10 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 		}
 		return nil
 	})
+	if err == nil && !found {
+		return fmt.Errorf("%w: the sheets are missing", errs.ErrCorrupt)
+	}
+	return err
 }
 
 // readRows reads the rows of a group of rows into sh, from row on.
@@ -427,6 +431,9 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, other func(se xml
 		c.Type, c.Bool = model.BoolCell, attr(se, odf.NSOffice, "boolean-value") == "true"
 	case "date":
 		if t, ok := xmlx.ParseDate(attr(se, odf.NSOffice, "date-value")); ok {
+			if !r.wb.Date1904 && t.Truncate(24*time.Hour).Equal(day0) {
+				t = t.AddDate(0, 0, 1)
+			}
 			c.Type, c.Time = model.DateCell, t
 		}
 	case "time":

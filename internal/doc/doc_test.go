@@ -298,6 +298,23 @@ func TestReadErrors(t *testing.T) {
 		}
 	}
 
+	// Without the stream that says where its text is.
+	b, err := os.ReadFile("testdata/text.doc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := cfb.Open(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, err := stream(c, "WordDocument")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBytes(compound(t, "WordDocument", main)); !errors.Is(err, errs.ErrCorrupt) {
+		t.Errorf("no table stream: %v, want %v", err, errs.ErrCorrupt)
+	}
+
 	// A FIB that names nothing: an empty document.
 	d, err := readBytes(compound(t, "WordDocument", fibOf(nFibWord97, 0)))
 	if err != nil || len(d.Body) != 0 {
