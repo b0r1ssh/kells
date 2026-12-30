@@ -11,7 +11,14 @@ import (
 // Workbook is a spreadsheet: Ods or Xlsx, which kells writes and reads,
 // or Xls, which it reads.
 type Workbook struct {
-	file[*model.Workbook]
+	file
+	model *model.Workbook
+}
+
+// newWorkbook returns the workbook of the model m, of a file in format saved
+// again with the protection prot.
+func newWorkbook(format Format, m *model.Workbook, prot protection) *Workbook {
+	return &Workbook{file: file{format: format, protection: prot, anyModel: m}, model: m}
 }
 
 // NewWorkbook returns an empty workbook in format, Ods or Xlsx. Its
@@ -21,8 +28,7 @@ func NewWorkbook(format Format) (*Workbook, error) {
 	if err := checkNew(format, workbook); err != nil {
 		return nil, err
 	}
-	return &Workbook{file[*model.Workbook]{format: format, formats: workbookFormats,
-		model: &model.Workbook{File: model.File{Meta: newMeta()}}}}, nil
+	return newWorkbook(format, &model.Workbook{File: model.File{Meta: newMeta()}}, protection{}), nil
 }
 
 // AddSheet adds an empty sheet called name after the others. The name

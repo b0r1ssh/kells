@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
@@ -60,7 +59,7 @@ func seedWorkbook() *model.Workbook {
 // sound: reading them, then writing what is read, may not panic or hang.
 func FuzzRead(f *testing.F) {
 	var b bytes.Buffer
-	if err := (Codec{}).Write(&b, seedWorkbook(), codec.Options{}); err != nil {
+	if err := Write(&b, seedWorkbook()); err != nil {
 		f.Fatal(err)
 	}
 	seed, err := zipx.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()), zipx.Limits{})
@@ -114,10 +113,10 @@ func FuzzRead(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wb, err := Codec{}.Read(&codec.Source{Zip: zr})
+		wb, err := Read(zr)
 		if err != nil {
 			return // errors are expected: only panics and hangs fail
 		}
-		_ = Codec{}.Write(io.Discard, wb, codec.Options{})
+		_ = Write(io.Discard, wb)
 	})
 }

@@ -12,18 +12,9 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 )
-
-// readWith reads the file of c with password, as kells reads it: its
-// model, and whether it needs password.
-func readWith(c *cfb.Reader, password string) (*model.Workbook, bool, error) {
-	src := &codec.Source{CFB: c, Password: password}
-	m, err := Codec{}.Read(src)
-	return m, src.Protected, err
-}
 
 // The files of testdata, which LibreOffice saved: values.xls holds a
 // sheet of a text, numbers, a boolean, a date and a time, formulas of a
@@ -43,7 +34,7 @@ func readFile(t *testing.T, path string) *model.Workbook {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wb, _, err := readWith(c, "")
+	wb, _, err := Read(c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +162,7 @@ func TestReadBIFF5(t *testing.T) {
 			rec(recBoundSht, le32(pos[1]), []byte{0, 0}, str5("Лист2")),
 		}
 	}, sheet1, sheet2)
-	wb, _, err := readWith(compound(t, map[string][]byte{"Book": b}), "")
+	wb, _, err := Read(compound(t, map[string][]byte{"Book": b}), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +410,7 @@ func TestReadErrors(t *testing.T) {
 		{"cut short in its sheet", map[string][]byte{"Workbook": workbook(8, nil, one, bof(8, 0x0010))}, errs.ErrCorrupt},
 		{"two sheets in one place", map[string][]byte{"Workbook": workbook(8, nil, two, append(bof(8, 0x0010), eof()...))}, errs.ErrCorrupt},
 	} {
-		if _, _, err := readWith(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
+		if _, _, err := Read(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
 		}
 	}

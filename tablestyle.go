@@ -238,31 +238,33 @@ func (p *TableStylePart) Border(side BorderSides) (style BorderStyle, c Color, s
 // AddTableStyle adds a table style called name to the file, which sets nothing
 // yet. It fails when name is empty or holds a control character, or when the
 // file has a style of that name, whatever the case.
-func (f *file[M]) AddTableStyle(name StyleName) (*TableStyle, error) {
-	if err := checkNewStyle(f.model, string(name)); err != nil {
+func (f *file) AddTableStyle(name StyleName) (*TableStyle, error) {
+	if err := checkNewStyle(f.anyModel, string(name)); err != nil {
 		return nil, err
 	}
 	s := &model.TableStyle{Name: string(name)}
-	f.shared().TableStyles = append(f.shared().TableStyles, s)
-	return &TableStyle{owner: f.model, model: s}, nil
+	shared := f.anyModel.Shared()
+	shared.TableStyles = append(shared.TableStyles, s)
+	return &TableStyle{owner: f.anyModel, model: s}, nil
 }
 
 // TableStyle returns the table style of the file called name, whatever the
 // case, and whether it has one: a ready-made one, such as StyleTableGrid, once a
 // table has it.
-func (f *file[M]) TableStyle(name StyleName) (*TableStyle, bool) {
-	s := f.shared().TableStyles.Index().Style(string(name))
+func (f *file) TableStyle(name StyleName) (*TableStyle, bool) {
+	s := f.anyModel.Shared().TableStyles.Index().Style(string(name))
 	if s == nil {
 		return nil, false
 	}
-	return &TableStyle{owner: f.model, model: s}, true
+	return &TableStyle{owner: f.anyModel, model: s}, true
 }
 
 // TableStyles returns the table styles of the file.
-func (f *file[M]) TableStyles() []*TableStyle {
-	styles := make([]*TableStyle, len(f.shared().TableStyles))
-	for i, s := range f.shared().TableStyles {
-		styles[i] = &TableStyle{owner: f.model, model: s}
+func (f *file) TableStyles() []*TableStyle {
+	shared := f.anyModel.Shared()
+	styles := make([]*TableStyle, len(shared.TableStyles))
+	for i, s := range shared.TableStyles {
+		styles[i] = &TableStyle{owner: f.anyModel, model: s}
 	}
 	return styles
 }
@@ -271,12 +273,12 @@ func (f *file[M]) TableStyles() []*TableStyle {
 // tables lose the look it gives them, but not what their cells set themselves,
 // and the styles based on it take the style it is based on. It fails when the
 // file has no such style.
-func (f *file[M]) RemoveTableStyle(name StyleName) error {
-	s := f.shared().TableStyles.Index().Style(string(name))
+func (f *file) RemoveTableStyle(name StyleName) error {
+	s := f.anyModel.Shared().TableStyles.Index().Style(string(name))
 	if s == nil {
 		return fmt.Errorf("kells: no table style %q", name)
 	}
-	f.model.RemoveTableStyle(s)
+	f.anyModel.RemoveTableStyle(s)
 	return nil
 }
 

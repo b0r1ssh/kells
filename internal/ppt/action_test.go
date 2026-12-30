@@ -45,7 +45,7 @@ func TestReadActions(t *testing.T) {
 		group([4]int32{0, 0, 10, 10}, append(anchor(0, 100, 50, 150), interactive(iiJump, 0, 6)...),
 			shape(1, 0, childAnchor(0, 0, 10, 10))),
 	))
-	p, _, err := readWith(compound(t, builtFile(doc, [][]byte{first, slide(0, 0, drawing())}, nil)), "")
+	p, _, err := Read(compound(t, builtFile(doc, [][]byte{first, slide(0, 0, drawing())}, nil)), "")
 	if err != nil {
 		t.Fatal(err)
 	}

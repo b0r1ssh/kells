@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -92,10 +91,9 @@ type cellStyle struct {
 	borders [4]model.Border
 }
 
-// Read reads the document of the package of src, an odt file: its
-// properties, its styles, its lists, and the paragraphs of its body.
-func (Codec) Read(src *codec.Source) (*model.Document, error) {
-	zr := src.Zip
+// Read reads the document of zr, an odt file: its properties, its styles,
+// its lists, and the paragraphs of its body.
+func Read(zr *zipx.Reader) (*model.Document, error) {
 	r := &reader{
 		zr: zr, d: &model.Document{}, theme: model.DefaultTheme, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},

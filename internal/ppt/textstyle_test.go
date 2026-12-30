@@ -49,7 +49,7 @@ func TestReadTextStyles(t *testing.T) {
 	read := func(env, master []byte) []string {
 		t.Helper()
 		doc := document(4320, 1, env, slideListOf(0, persistAtom(2, 256)), slideListOf(1, persistAtom(3, main)))
-		p, _, err := readWith(compound(t, builtFile(doc, [][]byte{slide(main, fMasterScheme, drawn())}, [][]byte{master})), "")
+		p, _, err := Read(compound(t, builtFile(doc, [][]byte{slide(main, fMasterScheme, drawn())}, [][]byte{master})), "")
 		if err != nil {
 			t.Fatal(err)
 		}

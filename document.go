@@ -13,7 +13,14 @@ import (
 // configuration of the user interface, the macros and the RDF metadata of an
 // odt file.
 type Document struct {
-	file[*model.Document]
+	file
+	model *model.Document
+}
+
+// newDocument returns the document of the model m, of a file in format saved
+// again with the protection prot.
+func newDocument(format Format, m *model.Document, prot protection) *Document {
+	return &Document{file: file{format: format, protection: prot, anyModel: m}, model: m}
 }
 
 // NewDocument returns an empty document in format, Odt or Docx. Its
@@ -28,12 +35,12 @@ func NewDocument(format Format) (*Document, error) {
 		return nil, err
 	}
 	theme := model.DocumentTheme
-	return &Document{file[*model.Document]{format: format, formats: documentFormats, model: &model.Document{
+	return newDocument(format, &model.Document{
 		File:             model.File{Meta: newMeta(), Theme: &theme},
 		DefaultRun:       model.DefaultRun,
 		DefaultParagraph: model.DefaultParagraph,
 		Styles:           model.BuiltinStyles(),
-	}}}, nil
+	}, protection{}), nil
 }
 
 // AddParagraph adds a paragraph of text at the end of the document. In

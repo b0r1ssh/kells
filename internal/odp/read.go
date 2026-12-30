@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -68,11 +67,9 @@ type pageStyle struct {
 	fill   odf.GraphicStyle // that of its background
 }
 
-// Read reads the presentation of the package of src, an odp file: its
-// properties, the size of its slides and its slides, in order, with their
-// shapes.
-func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
-	zr := src.Zip
+// Read reads the presentation of zr, an odp file: its properties, the size
+// of its slides and its slides, in order, with their shapes.
+func Read(zr *zipx.Reader) (*model.Presentation, error) {
 	r := &reader{
 		zr: zr, p: &model.Presentation{}, fonts: map[string]string{}, text: odf.TextStyles{},
 		graphics: odf.NewGraphicStyles(zr), layouts: map[string][2]int64{}, masters: map[string]string{},

@@ -9,7 +9,14 @@ import (
 // Presentation is a slide show: Odp or Pptx, which kells writes and reads,
 // or Ppt, which it reads.
 type Presentation struct {
-	file[*model.Presentation]
+	file
+	model *model.Presentation
+}
+
+// newPresentation returns the presentation of the model m, of a file in
+// format saved again with the protection prot.
+func newPresentation(format Format, m *model.Presentation, prot protection) *Presentation {
+	return &Presentation{file: file{format: format, protection: prot, anyModel: m}, model: m}
 }
 
 // NewPresentation returns an empty presentation in format, Odp or Pptx. Its
@@ -19,8 +26,7 @@ func NewPresentation(format Format) (*Presentation, error) {
 	if err := checkNew(format, presentation); err != nil {
 		return nil, err
 	}
-	return &Presentation{file[*model.Presentation]{format: format, formats: presentationFormats,
-		model: &model.Presentation{File: model.File{Meta: newMeta()}}}}, nil
+	return newPresentation(format, &model.Presentation{File: model.File{Meta: newMeta()}}, protection{}), nil
 }
 
 // SetSlideSize sets the size of every slide of the presentation, from 1

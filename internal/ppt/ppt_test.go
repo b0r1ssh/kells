@@ -14,20 +14,11 @@ import (
 
 	"github.com/b0r1ssh/cfb"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
 )
-
-// readWith reads the file of c with password, as kells reads it: its
-// model, and whether it needs password.
-func readWith(c *cfb.Reader, password string) (*model.Presentation, bool, error) {
-	src := &codec.Source{CFB: c, Password: password}
-	m, err := Codec{}.Read(src)
-	return m, src.Protected, err
-}
 
 // The files of testdata, which LibreOffice saved: text.ppt holds a slide
 // of a text box of formatted runs, a line break, a hyperlink and a
@@ -57,7 +48,7 @@ func readBytes(b []byte) (*model.Presentation, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, _, err := readWith(c, "")
+	p, _, err := Read(c, "")
 	return p, err
 }
 
@@ -237,7 +228,7 @@ func TestReadBuilt(t *testing.T) {
 		slideListOf(1, persistAtom(3, 0x80000000)),
 		hf)
 	c := compound(t, builtFile(doc, [][]byte{slide(0x80000000, fMasterScheme, drawing(shapes...))}, [][]byte{master}))
-	p, _, err := readWith(c, "")
+	p, _, err := Read(c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +351,7 @@ func TestReadPictures(t *testing.T) {
 	}
 	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256)), dgg), [][]byte{slide(0, 0, drawing(shapes...))}, nil)
 	streams["Pictures"] = delayed
-	p, _, err := readWith(compound(t, streams), "")
+	p, _, err := Read(compound(t, streams), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +400,7 @@ func TestReadTableBuilt(t *testing.T) {
 		line(0, 0, 10, 10))
 	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256))),
 		[][]byte{slide(0, 0, drawing(table, noCells))}, nil)
-	p, _, err := readWith(compound(t, streams), "")
+	p, _, err := Read(compound(t, streams), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +511,7 @@ func TestReadTableStyles(t *testing.T) {
 		pkg := rec(0xF122, 1, le16(propPackage|0x8000), le32(uint32(len(tt.table))), tt.table)
 		grid := group([4]int32{0, 0, 200, 200}, slices.Concat(props(propTableProperties, 1), pkg, anchor(0, 0, 200, 200)),
 			cell(0, 0, 0x0000FF), cell(100, 0, 0x0000FF), cell(0, 100, 0x00FF00), cell(100, 100, 0xFF0000), line(0, 100, 200, 100))
-		p, _, err := readWith(compound(t, builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256)), slideListOf(1, persistAtom(3, main)), rec(rtRoundTripTableStyles, 0, tt.styles)),
+		p, _, err := Read(compound(t, builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256)), slideListOf(1, persistAtom(3, main)), rec(rtRoundTripTableStyles, 0, tt.styles)),
 			[][]byte{slide(main, 0, drawing(grid))}, [][]byte{rec(rtMainMaster, 0, master...)})), "")
 		if err != nil {
 			t.Fatal(err)
@@ -622,7 +613,7 @@ func TestReadMasters(t *testing.T) {
 		rec(rtMainMaster, 0, style(0, 1), style(1, 0), drawingOn(background(0x000000FF))),
 		slideOf(slTitleSlide, main, 0, 0, drawingOn(background(0x00FFFFFF))),
 	}
-	p, _, err := readWith(compound(t, builtFile(doc, slides, masters)), "")
+	p, _, err := Read(compound(t, builtFile(doc, slides, masters)), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -709,7 +700,7 @@ func TestReadPassword(t *testing.T) {
 	t.Parallel()
 
 	c := compound(t, encryptedFile(t, "kells", false))
-	p, protected, err := readWith(c, "kells")
+	p, protected, err := Read(c, "kells")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -721,7 +712,7 @@ func TestReadPassword(t *testing.T) {
 		t.Errorf("title %q, want that of the EncryptedSummary stream", p.Meta.Title)
 	}
 	for _, pw := range []string{"", "other"} {
-		if _, _, err := readWith(c, pw); !errors.Is(err, errs.ErrPassword) {
+		if _, _, err := Read(c, pw); !errors.Is(err, errs.ErrPassword) {
 			t.Errorf("read with %q: %v, want ErrPassword", pw, err)
 		}
 	}
@@ -739,7 +730,7 @@ func TestReadPassword(t *testing.T) {
 	// changes: it opens with no password, or with any.
 	plain := compound(t, encryptedFile(t, defaultPassword, true))
 	for _, pw := range []string{"", "any"} {
-		p, protected, err := readWith(plain, pw)
+		p, protected, err := Read(plain, pw)
 		if err != nil || protected || p.Meta.Title != "Slides of kells" {
 			t.Errorf("default password, read with %q: %v, %v, %q", pw, protected, err, p.Meta.Title)
 		}
@@ -810,7 +801,7 @@ func TestPreviousEdit(t *testing.T) {
 	f.add(3, []byte("padding"))
 	last := f.edit(0, 7) // offset 7 holds no edit
 	c := compound(t, map[string][]byte{"PowerPoint Document": f.doc, "Current User": currentUser(last)})
-	p, _, err := readWith(c, "")
+	p, _, err := Read(c, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +848,7 @@ func TestReadErrors(t *testing.T) {
 		{"a slide lost", builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256), persistAtom(9, 257))), [][]byte{slide(0, 0)}, nil), errs.ErrCorrupt},
 		{"a slide listed twice", builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256), persistAtom(2, 257))), [][]byte{slide(0, 0)}, nil), errs.ErrCorrupt},
 	} {
-		if _, _, err := readWith(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
+		if _, _, err := Read(compound(t, tt.streams), ""); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
 		}
 	}
@@ -926,7 +917,7 @@ func TestReadHiddenShapes(t *testing.T) {
 		group([4]int32{0, 0, 10, 10}, anchor(0, 0, 10, 10), member(hidden...)),
 		shape(1, 0, anchor(0, 0, 10, 10), props(msbin.PropGroupShape, 0x00020000)),
 	))}, nil)
-	p, _, err := readWith(compound(t, streams), "")
+	p, _, err := Read(compound(t, streams), "")
 	if err != nil {
 		t.Fatal(err)
 	}
