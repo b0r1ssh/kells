@@ -49,16 +49,16 @@ const notesSize = `<a:lvl1pPr><a:defRPr sz="1200"/></a:lvl1pPr>`
 // notesName returns the name of the part of the notes of slide i, from 0.
 func notesName(i int) string { return "ppt/notesSlides/notesSlide" + strconv.Itoa(i+1) + ".xml" }
 
-// notesParts returns the part of the notes of slide i, s, with its
+// notesParts returns the part of notes, those of slide i, with its
 // relationships: to the notes master at master, to the slide, and to the
 // targets of its hyperlinks.
-func notesParts(s *model.Slide, i int, master string) []opc.Part {
+func notesParts(notes []*model.Paragraph, i int, master string) []opc.Part {
 	rels := []opc.Rel{
 		{ID: "rId1", Type: relNotesMaster, Target: master},
 		{ID: "rId2", Type: relSlide, Target: "../slides/slide" + strconv.Itoa(i+1) + ".xml"},
 	}
 	links := map[string]string{}
-	for _, p := range s.Notes {
+	for _, p := range notes {
 		for _, r := range p.Runs {
 			if r.Link != "" && links[r.Link] == "" {
 				links[r.Link] = "rId" + strconv.Itoa(len(rels)+1)
@@ -67,19 +67,19 @@ func notesParts(s *model.Slide, i int, master string) []opc.Part {
 		}
 	}
 	return []opc.Part{
-		{Name: notesName(i), ContentType: typeNotesSlide, Write: opc.XML(func(x *xmlx.Writer) { writeNotes(x, s, links) })},
+		{Name: notesName(i), ContentType: typeNotesSlide, Write: opc.XML(func(x *xmlx.Writer) { writeNotes(x, notes, links) })},
 		opc.RelsPart(notesName(i), rels),
 	}
 }
 
-// writeNotes writes the notes page of s: the picture of the slide, then its
-// notes in the placeholder of the body.
-func writeNotes(x *xmlx.Writer, s *model.Slide, links map[string]string) {
+// writeNotes writes the notes page of a slide: its picture, then notes in the
+// placeholder of the body.
+func writeNotes(x *xmlx.Writer, notes []*model.Paragraph, links map[string]string) {
 	x.Raw(`<p:notes` + namespaces + `><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
 		`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>` +
 		`<p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>` +
 		`<p:txBody><a:bodyPr/><a:lstStyle>` + notesSize + `</a:lstStyle>`)
-	for _, p := range s.Notes {
+	for _, p := range notes {
 		dml.WriteParagraph(x, p, links)
 	}
 	x.Raw(`</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`)

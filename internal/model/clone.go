@@ -71,14 +71,13 @@ func (sh *Shape) Clone() *Shape {
 // Clone returns a copy of p that shares nothing with it but its list: its
 // runs and their drawings.
 func (p *Paragraph) Clone() *Paragraph {
-	c := *p
-	c.Runs = slices.Clone(p.Runs)
-	for i, r := range c.Runs {
+	c := p.Copy()
+	for _, r := range c.Runs {
 		if r.Shape != nil {
-			c.Runs[i].Shape = r.Shape.Clone()
+			r.Shape = r.Shape.Clone()
 		}
 	}
-	return &c
+	return c
 }
 
 // Clone returns a copy of t that shares nothing with it: its cells, their

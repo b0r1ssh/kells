@@ -134,7 +134,7 @@ func (t TextReader) ReadParagraph(x *xmlx.Reader) (*model.Paragraph, error) {
 			para.Runs[n-1].Text += text
 			return
 		}
-		para.Runs = append(para.Runs, model.Run{Text: text, Format: f, Link: link})
+		para.Runs = append(para.Runs, &model.Run{Text: text, Format: f, Link: link})
 	}
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
@@ -298,11 +298,11 @@ func (t TextReader) readRunFormat(x *xmlx.Reader, se xml.StartElement) (model.Ru
 				return nil
 			})
 		case an("latin"):
-			f.Font = t.Theme.Font(attr(se, "typeface"))
+			f.Font = attr(se, "typeface")
 		case an("ea"):
-			f.EastAsianFont = t.Theme.Font(attr(se, "typeface"))
+			f.EastAsianFont = attr(se, "typeface")
 		case an("cs"):
-			f.ComplexFont = t.Theme.Font(attr(se, "typeface"))
+			f.ComplexFont = attr(se, "typeface")
 		case an("hlinkClick"):
 			if id, ok := xmlx.Attr(se, opc.NSRelationship, "id"); ok && t.Link != nil {
 				link = t.Link(strings.TrimSpace(id))

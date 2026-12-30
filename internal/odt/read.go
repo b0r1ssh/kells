@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,7 @@ type autoStyle struct {
 type reader struct {
 	zr    *zipx.Reader
 	d     *model.Document
+	theme model.Theme
 	fonts map[string]string // the family of each font face, by its name
 	auto  map[string]*autoStyle
 	// listStyles gives the levels of each list style; lists the list of
@@ -38,27 +40,50 @@ type reader struct {
 	listStyles map[string]*model.List
 	lists      map[string]*model.List
 	last       map[string]*model.List
-	// outline is the heading style of each outline level.
-	outline map[int]string
+	// outline is the heading style of each outline level, and headings the
+	// list that numbers the headings, those of its levels that have a label,
+	// nil until one is read.
+	outline  map[int]string
+	headings *model.List
 	// index finds the styles of the document, those of the text of shapes.
 	index model.StyleIndex
 	// The automatic styles of tables, rows, columns, cells and frames.
 	tables      map[string]tableStyle
 	rowFills    map[string]model.Opt[model.Color]
-	columns     map[string]int64 // the width of each column style, 0 for a relative one
+	columns     map[string]columnStyle
 	cells       map[string]*cellStyle
+	copied      int                // the paragraphs and runs of the cells repeated
 	graphics    *odf.GraphicStyles // of the drawings: named, automatic and default
 	pageLayouts map[string]*pageLayout
-	inHeader    bool // the text read is that of a header or a footer
-	watermarked bool // the paragraph read holds the watermark
+	// masters are the master pages by their names, startMasters those that the
+	// styles of paragraphs and tables start a page of, by the names of the
+	// styles, and master the last one that the text starts.
+	masters      map[string]*masterPage
+	startMasters map[string]string
+	master       string
+	inHeader     bool // the text read is that of a header or a footer
+	watermarked  bool // the paragraph read holds the watermark
+	hides        bool // a style of the file hides its text
+	// spread gives the tables whose width depends on that of the text the
+	// widths of their columns.
+	spread []func(text int64)
 }
 
-// tableStyle is what the style of a table sets: its table:align, and the
-// fill behind its rows, which are behind their cells.
+// tableStyle is what the style of a table sets: its table:align, its width, a
+// length or a share of that of the text, at most all of it as LibreOffice
+// draws it, the fill behind its rows, which are behind their cells, and what
+// it starts on.
 type tableStyle struct {
 	align string
+	width int64
+	share float64
 	fill  model.Opt[model.Color]
+	start model.Break
 }
+
+// columnStyle is what the style of a column sets: its width, in EMU, and its
+// share of that of its table, among those of the others.
+type columnStyle struct{ width, share float64 }
 
 // cellStyle is what the style of a cell sets: its fill and borders, top,
 // left, bottom and right.
@@ -72,11 +97,11 @@ type cellStyle struct {
 func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	zr := src.Zip
 	r := &reader{
-		zr: zr, d: &model.Document{}, fonts: map[string]string{}, auto: map[string]*autoStyle{},
+		zr: zr, d: &model.Document{}, theme: model.DefaultTheme, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},
 		outline: map[int]string{}, tables: map[string]tableStyle{}, rowFills: map[string]model.Opt[model.Color]{},
-		columns: map[string]int64{}, cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(zr),
-		pageLayouts: map[string]*pageLayout{},
+		columns: map[string]columnStyle{}, cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(zr),
+		pageLayouts: map[string]*pageLayout{}, masters: map[string]*masterPage{}, startMasters: map[string]string{}, master: "Standard",
 	}
 	// Properties damaged do not keep the document from being read, as
 	// office suites open it.
@@ -93,6 +118,13 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
+	r.setPage()
+	for _, spread := range r.spread {
+		spread(r.d.Page.TextWidth())
+	}
+	r.d.LinkFonts(&r.theme)
+	r.d.SetTheme(r.theme)
+	odf.SettleLinks(r.d)
 	r.d.Original = odf.Keep(zr, formatName)
 	r.d.ModifyPassword = odf.ReadModifyPassword(zr)
 	return r.d, nil
@@ -134,13 +166,15 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 	names := map[string]string{}
 	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
+		case name(odf.NSLoext, "theme"):
+			return odf.ReadTheme(x, &r.theme)
 		case name(odf.NSStyle, "default-style"):
 			switch attr(se, odf.NSStyle, "family") {
 			case "paragraph":
 				return r.readProperties(x, &r.d.DefaultParagraph, &r.d.DefaultRun)
 			case "graphic":
 				r.graphics.Default = &odf.GraphicStyle{}
-				return odf.ReadGraphicStyle(x, r.graphics.Default)
+				return odf.ReadGraphicStyle(x, r.fonts, r.graphics.Default)
 			}
 			return nil
 		case name(odf.NSDraw, "stroke-dash"):
@@ -164,11 +198,12 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 			case "graphic":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(attr(se, odf.NSStyle, "name"), g)
-				return odf.ReadGraphicStyle(x, g)
+				return odf.ReadGraphicStyle(x, r.fonts, g)
 			default:
 				return nil
 			}
 			n := attr(se, odf.NSStyle, "name")
+			r.addStartMaster(se)
 			s := raw{style: &model.Style{Kind: kind}, parent: attr(se, odf.NSStyle, "parent-style-name"), next: attr(se, odf.NSStyle, "next-style-name")}
 			s.style.Name = attr(se, odf.NSStyle, "display-name")
 			if s.style.Name == "" || n == "Standard" {
@@ -185,7 +220,7 @@ func (r *reader) readNamedStyles(x *xmlx.Reader) error {
 			if kind == model.CharacterStyle {
 				s.style.Paragraph = model.ParagraphFormat{}
 			}
-		case name(odf.NSText, "list-style"):
+		case name(odf.NSText, "list-style"), name(odf.NSText, "outline-style"):
 			return r.readListStyle(x, se)
 		}
 		return nil
@@ -213,7 +248,14 @@ func (r *reader) readProperties(x *xmlx.Reader, para *model.ParagraphFormat, tex
 		case name(odf.NSStyle, "paragraph-properties"):
 			odf.ReadParagraphProperties(se, para)
 		case name(odf.NSStyle, "text-properties"):
-			odf.ReadTextProperties(se, r.fonts, text)
+			// Which slides and sheets do not follow.
+			switch attr(se, odf.NSText, "display") {
+			case "none":
+				text.Hidden, r.hides = model.Some(true), true
+			case "true":
+				text.Hidden = model.Some(false)
+			}
+			return odf.ReadTextProperties(x, se, r.fonts, text)
 		}
 		return nil
 	})
@@ -233,7 +275,7 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == name(odf.NSOffice, "text") {
 					found = true
-					err := r.readBlocks(x, &r.d.Body, nil, 0, 0)
+					err := r.readBlocks(x, &r.d.Body, item{})
 					r.d.Body = dropSeparators(r.d.Body)
 					return err
 				}
@@ -256,6 +298,7 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 		switch se.Name {
 		case name(odf.NSStyle, "style"):
 			n := attr(se, odf.NSStyle, "name")
+			r.addStartMaster(se)
 			switch family := attr(se, odf.NSStyle, "family"); family {
 			case "paragraph", "text":
 				a := &autoStyle{family: family, parent: attr(se, odf.NSStyle, "parent-style-name")}
@@ -264,7 +307,7 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 			case "graphic":
 				g := &odf.GraphicStyle{Parent: attr(se, odf.NSStyle, "parent-style-name")}
 				r.graphics.Add(n, g)
-				return odf.ReadGraphicStyle(x, g)
+				return odf.ReadGraphicStyle(x, r.fonts, g)
 			case "table", "table-row", "table-column", "table-cell":
 				return r.readObjectStyle(x, n)
 			}
@@ -279,7 +322,7 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 }
 
 // readObjectStyle reads the automatic style called n: of a table, its
-// alignment and fill; of a row, its fill; of a column, its width; of a
+// alignment, width and fill; of a row, its fill; of a column, its width; of a
 // cell, its fill and borders.
 func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 	return x.Children(func(se xml.StartElement) error {
@@ -289,12 +332,16 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 		}
 		switch se.Name {
 		case name(odf.NSStyle, "table-properties"):
-			r.tables[n] = tableStyle{align: attr(se, odf.NSTable, "align"), fill: fill}
+			width, _ := odf.ParseLength(attr(se, odf.NSStyle, "width"))
+			r.tables[n] = tableStyle{
+				align: attr(se, odf.NSTable, "align"), width: width, share: min(share(attr(se, odf.NSStyle, "rel-width"), "%")/100, 1),
+				fill: fill, start: odf.ReadBreak(se).Value,
+			}
 		case name(odf.NSStyle, "table-row-properties"):
 			r.rowFills[n] = fill
 		case name(odf.NSStyle, "table-column-properties"):
 			w, _ := odf.ParseLength(attr(se, odf.NSStyle, "column-width"))
-			r.columns[n] = w
+			r.columns[n] = columnStyle{width: float64(w), share: share(attr(se, odf.NSStyle, "rel-column-width"), "*")}
 		case name(odf.NSStyle, "table-cell-properties"):
 			c := &cellStyle{fill: fill}
 			all, _ := odf.ParseBorder(attr(se, odf.NSFO, "border"))
@@ -305,6 +352,7 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 				}
 			}
 			r.cells[n] = c
+			return odf.ReadCellLinks(x, &c.fill, [4]*model.Border{&c.borders[0], &c.borders[1], &c.borders[2], &c.borders[3]})
 		}
 		return nil
 	})
@@ -334,7 +382,10 @@ func (r *reader) readListStyle(x *xmlx.Reader, se xml.StartElement) error {
 			if data, err := r.zr.ReadFile(odf.Unhref(attr(se, odf.NSXLink, "href"))); err == nil {
 				lv.Picture, _ = model.DecodePicture(data)
 			}
-		case "list-level-style-number":
+		case "list-level-style-number", "outline-level-style":
+			if se.Name.Local == "outline-level-style" && attr(se, odf.NSStyle, "num-format") == "" {
+				return nil // headings without a number
+			}
 			style, ok := numberFormats[attr(se, odf.NSStyle, "num-format")]
 			if !ok {
 				style = model.NumDecimal
@@ -350,8 +401,9 @@ func (r *reader) readListStyle(x *xmlx.Reader, se xml.StartElement) error {
 		return x.Children(func(se xml.StartElement) error {
 			if se.Name == name(odf.NSStyle, "text-properties") {
 				var f model.RunFormat
-				odf.ReadTextProperties(se, r.fonts, &f)
+				err := odf.ReadTextProperties(x, se, r.fonts, &f)
 				lv.Font = f.Font
+				return err
 			}
 			if se.Name != name(odf.NSStyle, "list-level-properties") {
 				return nil
@@ -402,12 +454,41 @@ func numberText(se xml.StartElement, level int) string {
 	return b.String()
 }
 
-// readBlocks reads the paragraphs and tables of a body or a list item into
-// blocks, those of sections and indexes included: as items of list at
-// level, from 0, when list is not nil, the first restarting the numbering
-// at restart when it is not 0.
-func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, list *model.List, level, restart int) error {
-	return x.Children(func(se xml.StartElement) error {
+// item is where the paragraphs read are in a list: the first is an item of list
+// at level, from 0, that restarts the numbering at restart when it is not 0;
+// labeled tells that the item has its label.
+type item struct {
+	list           *model.List
+	level, restart int
+	labeled        bool
+}
+
+// add makes p the item of in, or the text of one after its label, in no list,
+// as Word has it, at the indent of the others.
+func (in *item) add(p *model.Paragraph) {
+	// Lists nested deeper than the levels of the model stay at its last one,
+	// as Word keeps them.
+	level := min(in.level, model.ListLevels-1)
+	if !in.labeled {
+		p.List, p.ListLevel, p.Restart = in.list, level, in.restart
+		in.labeled = true
+		return
+	}
+	if !p.Format.IndentLeft.Set {
+		p.Format.IndentLeft = model.Some(in.list.Levels[level].Indent)
+	}
+	if !p.Format.FirstLine.Set {
+		p.Format.FirstLine = model.Some(int64(0))
+	}
+}
+
+// readBlocks reads the paragraphs and tables of a body or of the item in of a
+// list into blocks, those of sections and indexes included, and the drawings
+// between them.
+func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, in item) error {
+	first := len(*blocks)
+	var drawn []anchored
+	err := x.Children(func(se xml.StartElement) error {
 		switch se.Name {
 		case name(odf.NSText, "p"), name(odf.NSText, "h"):
 			r.watermarked = false
@@ -418,42 +499,125 @@ func (r *reader) readBlocks(x *xmlx.Reader, blocks *[]model.Block, list *model.L
 			if r.watermarked && isEmpty(p) {
 				return nil // made to hold the watermark, which the writer adds back
 			}
-			if list != nil {
-				// Lists nested deeper than the levels of the model stay at
-				// its last one, as Word keeps them.
-				p.List, p.ListLevel, p.Restart = list, min(level, model.ListLevels-1), restart
-				restart = 0
+			if in.list != nil {
+				in.add(p)
+			} else if se.Name.Local == "h" {
+				r.numberHeading(p, se)
 			}
 			*blocks = append(*blocks, p)
+			r.startPage(blocks, attr(se, odf.NSText, "style-name"))
 		case name(odf.NSText, "list"):
-			return r.readList(x, se, blocks, list, level)
+			err := r.readList(x, se, blocks, in)
+			in.labeled = true
+			return err
 		case name(odf.NSTable, "table"):
 			t, err := r.readTable(x, se)
 			if t != nil {
+				style := attr(se, odf.NSTable, "style-name")
 				*blocks = append(*blocks, t)
+				if blocks == &r.d.Body {
+					model.StartAt(blocks, len(*blocks)-1, r.tables[style].start)
+				}
+				r.startPage(blocks, style)
 			}
 			return err
 		case name(odf.NSText, "list-item"), name(odf.NSText, "list-header"):
-			start := 0
+			it := item{list: in.list, level: in.level, labeled: se.Name.Local == "list-header"}
 			if v, err := strconv.Atoi(attr(se, odf.NSText, "start-value")); err == nil && v > 0 {
-				start = v
+				it.restart = v
 			}
-			return r.readBlocks(x, blocks, list, level, start)
+			return r.readBlocks(x, blocks, it)
 		case name(odf.NSText, "section"), name(odf.NSText, "index-body"), name(odf.NSText, "table-of-content"),
 			name(odf.NSText, "alphabetical-index"), name(odf.NSText, "illustration-index"), name(odf.NSText, "bibliography"):
-			return r.readBlocks(x, blocks, list, level, restart)
+			from := len(*blocks)
+			err := r.readBlocks(x, blocks, in)
+			// Hidden, always or as its condition says.
+			if d := attr(se, odf.NSText, "display"); d == "none" || d == "condition" && attr(se, odf.NSText, "is-hidden") == "true" {
+				for _, p := range model.FlatParagraphs((*blocks)[from:]) {
+					p.SetHidden(true)
+				}
+			}
+			return err
+		default:
+			sh, err := r.readFloating(x, se, 0)
+			if sh != nil {
+				page, _ := strconv.Atoi(attr(se, odf.NSText, "anchor-page-number"))
+				drawn = append(drawn, anchored{sh, page})
+			}
+			return err
 		}
 		return nil
 	})
+	if len(drawn) > 0 {
+		anchor(blocks, first, drawn)
+	}
+	return err
+}
+
+// numberHeading makes p, the heading of the text:h se, an item of the list that
+// numbers the headings, when its level has a number.
+func (r *reader) numberHeading(p *model.Paragraph, se xml.StartElement) {
+	l := r.listStyles["Outline"]
+	level, _ := strconv.Atoi(attr(se, odf.NSText, "outline-level"))
+	level = min(max(level, 1), model.ListLevels) - 1
+	if l == nil || l.Levels[level].Text == "" || attr(se, odf.NSText, "is-list-header") == "true" {
+		return
+	}
+	if r.headings == nil {
+		r.headings = l
+		r.d.Lists = append(r.d.Lists, l)
+	}
+	p.List, p.ListLevel = l, level
+	if attr(se, odf.NSText, "restart-numbering") == "true" {
+		p.Restart = max(l.Levels[level].Start, 1)
+	}
+	if v, err := strconv.Atoi(attr(se, odf.NSText, "start-value")); err == nil && v > 0 {
+		p.Restart = v
+	}
+}
+
+// anchored is a drawing out of the paragraphs, anchored to a page of the
+// document, 0 or 1 for the first, or to the text box that holds it.
+type anchored struct {
+	sh   *model.Shape
+	page int
+}
+
+// anchor puts drawn in the paragraphs of blocks from first on, as Word anchors
+// every drawing to a paragraph: in the first one of their page, as far as the
+// breaks of the text tell the pages, not in a table; in one added for them when
+// there is none.
+func anchor(blocks *[]model.Block, first int, drawn []anchored) {
+	var pages []*model.Paragraph
+	starts := true // a page, on which no paragraph is yet
+	for _, b := range (*blocks)[first:] {
+		switch b := b.(type) {
+		case *model.Paragraph:
+			if starts || b.Format.BreakBefore.Value == model.PageBreak {
+				pages, starts = append(pages, b), false
+			}
+		case *model.Table:
+			starts = starts || b.StartsPage()
+		}
+	}
+	if len(pages) == 0 {
+		pages = []*model.Paragraph{{}}
+		*blocks = append(*blocks, pages[0])
+	}
+	for _, d := range slices.Backward(drawn) {
+		p := pages[min(max(d.page, 1), len(pages))-1]
+		p.Runs = slices.Insert(p.Runs, 0, &model.Run{Shape: d.sh})
+	}
 }
 
 // readList reads a text:list, se: its items are items of the list it
-// continues, or of a new list of its list style; a list inside an item of
-// list is a level deeper.
-func (r *reader) readList(x *xmlx.Reader, se xml.StartElement, blocks *[]model.Block, list *model.List, level int) error {
-	if list != nil {
-		return r.readBlocks(x, blocks, list, level+1, 0)
+// continues, or of a new list of its list style; a list inside the item in is
+// a level deeper.
+func (r *reader) readList(x *xmlx.Reader, se xml.StartElement, blocks *[]model.Block, in item) error {
+	if in.list != nil {
+		return r.readBlocks(x, blocks, item{list: in.list, level: in.level + 1})
 	}
+	var list *model.List
 	style := attr(se, odf.NSText, "style-name")
 	if prev := r.lists[attr(se, odf.NSText, "continue-list")]; prev != nil {
 		list = prev
@@ -471,7 +635,7 @@ func (r *reader) readList(x *xmlx.Reader, se xml.StartElement, blocks *[]model.B
 	if id := attr(se, nsXML, "id"); id != "" {
 		r.lists[id] = list
 	}
-	return r.readBlocks(x, blocks, list, 0, 0)
+	return r.readBlocks(x, blocks, item{list: list})
 }
 
 // span is what the text read sets: its format and character style, over
@@ -480,6 +644,23 @@ type span struct {
 	format model.RunFormat
 	style  string
 	link   string
+}
+
+// inside returns what the text of an element of the text style called name, in
+// one of s, sets. A run has one named style: what an outer one sets, and the
+// inner one does not, is the format of the text itself.
+func (r *reader) inside(s span, name string) span {
+	var own model.RunFormat
+	if a := r.auto[name]; a != nil && a.family == "text" {
+		name, own = a.parent, a.text
+	}
+	if style := odf.DisplayName(name); style != "" && style != s.style {
+		_, outer := r.index.Formats(model.CharacterStyle, s.style)
+		_, inner := r.index.Formats(model.CharacterStyle, style)
+		s.format, s.style = outer.Overlay(s.format).Under(inner), style
+	}
+	s.format = s.format.Overlay(own)
+	return s
 }
 
 // readParagraph reads a text:p or a text:h, se: its style, its format, and
@@ -502,6 +683,7 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 	if lv, err := strconv.Atoi(attr(se, odf.NSText, "outline-level")); err == nil && p.Style == "" && se.Name.Local == "h" {
 		p.Style = r.outline[lv]
 	}
+	hidden := false // by a field of it
 	t := odf.NewText()
 	cur := base
 	flush := func() {
@@ -510,13 +692,13 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 			return
 		}
 		if n := len(p.Runs); n > 0 {
-			last := &p.Runs[n-1]
+			last := p.Runs[n-1]
 			if last.Shape == nil && last.Field == model.NoField && last.Format == cur.format && last.Style == cur.style && last.Link == cur.link {
 				last.Text += text
 				return
 			}
 		}
-		p.Runs = append(p.Runs, model.Run{Text: text, Format: cur.format, Style: cur.style, Link: cur.link})
+		p.Runs = append(p.Runs, &model.Run{Text: text, Format: cur.format, Style: cur.style, Link: cur.link})
 	}
 	var read func(s span) error
 	read = func(s span) error {
@@ -528,7 +710,11 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				sh, err := r.readFloating(x, se, 0)
 				if sh != nil {
 					flush()
-					p.Runs = append(p.Runs, model.Run{Shape: sh})
+					sh.LinkTo(s.link)
+					if r.hides && r.index.Hides(p, &model.Run{Format: s.format, Style: s.style}) {
+						hide(sh)
+					}
+					p.Runs = append(p.Runs, &model.Run{Shape: sh})
 				}
 				return err
 			}
@@ -548,15 +734,7 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				t.Special('\n')
 			case "span":
 				flush()
-				inner := s
-				if a, ok := r.auto[attr(se, odf.NSText, "style-name")]; ok && a.family == "text" {
-					inner.format = s.format.Overlay(a.text)
-					if a.parent != "" {
-						inner.style = odf.DisplayName(a.parent)
-					}
-				} else if n := attr(se, odf.NSText, "style-name"); n != "" {
-					inner.style = odf.DisplayName(n)
-				}
+				inner := r.inside(s, attr(se, odf.NSText, "style-name"))
 				cur = inner
 				err := read(inner)
 				flush()
@@ -564,7 +742,7 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				return err
 			case "a":
 				flush()
-				inner := s
+				inner := r.inside(s, attr(se, odf.NSText, "style-name"))
 				inner.link = odf.Unhref(attr(se, odf.NSXLink, "href"))
 				cur = inner
 				err := read(inner)
@@ -577,8 +755,11 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 				if se.Name.Local == "page-count" {
 					f = model.PageCount
 				}
-				p.Runs = append(p.Runs, model.Run{Field: f, Format: s.format, Style: s.style})
+				p.Runs = append(p.Runs, &model.Run{Field: f, Format: s.format, Style: s.style})
 				t.Field()
+				return nil
+			case "hidden-paragraph":
+				hidden = hidden || attr(se, odf.NSText, "is-hidden") == "true"
 				return nil
 			case "note", "tracked-changes", "soft-page-break", "bookmark", "bookmark-start", "bookmark-end",
 				"reference-mark", "reference-mark-start", "reference-mark-end", "change", "change-start", "change-end",
@@ -594,5 +775,26 @@ func (r *reader) readParagraph(x *xmlx.Reader, se xml.StartElement) (*model.Para
 		return nil, err
 	}
 	flush()
+	if hidden || r.hides && r.hidden(p, &model.Run{Format: base.format}) {
+		p.SetHidden(true)
+	} else if mark := r.auto[attr(se, odf.NSLoext, "marker-style-name")]; mark != nil {
+		p.HiddenMark = mark.text.Hidden
+	}
 	return p, nil
+}
+
+// hidden reports whether the text of p is all hidden, that of the format of
+// empty when it has none: LibreOffice then shows nothing of p, as Word when the
+// mark that ends it is hidden too.
+func (r *reader) hidden(p *model.Paragraph, empty *model.Run) bool {
+	text := false
+	for _, run := range p.Runs {
+		if run.Shape == nil {
+			if !r.index.Hides(p, run) {
+				return false
+			}
+			text = true
+		}
+	}
+	return text || r.index.Hides(p, empty)
 }

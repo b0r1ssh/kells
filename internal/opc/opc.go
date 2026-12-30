@@ -56,6 +56,7 @@ const (
 	TypeCore          = "application/vnd.openxmlformats-package.core-properties+xml"
 	TypeExtended      = "application/vnd.openxmlformats-officedocument.extended-properties+xml"
 	TypeCustom        = "application/vnd.openxmlformats-officedocument.custom-properties+xml"
+	TypeTheme         = "application/vnd.openxmlformats-officedocument.theme+xml"
 )
 
 // Part is a part of a package to write: its name, without a leading slash,

@@ -13,17 +13,52 @@ import (
 // style, then the defaults of the document.
 type Paragraph struct {
 	paragraphFormatting
+	themed
 	model *model.Paragraph
 	doc   *model.Document // nil for a paragraph of a text box
+	shape *Shape          // the shape whose text it is of, nil for none
 }
 
-// wrapParagraph returns paragraph p of document doc, nil for a text box.
+// wrapParagraph returns paragraph p of the text of doc.
 func wrapParagraph(p *model.Paragraph, doc *model.Document) *Paragraph {
+	return themed{file: &doc.File}.paragraph(p, doc)
+}
+
+// paragraph returns paragraph p of what is there: of the text of doc, or, for
+// nil, of a text box.
+func (t themed) paragraph(p *model.Paragraph, doc *model.Document) *Paragraph {
 	return &Paragraph{
 		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &p.Format }},
-		model:               p, doc: doc,
+		themed:              t, model: p, doc: doc,
 	}
 }
+
+// paragraph returns p, a paragraph of the text of the shape.
+func (sh *Shape) paragraph(p *model.Paragraph) *Paragraph {
+	w := sh.themed.paragraph(p, nil)
+	w.shape = sh
+	return w
+}
+
+// inDocument reports whether the paragraph is of the text of a document, that
+// of its drawings included.
+func (p *Paragraph) inDocument() bool { return p.doc != nil || p.shape != nil && p.shape.doc != nil }
+
+// SetHidden hides the paragraph, with the text and the drawings it has, so
+// that office suites show nothing of it, not even an empty line; or shows them.
+// It fails for the paragraphs of slides and sheets, which their files do not
+// hide.
+func (p *Paragraph) SetHidden(hidden bool) error {
+	if !p.inDocument() {
+		return fmt.Errorf("kells: a hidden paragraph out of a document")
+	}
+	p.model.SetHidden(hidden)
+	return nil
+}
+
+// Hidden reports whether the paragraph is hidden, as SetHidden hides it: with
+// all its text and its drawings.
+func (p *Paragraph) Hidden() bool { return p.model.Hidden() }
 
 // Text returns the text of the paragraph, with its tabs ("\t") and line
 // breaks ("\n").
@@ -33,38 +68,42 @@ func (p *Paragraph) Text() string { return p.model.Text() }
 // to be formatted. In text, "\t" is a tab, and "\n", "\r\n" or "\r" a
 // line break.
 func (p *Paragraph) AddText(text string) *Run {
-	p.model.Runs = append(p.model.Runs, model.Run{Text: normalizeNewlines(text)})
-	return newRun(p.model, len(p.model.Runs)-1, p.doc)
+	r := &model.Run{Text: normalizeNewlines(text)}
+	p.model.Runs = append(p.model.Runs, r)
+	return p.wrapRun(r)
 }
 
 // AddPageNumber adds the number of the page at the end of the paragraph,
 // which office suites fill in, mostly in a header or a footer; and returns
-// it, as a run, to be formatted.
-func (p *Paragraph) AddPageNumber() *Run { return p.addField(model.PageNumber) }
+// it, as a run, to be formatted. It fails for the paragraphs of slides and
+// sheets, which have none.
+func (p *Paragraph) AddPageNumber() (*Run, error) { return p.addField(model.PageNumber) }
 
 // AddPageCount adds the number of pages of the document at the end of the
 // paragraph, which office suites fill in; and returns it, as a run, to be
-// formatted.
-func (p *Paragraph) AddPageCount() *Run { return p.addField(model.PageCount) }
+// formatted. It fails for the paragraphs of slides and sheets.
+func (p *Paragraph) AddPageCount() (*Run, error) { return p.addField(model.PageCount) }
 
-func (p *Paragraph) addField(f model.Field) *Run {
-	p.model.Runs = append(p.model.Runs, model.Run{Field: f})
-	return newRun(p.model, len(p.model.Runs)-1, p.doc)
+func (p *Paragraph) addField(f model.Field) (*Run, error) {
+	if !p.inDocument() {
+		return nil, fmt.Errorf("kells: a %v out of a document", Field(f))
+	}
+	r := &model.Run{Field: f}
+	p.model.Runs = append(p.model.Runs, r)
+	return p.wrapRun(r), nil
 }
-
-// linkColor is the color Word and LibreOffice give hyperlinks.
-var linkColor = RGB(0x05, 0x63, 0xC1)
 
 // AddLink adds a run of text at the end of the paragraph that is a
 // hyperlink to target, a URL or a path relative to the file. It is shown
-// as office suites show links, blue and underlined, which the setters of
-// the run change. An empty target adds text without a hyperlink.
+// as office suites show links, underlined and in the color of the theme for
+// them, blue at first, which the setters of the run change. An empty target
+// adds text without a hyperlink.
 func (p *Paragraph) AddLink(text, target string) *Run {
 	r := p.AddText(text)
 	if target != "" {
 		r.SetLink(target)
-		r.SetColor(linkColor)
-		r.format().Underline = model.Some(model.UnderlineSingle)
+		f := r.format()
+		f.Color, f.Underline = model.Some(p.theme().At(model.HyperlinkColor)), model.Some(model.UnderlineSingle)
 	}
 	return r
 }
@@ -72,8 +111,8 @@ func (p *Paragraph) AddLink(text, target string) *Run {
 // Runs returns the runs of the paragraph, in order.
 func (p *Paragraph) Runs() []*Run {
 	runs := make([]*Run, len(p.model.Runs))
-	for i := range p.model.Runs {
-		runs[i] = newRun(p.model, i, p.doc)
+	for i, r := range p.model.Runs {
+		runs[i] = p.wrapRun(r)
 	}
 	return runs
 }
@@ -85,7 +124,7 @@ func newParagraph(text string) *model.Paragraph {
 	if text == "" {
 		return &model.Paragraph{}
 	}
-	return &model.Paragraph{Runs: []model.Run{{Text: text}}}
+	return &model.Paragraph{Runs: []*model.Run{{Text: text}}}
 }
 
 // normalizeNewlines turns the line breaks of text into "\n".

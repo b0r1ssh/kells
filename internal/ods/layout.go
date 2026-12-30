@@ -1,6 +1,7 @@
 package ods
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
@@ -17,13 +18,15 @@ const (
 )
 
 // layoutStyles names the automatic styles of the tables, columns and rows
-// of a workbook: ta1, co1 and ro1..., one per distinct look.
+// of a workbook: ta1, co1 and ro1..., one per distinct look, co0 that of the
+// columns of no width of their own and ro0 that of the rows of no height of
+// their own in a sheet of drawings.
 type layoutStyles struct {
 	tables  map[tableLook]string
 	tableOf []tableLook
-	columns map[int64]string // by width
+	columns map[int64]string // by width, 0 for none
 	colOf   []int64
-	rows    map[int64]string // by height
+	rows    map[int64]string // by height, 0 for none
 	rowOf   []int64
 }
 
@@ -35,17 +38,20 @@ type tableLook struct {
 }
 
 func newLayoutStyles(sheets []*model.Sheet) *layoutStyles {
-	ls := &layoutStyles{tables: map[tableLook]string{}, columns: map[int64]string{}, rows: map[int64]string{}}
+	ls := &layoutStyles{tables: map[tableLook]string{}, columns: map[int64]string{0: "co0"}, colOf: []int64{0}, rows: map[int64]string{}}
 	for _, sh := range sheets {
 		if l := (tableLook{sh.Hidden, sh.TabColor}); l != (tableLook{}) && ls.tables[l] == "" {
 			ls.tableOf = append(ls.tableOf, l)
 			ls.tables[l] = "ta" + strconv.Itoa(len(ls.tableOf))
 		}
 		for _, c := range sh.Columns {
-			if c.Width > 0 && ls.columns[c.Width] == "" {
-				ls.colOf = append(ls.colOf, c.Width)
+			if ls.columns[c.Width] == "" {
 				ls.columns[c.Width] = "co" + strconv.Itoa(len(ls.colOf))
+				ls.colOf = append(ls.colOf, c.Width)
 			}
+		}
+		if len(sh.Drawings) > 0 && ls.rows[0] == "" {
+			ls.rows[0] = "ro0"
 		}
 		for _, r := range sh.Rows {
 			if r.Height > 0 && ls.rows[r.Height] == "" {
@@ -56,8 +62,6 @@ func newLayoutStyles(sheets []*model.Sheet) *layoutStyles {
 	}
 	return ls
 }
-
-func (ls *layoutStyles) empty() bool { return len(ls.tableOf)+len(ls.colOf)+len(ls.rowOf) == 0 }
 
 // tabColors reports whether a table style sets the color of a tab.
 func (ls *layoutStyles) tabColors() bool {
@@ -87,19 +91,25 @@ func (ls *layoutStyles) write(x *xmlx.Writer) {
 		x.Attr("style:name", ls.columns[w])
 		x.Attr("style:family", "table-column")
 		x.Start("style:table-column-properties")
-		x.Attr("style:column-width", odf.Length(w))
+		x.Attr("style:column-width", odf.Length(cmp.Or(w, model.ExcelColumnWidth)))
 		x.End()
 		x.End()
 	}
-	for _, h := range ls.rowOf {
+	row := func(height, stated int64) {
 		x.Start("style:style")
-		x.Attr("style:name", ls.rows[h])
+		x.Attr("style:name", ls.rows[height])
 		x.Attr("style:family", "table-row")
 		x.Start("style:table-row-properties")
-		x.Attr("style:row-height", odf.Length(h))
-		x.Attr("style:use-optimal-row-height", "false")
+		x.Attr("style:row-height", odf.Length(stated))
+		x.Attr("style:use-optimal-row-height", strconv.FormatBool(height == 0))
 		x.End()
 		x.End()
+	}
+	if ls.rows[0] != "" {
+		row(0, model.ExcelRowHeight)
+	}
+	for _, h := range ls.rowOf {
+		row(h, h)
 	}
 }
 
@@ -108,7 +118,7 @@ func (ls *layoutStyles) write(x *xmlx.Writer) {
 // with the number of times they repeat, merged cells spanning the others,
 // which ODF then covers. ODF requires a column and a row in every table,
 // even an empty one. names writes the names of the sheet, at its end.
-func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, date1904 bool, d *drawings, names func()) {
+func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles, d *drawings, names func()) {
 	x.Start("table:table")
 	x.Attr("table:name", sh.Name)
 	if name := layout.tables[tableLook{sh.Hidden, sh.TabColor}]; name != "" {
@@ -124,7 +134,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 	}
 	anchorRows := slices.Sorted(maps.Keys(inCells))
 	draw := func(s *model.Shape) { d.write(x, sh, s) }
-	writeColumns(x, sh, styles, layout)
+	writeColumns(x, sh.Columns, styles, layout)
 	rows, merges := sh.Rows, sh.Merges // those left to write
 	var across []model.CellRange       // the merged ranges that cross the next row, by column
 	next := 0                          // the next row to write
@@ -156,7 +166,7 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			for _, m := range across {
 				end = min(end, m.Bottom+1)
 			}
-			writeRow(x, next, end-next, columns, sh, nil, across, styles, layout, date1904, nil, nil)
+			writeRow(x, next, end-next, columns, sh, nil, across, styles, layout, nil, nil)
 			next = end
 		} else {
 			for len(merges) > 0 && merges[0].Top <= next {
@@ -172,80 +182,81 @@ func writeSheet(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *lay
 			if len(anchorRows) > 0 && anchorRows[0] <= next {
 				anchors, anchorRows = inCells[anchorRows[0]], anchorRows[1:]
 			}
-			writeRow(x, next, 1, columns, sh, row, across, styles, layout, date1904, anchors, draw)
+			writeRow(x, next, 1, columns, sh, row, across, styles, layout, anchors, draw)
 			next++
 		}
 		across = slices.DeleteFunc(across, func(m model.CellRange) bool { return m.Bottom < next })
 	}
 	switch {
-	case columns > 0 && next < maxRows:
-		writeRow(x, next, maxRows-next, columns, sh, nil, nil, styles, layout, date1904, nil, nil)
+	case (columns > 0 || len(sh.Drawings) > 0) && next < maxRows:
+		writeRow(x, next, maxRows-next, columns, sh, nil, nil, styles, layout, nil, nil)
 	case next == 0:
-		writeRow(x, 0, 1, 0, sh, nil, nil, styles, layout, date1904, nil, nil)
+		writeRow(x, 0, 1, 0, sh, nil, nil, styles, layout, nil, nil)
 	}
 	names()
 	x.End()
 }
 
-// writeColumns writes the columns of sh up to the last one that holds a
-// cell, has a width or a format of its own, or is hidden, those that follow
-// each other alike in one element.
-func writeColumns(x *xmlx.Writer, sh *model.Sheet, styles *cellStyles, layout *layoutStyles) {
-	n := 1
-	for _, r := range sh.Rows {
-		if k := len(r.Cells); k > 0 {
-			n = max(n, r.Cells[k-1].Col+1)
-		}
-	}
-	for _, m := range sh.Merges {
-		n = max(n, m.Right+1)
-	}
-	if k := len(sh.Columns); k > 0 {
-		n = max(n, sh.Columns[k-1].Index+1)
-	}
-	look := func(col int) model.Column {
-		if c := sh.Column(col); c != nil {
-			return model.Column{Width: c.Width, Format: c.Format, Hidden: c.Hidden}
-		}
-		return model.Column{}
-	}
-	for col := 0; col < n; {
-		c := look(col)
-		end := col + 1
-		for end < n && look(end) == c {
-			end++
+// writeColumns writes the columns of a sheet, stated those of a width or a
+// format of their own, or hidden: all those of the grid, as LibreOffice
+// does, which would give those a file says no width of 2.258 cm, not the 64
+// pixels of Excel. Those that follow each other alike are in one element.
+func writeColumns(x *xmlx.Writer, stated []model.Column, styles *cellStyles, layout *layoutStyles) {
+	var run model.Column // the look of those to write, from the column next
+	n, next := 0, 0
+	flush := func() {
+		if n == 0 {
+			return
 		}
 		x.Start("table:table-column")
-		if c.Width > 0 {
-			x.Attr("table:style-name", layout.columns[c.Width])
-		}
-		if c.Hidden {
+		x.Attr("table:style-name", layout.columns[run.Width])
+		if run.Hidden {
 			x.Attr("table:visibility", "collapse")
 		}
-		if i := styles.add(&model.Cell{Format: c.Format}); i > 0 {
+		if i := styles.add(&model.Cell{Format: run.Format}); i > 0 {
 			x.Attr("table:default-cell-style-name", styles.names[i-1])
 		}
-		repeat(x, "table:number-columns-repeated", end-col)
+		repeat(x, "table:number-columns-repeated", n)
 		x.End()
-		col = end
 	}
+	add := func(look model.Column, count int) {
+		if count == 0 {
+			return
+		}
+		if look != run {
+			flush()
+			run, n = look, 0
+		}
+		n += count
+		next += count
+	}
+	for _, c := range stated {
+		add(model.Column{}, c.Index-next)
+		c.Index = 0
+		add(c, 1)
+	}
+	add(model.Column{}, maxColumns-next)
+	flush()
 }
 
 // writeRow writes row i of sh, r, nil when it holds nothing, as n rows
 // alike of columns cells at least: its cells, those of the merged ranges
-// across it, by column, spanning or covered.
-func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles, date1904 bool,
+// across it, by column, spanning or covered. All the rows of a sheet of
+// drawings state a height, that of Excel for those of none, as LibreOffice
+// would size the drawings with rows of 0.452 cm, not of 15 points.
+func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, across []model.CellRange, styles *cellStyles, layout *layoutStyles,
 	anchors map[int][]*model.Shape, draw func(s *model.Shape)) {
 	x.Start("table:table-row")
 	var cells []model.Cell
+	height, hidden := int64(0), false
 	if r != nil {
-		cells = r.Cells
-		if r.Height > 0 {
-			x.Attr("table:style-name", layout.rows[r.Height])
-		}
-		if r.Hidden {
-			x.Attr("table:visibility", "collapse")
-		}
+		cells, height, hidden = r.Cells, r.Height, r.Hidden
+	}
+	if height > 0 || len(sh.Drawings) > 0 {
+		x.Attr("table:style-name", layout.rows[height])
+	}
+	if hidden {
+		x.Attr("table:visibility", "collapse")
 	}
 	repeat(x, "table:number-rows-repeated", n)
 	rowStyle := 0 // that of the cells the row does not hold, when it has one
@@ -299,7 +310,7 @@ func writeRow(x *xmlx.Writer, i, n, columns int, sh *model.Sheet, r *model.Row, 
 				}
 			}
 		}
-		writeCell(x, element, c, style, styles, date1904, m, arrayAt(sh, i, c), inside)
+		writeCell(x, element, c, style, styles, m, arrayAt(sh, i, c), inside)
 		next = c.Col + 1
 	}
 	// cellsUpTo writes the cells before column to, covered or not.

@@ -453,6 +453,24 @@ func ShapeName(names []string, sh *model.Shape) string {
 	return strings.ToUpper(sh.Geometry.Preset[:1]) + sh.Geometry.Preset[1:]
 }
 
+// WriteNonVisual writes the attributes of the cNvPr of sh, or of its docPr,
+// that say its alternative text and that it is hidden.
+func WriteNonVisual(x *xmlx.Writer, sh *model.Shape) {
+	if sh.Alt != "" {
+		x.Attr("descr", sh.Alt)
+	}
+	if sh.Hidden {
+		x.Attr("hidden", "1")
+	}
+}
+
+// ReadNonVisual reads into sh what WriteNonVisual writes, from its cNvPr or
+// its docPr se.
+func ReadNonVisual(se xml.StartElement, sh *model.Shape) {
+	sh.Alt, _ = xmlx.Attr(se, "", "descr")
+	sh.Hidden = on(attr(se, "hidden"))
+}
+
 // writeGeometry writes the custom geometry of a freeform shape sh, or its
 // preset geometry, with the adjust values of a shape of a preset geometry
 // that sets some, in the order of its
@@ -506,14 +524,34 @@ func solidFill(x *xmlx.Writer, name string, c model.Color, t float64) {
 	x.End()
 }
 
-// writeColor writes the a:srgbClr of c, of the transparency t.
+// writeColor writes the element of c, of the transparency t: an a:schemeClr for
+// one linked to the theme, an a:srgbClr for another.
 func writeColor(x *xmlx.Writer, c model.Color, t float64) {
-	x.Start("a:srgbClr")
-	x.Attr("val", c.Hex())
-	if t > 0 {
-		x.Start("a:alpha")
-		x.AttrInt("val", int64(math.Round((1-t)*HundredPercent)))
+	change := func(name string, amount int) {
+		x.Start(name)
+		x.AttrInt("val", int64(amount))
 		x.End()
+	}
+	if l, linked := c.Link(); linked {
+		x.Start("a:schemeClr")
+		x.Attr("val", themeColors[l.To])
+		switch l.Change {
+		case model.Lighter:
+			change("a:lumMod", model.Whole-l.Amount)
+			change("a:lumOff", l.Amount)
+		case model.Darker:
+			change("a:lumMod", model.Whole-l.Amount)
+		case model.Tinted:
+			change("a:tint", l.Amount)
+		case model.Shaded:
+			change("a:shade", l.Amount)
+		}
+	} else {
+		x.Start("a:srgbClr")
+		x.Attr("val", c.Hex())
+	}
+	if t > 0 {
+		change("a:alpha", int(math.Round((1-t)*HundredPercent)))
 	}
 	x.End()
 }

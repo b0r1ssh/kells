@@ -72,16 +72,10 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 	}
 	if f.Font != "" || f.EastAsianFont != "" || f.ComplexFont != "" {
 		x.Start("w:rFonts")
-		if f.Font != "" {
-			x.Attr("w:ascii", f.Font)
-			x.Attr("w:hAnsi", f.Font)
-		}
-		if f.EastAsianFont != "" {
-			x.Attr("w:eastAsia", f.EastAsianFont)
-		}
-		if f.ComplexFont != "" {
-			x.Attr("w:cs", f.ComplexFont)
-		}
+		writeFont(x, "w:ascii", "w:asciiTheme", f.Font)
+		writeFont(x, "w:hAnsi", "w:hAnsiTheme", f.Font)
+		writeFont(x, "w:eastAsia", "w:eastAsiaTheme", f.EastAsianFont)
+		writeFont(x, "w:cs", "w:cstheme", f.ComplexFont)
 		x.End()
 	}
 	toggle(x, f.Bold, "w:b", "w:bCs")
@@ -89,8 +83,11 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 	toggle(x, f.Caps, "w:caps", "")
 	toggle(x, f.SmallCaps, "w:smallCaps", "")
 	toggle(x, f.Strike, "w:strike", "")
+	toggle(x, f.Hidden, "w:vanish", "")
 	if f.Color.Set {
-		val(x, "w:color", f.Color.Value.Hex())
+		x.Start("w:color")
+		writeColor(x, "w:val", linkOfColor, f.Color.Value)
+		x.End()
 	}
 	if f.LetterSpacing.Set {
 		val(x, "w:spacing", twips(f.LetterSpacing.Value))
@@ -107,11 +104,7 @@ func writeRunFormat(x *xmlx.Writer, style string, f model.RunFormat) {
 		val(x, "w:u", underlines[f.Underline.Value])
 	}
 	if f.Highlight.Set && !named {
-		x.Start("w:shd")
-		x.Attr("w:val", "clear")
-		x.Attr("w:color", "auto")
-		x.Attr("w:fill", f.Highlight.Value.Hex())
-		x.End()
+		writeShade(x, model.FillOf(f.Highlight))
 	}
 	if f.VertAlign.Set {
 		val(x, "w:vertAlign", vertAligns[f.VertAlign.Value])
@@ -128,29 +121,46 @@ var aligns = [...]string{model.AlignLeft: "left", model.AlignCenter: "center", m
 // and its level, from 0.
 type numPr struct{ id, level int }
 
-// writeParagraphFormat writes w:pPr: the paragraph style of ID style,
-// when not "", then the elements of f and the outline level, 1 to 9, of a
-// heading style, in the order of the schema.
-func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat, outline int, num numPr) {
-	if f.BreakBefore.Value == model.ColumnBreak {
-		f.BreakBefore = model.Opt[model.Break]{} // in a run
+// paragraphFormat is what w:pPr sets: the format; for a paragraph the ID of
+// its style, its list and whether the mark that ends it is hidden; for a
+// style the outline level, 1 to 9, of a heading.
+type paragraphFormat struct {
+	format     model.ParagraphFormat
+	style      string
+	num        numPr
+	hiddenMark model.Opt[bool]
+	outline    int
+	// numID and numLevel tell, once read, whether w:numPr gives a list, which
+	// 0 removes, and a level.
+	numID, numLevel bool
+}
+
+// writeParagraphFormat writes w:pPr, nothing when p sets nothing: its
+// elements in the order of the schema.
+func writeParagraphFormat(x *xmlx.Writer, p paragraphFormat) {
+	if p.format.BreakBefore.Value == model.ColumnBreak {
+		p.format.BreakBefore = model.Opt[model.Break]{} // in a run
 	}
-	if style == "" && f == (model.ParagraphFormat{}) && outline == 0 && num.id == 0 {
+	if p.num.id == 0 {
+		p.num = numPr{}
+	}
+	if p == (paragraphFormat{}) {
 		return
 	}
+	f := &p.format
 	x.Start("w:pPr")
-	if style != "" {
-		val(x, "w:pStyle", style)
+	if p.style != "" {
+		val(x, "w:pStyle", p.style)
 	}
 	toggle(x, f.KeepWithNext, "w:keepNext", "")
 	toggle(x, f.KeepTogether, "w:keepLines", "")
 	// A column break goes in a run, which only a paragraph has: see
 	// writeParagraph. LibreOffice drops it beside w:pageBreakBefore off.
 	toggle(x, model.Opt[bool]{Value: f.BreakBefore.Value == model.PageBreak, Set: f.BreakBefore.Set}, "w:pageBreakBefore", "")
-	if num.id != 0 {
+	if p.num.id != 0 {
 		x.Start("w:numPr")
-		val(x, "w:ilvl", strconv.Itoa(num.level))
-		val(x, "w:numId", strconv.Itoa(num.id))
+		val(x, "w:ilvl", strconv.Itoa(p.num.level))
+		val(x, "w:numId", strconv.Itoa(p.num.id))
 		x.End()
 	}
 	if f.RightToLeft.Set {
@@ -200,8 +210,9 @@ func writeParagraphFormat(x *xmlx.Writer, style string, f model.ParagraphFormat,
 	if f.Align.Set {
 		val(x, "w:jc", aligns[f.Align.Value])
 	}
-	if outline > 0 {
-		val(x, "w:outlineLvl", strconv.Itoa(outline-1))
+	if p.outline > 0 {
+		val(x, "w:outlineLvl", strconv.Itoa(p.outline-1))
 	}
+	writeRunFormat(x, "", model.RunFormat{Hidden: p.hiddenMark})
 	x.End()
 }

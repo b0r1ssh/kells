@@ -9,12 +9,25 @@ import (
 // runFormatting holds the setters and getters of the formatting of text,
 // which runs and styles share.
 type runFormatting struct {
-	format func() *model.RunFormat
+	themed
+	format   func() *model.RunFormat
+	document bool // whether the text is that of a document, which hides text
 }
 
 // SetFont sets the font of the Latin, Greek and Cyrillic text of the text,
 // such as "Arial".
 func (f runFormatting) SetFont(name string) { f.format().Font = name }
+
+// SetThemeFont gives the Latin, Greek and Cyrillic text of the text the font
+// font of the theme of the file, which SetThemeFonts changes. It fails for a
+// font of the theme kells does not know.
+func (f runFormatting) SetThemeFont(font ThemeFont) error {
+	name, err := font.name()
+	if err == nil {
+		f.format().Font = name
+	}
+	return err
+}
 
 // SetEastAsianFont sets the font of the Chinese, Japanese and Korean text
 // of the text, such as "MS Mincho".
@@ -75,12 +88,12 @@ func (f runFormatting) SetUnderline(u Underline) error {
 }
 
 // SetColor sets the color of the text.
-func (f runFormatting) SetColor(c Color) { f.format().Color = model.Some(model.Color(c.rgb())) }
+func (f runFormatting) SetColor(c Color) { f.format().Color = model.Some(f.own(c)) }
 
 // SetHighlight colors the background of the text, as a
 // highlighter does. Word highlights in its 16 colors; another color shades
 // the text instead, which looks the same.
-func (f runFormatting) SetHighlight(c Color) { f.format().Highlight = model.Some(model.Color(c.rgb())) }
+func (f runFormatting) SetHighlight(c Color) { f.format().Highlight = model.Some(f.own(c)) }
 
 // SetSuperscript raises the text above the line, smaller, or
 // puts it back on the line.
@@ -119,21 +132,37 @@ func (f runFormatting) SetLanguage(tag string) error {
 	return nil
 }
 
+// SetHidden hides the text, or shows it whatever its styles say: office suites
+// show hidden text on demand only, and leave no room for it. It fails for the
+// text of slides and sheets, which their files do not hide.
+func (f runFormatting) SetHidden(hidden bool) error {
+	if !f.document {
+		return fmt.Errorf("kells: hidden text out of a document")
+	}
+	f.format().Hidden = model.Some(hidden)
+	return nil
+}
+
 // The getters below tell what a run or a style sets: a value, and whether
 // it sets it (true) or leaves it to what it inherits from its styles and
 // the defaults of the document (false, with the zero value). The fonts and
 // the language are "" when inherited.
 
-// Font returns the font of the Latin, Greek and Cyrillic text of the text.
-func (f runFormatting) Font() string { return f.format().Font }
+// Font returns the font of the Latin, Greek and Cyrillic text of the text, by
+// its name: see ThemeFont.
+func (f runFormatting) Font() string { return f.theme().Font(f.format().Font) }
+
+// ThemeFont returns the font of the theme that Font names, and false when the
+// text sets a font of its own or none.
+func (f runFormatting) ThemeFont() (ThemeFont, bool) { return themeFontOf(f.format().Font) }
 
 // EastAsianFont returns the font of the Chinese, Japanese and Korean text
 // of the text.
-func (f runFormatting) EastAsianFont() string { return f.format().EastAsianFont }
+func (f runFormatting) EastAsianFont() string { return f.theme().Font(f.format().EastAsianFont) }
 
 // ComplexScriptFont returns the font of the text in the scripts
 // of complex layout.
-func (f runFormatting) ComplexScriptFont() string { return f.format().ComplexFont }
+func (f runFormatting) ComplexScriptFont() string { return f.theme().Font(f.format().ComplexFont) }
 
 // Language returns the language of the text, a BCP 47 tag.
 func (f runFormatting) Language() string { return f.format().Language }
@@ -186,6 +215,9 @@ func (f runFormatting) Subscript() (on, set bool) {
 	return v.Value == model.Subscript && v.Set, v.Set
 }
 
+// Hidden returns whether the text is hidden.
+func (f runFormatting) Hidden() (hidden, set bool) { return opt(f.format().Hidden) }
+
 // LetterSpacing returns how much the space between the characters of the
 // run is widened, or narrowed when negative.
 func (f runFormatting) LetterSpacing() (Length, bool) {
@@ -199,8 +231,7 @@ func color(o model.Opt[model.Color]) (Color, bool) {
 	if !o.Set {
 		return Color{}, false
 	}
-	c := o.Value
-	return Color{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c)}, true
+	return colorOf(o.Value), true
 }
 
 // paragraphFormatting holds the setters and getters of the formatting of

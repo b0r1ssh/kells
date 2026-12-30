@@ -15,8 +15,10 @@ import (
 // the older syntax of OpenOffice ("oooc:"), which shares its references,
 // are translated: references, separators, inline arrays, the union and
 // intersection operators, and the names functions have only in
-// OpenDocument, such as COM.MICROSOFT.CONCAT or LEGACY.CHIDIST. Formulas
-// that Excel wrote in its own syntax ("msoxl:") need no translation.
+// OpenDocument, such as COM.MICROSOFT.CONCAT or LEGACY.CHIDIST. The
+// parameters of LET and LAMBDA lose the prefix LibreOffice gives them.
+// Formulas that Excel wrote in its own syntax ("msoxl:") need no
+// translation.
 func FromODF(f string) string {
 	ns, body, ok := strings.Cut(f, ":")
 	if !ok || strings.ContainsAny(ns, "=\"'[(") {
@@ -138,11 +140,11 @@ func odfToA1(f string) string {
 			for k < len(f) && f[k] == ' ' {
 				k++
 			}
+			name := Unprefix(f[i:j])
 			if k < len(f) && f[k] == '(' {
-				b.WriteString(FunctionFromODF(f[i:j]))
-			} else {
-				b.WriteString(f[i:j])
+				name = FunctionFromODF(name)
 			}
+			b.WriteString(name)
 			i = j
 		default:
 			b.WriteByte(c)
@@ -182,6 +184,11 @@ func odfBracket(f string, i int) int {
 // Excel, but for the prefixes FunctionFromODF takes off.
 var functionRenames = map[string]string{
 	"FORMULA": "FORMULATEXT",
+	"B":       "BINOM.DIST.RANGE",
+	// Those of Excel of these names round negative numbers another way, and
+	// need a second argument: they are COM.MICROSOFT.CEILING and FLOOR.
+	"CEILING": "CEILING.MATH",
+	"FLOOR":   "FLOOR.MATH",
 	// The functions of OpenFormula of these names are the newer ones of
 	// Excel; the older ones of Excel are LEGACY.FDIST and LEGACY.FINV.
 	"FDIST": "F.DIST",
@@ -469,10 +476,7 @@ func needsQuotes(name string) bool {
 		}
 		return true
 	}
-	if _, ok := parseRef(name); ok {
-		return true
-	}
-	return isRowCol(name)
+	return isReference(name)
 }
 
 // isRowCol reports whether name reads as a reference of the R1C1 notation,

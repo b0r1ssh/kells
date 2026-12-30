@@ -2,7 +2,6 @@ package dml
 
 import (
 	"encoding/xml"
-	"math"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -92,27 +91,16 @@ func ReadGroupProperties(x *xmlx.Reader, t *Theme) (GroupSpace, error) {
 // rotation and its flips, which its shapes take, and its effects, which
 // those that draw none of their own take: a group draws none of its own.
 func (gs GroupSpace) Settle(g *model.Shape) {
-	g.Kind, g.Frame = model.GroupShape, gs.Frame
+	g.Kind = model.GroupShape
 	if gs.effects != (model.Effects{}) {
 		effectShapes(g, gs.effects, 0)
 	}
-	sx, sy := 1.0, 1.0
-	if gs.child.Width > 0 {
-		sx = float64(gs.Frame.Width) / float64(gs.child.Width)
-	}
-	if gs.child.Height > 0 {
-		sy = float64(gs.Frame.Height) / float64(gs.child.Height)
-	}
-	scale := func(v int64, s float64) int64 { return int64(math.Round(float64(v) * s)) }
 	for _, sh := range g.Shapes {
-		f := &sh.Frame
-		f.X, f.Y = scale(f.X-gs.child.X, sx), scale(f.Y-gs.child.Y, sy)
-		if sh.Kind == model.GroupShape {
-			// Its shapes, from its top left corner, take its scale.
-			scaleShapes(sh, sx, sy, 0)
-		}
-		f.Width, f.Height = scale(f.Width, sx), scale(f.Height, sy)
+		sh.Frame.X -= gs.child.X
+		sh.Frame.Y -= gs.child.Y
 	}
+	g.Frame = gs.child
+	g.SetFrame(gs.Frame)
 	model.TurnShapes(g, gs.Rotation, gs.FlipH, gs.FlipV)
 }
 
@@ -143,22 +131,6 @@ func effectShapes(g *model.Shape, e model.Effects, depth int) {
 			if own.ThreeD == (model.ThreeD{}) {
 				own.ThreeD = e.ThreeD
 			}
-		}
-	}
-}
-
-// scaleShapes scales the frames of the shapes of the group g by sx across
-// and sy down, those of its groups too.
-func scaleShapes(g *model.Shape, sx, sy float64, depth int) {
-	if depth > model.MaxGroupDepth || sx == 1 && sy == 1 {
-		return
-	}
-	for _, sh := range g.Shapes {
-		f := &sh.Frame
-		f.X, f.Y = int64(math.Round(float64(f.X)*sx)), int64(math.Round(float64(f.Y)*sy))
-		f.Width, f.Height = int64(math.Round(float64(f.Width)*sx)), int64(math.Round(float64(f.Height)*sy))
-		if sh.Kind == model.GroupShape {
-			scaleShapes(sh, sx, sy, depth+1)
 		}
 	}
 }

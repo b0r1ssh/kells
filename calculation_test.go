@@ -29,13 +29,13 @@ func TestCalculationSettings(t *testing.T) {
 	edit(t, files, "xl/workbook.xml", `iterate="1" iterateCount="7"`, `iterate="1" iterateCount="7" iterateDelta="0.5" fullPrecision="0" calcMode="manual"`)
 	book = openBook(t, rebuild(t, files, names))
 	const xlsx = ` iterate="1" iterateCount="7" iterateDelta="0.5" fullPrecision="0"/>`
-	wantIn(t, written(t, book), "xl/workbook.xml", `<calcPr calcId="0" fullCalcOnLoad="1" calcMode="manual"`+xlsx)
+	wantIn(t, written(t, book), "xl/workbook.xml", `<calcPr calcId="0" calcMode="manual"`+xlsx)
 	book.format = Ods
 	const iteration = `<table:iteration table:status="enable" table:steps="7" table:maximum-difference="0.5"/></table:calculation-settings>`
 	wantIn(t, written(t, book), "content.xml", asExcel+` table:precision-as-shown="true">`+iteration)
 	book = resaved(t, book)
 	book.format = Xlsx
-	wantIn(t, written(t, book), "xl/workbook.xml", `<calcPr calcId="0" fullCalcOnLoad="1"`+xlsx)
+	wantIn(t, written(t, book), "xl/workbook.xml", `<calcPr calcId="0"`+xlsx)
 
 	// An ods file that says nothing is computed as OpenDocument does.
 	for _, own := range []string{
@@ -68,11 +68,12 @@ func TestTimes(t *testing.T) {
 		{0.5 / 86400, "mm:ss.0", `office:value-type="time" office:time-value="PT00H00M00.500S"><text:p>00:00.5<`},
 		{-0.25, "[h]:mm", `office:value-type="time" office:time-value="-PT06H00M00S"><text:p>`},
 		{59.5, "[h]:mm", `office:value-type="time" office:time-value="PT1428H00M00S"><text:p>1428:00<`},
-		// From March 1900 on, both count dates alike.
-		{61.5, "[h]:mm", `office:value-type="date" office:date-value="1900-03-01T12:00:00"><text:p>1476:00<`},
-		{46374.5, "hh:mm:ss", `office:value-type="date" office:date-value="2026-12-18T12:00:00"><text:p>12:00:00<`},
-		// A time of day alone, of a format of dates.
+		// A date shown as a time, as LibreOffice writes it.
+		{61.5, "[h]:mm", `office:value-type="time" office:time-value="PT1476H00M00S"><text:p>1476:00<`},
+		{46374.5, "hh:mm:ss", `office:value-type="time" office:time-value="PT1112988H00M00S"><text:p>12:00:00<`},
+		// A time of day alone, of a format of dates, and one before it.
 		{0.5625, "dd/mm/yyyy hh:mm", `office:value-type="date" office:date-value="1899-12-30T13:30:00">`},
+		{-0.25, "dd/mm/yyyy hh:mm", `office:value-type="time" office:time-value="-PT06H00M00S">`},
 		// The other dates stay the ones Excel shows.
 		{1, "dd/mm/yyyy", `office:value-type="date" office:date-value="1900-01-01"><text:p>01/01/1900<`},
 		{46374.5, "dd/mm/yyyy hh:mm", `office:value-type="date" office:date-value="2026-12-18T12:00:00"><text:p>18/12/2026 12:00<`},
@@ -126,13 +127,18 @@ func TestLogicalFormulas(t *testing.T) {
 	t.Parallel()
 
 	book := openBook(t, handmadeXlsx(t, `<sheetData><row r="1"><c r="A1"><f>B1&gt;2</f></c><c r="B1" t="b"><f>C1</f><v>1</v></c><c r="C1"><f>SUM(D1:D3)</f><v>1</v></c>`+
-		`<c r="D1" s="1"><f>B1=C1</f><v>1</v></c><c r="E1" t="b"><f t="array" ref="E1:F1">A1:B1</f><v>1</v></c><c r="F1" t="b"><v>0</v></c></row></sheetData>`))
+		`<c r="D1" s="1"><f>B1=C1</f><v>1</v></c><c r="E1" t="b"><f t="array" ref="E1:F1">A1:B1</f><v>1</v></c><c r="F1" t="b"><v>0</v></c><c r="G1"><f>C1=2</f><v>0</v></c></row></sheetData>`))
 	book.format = Ods
 	files := written(t, book)
 	wantIn(t, files, "content.xml", `<number:boolean-style style:name="N1"><number:boolean/></number:boolean-style>`, `<style:style style:name="ce1" style:family="table-cell" style:data-style-name="N1"/>`,
-		`<table:table-cell table:style-name="ce1" table:formula="of:=[.B1]&gt;2"/>`, `<table:table-cell table:style-name="ce1" table:formula="of:=[.C1]"/>`, `<table:table-cell table:formula="of:=SUM([.D1:.D3])"/>`,
-		`<table:table-cell table:style-name="ce2" table:formula="of:=[.B1]=[.C1]"/>`, `<table:table-cell table:style-name="ce1" table:formula="of:=[.A1:.B1]" table:number-matrix`,
-		`<table:table-cell table:style-name="ce1"`)
+		`<table:table-cell table:style-name="ce1" table:formula="of:=[.B1]&gt;2"/>`,
+		`<table:table-cell table:style-name="ce1" table:formula="of:=[.C1]" office:value-type="boolean" office:boolean-value="true"><text:p>TRUE<`,
+		`<table:table-cell table:formula="of:=SUM([.D1:.D3])" office:value-type="float" office:value="1"><text:p>1<`,
+		`<table:table-cell table:style-name="ce2" table:formula="of:=[.B1]=[.C1]" office:value-type="date"`,
+		`<table:table-cell table:style-name="ce1" table:formula="of:=[.A1:.B1]" table:number-matrix`,
+		`<table:table-cell table:style-name="ce1" office:value-type="boolean" office:boolean-value="false"><text:p>FALSE<`,
+		// The result of a program that states it as a number.
+		`<table:table-cell table:style-name="ce1" table:formula="of:=[.C1]=2" office:value-type="boolean" office:boolean-value="false"><text:p>FALSE<`)
 	// The format is that of what the formula gives, not one of the cell.
 	for _, c := range resaved(t, book).model.Sheets[0].Rows[0].Cells {
 		if f := book.model.Format(c.Format); c.Format != 0 && (c.Col != 3 || !strings.Contains(f.NumFmt, "yy")) {

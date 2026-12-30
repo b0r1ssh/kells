@@ -73,6 +73,11 @@ func numberingOf(d *model.Document) *numbering {
 	return n
 }
 
+// of returns the list p, a paragraph of the document, is an item of.
+func (n *numbering) of(p *model.Paragraph) numPr {
+	return numPr{id: n.items[p], level: p.ListLevel}
+}
+
 // picture returns the w:numPicBulletId of pic, -1 when it has none.
 func (n *numbering) picture(pic *model.Picture) int {
 	for i, p := range n.pictures {

@@ -1,6 +1,7 @@
 package odf
 
 import (
+	"encoding/xml"
 	"strings"
 	"testing"
 
@@ -28,12 +29,41 @@ func TestWriteCapitals(t *testing.T) {
 	} {
 		var b strings.Builder
 		x := xmlx.NewWriter(&b)
-		WriteTextProperties(x, model.RunFormat{Caps: tt.caps, SmallCaps: tt.small})
+		WriteTextProperties(x, nil, model.RunFormat{Caps: tt.caps, SmallCaps: tt.small})
 		if err := x.Flush(); err != nil {
 			t.Fatal(err)
 		}
 		if got := b.String(); !strings.Contains(got, "<style:text-properties "+tt.want+"/>") {
 			t.Errorf("capitals %v, small ones %v: %s", tt.caps, tt.small, got)
 		}
+	}
+}
+
+// TestTransparencyOf checks the transparency of opacities, none out of their
+// range, as LibreOffice shows them.
+func TestTransparencyOf(t *testing.T) {
+	t.Parallel()
+
+	for opacity, want := range map[string]float64{"": 0, "100%": 0, "75%": 0.25, "0%": 1, "100.5%": 0, "-1%": 0, "full": 0} {
+		if got := transparencyOf(opacity); got != want {
+			t.Errorf("an opacity of %q: a transparency of %g, want %g", opacity, got, want)
+		}
+	}
+}
+
+// TestReadBreak checks what the paragraphs and the tables start on.
+func TestReadBreak(t *testing.T) {
+	t.Parallel()
+
+	for value, want := range map[string]model.Opt[model.Break]{
+		"page": model.Some(model.PageBreak), "column": model.Some(model.ColumnBreak), "auto": model.Some(model.NoBreak), "other": {}, "": {},
+	} {
+		se := xml.StartElement{Attr: []xml.Attr{{Name: xml.Name{Space: NSFO, Local: "break-before"}, Value: value}}}
+		if got := ReadBreak(se); got != want {
+			t.Errorf("%q reads as %+v, want %+v", value, got, want)
+		}
+	}
+	if got := ReadBreak(xml.StartElement{}); got.Set {
+		t.Errorf("no break reads as %+v", got)
 	}
 }

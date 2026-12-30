@@ -1,11 +1,16 @@
 package xls
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/binx"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
+	"github.com/b0r1ssh/kells/internal/opc"
+	"github.com/b0r1ssh/kells/internal/xmlx"
+	"github.com/b0r1ssh/kells/internal/zipx"
 )
 
 // font is a FONT record: its format, and the index of its color in the
@@ -28,8 +33,10 @@ type xf struct {
 	border, borderColor [4]int
 	pattern, fore, back int
 	// ext are the colors of Excel 2007 an XFEXT record gives, by the type
-	// of the property they color.
-	ext map[int]extColor
+	// of the property they color, and scheme the font of the theme it
+	// says the font is (FontScheme), one of schemeFonts or none.
+	ext    map[int]extColor
+	scheme int
 	// id is the format of the workbook its cells take, once known.
 	id    uint32
 	known bool
@@ -43,7 +50,8 @@ type extColor struct {
 	tint  float64
 }
 
-// The types of the properties of XFEXT records that are colors.
+// The types of the properties of XFEXT records that kells reads: colors, but
+// for the last.
 const (
 	extFore   = 4
 	extBack   = 5
@@ -52,12 +60,29 @@ const (
 	extLeft   = 9
 	extRight  = 10
 	extText   = 13
+	extScheme = 14
 )
 
-// officeTheme are the colors of the theme of Office 2007, in the order
-// SpreadsheetML numbers them, which the colors of XFEXT records name.
-var officeTheme = [...]model.Color{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x4F81BD, 0xC0504D,
-	0x9BBB59, 0x8064A2, 0x4BACC6, 0xF79646, 0x0000FF, 0x800080}
+// officeTheme is the theme of Office 2007, which a workbook without another
+// has.
+var officeTheme = model.Theme{
+	Colors: [model.ThemeColors]model.Color{0xFFFFFF, 0x000000, 0xEEECE1, 0x1F497D, 0x4F81BD, 0xC0504D,
+		0x9BBB59, 0x8064A2, 0x4BACC6, 0xF79646, 0x0000FF, 0x800080},
+	Fonts: [model.ThemeFonts]string{model.HeadingFont: "Cambria", model.BodyFont: "Calibri"},
+}
+
+// schemeFonts are the fonts of the theme, by the number of their scheme
+// (FontScheme).
+var schemeFonts = map[int]model.ThemeFont{1: model.HeadingFont, 2: model.BodyFont}
+
+// schemeFont returns the name of a font called name of the scheme scheme: that
+// of the theme, as long as it is the one name says.
+func (rd *reader) schemeFont(name string, scheme int) string {
+	if own, ok := schemeFonts[scheme]; ok && rd.wb.Theme.Font(own.Name()) == name {
+		return own.Name()
+	}
+	return name
+}
 
 // readFont reads a FONT record ([MS-XLS] 2.4.122): all it states, which
 // the format of a cell keeps beside the default font.
@@ -72,34 +97,71 @@ func (rd *reader) readFont(r *record) font {
 	if size := int64(int(binx.U16(d, 0))); size > 0 {
 		f.Size = model.Some(size * model.Twip)
 	}
-	switch int(binx.U8(d, 10)) {
-	case 0x01, 0x21: // single, single accounting
-		f.Underline = model.Some(model.UnderlineSingle)
-	case 0x02, 0x22:
-		f.Underline = model.Some(model.UnderlineDouble)
-	default:
-		f.Underline = model.Some(model.UnderlineNone)
-	}
+	f.Underline = model.Some(underline(int(binx.U8(d, 10))))
 	f.Font = rd.shortString(newCursor(r, 14))
 	return font{f: f, icv: int(binx.U16(d, 4))}
 }
 
-// font returns font i of the FONT records, which number them without 4,
-// its color from the palette, unset when automatic.
-func (rd *reader) font(i int) model.RunFormat {
+// underline returns the underline of number v (Underline), those of accounting
+// as the others.
+func underline(v int) model.Underline {
+	switch v {
+	case 0x01, 0x21:
+		return model.UnderlineSingle
+	case 0x02, 0x22:
+		return model.UnderlineDouble
+	}
+	return model.UnderlineNone
+}
+
+// readTheme reads the theme of the workbook from the package its THEME record
+// holds ([MS-XLS] 2.4.326).
+func (rd *reader) readTheme() {
+	zr, err := zipx.NewReader(bytes.NewReader(rd.packedTheme), int64(len(rd.packedTheme)), zipx.Limits{})
+	if err != nil {
+		return
+	}
+	t := dml.NewTheme()
+	if err := opc.ReadXML(zr, "theme/theme/theme1.xml", func(x *xmlx.Reader) error { return t.Read(x, dml.DefaultColorMap) }); err == nil {
+		rd.wb.SetTheme(t.Model())
+	}
+}
+
+// fontRecord returns font i of the FONT records, which number them without 4,
+// one of the automatic color when there is none.
+func (rd *reader) fontRecord(i int) font {
 	if i >= 4 {
 		i--
 	}
 	if i < 0 || i >= len(rd.fonts) {
-		return model.RunFormat{}
+		return font{icv: 0x7FFF}
 	}
-	f := rd.fonts[i]
-	if c, ok := rd.color(f.icv); ok {
-		f.f.Color = model.Some(c)
-	} else {
-		f.f.Color = model.Some[model.Color](0) // automatic: black
+	return rd.fonts[i]
+}
+
+// font returns the font of the cells of the XF x, with its color, unset when
+// automatic, and that of the theme when it is one.
+func (rd *reader) font(x *xf) model.RunFormat {
+	r := rd.fontRecord(x.font)
+	f := r.f
+	f.Font = rd.schemeFont(f.Font, x.scheme)
+	if c, ok := rd.extColor(x.ext[extText]); ok {
+		f.Color = model.Some(c)
+	} else if c, ok := rd.color(r.icv); ok {
+		f.Color = model.Some(c)
 	}
-	return f.f
+	return f
+}
+
+// readDefaultFont reads the font of the cells of no other, as in xlsx: the
+// first one, as the first XF, that of the style Normal, has it.
+func (rd *reader) readDefaultFont() {
+	var normal xf
+	if len(rd.xfs) > 0 && rd.xfs[0].font == 0 {
+		normal = rd.xfs[0]
+	}
+	rd.defaultFont = rd.font(&normal)
+	rd.wb.SetFont(rd.defaultFont)
 }
 
 // readPalette reads the PALETTE record: the colors 8 to 63 of the
@@ -140,12 +202,22 @@ func (rd *reader) extColor(e extColor) (model.Color, bool) {
 		c := model.Color(e.value&0xFF)<<16 | model.Color(e.value>>8&0xFF)<<8 | model.Color(e.value>>16&0xFF)
 		return model.Tint(c, e.tint), true
 	case 3:
-		if int(e.value) < len(officeTheme) {
-			return model.Tint(officeTheme[e.value], e.tint), true
-		}
+		return rd.themeColor(e.value, e.tint)
 	}
 	return 0, false
 }
+
+// themeColor returns the color i of the theme, as workbooks number them, of the
+// tint tint, linked to it, and whether there is one.
+func (rd *reader) themeColor(i uint32, tint float64) (model.Color, bool) {
+	if i >= uint32(model.ThemeColors) {
+		return 0, false
+	}
+	return model.Tint(rd.wb.Theme.At(model.ThemeColor(i)), tint), true
+}
+
+// maxTint is the tint of XFEXT and DXF records that is all of it.
+const maxTint = 32767
 
 // readXF reads an XF record ([MS-XLS] 2.4.353), of BIFF8 or of BIFF5.
 func (rd *reader) readXF(d []byte) xf {
@@ -174,7 +246,7 @@ func (rd *reader) readXF(d []byte) xf {
 }
 
 // readXFExt reads an XFEXT record: the colors of Excel 2007 of an XF
-// record ([MS-XLS] 2.4.355).
+// record, and the scheme of its font ([MS-XLS] 2.4.355).
 func (rd *reader) readXFExt(d []byte) {
 	i := int(binx.U16(d, 14))
 	if i >= len(rd.xfs) {
@@ -193,7 +265,11 @@ func (rd *reader) readXFExt(d []byte) {
 				if x.ext == nil {
 					x.ext = map[int]extColor{}
 				}
-				x.ext[typ] = extColor{kind: int(binx.U16(d, p+4)), value: binx.U32(d, p+8), tint: float64(int16(int(binx.U16(d, p+6)))) / 32767}
+				x.ext[typ] = extColor{kind: int(binx.U16(d, p+4)), value: binx.U32(d, p+8), tint: float64(int16(int(binx.U16(d, p+6)))) / maxTint}
+			}
+		case extScheme:
+			if cb >= 5 {
+				x.scheme = int(d[p+4])
 			}
 		}
 		p += cb
@@ -240,12 +316,13 @@ func (rd *reader) cellFormat(x *xf) model.CellFormat {
 	if !strings.EqualFold(code, "General") {
 		f.NumFmt = code
 	}
-	run := rd.font(x.font)
-	if c, ok := rd.extColor(x.ext[extText]); ok {
-		run.Color = model.Some(c)
-	}
+	run := rd.font(x)
+	color := run.Color
 	run = run.Unlike(rd.defaultFont)
-	f.Font, f.Size, f.Bold, f.Italic, f.Strike, f.Underline, f.Color = run.Font, run.Size, run.Bold, run.Italic, run.Strike, run.Underline, run.Color
+	if icv := rd.fontRecord(x.font).icv; icv < 64 && icv != rd.fontRecord(0).icv {
+		run.Color = color // that of the default font too, which it states otherwise
+	}
+	f.SetRun(run)
 	fore, foreOK := rd.color(x.fore)
 	if c, ok := rd.extColor(x.ext[extFore]); ok {
 		fore, foreOK = c, true
@@ -303,6 +380,13 @@ func (rd *reader) format(i int, c *model.Cell) uint32 {
 	if iso := c.ISOCode(); iso != "" {
 		if f := rd.cellFormat(x); f.NumFmt == iso {
 			f.NumFmt = ""
+			return rd.wb.FormatID(f)
+		}
+	}
+	if c.HasLines() {
+		// The lines of a text that does not wrap keep showing as one.
+		if f := rd.cellFormat(x); !f.Wrap.Set {
+			f.Wrap = model.Some(false)
 			return rd.wb.FormatID(f)
 		}
 	}

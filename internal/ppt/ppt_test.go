@@ -1,6 +1,7 @@
 package ppt
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"image"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/b0r1ssh/cfb"
@@ -16,6 +18,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
+	"github.com/b0r1ssh/kells/internal/msbin"
 )
 
 // readWith reads the file of c with password, as kells reads it: its
@@ -262,14 +265,14 @@ func TestReadBuilt(t *testing.T) {
 	}
 	para := got[1].Paragraphs[0]
 	if f := para.Runs[0].Format; len(para.Runs) != 1 || !f.Bold.Value || f.Size != model.Some(int64(20*model.Point)) ||
-		f.Color != model.Some(model.Color(0x0000FF)) || f.Language != "en-US" || para.Format.Align != model.Some(model.AlignCenter) {
+		f.Color != model.Some(model.Color(0x0000FF).Linked(model.ColorLink{To: model.HyperlinkColor})) || f.Language != "en-US" || para.Format.Align != model.Some(model.AlignCenter) {
 		t.Errorf("formats of the fields %+v", para)
 	}
 	// Turned a quarter turn, its anchor the box of the line turned.
 	if l := got[6]; l.Kind != model.LineShape || l.FlipH || l.Rotation != 90*60000 || l.Frame != (model.Rect{X: 222250, Y: 95250, Width: 31750, Height: 158750}) {
 		t.Errorf("turned connector %+v", l)
 	}
-	if r := got[7]; r.Kind != model.DrawnShape || !r.HasFill || r.Fill != 0x00FF00 || r.HasLine {
+	if r := got[7]; r.Kind != model.DrawnShape || !r.HasFill || r.Fill != model.Color(0x00FF00).Linked(model.ColorLink{To: model.Accent1}) || r.HasLine {
 		t.Errorf("shape of the scheme %+v", r)
 	}
 }
@@ -310,7 +313,7 @@ func TestReadTables(t *testing.T) {
 	if !reflect.DeepEqual(tbl.ColumnWidths, []int64{2520103, 1440286, 1440286}) {
 		t.Errorf("widths %v", tbl.ColumnWidths)
 	}
-	if f := tbl.Cells[1][1].Fill; f != model.Some(model.Color(0xFFCC00)) {
+	if f := tbl.Cells[1][1].Fill; f != model.Some(model.CellFill{Filled: true, Color: 0xFFCC00}) {
 		t.Errorf("fill of B2 %+v", f)
 	}
 	red := model.Some(model.Border{Style: model.BorderMedium, Color: 0xFF0000})
@@ -425,7 +428,7 @@ func TestReadTableBuilt(t *testing.T) {
 		}
 		return s
 	}
-	if text(0, 0) != "A1" || text(0, 1) != "BC1" || text(1, 2) != "C2" || tbl.Cells[0][1].Fill != model.Some(model.Color(0xFF0000)) ||
+	if text(0, 0) != "A1" || text(0, 1) != "BC1" || text(1, 2) != "C2" || tbl.Cells[0][1].Fill != model.Some(model.CellFill{Filled: true, Color: 0xFF0000}) ||
 		tbl.Cells[0][0].Fill.Set {
 		t.Errorf("cells %+v", tbl.Cells)
 	}
@@ -442,6 +445,113 @@ func TestReadTableBuilt(t *testing.T) {
 	}
 }
 
+// packed returns a package of one part.
+func packed(t *testing.T, name, content string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	w, err := zw.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestReadTableStyles checks the styles of tables, which PowerPoint keeps in
+// packages of its own beside the shapes it draws them with: a cell sets what
+// is drawn otherwise than its style does, all of it without that style.
+func TestReadTableStyles(t *testing.T) {
+	t.Parallel()
+
+	const (
+		main   = 0x80000000
+		ns     = ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"`
+		house  = "{0A1B2C3D-0000-4000-8000-000000000001}"
+		none   = `<a:ln><a:noFill/></a:ln>`
+		theme  = `<a:theme` + ns + `><a:themeElements><a:clrScheme name="T"><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent2><a:srgbClr val="FF0000"/></a:accent2></a:clrScheme></a:themeElements></a:theme>`
+		colors = `<a:clrMap` + ns + ` bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent2" accent2="accent1" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>`
+		styles = `<a:tblStyleLst` + ns + ` def=""><a:tblStyle styleId="` + house + `" styleName="House"><a:wholeTbl><a:tcStyle><a:tcBdr>` +
+			`<a:left>` + none + `</a:left><a:right>` + none + `</a:right><a:top>` + none + `</a:top><a:bottom>` + none + `</a:bottom><a:insideV>` + none + `</a:insideV></a:tcBdr>` +
+			`<a:fill><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>` +
+			`<a:firstRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:fill></a:tcStyle></a:firstRow></a:tblStyle></a:tblStyleLst>`
+		table = `<x><a:graphic` + ns + `><a:tbl><a:tblPr firstRow="1"><a:tableStyleId>` + house + `</a:tableStyleId></a:tblPr></a:tbl></a:graphic></x>`
+	)
+	cell := func(l, tp int32, fill uint32) []byte {
+		return shape(1, 0, childAnchor(l, tp, l+100, tp+100), textbox("x"), props(0x01BF, 0x00100010, 0x0181, fill))
+	}
+	line := func(l, tp, r, b int32) []byte { return shape(sptLine, 0, childAnchor(l, tp, r, b), props(0x01C0, 0)) }
+	filled := func(c model.Color) model.Opt[model.CellFill] { return model.FillOf(model.Some(c)) }
+	red, blue, unset, black := filled(0xFF0000), filled(0x0000FF), model.Opt[model.CellFill]{}, model.Border{Style: model.BorderThin}
+	drawn := [4]model.Opt[model.CellFill]{red, red, filled(0x00FF00), blue}
+	for _, tt := range []struct {
+		name                         string
+		theme, styles, table, colors []byte
+		style                        string
+		fills                        [4]model.Opt[model.CellFill] // row by row
+		line                         bool                         // whether the cells set the one between the rows
+		bold                         model.Opt[bool]              // what the header sets, whose text is not bold
+	}{
+		{"all of them", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, tablePart, table), []byte(colors),
+			"House", [4]model.Opt[model.CellFill]{unset, unset, unset, blue}, false, model.Some(false)},
+		{"no color map, which gives the header another color", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, tablePart, table), nil,
+			"House", [4]model.Opt[model.CellFill]{red, red, unset, blue}, false, model.Some(false)},
+		{"no theme", nil, packed(t, tableStylesPart, styles), packed(t, tablePart, table), nil,
+			"", drawn, true, model.Opt[bool]{}},
+		{"no definition", packed(t, themePart, theme), []byte("not a package"), packed(t, tablePart, table), []byte(colors),
+			"", drawn, true, model.Opt[bool]{}},
+		{"no table", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, "drs/other.xml", table), []byte(colors),
+			"", drawn, true, model.Opt[bool]{}},
+		{"a damaged table", packed(t, themePart, theme), packed(t, tableStylesPart, styles), packed(t, tablePart, "<x><a:graphic>"), []byte(colors),
+			"", drawn, true, model.Opt[bool]{}},
+	} {
+		master := [][]byte{drawing()}
+		if tt.theme != nil {
+			master = append(master, rec(rtRoundTripTheme, 0, tt.theme))
+		}
+		if tt.colors != nil {
+			master = append(master, rec(rtRoundTripColorMap, 0, tt.colors))
+		}
+		pkg := rec(0xF122, 1, le16(propPackage|0x8000), le32(uint32(len(tt.table))), tt.table)
+		grid := group([4]int32{0, 0, 200, 200}, slices.Concat(props(propTableProperties, 1), pkg, anchor(0, 0, 200, 200)),
+			cell(0, 0, 0x0000FF), cell(100, 0, 0x0000FF), cell(0, 100, 0x00FF00), cell(100, 100, 0xFF0000), line(0, 100, 200, 100))
+		p, _, err := readWith(compound(t, builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256)), slideListOf(1, persistAtom(3, main)), rec(rtRoundTripTableStyles, 0, tt.styles)),
+			[][]byte{slide(main, 0, drawing(grid))}, [][]byte{rec(rtMainMaster, 0, master...)})), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tbl := p.Slides[0].Shapes[0].Table
+		if tbl.Style != tt.style || tbl.Look != (model.TableLook{HeaderRow: tt.style != ""}) || len(tbl.Cells) != 2 || tbl.Columns() != 2 {
+			t.Errorf("%s: a table of style %q, look %+v, %d by %d", tt.name, tbl.Style, tbl.Look, len(tbl.Cells), tbl.Columns())
+			continue
+		}
+		for i, want := range tt.fills {
+			c := tbl.Cells[i/2][i%2]
+			if c.Fill != want {
+				t.Errorf("%s: cell %d sets the fill %+v, want %+v", tt.name, i, c.Fill, want)
+			}
+			shared := c.Bottom
+			if i >= 2 {
+				shared = c.Top
+			}
+			if (shared == model.Some(black)) != tt.line || shared.Set != tt.line || c.Left.Set || c.Right.Set {
+				t.Errorf("%s: cell %d sets the lines %+v, %+v, %+v, %+v", tt.name, i, c.Top, c.Bottom, c.Left, c.Right)
+			}
+			if bold := c.Paragraphs[0].Runs[0].Format.Bold; i < 2 && bold != tt.bold || i >= 2 && bold.Set {
+				t.Errorf("%s: the text of cell %d is bold: %+v", tt.name, i, bold)
+			}
+		}
+		if n := len(p.TableStyles); n != 1 && tt.style != "" || n == 1 && p.TableStyles[0].Name != "House" {
+			t.Errorf("%s: %d styles", tt.name, n)
+		}
+	}
+}
+
 // TestReadNotes checks testdata/notes.ppt, which LibreOffice saved: a
 // title slide with notes, a slide of a title alone, hidden, on red, and a
 // blank slide on a picture.
@@ -449,8 +559,8 @@ func TestReadNotes(t *testing.T) {
 	t.Parallel()
 
 	p := readFile(t, "testdata/notes.ppt")
-	if p.HeadingFont != "Arial" || p.BodyFont != "Arial" || len(p.Slides) != 3 {
-		t.Fatalf("fonts %q %q, %d slides", p.HeadingFont, p.BodyFont, len(p.Slides))
+	if heading, body := p.Theme.Font("+mj-lt"), p.Theme.Font("+mn-lt"); heading != "Arial" || body != "Arial" || len(p.Slides) != 3 {
+		t.Fatalf("fonts %q %q, %d slides", heading, body, len(p.Slides))
 	}
 	title, hidden, blank := p.Slides[0], p.Slides[1], p.Slides[2]
 	notes := make([]string, 0, len(title.Notes))
@@ -478,11 +588,6 @@ func TestReadMasters(t *testing.T) {
 	t.Parallel()
 
 	const main, titles = 0x80000000, 0x80000001
-	font := func(name string) []byte {
-		b := make([]byte, 68)
-		copy(b, utf16le(name))
-		return rec(rtFontEntityAtom, 0, b)
-	}
 	style := func(inst uint16, font uint16) []byte {
 		return rec(rtTxMasterStyleAtom, inst, le16(1), le32(0), le32(cfTypeface), le16(font))
 	}
@@ -491,7 +596,7 @@ func TestReadMasters(t *testing.T) {
 		return rec(rtNotes, 0, rec(rtNotesAtom, 0, le32(slideID, 0)), drawing(shapes...))
 	}
 	doc := document(4320, 1,
-		rec(rtEnvironment, 0, rec(rtFontCollection, 0, font("Calibri"), font("Georgia"))),
+		rec(rtEnvironment, 0, rec(rtFontCollection, 0, fontAtom("Calibri"), fontAtom("Georgia"))),
 		slideListOf(0, persistAtom(2, 256), persistAtom(3, 257), persistAtom(4, 258)),
 		slideListOf(1, persistAtom(7, main), persistAtom(8, titles)),
 		slideListOf(2, persistAtom(5, 0x100), persistAtom(6, 0x101), persistAtom(5, 0x102)))
@@ -521,8 +626,8 @@ func TestReadMasters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.HeadingFont != "Georgia" || p.BodyFont != "" {
-		t.Errorf("fonts %q %q", p.HeadingFont, p.BodyFont)
+	if heading, body := p.Theme.Font("+mj-lt"), p.Theme.Font("+mn-lt"); heading != "Georgia" || body != "Calibri" {
+		t.Errorf("fonts %q %q", heading, body)
 	}
 	notesOf := func(s *model.Slide) []string {
 		out := make([]string, 0, len(s.Notes))
@@ -799,4 +904,43 @@ func FuzzRead(f *testing.F) {
 	f.Fuzz(func(t *testing.T, doc, cu, pics []byte) {
 		_, _, _, _ = read(doc, cu, pics, "kells") // errors are expected: only panics and hangs fail
 	})
+}
+
+// TestReadHiddenShapes checks the shapes, the groups and the tables a boolean
+// hides.
+func TestReadHiddenShapes(t *testing.T) {
+	t.Parallel()
+
+	hidden := []uint32{msbin.PropGroupShape, 0x00020002}
+	const pibName = "a\x00.\x00p\x00n\x00g\x00\x00\x00"
+	link := rec(0xF00B, 3, le16(msbin.PropPibName|0x8000), le32(uint32(len(pibName))), le16(msbin.PropPibFlags), le32(msbin.PibLinkToFile), le16(msbin.PropGroupShape), le32(hidden[1]), []byte(pibName))
+	member := func(pairs ...uint32) []byte {
+		return shape(1, 0, childAnchor(0, 0, 10, 10), textbox("x"), props(pairs...))
+	}
+	streams := builtFile(document(4320, 1, slideListOf(0, persistAtom(2, 256))), [][]byte{slide(0, 0, drawing(
+		shape(1, 0, anchor(0, 0, 10, 10), props(hidden...)),
+		shape(sptPictureFrame, 0, anchor(0, 0, 10, 10), link),
+		shape(sptLine, 0, anchor(0, 0, 10, 10), props(hidden...)),
+		group([4]int32{0, 0, 10, 10}, append(props(hidden...), anchor(0, 0, 10, 10)...), member()),
+		group([4]int32{0, 0, 10, 10}, append(props(append([]uint32{propTableProperties, 1}, hidden...)...), anchor(0, 0, 10, 10)...), member()),
+		group([4]int32{0, 0, 10, 10}, anchor(0, 0, 10, 10), member(hidden...)),
+		shape(1, 0, anchor(0, 0, 10, 10), props(msbin.PropGroupShape, 0x00020000)),
+	))}, nil)
+	p, _, err := readWith(compound(t, streams), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type look struct {
+		kind   model.ShapeKind
+		hidden bool
+	}
+	var got []look
+	for sh := range model.AllShapes(p.Slides[0].Shapes) {
+		got = append(got, look{sh.Kind, sh.Hidden})
+	}
+	want := []look{{model.DrawnShape, true}, {model.PictureShape, true}, {model.LineShape, true}, {model.GroupShape, true}, {model.DrawnShape, false},
+		{model.TableShape, true}, {model.GroupShape, false}, {model.DrawnShape, true}, {model.DrawnShape, false}}
+	if !slices.Equal(got, want) {
+		t.Errorf("read as\n%v\nwant\n%v", got, want)
+	}
 }

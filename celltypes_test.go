@@ -2,6 +2,7 @@ package kells
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestCellTypesWritten(t *testing.T) {
 			"xl/styles.xml":                       {`<numFmt numFmtId="164" formatCode="yyyy-mm-dd"/>`, `<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>`},
 		},
 		Ods: {"content.xml": {
-			`<office:automatic-styles><number:date-style style:name="N1">`,
+			`</style:style><number:date-style style:name="N1">`,
 			`<style:style style:name="ce1" style:family="table-cell" style:data-style-name="N1"/>`,
 			asExcel + `><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>`,
 			`<table:table-cell office:value-type="boolean" office:boolean-value="true"><text:p>TRUE</text:p></table:table-cell>`,
@@ -165,6 +166,92 @@ func TestCellTypesWritten(t *testing.T) {
 					t.Errorf("%v: %s lacks\n%s\nin\n%s", format, name, w, got[name])
 				}
 			}
+		}
+	}
+}
+
+// TestNumbersAlike checks that numbers and dates come back alike from the
+// files of both formats, whichever number format shows them, and after one
+// is converted to the other: a duration keeps its hours, a date its day.
+func TestNumbersAlike(t *testing.T) {
+	t.Parallel()
+
+	codes := []string{
+		"General", "0.00", "0%", `#,##0.00\ "€"`, "0.00E+00", "# ?/?", "@", "yyyy-mm-dd", "dd/mm/yyyy hh:mm", "mmm yy",
+		"h:mm", "h:mm AM/PM", "mm:ss.0", "[h]:mm:ss", "[$-F400]h:mm:ss AM/PM", "[>=100]0;h:mm",
+	}
+	numbers := []float64{0, 0.5, 1.25, 60.5, -0.25, 1.0 / 3, 46385.75, 1e10}
+	dates := []time.Time{time.Date(1904, 1, 2, 3, 4, 5, 0, time.UTC), time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 29, 23, 59, 59, 999e6, time.UTC)}
+	ref := func(row, col int) string { return string(rune('A'+col)) + strconv.Itoa(row+1) }
+	for _, date1904 := range []bool{false, true} {
+		read := map[Format]*Workbook{}
+		for _, format := range []Format{Xlsx, Ods} {
+			wb, err := NewWorkbook(format)
+			check(t, err)
+			check(t, wb.SetDate1904(date1904))
+			sheet, err := wb.AddSheet("Numbers")
+			check(t, err)
+			for col, code := range codes {
+				for row := range len(numbers) + len(dates) {
+					if row < len(numbers) {
+						check(t, sheet.SetCellNumber(ref(row, col), numbers[row]))
+					} else {
+						check(t, sheet.SetCellDate(ref(row, col), dates[row-len(numbers)]))
+					}
+					r, err := sheet.Range(ref(row, col))
+					check(t, err)
+					check(t, r.SetNumberFormat(code))
+				}
+			}
+			read[format] = savedAs(t, wb, format.String()).(*Workbook)
+		}
+		for name, wb := range map[string]*Workbook{
+			"ods": read[Ods], "xlsx converted to ods": savedAs(t, read[Xlsx], "ods").(*Workbook),
+			"ods converted to xlsx": savedAs(t, read[Ods], "xlsx").(*Workbook),
+		} {
+			for col, code := range codes {
+				for row := range len(numbers) + len(dates) {
+					want, _ := read[Xlsx].Sheets()[0].Cell(ref(row, col))
+					if got, _ := wb.Sheets()[0].Cell(ref(row, col)); got != want {
+						t.Errorf("1904 %v: %s of format %q in %s: %+v, want %+v", date1904, ref(row, col), code, name, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestLinesAlike checks that a text of several lines shows them in Excel as
+// in LibreOffice, whichever format it comes from, but where the cell says it
+// does not wrap.
+func TestLinesAlike(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Xlsx, Ods} {
+		wb, err := NewWorkbook(format)
+		check(t, err)
+		sheet, err := wb.AddSheet("Lines")
+		check(t, err)
+		check(t, sheet.SetCellText("A1", "one\ntwo"))
+		check(t, sheet.SetCellText("A2", "one two"))
+		bold, err := sheet.Range("A1")
+		check(t, err)
+		bold.SetBold(true)
+		read := savedAs(t, savedAs(t, wb, format.String()), "xlsx").(*Workbook)
+		for ref, want := range map[string]bool{"A1": true, "A2": false} {
+			r, err := read.Sheets()[0].Range(ref)
+			check(t, err)
+			if on, set := r.WrapText(); on != want || set != want {
+				t.Errorf("%s of an %s file: wraps %v, set %v, want %v", ref, format, on, set, want)
+			}
+		}
+
+		bold.SetWrapText(false)
+		read = savedAs(t, wb, "xlsx").(*Workbook)
+		r, err := read.Sheets()[0].Range("A1")
+		check(t, err)
+		if on, set := r.WrapText(); on || !set {
+			t.Errorf("a cell of an %s file that does not wrap: wraps %v, set %v", format, on, set)
 		}
 	}
 }

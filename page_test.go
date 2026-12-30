@@ -87,12 +87,12 @@ func TestHeadersFooters(t *testing.T) {
 	f, err := doc.AddFooter(EvenPages)
 	check(t, err)
 	p := f.AddParagraph("page ")
-	if r := p.AddPageNumber(); r.Field() != PageNumberField || r.Text() != "" {
-		t.Errorf("page number %v %q", r.Field(), r.Text())
+	if r, err := p.AddPageNumber(); err != nil || r.Field() != PageNumberField || r.Text() != "" {
+		t.Errorf("page number %v %q, %v", r.Field(), r.Text(), err)
 	}
 	p.AddText(" of ")
-	if r := p.AddPageCount(); r.Field() != PageCountField {
-		t.Errorf("page count %v", r.Field())
+	if r, err := p.AddPageCount(); err != nil || r.Field() != PageCountField {
+		t.Errorf("page count %v, %v", r.Field(), err)
 	}
 	if p.Text() != "page  of " || p.Runs()[0].Field() != NoField {
 		t.Errorf("Text() = %q", p.Text())
@@ -193,11 +193,14 @@ func pageDocument(t *testing.T, format Format) *Document {
 	h.AddParagraph("all")
 	f, _ := doc.AddFooter(AllPages)
 	p := f.AddParagraph("page ")
-	p.AddPageNumber().SetBold(true)
+	number, err := p.AddPageNumber()
+	check(t, err)
+	number.SetBold(true)
 	p.AddText(" of ")
-	p.AddPageCount()
+	_, err = p.AddPageCount()
+	check(t, err)
 	first, _ := doc.AddHeader(FirstPage)
-	_, err := first.AddTable(1, 1)
+	_, err = first.AddTable(1, 1)
 	check(t, err)
 	even, _ := doc.AddFooter(EvenPages)
 	even.AddParagraph("even")
@@ -228,7 +231,7 @@ func TestPageWritten(t *testing.T) {
 				`<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`,
 				`<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>`,
 			},
-			"word/settings.xml": {`<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:evenAndOddHeaders/>` + docxCompat + `</w:settings>`},
+			"word/settings.xml": {`<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:evenAndOddHeaders/>` + docxCompat + docxColors + `</w:settings>`},
 			"word/header1.xml": {
 				`xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w10="urn:schemas-microsoft-com:office:word"><w:p><w:r><w:rPr><w:noProof/></w:rPr><w:pict><v:shapetype id="_x0000_t136"`,
 				`<v:shape id="PowerPlusWaterMarkObject1" o:spid="_x0000_s2049" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:` +
@@ -258,14 +261,14 @@ func TestPageWritten(t *testing.T) {
 					`fo:margin-top="1cm" fo:margin-bottom="1.25cm" fo:margin-left="2cm" fo:margin-right="2cm"><style:columns fo:column-count="2" fo:column-gap="1cm"/></style:page-layout-properties>` +
 					`<style:header-style><style:header-footer-properties fo:min-height="2cm" fo:margin-bottom="1.9cm" style:dynamic-spacing="true"/></style:header-style>` +
 					`<style:footer-style><style:header-footer-properties fo:min-height="1.25cm" fo:margin-top="1.15cm" style:dynamic-spacing="true"/></style:footer-style></style:page-layout>`,
-				`<style:master-page style:name="Standard" style:page-layout-name="Mpm1"><style:header><text:p><draw:custom-shape text:anchor-type="char" draw:z-index="0" ` +
+				`<style:master-page style:name="Standard" style:page-layout-name="Mpm1"><style:header><text:p text:style-name="Standard"><draw:custom-shape text:anchor-type="char" draw:z-index="0" ` +
 					`draw:name="PowerPlusWaterMarkObject1" draw:style-name="Mwatermark" svg:width="18.2038cm" svg:height="4.5509cm" draw:transform="rotate (0.7853981633974483) translate (3.925cm 12.872cm)">`,
 				`<text:p text:style-name="MPwatermark">CONFIDENTIAL</text:p><draw:enhanced-geometry`,
-				`</draw:custom-shape>all</text:p></style:header><style:header-left><text:p><draw:custom-shape`,
-				`PowerPlusWaterMarkObject2`, `</draw:custom-shape></text:p></style:header-left><style:header-first><text:p><draw:custom-shape`,
-				`PowerPlusWaterMarkObject3`, `</draw:custom-shape></text:p><table:table table:name="MTable1"`, `</table:table><text:p/></style:header-first>`,
-				`<style:footer><text:p>page<text:s/><text:span text:style-name="MT1"><text:page-number text:select-page="current">1</text:page-number></text:span> of<text:s/><text:page-count>1</text:page-count></text:p></style:footer>` +
-					`<style:footer-left><text:p>even</text:p></style:footer-left><style:footer-first/></style:master-page>`,
+				`</draw:custom-shape>all</text:p></style:header><style:header-left><text:p text:style-name="Standard"><draw:custom-shape`,
+				`PowerPlusWaterMarkObject2`, `</draw:custom-shape></text:p></style:header-left><style:header-first><text:p text:style-name="Standard"><draw:custom-shape`,
+				`PowerPlusWaterMarkObject3`, `</draw:custom-shape></text:p><table:table table:name="MTable1"`, `</table:table><text:p text:style-name="Standard"/></style:header-first>`,
+				`<style:footer><text:p text:style-name="Standard">page<text:s/><text:span text:style-name="MT1"><text:page-number text:select-page="current">1</text:page-number></text:span> of<text:s/><text:page-count>1</text:page-count></text:p></style:footer>` +
+					`<style:footer-left><text:p text:style-name="Standard">even</text:p></style:footer-left><style:footer-first><text:p text:style-name="Standard"/></style:footer-first></style:master-page>`,
 			},
 		},
 	}

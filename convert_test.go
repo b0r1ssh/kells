@@ -159,6 +159,10 @@ func TestConvertPassword(t *testing.T) {
 	if enc, err := IsEncrypted(plain); enc || err != nil {
 		t.Errorf("of the default password: encrypted %v, %v", enc, err)
 	}
+	check(t, Convert("internal/xls/testdata/password.xls", dst, WithPassword("kells"), WithoutPassword()))
+	if enc, err := IsEncrypted(dst); enc || err != nil {
+		t.Errorf("converted without its password: encrypted %v, %v", enc, err)
+	}
 }
 
 // TestConvertInPlace converts a file to the format it is in, at the same

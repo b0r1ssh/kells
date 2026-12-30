@@ -29,15 +29,15 @@ func connectorKind(g model.Geometry) ShapeKind {
 
 // AddConnector adds a connector of kind, Line, ElbowConnector or
 // CurvedConnector, from the shape from to the shape to, in front of the
-// other shapes, in blue as PowerPoint draws lines: between the two
-// connection sites of the shapes nearest each other, which office suites
-// keep it on as they move the shapes. It fails for another kind, and for
-// shapes it cannot join: SetConnections says which.
+// other shapes, in the first accent color of the theme as PowerPoint draws
+// lines: between the two connection sites of the shapes nearest each other,
+// which office suites keep it on as they move the shapes. It fails for another
+// kind, and for shapes it cannot join: SetConnections says which.
 func (s *Slide) AddConnector(kind ShapeKind, from, to *Shape) (*Shape, error) {
 	if kind != Line && kind != ElbowConnector && kind != CurvedConnector {
 		return nil, fmt.Errorf("kells: a connector of kind %v", kind)
 	}
-	sh := &Shape{model: newShape(kind, Rect{}), in: &s.model.Shapes, pres: s.pres}
+	sh := s.shape(newShape(kind, Rect{}, s.themed().theme()))
 	if err := sh.SetConnections(from, to); err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (s *Sheet) AddConnector(kind ShapeKind, from, to *Shape) (*Shape, error) {
 	if kind != Line && kind != ElbowConnector && kind != CurvedConnector {
 		return nil, fmt.Errorf("kells: a connector of kind %v", kind)
 	}
-	sh := &Shape{model: newShape(kind, Rect{}), sheet: s.model, in: &s.model.Drawings}
+	sh := s.shape(newShape(kind, Rect{}, s.book.Theme))
 	if err := sh.SetConnections(from, to); err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (sh *Shape) joined(c model.Connection) *Shape {
 	if in == nil {
 		return nil
 	}
-	return &Shape{model: c.Shape, doc: sh.doc, sheet: sh.sheet, in: in, group: group, pres: sh.pres}
+	return &Shape{themed: sh.themed, model: c.Shape, doc: sh.doc, sheet: sh.sheet, in: in, group: group, pres: sh.pres}
 }
 
 // root returns the list of the shapes of the slide or the sheet of sh.

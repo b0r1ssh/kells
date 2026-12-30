@@ -32,12 +32,14 @@ type anchor struct {
 }
 
 // The mapping modes of a PICF that keep an OfficeArt shape, the second
-// after the name of the picture, and the last of those of a WMF picture,
-// which older Word keeps instead ([MS-DOC] 2.9.158).
+// after the name of the picture, the last of those of a WMF picture, which
+// older Word keeps instead ([MS-DOC] 2.9.158), and that of a picture linked
+// to, which LibreOffice writes with its name alone.
 const (
 	mmShape       = 0x64
 	mmShapeFile   = 0x66
 	mmAnisotropic = 8
+	mmLinked      = 0x5E
 )
 
 // maxArtDepth bounds the nesting of groups of shapes read.
@@ -110,7 +112,7 @@ func (rd *reader) readBackground(dg msbin.Record) {
 	}
 	var look model.Shape
 	msbin.Paint(&look, msbin.ShapeProps(sp), nil, rd.storePicture, true, false)
-	if look.HasFill && !look.White() {
+	if look.HasFill && !look.Plain(0xFFFFFF) {
 		rd.d.Background = look.Filling
 	}
 }
@@ -161,7 +163,7 @@ func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 	pic := binx.Bytes(rd.data, x.picLoc, int(min(binx.U32(rd.data, x.picLoc), 1<<31-1)))
 	cbHeader := int(binx.U16(pic, 4))
 	mm := binx.U16(pic, 6)
-	if cbHeader < 68 || len(pic) < cbHeader || (mm < 1 || mm > mmAnisotropic) && mm != mmShape && mm != mmShapeFile {
+	if cbHeader < 68 || len(pic) < cbHeader || (mm < 1 || mm > mmAnisotropic) && mm != mmShape && mm != mmShapeFile && mm != mmLinked {
 		return nil
 	}
 	scale := func(goal, m, crop1, crop2 int) int64 {
@@ -175,6 +177,9 @@ func (rd *reader) inlinePicture(x *charState, link string) *model.Shape {
 	sh.Frame.Height = scale(int(binx.I16(pic, 30)), int(binx.U16(pic, 34)), int(binx.I16(pic, 38)), int(binx.I16(pic, 42)))
 	if mm <= mmAnisotropic { // a WMF picture without header, of the size Word gives it
 		sh.Picture, _ = model.DecodePicture(msbin.PlaceableTwips(pic[cbHeader:], int64(binx.I16(pic, 28)), int64(binx.I16(pic, 30))))
+		return msbin.FinishPicture(sh, nil, link)
+	}
+	if mm == mmLinked {
 		return msbin.FinishPicture(sh, nil, link)
 	}
 	off := cbHeader
@@ -317,7 +322,7 @@ func (rd *reader) drawn(sh *model.Shape, sp msbin.Record, props map[uint16]msbin
 		return nil
 	}
 	sh.FlipH, sh.FlipV = flags&msbin.FSPFlipH != 0, flags&msbin.FSPFlipV != 0
-	sh.Alt = props[msbin.PropDescription].Text()
+	msbin.ReadNonVisual(sh, props)
 	if id, ok := msbin.ShapeID(sp); ok && drawing >= 0 && drawing <= 1 {
 		if rd.spids[drawing] == nil {
 			rd.spids[drawing] = map[uint32]*model.Shape{}

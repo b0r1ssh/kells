@@ -70,14 +70,13 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 }
 
 // writeNonVisual writes p:cNvPr: the ID and the name of the shape sh, its
-// alternative text and what a click on it does, its relationship in sl.
+// alternative text, that it is hidden and what a click on it does, its
+// relationship in sl.
 func writeNonVisual(x *xmlx.Writer, id int, name string, sh *model.Shape, sl *slideLinks) {
 	x.Start("p:cNvPr")
 	x.AttrInt("id", int64(id))
 	x.Attr("name", name)
-	if sh.Alt != "" {
-		x.Attr("descr", sh.Alt)
-	}
+	dml.WriteNonVisual(x, sh)
 	if rel, ok := sl.clicks[sh]; ok {
 		dml.WriteClick(x, sh.Action, rel)
 	}

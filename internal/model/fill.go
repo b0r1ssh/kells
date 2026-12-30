@@ -73,19 +73,20 @@ func (f Filling) luminance() float64 {
 		part := float64(drawn) / 64
 		return part*f.Pattern.Foreground.luminance() + (1-part)*f.Pattern.Background.luminance()
 	}
-	return f.Fill.luminance()
+	return Mix(f.Fill, 0xFFFFFF, 1-f.FillTransparency).luminance()
 }
 
 // AutoColor returns the color of a text that sets none, which office suites
 // choose to be read on what is behind it, the first of fills that fills:
 // white on a dark one, black on the others and on the blue LibreOffice
-// fills new shapes with, as LibreOffice chooses it.
+// fills new shapes with. It is what LibreOffice chooses, which takes a fill
+// of some transparency for one over white, whatever is behind it.
 func AutoColor(fills ...Filling) Color {
 	for _, f := range fills {
 		if !f.HasFill {
 			continue
 		}
-		if f.luminance() <= 0.345 && (f.Fill != 0x729FCF || f.FillPicture != nil) {
+		if f.luminance() <= 0.345 && (f.Fill.RGB() != 0x729FCF || f.FillPicture != nil) {
 			return 0xFFFFFF
 		}
 		break
@@ -93,10 +94,9 @@ func AutoColor(fills ...Filling) Color {
 	return 0
 }
 
-// White reports whether f fills with plain opaque white, as the masters of
-// kells do.
-func (f Filling) White() bool {
-	return f.HasFill && f.Fill == 0xFFFFFF && f.FillTransparency == 0 && f.Gradient == nil && f.Pattern == nil && f.FillPicture == nil
+// Plain reports whether f fills with the color c alone, opaque.
+func (f Filling) Plain(c Color) bool {
+	return f.HasFill && f.Fill.RGB() == c.RGB() && f.FillTransparency == 0 && f.Gradient == nil && f.Pattern == nil && f.FillPicture == nil
 }
 
 // MaxGradientStops bounds the colors of a gradient readers keep.

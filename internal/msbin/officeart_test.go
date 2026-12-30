@@ -300,3 +300,21 @@ func FuzzBlip(f *testing.F) {
 		_ = Blip(Record{Type: typ, Data: data})
 	})
 }
+
+// TestNonVisual checks the alternative text of a shape and whether it is
+// hidden: the boolean of it on, and set.
+func TestNonVisual(t *testing.T) {
+	t.Parallel()
+
+	const set = shapeHidden << 16
+	for _, tt := range []struct {
+		value uint32
+		want  bool
+	}{{0, false}, {shapeHidden, false}, {set, false}, {set | shapeHidden, true}, {set | shapeHidden | BehindDocument | BehindDocument<<16, true}} {
+		r, _, _ := ReadRecord(rec(0, RecSpContainer, rec(2, RecFOPT, fopt(PropGroupShape, tt.value, PropDescription, utf16z("a dot")))), 0)
+		var sh model.Shape
+		if ReadNonVisual(&sh, ShapeProps(r)); sh.Hidden != tt.want || sh.Alt != "a dot" {
+			t.Errorf("of the booleans %#x: hidden %v, %q", tt.value, sh.Hidden, sh.Alt)
+		}
+	}
+}

@@ -76,6 +76,9 @@ type sheetReader struct {
 	art   []byte
 	objs  []uint16
 	texts []txoBox
+	// table is the last table read, which the records after it tell more of:
+	// nil for one kells leaves out.
+	table *model.SheetTable
 }
 
 // readSheet reads the substream of the sheet sh at pos, of the BOUNDSHEET
@@ -225,6 +228,10 @@ func (sr *sheetReader) record(r *record) {
 		sr.addShared(r.typ, d, 14, int(binx.U16(d, 12)))
 	case recTable:
 		sr.addShared(r.typ, d, len(d), 0)
+	case recTable11, recTable12:
+		sr.readTable(r)
+	case recTableInfo:
+		sr.readTableInfo(d)
 	case recIteration, recCalcCount, recDelta:
 		sr.calculation(r)
 	case recHLink:
@@ -306,6 +313,9 @@ func (sr *sheetReader) formula(d []byte, row, col, xf int) {
 	sr.lastFormula = at{row, col}
 	if len(d) < 20 {
 		return
+	}
+	if int(binx.U16(d, 14))&2 != 0 { // to compute on load: its value may be 0 alone
+		sr.wb.Calculated = false
 	}
 	var c model.Cell
 	if int(binx.U16(d, 12)) == 0xFFFF {
@@ -407,4 +417,5 @@ func (sr *sheetReader) finish() {
 	}
 	sr.settleLayout()
 	sr.settleDrawings()
+	sh.SettleSizes(sr.width, &sr.columns)
 }

@@ -46,7 +46,7 @@ type sheetDrawing struct {
 // media, which it adds to written, as its own name when it is new.
 func drawingOf(wb *model.Workbook, sh *model.Sheet, i int, media *mediaSet, written *[]opc.Part) *sheetDrawing {
 	d := &sheetDrawing{sh: sh, font: wb.CellText(model.RunFormat{}), index: i, modeled: map[int]bool{}, media: map[*model.Picture]string{}}
-	for f := range strings.FieldsSeq(fragment(sh, modeledKey)) {
+	for f := range strings.FieldsSeq(fragment(sh.Original, modeledKey)) {
 		if n, err := strconv.Atoi(f); err == nil {
 			d.modeled[n] = true
 		}
@@ -54,7 +54,7 @@ func drawingOf(wb *model.Workbook, sh *model.Sheet, i int, media *mediaSet, writ
 	if len(sh.Drawings) == 0 && len(d.modeled) == 0 {
 		return nil
 	}
-	for _, l := range sheetRels(sh) {
+	for _, l := range linksOf(sh.Original) {
 		if l.Kind == relDrawing && l.ToPart() {
 			d.keptAs = l.Target
 		}
@@ -142,8 +142,8 @@ var relAttrRE = regexp.MustCompile(`\s[\w.-]+:(?:id|embed|link|pict|dm|lo|qs|cs)
 // parts returns the drawing part and its relationships: those of the
 // anchors it keeps, which keep their IDs, then those of its pictures and
 // of the hyperlinks of the text of its shapes. names gives the names the
-// parts kept take in the package.
-func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
+// parts kept take in the package, and dir is the folder of the file.
+func (d *sheetDrawing) parts(names map[string]string, dir string) []opc.Part {
 	var anchors bytes.Buffer
 	decls := ""
 	var rels []opc.Rel
@@ -175,7 +175,7 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			}
 		}
 	})
-	pictures, links, clicks := map[string]string{}, map[string]string{}, map[*model.Shape]string{}
+	pictures, linked, links, clicks := map[string]string{}, map[string]string{}, map[string]string{}, map[*model.Shape]string{}
 	clickRels := map[string]string{}
 	for s := range model.AllShapes(d.sh.Drawings) {
 		if a := s.Action; a.Kind == model.LinkAction {
@@ -192,10 +192,10 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 				rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: opc.RelTarget(d.part, d.media[pic])})
 			}
 		}
-		if s.Picture == nil && s.PictureLink != "" && links[s.PictureLink] == "" {
+		if s.Picture == nil && s.PictureLink != "" && linked[s.PictureLink] == "" {
 			id := prefix + strconv.Itoa(len(rels)+1)
-			links[s.PictureLink] = id
-			rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: s.PictureLink, External: true})
+			linked[s.PictureLink] = id
+			rels = append(rels, opc.Rel{ID: id, Type: opc.RelImage, Target: opc.LinkTarget(s.PictureLink, dir), External: true})
 		}
 		for _, p := range s.Paragraphs {
 			for _, r := range p.Runs {
@@ -218,7 +218,7 @@ func (d *sheetDrawing) parts(names map[string]string) []opc.Part {
 			if s.Picture != nil {
 				return pictures[d.media[s.Picture]]
 			}
-			return links[s.PictureLink]
+			return linked[s.PictureLink]
 		}, fill: func(s *model.Shape) string {
 			if pic := s.FilledPicture(); pic != nil {
 				return pictures[d.media[pic]]
@@ -299,40 +299,36 @@ type shapeWriter struct {
 // writeAnchor writes the drawing s of the sheet sh in an
 // xdr:twoCellAnchor: between its cells, or from its first cell at its own
 // size, as Excel places them, its frame from them; between those of the box
-// it covers when turned about a quarter turn, as Excel anchors it.
+// it covers when turned about a quarter turn, as Excel anchors it. One that
+// starts before the first cell, which no anchor does, moves into the sheet.
 func writeAnchor(w *shapeWriter, sh *model.Sheet, s *model.Shape) {
 	x := w.x
 	c := s.Cells
-	x0, y0 := sh.Place(c.From, model.ExcelColumnWidth, model.ExcelRowHeight)
-	x1, y1 := sh.Place(c.To, model.ExcelColumnWidth, model.ExcelRowHeight)
-	to := c.To
-	if c.Move == model.MoveOnly {
-		x1, y1 = x0+s.Frame.Width, y0+s.Frame.Height
-		to = sh.PointAt(x1, y1, model.ExcelColumnWidth, model.ExcelRowHeight)
+	at := s.At(sh.FrameOf(s), func(from, to *model.Shape) {
+		if rel, ok := w.clicks[from]; ok {
+			w.clicks[to] = rel // the shape written is this copy, at its frame
+		}
+	})
+	box, turned := at.Frame, model.TurnsBox(s.Rotation)
+	if turned {
+		box = model.SwapBox(box)
 	}
-	at := *s
-	at.Frame = model.Rect{X: x0, Y: y0, Width: max(x1-x0, 0), Height: max(y1-y0, 0)}
-	if rel, ok := w.clicks[s]; ok {
-		w.clicks[&at] = rel // the shape written is this copy, at its frame
+	if dx, dy := max(-box.X, 0), max(-box.Y, 0); turned || dx > 0 || dy > 0 {
+		at.Frame.X, at.Frame.Y = at.Frame.X+dx, at.Frame.Y+dy
+		box.X, box.Y = box.X+dx, box.Y+dy
+		c.From, c.To = sh.CornersOf(box)
 	}
 	x.Start("xdr:twoCellAnchor")
 	switch c.Move {
 	case model.MoveOnly:
 		x.Attr("editAs", "oneCell")
+		_, c.To = sh.CornersOf(box)
 	case model.Fixed:
 		x.Attr("editAs", "absolute")
 	}
-	from := c.From
-	if model.TurnsBox(s.Rotation) {
-		// Excel anchors a drawing turned about a quarter turn by the box
-		// it covers.
-		b := model.SwapBox(at.Frame)
-		from = sh.PointAt(b.X, b.Y, model.ExcelColumnWidth, model.ExcelRowHeight)
-		to = sh.PointAt(b.X+b.Width, b.Y+b.Height, model.ExcelColumnWidth, model.ExcelRowHeight)
-	}
-	writeCellPoint(x, "xdr:from", from)
-	writeCellPoint(x, "xdr:to", to)
-	w.writeShape(&at, 0)
+	writeCellPoint(x, "xdr:from", c.From)
+	writeCellPoint(x, "xdr:to", c.To)
+	w.writeShape(at, 0)
 	x.Raw(`<xdr:clientData/>`)
 	x.End()
 }
@@ -365,9 +361,7 @@ func (w *shapeWriter) writeShape(s *model.Shape, depth int) {
 		x.Start("xdr:cNvPr")
 		x.AttrInt("id", int64(id))
 		x.Attr("name", name)
-		if s.Alt != "" {
-			x.Attr("descr", s.Alt)
-		}
+		dml.WriteNonVisual(x, s)
 		if rel := w.clicks[s]; rel != "" {
 			dml.WriteClick(x, s.Action, rel)
 		}

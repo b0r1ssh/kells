@@ -45,7 +45,7 @@ func blocksOf(body []model.Block, doc *model.Document) []Block {
 		case *model.Paragraph:
 			blocks = append(blocks, wrapParagraph(b, doc))
 		case *model.Table:
-			blocks = append(blocks, &Table{model: b, doc: doc})
+			blocks = append(blocks, wrapTable(b, doc))
 		}
 	}
 	return blocks
@@ -167,7 +167,7 @@ func (d *Document) insertTable(at Block, rows, columns, after int) (*Table, erro
 		return nil, err
 	}
 	*pl.blocks = slices.Insert(*pl.blocks, pl.index+after, model.Block(t))
-	return &Table{model: t, doc: d.model}, nil
+	return wrapTable(t, d.model), nil
 }
 
 // RemoveParagraph removes paragraph p from the document, wherever it is.
@@ -203,17 +203,20 @@ func (pl place) remove() {
 // run returns the index of run r of the paragraph, or an error when r is
 // not one of its runs.
 func (p *Paragraph) run(r *Run) (int, error) {
-	if r == nil || r.paragraph != p.model || r.index >= len(p.model.Runs) {
+	i := -1
+	if r != nil {
+		i = slices.Index(p.model.Runs, r.model)
+	}
+	if i < 0 {
 		return 0, fmt.Errorf("kells: not a run of the paragraph")
 	}
-	return r.index, nil
+	return i, nil
 }
 
 // InsertTextBefore inserts a run of text, without formatting, before run
-// r of the paragraph, and returns it to be formatted. Runs are taken by
-// their place: those of the paragraph after it move up by one, so get them
-// again with Runs. In text, "\t" is a tab, and "\n", "\r\n" or "\r" a line
-// break. It fails when r is not a run of the paragraph.
+// r of the paragraph, and returns it to be formatted. In text, "\t" is a
+// tab, and "\n", "\r\n" or "\r" a line break. It fails when r is not a run
+// of the paragraph.
 func (p *Paragraph) InsertTextBefore(r *Run, text string) (*Run, error) {
 	return p.insertText(r, text, 0)
 }
@@ -229,13 +232,13 @@ func (p *Paragraph) insertText(r *Run, text string, after int) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.model.Runs = slices.Insert(p.model.Runs, i+after, model.Run{Text: normalizeNewlines(text)})
-	return newRun(p.model, i+after, p.doc), nil
+	inserted := &model.Run{Text: normalizeNewlines(text)}
+	p.model.Runs = slices.Insert(p.model.Runs, i+after, inserted)
+	return p.wrapRun(inserted), nil
 }
 
 // RemoveRun removes run r from the paragraph: text, a field or a drawing.
-// The runs after it move down by one: get them again with Runs. It fails
-// when r is not a run of the paragraph.
+// It fails when r is not a run of the paragraph.
 func (p *Paragraph) RemoveRun(r *Run) error {
 	i, err := p.run(r)
 	if err != nil {
@@ -261,10 +264,11 @@ func (p *Paragraph) RemoveShape(sh *Shape) error {
 
 // SetText replaces what the paragraph holds, its text, fields and
 // drawings, by text, of the character style, formatting and hyperlink of
-// its first run of text. In text, "\t" is a tab, and "\n", "\r\n" or "\r"
-// a line break; an empty text leaves the paragraph empty.
+// its first run of text, which alone stays in it. In text, "\t" is a tab,
+// and "\n", "\r\n" or "\r" a line break; an empty text leaves the paragraph
+// empty.
 func (p *Paragraph) SetText(text string) {
-	var run model.Run
+	run := &model.Run{}
 	for _, r := range p.model.Runs {
 		if r.Shape == nil && r.Field == model.NoField {
 			run = r
@@ -276,14 +280,14 @@ func (p *Paragraph) SetText(text string) {
 		return
 	}
 	run.Text = normalizeNewlines(text)
-	p.model.Runs = []model.Run{run}
+	p.model.Runs = []*model.Run{run}
 }
 
 // SetText sets the text of the run, which keeps its formatting. In text,
 // "\t" is a tab, and "\n", "\r\n" or "\r" a line break. A field or a
 // drawing the run was becomes text.
 func (r *Run) SetText(text string) {
-	m := r.model()
+	m := r.model
 	m.Text, m.Field, m.Shape = normalizeNewlines(text), model.NoField, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/xml"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,12 +13,14 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// maxColumns and maxRepeat bound what a table read holds: Word takes 63
-// columns, and the rows a table repeats, which the file holds once, add at
-// most so many to those it holds.
+// maxColumns, maxRepeat and maxCopied bound what the tables read hold: Word
+// takes 63 columns, the rows a table repeats, which the file holds once, add
+// at most so many to those it holds, and what the cells repeated hold, so
+// many paragraphs and runs over the document.
 const (
 	maxColumns = 63
 	maxRepeat  = 1024
+	maxCopied  = 1 << 18
 )
 
 // dropSeparators returns blocks without the empty paragraphs between two
@@ -62,10 +65,64 @@ func count(se xml.StartElement, local string, most int) int {
 	return min(n, most)
 }
 
+// repeats reports whether the document may hold what cells do once more, and
+// counts it if so.
+func (r *reader) repeats(cells ...tableCell) bool {
+	var blocks []model.Block
+	for _, tc := range cells {
+		for _, p := range tc.paragraphs {
+			blocks = append(blocks, p)
+		}
+	}
+	size := 0
+	model.BlockParagraphs(blocks, func(p *model.Paragraph) { size += 1 + len(p.Runs) })
+	if size > maxCopied-r.copied {
+		return false
+	}
+	r.copied += size
+	return true
+}
+
+// share returns the number s of unit unit, of a share; 0 when it is none.
+func share(s, unit string) float64 {
+	n, ok := strings.CutSuffix(strings.TrimSpace(s), unit)
+	v, err := strconv.ParseFloat(n, 64)
+	if !ok || err != nil || !(v > 0 && v < 1e9) {
+		return 0
+	}
+	return v
+}
+
+// setWidths gives the columns of t, a table of style, the widths of their own
+// styles, columns: the lengths they state, or their shares of the width of the
+// table. That is the width it states, or a share of the text, all of it for a
+// table on the margins, which is known once the page of the document is.
+func (r *reader) setWidths(t *model.Table, style tableStyle, columns []string) {
+	widths, shares := make([]float64, len(columns)), make([]float64, len(columns))
+	for i, c := range columns {
+		widths[i], shares[i] = r.columns[c].width, r.columns[c].share
+	}
+	if slices.Min(shares) <= 0 {
+		shares = widths
+	}
+	margins := style.align == "margins"
+	switch {
+	case slices.Min(widths) > 0 && !margins:
+		t.SetWidths(widths, int64(model.Sum(widths)))
+	case slices.Min(shares) <= 0: // a column states nothing
+	case style.width > 0 && !margins:
+		t.SetWidths(shares, style.width)
+	default:
+		r.spread = append(r.spread, func(text int64) {
+			t.Spread(shares, int64(cmp.Or(style.share, 1)*float64(text)), text)
+		})
+	}
+}
+
 // readTable reads a table:table, se: its columns, its rows and their
-// cells, a cell spanning others as a merged range. A table aligned other
-// than on the margins keeps the widths of its columns.
+// cells, a cell spanning others as a merged range.
 func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, error) {
+	copied := r.copied
 	var columns []string
 	var rows [][]tableCell
 	repeats := 0 // the rows added by those repeated
@@ -95,7 +152,7 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 			case "table-row":
 				row, err := r.readRow(x, r.rowFills[attr(se, odf.NSTable, "style-name")])
 				rows = append(rows, row)
-				for n := count(se, "number-rows-repeated", maxRepeat); n > 1 && repeats < maxRepeat; n-- {
+				for n := count(se, "number-rows-repeated", maxRepeat); n > 1 && repeats < maxRepeat && r.repeats(row...); n-- {
 					rows = append(rows, row)
 					repeats++
 				}
@@ -122,34 +179,34 @@ func (r *reader) readTable(x *xmlx.Reader, se xml.StartElement) (*model.Table, e
 		t.Cells[i] = make([]model.TableCell, cols)
 	}
 	style := r.tables[attr(se, odf.NSTable, "style-name")]
-	if style.align != "margins" && len(columns) == cols {
-		widths := make([]int64, cols)
-		for i, c := range columns {
-			if widths[i] = r.columns[c]; widths[i] <= 0 {
-				widths = nil
-				break
-			}
-		}
-		t.ColumnWidths = widths
-	}
+	left := len(rows) * cols // the cells merged ranges may still take, which do not overlap
 	for ri, row := range rows {
 		for _, tc := range row {
 			if tc.col >= cols {
 				continue
 			}
 			m := model.CellRange{Top: ri, Left: tc.col, Bottom: ri + min(tc.rows, len(rows)-ri) - 1, Right: min(tc.col+tc.span, cols) - 1}
-			first := &t.Cells[ri][tc.col]
-			first.Paragraphs, first.Fill = tc.paragraphs, cmp.Or(tc.rowFill, style.fill)
-			if c := r.cells[tc.style]; c != nil {
-				first.Fill = cmp.Or(c.fill, first.Fill)
-				first.Top, first.Left = c.borders[0].Opt(), c.borders[1].Opt()
-				t.Cells[m.Bottom][m.Left].Bottom = c.borders[2].Opt()
-				t.Cells[m.Top][m.Right].Right = c.borders[3].Opt()
-			}
-			if m.Bottom > m.Top || m.Right > m.Left {
+			if n := (m.Bottom - m.Top + 1) * (m.Right - m.Left + 1); n > left {
+				m.Bottom, m.Right = m.Top, m.Left
+			} else if n > 1 {
+				left -= n
 				t.Merges = append(t.Merges, m)
 			}
+			first := &t.Cells[ri][tc.col]
+			first.Paragraphs, first.Fill = tc.paragraphs, model.FillOf(cmp.Or(tc.rowFill, style.fill))
+			if c := r.cells[tc.style]; c != nil {
+				first.Fill = cmp.Or(model.FillOf(c.fill), first.Fill)
+				for side, b := range c.borders {
+					t.SetSide(m, side, b.Opt())
+				}
+			}
 		}
+	}
+	if r.copied > copied {
+		t = t.Clone() // for the cells repeated to hold paragraphs of their own
+	}
+	if len(columns) == cols {
+		r.setWidths(t, style, columns)
 	}
 	return t, nil
 }
@@ -169,7 +226,7 @@ func (r *reader) readRow(x *xmlx.Reader, fill model.Opt[model.Color]) ([]tableCe
 				span: count(se, "number-columns-spanned", maxColumns), rows: count(se, "number-rows-spanned", math.MaxInt),
 			}
 			var blocks []model.Block
-			if err := r.readBlocks(x, &blocks, nil, 0, 0); err != nil {
+			if err := r.readBlocks(x, &blocks, item{}); err != nil {
 				return err
 			}
 			tc.paragraphs = model.FlatParagraphs(blocks)
@@ -178,8 +235,8 @@ func (r *reader) readRow(x *xmlx.Reader, fill model.Opt[model.Color]) ([]tableCe
 				tc.paragraphs = nil
 			}
 			// The columns a cell spans hold covered cells, which come next.
-			for range count(se, "number-columns-repeated", maxColumns) {
-				if col < maxColumns {
+			for i := range count(se, "number-columns-repeated", maxColumns) {
+				if col < maxColumns && (i == 0 || r.repeats(tc)) {
 					c := tc
 					c.col = col
 					row = append(row, c)
@@ -211,20 +268,20 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 	switch {
 	case sh.Kind == model.PictureShape:
 		sh.Paragraphs = nil
-		sh.FlipH, sh.FlipV = look.Mirrored()
-		look.ApplyPicture(sh)
-		if look.HasBorder {
-			sh.HasLine, sh.Line, sh.LineWidth = true, look.Border.Color, look.BorderWidth
-		} else if drawnPicture(sh) {
-			// A turned picture, or one of an effect, which LibreOffice
-			// draws as a shape, has the outline of its graphic style.
-			look.Apply(sh)
-			sh.HasFill = false
-		}
+		look.Apply(sh)
 	case kind == model.TextBoxShape && !textBox:
 		return nil, nil
 	default:
+		noWrap := sh.Text.NoWrap
 		look.Apply(sh)
+		if kind == model.TextBoxShape && look.Parent != "" {
+			// A frame, whose lines wrap whatever its style says unless it
+			// widens with them, and whose text goes to its edges.
+			sh.Text.NoWrap = noWrap
+			if !sh.Text.Insets.Set {
+				sh.Text.Insets = model.Some(model.Insets{})
+			}
+		}
 		model.SettleText(sh)
 		align, color := look.Text(sh, r.d.Background)
 		r.d.SettleParagraphs(sh, r.index, align, color)
@@ -233,7 +290,29 @@ func (r *reader) readDrawing(x *xmlx.Reader, se xml.StartElement, kind model.Sha
 		}
 	}
 	placeDrawing(sh, se, look)
+	if sh.Hidden {
+		hide(sh)
+	}
 	return sh, nil
+}
+
+// hide hides sh, and shows the text of its shapes that is all hidden, as
+// text.hidden has it: sh hides it.
+func hide(sh *model.Shape) {
+	sh.Hidden = true
+	for s := range model.AllShapes([]*model.Shape{sh}) {
+		if slices.ContainsFunc(s.Paragraphs, func(p *model.Paragraph) bool { return !p.Hidden() }) {
+			continue
+		}
+		for _, p := range s.Paragraphs {
+			p.HiddenMark = model.Opt[bool]{}
+			for _, r := range p.Runs {
+				if r.Format.Hidden = (model.Opt[bool]{}); r.Shape != nil {
+					r.Shape.Hidden = false
+				}
+			}
+		}
+	}
 }
 
 // placeDrawing places sh, a drawing of a paragraph, se, of the graphic
@@ -274,8 +353,8 @@ func (r *reader) readFloating(x *xmlx.Reader, se xml.StartElement, depth int) (*
 			linked, err = r.readFloating(x, se, depth)
 			return err
 		})
-		if linked != nil && linked.Action.Kind == model.NoAction && href != "" {
-			linked.Action = model.Action{Kind: model.LinkAction, Target: href}
+		if linked != nil {
+			linked.LinkTo(href)
 		}
 		return linked, err
 	}
@@ -309,6 +388,9 @@ func (r *reader) readGroup(x *xmlx.Reader, se xml.StartElement, depth int) (*mod
 	}
 	g := model.GroupOf(members)
 	g.Alt = alt
+	if odf.IsHidden(se) {
+		hide(g)
+	}
 	placeDrawing(g, se, r.graphics.Look(attr(se, odf.NSDraw, "style-name")))
 	if g.Wrap == model.WrapInline {
 		g.Frame.X, g.Frame.Y = 0, 0
@@ -328,9 +410,9 @@ func (r *reader) readShapeText(x *xmlx.Reader, sh *model.Shape, se xml.StartElem
 		p, err = r.readParagraph(x, se)
 		blocks = append(blocks, p)
 	case name(odf.NSText, "list"):
-		err = r.readList(x, se, &blocks, nil, 0)
+		err = r.readList(x, se, &blocks, item{})
 	default:
-		err = r.readBlocks(x, &blocks, nil, 0, 0)
+		err = r.readBlocks(x, &blocks, item{})
 	}
 	sh.Paragraphs = append(sh.Paragraphs, model.FlatParagraphs(blocks)...)
 	return err

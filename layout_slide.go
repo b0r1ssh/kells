@@ -3,7 +3,6 @@ package kells
 import (
 	"fmt"
 	"strings"
-	"unicode"
 
 	"github.com/b0r1ssh/kells/internal/model"
 )
@@ -87,7 +86,7 @@ func (s *Slide) Layout() Layout { return Layout(s.model.Layout) }
 func (s *Slide) Placeholder(ph Placeholder) (*Shape, bool) {
 	for _, sh := range s.model.Shapes {
 		if sh.Placeholder != model.NoPlaceholder && sh.Placeholder == model.Placeholder(ph) {
-			return &Shape{model: sh, in: &s.model.Shapes, pres: s.pres}, true
+			return s.shape(sh), true
 		}
 	}
 	return nil, false
@@ -158,7 +157,7 @@ func (s *Slide) AddContentParagraph(text string, level int) (*Paragraph, error) 
 	p := newParagraph(text)
 	p.ListLevel = level - 1
 	sh.model.Paragraphs = append(sh.model.Paragraphs, p)
-	return wrapParagraph(p, nil), nil
+	return sh.paragraph(p), nil
 }
 
 // ContentParagraphs returns the paragraphs of the content of the slide, in
@@ -189,22 +188,3 @@ func (p *Paragraph) SetLevel(level int) error {
 // Level returns the level of a paragraph of a slide, from 1, and of an item
 // of a list of a document; 1 for another paragraph.
 func (p *Paragraph) Level() int { return p.model.ListLevel + 1 }
-
-// SetThemeFonts sets the fonts of the theme of the presentation: that of
-// the headings, which titles use, and that of the body, which the rest of
-// the text uses unless it sets its own. It fails for an empty font name,
-// or one with control characters.
-func (pres *Presentation) SetThemeFonts(headings, body string) error {
-	for _, f := range []string{headings, body} {
-		if strings.TrimSpace(f) == "" || strings.IndexFunc(f, unicode.IsControl) >= 0 {
-			return fmt.Errorf("kells: theme font %q empty or with control characters", f)
-		}
-	}
-	pres.model.HeadingFont, pres.model.BodyFont = headings, body
-	return nil
-}
-
-// ThemeFonts returns the fonts of the theme of the presentation: Calibri
-// Light for the headings and Calibri for the body, those of PowerPoint,
-// when it does not set them.
-func (pres *Presentation) ThemeFonts() (headings, body string) { return pres.model.ThemeFonts() }

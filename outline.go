@@ -70,6 +70,14 @@ func (sh *Shape) outlined(what string) error {
 	return nil
 }
 
+// pointed fails for a shape other than a line, which shows no arrowheads.
+func (sh *Shape) pointed(what string) error {
+	if sh.model.Kind != model.LineShape {
+		return fmt.Errorf("kells: %s for a %v, which shows no arrowheads", what, sh.Kind())
+	}
+	return nil
+}
+
 // SetLineDash draws the outline of the shape, or a line, in dashes, or solid
 // with SolidLine. It fails for a dash kells does not know, and for a group
 // or a table.
@@ -144,8 +152,8 @@ func (sh *Shape) SetArrowheadSizes(start, end ArrowheadSize) error {
 			}
 		}
 	}
-	if sh.model.Kind != model.LineShape {
-		return fmt.Errorf("kells: arrowhead sizes for a %v, which shows no arrowheads", sh.Kind())
+	if err := sh.pointed("arrowhead sizes"); err != nil {
+		return err
 	}
 	size := func(s ArrowheadSize) model.ArrowSize {
 		return model.ArrowSize{Width: model.ArrowExtent(s.Width), Length: model.ArrowExtent(s.Length)}

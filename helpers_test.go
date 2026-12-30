@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+
+	"github.com/b0r1ssh/kells/internal/model"
 )
 
 // check fails the test at once when err is not nil: for the setters a test
@@ -32,6 +34,14 @@ func buildZip(t testing.TB, files ...string) []byte {
 	}
 	check(t, zw.Close())
 	return b.Bytes()
+}
+
+// addParagraph adds a paragraph of text to the shape sh.
+func addParagraph(t testing.TB, sh *Shape, text string) *Paragraph {
+	t.Helper()
+	p, err := sh.AddParagraph(text)
+	check(t, err)
+	return p
 }
 
 // testPNG returns a PNG picture of width by height pixels.
@@ -107,6 +117,25 @@ func wantNone(t *testing.T, parts map[string][]byte, name string, not ...string)
 			t.Errorf("%s holds %s:\n%s", name, n, parts[name])
 		}
 	}
+}
+
+// accent is the color of new shapes: the first accent color of the theme of
+// new files.
+var accent = colorOf(model.DefaultTheme.At(model.Accent1))
+
+// odfLink returns the element that links the color called name of an ODF style
+// to the color to of the theme, changed by changes: the type of each, then its
+// value.
+func odfLink(name, to string, changes ...string) string {
+	link := `<loext:` + name + `-complex-color loext:theme-type="` + to + `" loext:color-type="theme"`
+	if len(changes) == 0 {
+		return link + `/>`
+	}
+	link += `>`
+	for i := 0; i < len(changes); i += 2 {
+		link += `<loext:transformation loext:type="` + changes[i] + `" loext:value="` + changes[i+1] + `"/>`
+	}
+	return link + `</loext:` + name + `-complex-color>`
 }
 
 // sheetNames returns the names of the sheets of wb, the active one after

@@ -81,10 +81,10 @@ func writeFontwork(x *xmlx.Writer, sh *model.Shape) {
 
 // writeLetters writes the style:text-properties of the letters l of a
 // graphic style of Fontwork.
-func writeLetters(x *xmlx.Writer, l letters) {
+func (g *Graphics) writeLetters(x *xmlx.Writer, l letters) {
 	x.Start("style:text-properties")
-	if l.font != "" {
-		x.Attr("fo:font-family", l.font)
+	if font := g.theme.Font(l.font); font != "" {
+		x.Attr("fo:font-family", font)
 	}
 	if l.bold {
 		x.Attr("fo:font-weight", "bold")

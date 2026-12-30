@@ -24,10 +24,9 @@ func TestStyleFontColor(t *testing.T) {
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.Read(x); err != nil {
+	if err := th.Read(x, DefaultColorMap); err != nil {
 		t.Fatal(err)
 	}
-	th.MapColors(DefaultColorMap)
 	x = xmlx.NewReader(strings.NewReader(style))
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
@@ -38,18 +37,59 @@ func TestStyleFontColor(t *testing.T) {
 	}
 	red := model.Some[model.Color](0xFF0000)
 	sh := &model.Shape{Kind: model.DrawnShape, Paragraphs: []*model.Paragraph{
-		{Runs: []model.Run{{Text: "plain"}, {Text: "red", Format: model.RunFormat{Color: red}}, {Text: "styled", Style: "Strong"}}},
-		{Style: "Heading1", Runs: []model.Run{{Text: "heading"}}},
+		{Runs: []*model.Run{{Text: "plain"}, {Text: "red", Format: model.RunFormat{Color: red}}, {Text: "styled", Style: "Strong"}}},
+		{Style: "Heading1", Runs: []*model.Run{{Text: "heading"}}},
 	}}
 	look.Apply(sh, th)
 	runs := sh.Paragraphs[0].Runs
-	if runs[0].Format.Color != model.Some[model.Color](0) || runs[1].Format.Color != red || runs[2].Format.Color.Set {
+	if runs[0].Format.Color != model.Some(th.own.At(model.Text1)) || runs[1].Format.Color != red || runs[2].Format.Color.Set {
 		t.Errorf("colors %v %v %v", runs[0].Format.Color, runs[1].Format.Color, runs[2].Format.Color)
 	}
 	if c := sh.Paragraphs[1].Runs[0].Format.Color; c.Set {
 		t.Errorf("color of a paragraph of a style %v", c)
 	}
-	if !sh.HasFill || sh.Fill != 0x4472C4 {
+	if !sh.HasFill || sh.Fill != th.own.At(model.Accent1) {
 		t.Errorf("fill %v %06X", sh.HasFill, uint32(sh.Fill))
+	}
+}
+
+// TestNonVisual checks the alternative text of a shape and whether it is
+// hidden, the values of a boolean of the schema included.
+func TestNonVisual(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		attrs string
+		want  model.Shape
+		back  string
+	}{
+		{"", model.Shape{}, ""},
+		{` descr="a &amp; b"`, model.Shape{Alt: "a & b"}, ` descr="a &amp; b"`},
+		{` descr="a" hidden="1"`, model.Shape{Alt: "a", Hidden: true}, ` descr="a" hidden="1"`},
+		{` hidden="true"`, model.Shape{Hidden: true}, ` hidden="1"`},
+		{` hidden="0"`, model.Shape{}, ""},
+		{` hidden="false"`, model.Shape{}, ""},
+	} {
+		x := xmlx.NewReader(strings.NewReader("<cNvPr" + tt.attrs + "/>"))
+		se, err := x.Root()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sh model.Shape
+		ReadNonVisual(se, &sh)
+		if sh.Alt != tt.want.Alt || sh.Hidden != tt.want.Hidden {
+			t.Errorf("%s: %q, hidden %v", tt.attrs, sh.Alt, sh.Hidden)
+		}
+		var b strings.Builder
+		w := xmlx.NewWriter(&b)
+		w.Start("cNvPr")
+		WriteNonVisual(w, &sh)
+		w.End()
+		if err := w.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.String(); got != "<cNvPr"+tt.back+"/>" {
+			t.Errorf("%s: written as %s", tt.attrs, got)
+		}
 	}
 }

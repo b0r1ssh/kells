@@ -212,7 +212,7 @@ func TestReadFormulas(t *testing.T) {
 		nameRec(0x0E, "Macro", 0, nil),                                                           // a procedure of macros
 		nameRec(0x20, "\x06", 1, join(append([]byte{0x20 | ptgArea3d}, le16(0, 0, 1, 0, 1)...))), // Print_Area
 		nameRec(0, "OfChart", 4, tInt(1)),                                                        // of a sheet left out
-		nameRec(0x01, "Secret", 0, tInt(7)),                                                      // hidden
+		nameRec(0x01, "Tax2010", 0, tInt(7)),                                                     // hidden, a cell for Excel 2007 and later
 		nameRec(0, "Bad", 0, []byte{add}),                                                        // damaged
 		nameRec(0x20, "\x63", 0, tInt(1)),                                                        // a built-in name kells does not know
 		nameCmt,
@@ -265,8 +265,8 @@ func TestReadFormulas(t *testing.T) {
 		{Name: "Rate", Formula: "Formulas!$B$1", Comment: "the rate"},
 		{Name: "Local", Sheet: my, Formula: "'My Sheet'!$A$1:$A$2"},
 		{Name: "_xlnm.Print_Area", Sheet: f, Formula: "Formulas!$A$1:$B$2"},
-		{Name: "Secret", Formula: "7", Hidden: true},
-		{Name: "c", Formula: "1"},
+		{Name: "_Tax2010", Formula: "7", Hidden: true},
+		{Name: "_c", Formula: "1"},
 	}
 	if !reflect.DeepEqual(wb.Names, wantNames) {
 		t.Errorf("names %+v\nwant %+v", wb.Names, wantNames)
@@ -357,5 +357,42 @@ func TestReadFormulasBIFF5(t *testing.T) {
 	wantNames := []model.Name{{Name: "Итого", Formula: "Лист1!$A$1"}, {Name: "Мест", Sheet: wb.Sheets[1], Formula: "3"}}
 	if !reflect.DeepEqual(wb.Names, wantNames) {
 		t.Errorf("names %+v\nwant %+v", wb.Names, wantNames)
+	}
+}
+
+// TestCalculated checks that the results of a file are taken for those of its
+// cells when Excel wrote it, and no formula says it is to be computed.
+func TestCalculated(t *testing.T) {
+	t.Parallel()
+
+	// summary returns summary information of the name of an application alone.
+	summary := func(application string) []byte {
+		fmtid := []byte{0xE0, 0x85, 0x9F, 0xF2, 0xF9, 0x4F, 0x68, 0x10, 0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9}
+		value := append([]byte(application), 0)
+		return join(le16(0xFFFE, 0), make([]byte, 20), le32(1), fmtid, le32(48),
+			le32(uint32(24+len(value)), 1, 18, 16), le32(30, uint32(len(value))), value)
+	}
+	for _, tt := range []struct {
+		application string
+		flags       byte
+		want        bool
+	}{
+		{"Microsoft Excel", 0, true}, {"Microsoft Macintosh Excel", 1, true}, // 1: of a value that changes by itself
+		{"Microsoft Excel", 2, false}, {"", 0, false},
+	} {
+		f := formulaRec(0, 0, float(3), tInt(3), nil)
+		f[4+14] = tt.flags
+		b := workbook(8, nil, func(pos []uint32) [][]byte { return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "A")} },
+			join(bof(8, 0x0010), f, eof()))
+		wb, _, err := readWith(compound(t, map[string][]byte{"Workbook": b, "\x05SummaryInformation": summary(tt.application)}), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := wb.Sheets[0].Cell(0, 0); c.Result != model.NumberCell || c.Number != 3 || wb.Meta.Application != tt.application {
+			t.Errorf("%+v of %q", c, wb.Meta.Application)
+		}
+		if wb.Calculated != tt.want {
+			t.Errorf("%q, flags %d: calculated %v", tt.application, tt.flags, wb.Calculated)
+		}
 	}
 }

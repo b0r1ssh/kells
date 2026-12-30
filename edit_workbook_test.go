@@ -150,15 +150,13 @@ func TestClearCells(t *testing.T) {
 func TestEditKeptParts(t *testing.T) {
 	t.Parallel()
 
-	// A header changed: the table goes, with the formulas that refer to it.
+	// The name of a column changed: the formulas that refer to it follow.
 	wb := openBook(t, richXlsx(t))
 	s, _ := wb.Sheet("Data")
 	check(t, s.SetCellText("A1", "Product"))
 	got := written(t, wb)
-	if got["xl/tables/table1.xml"] != nil {
-		t.Error("a table whose header changed was kept")
-	}
-	wantIn(t, got, "xl/worksheets/sheet1.xml", `<c r="C2"><v>3</v></c>`, `<legacyDrawing r:id="rId4"/></worksheet>`)
+	wantIn(t, got, "xl/tables/table1.xml", `<tableColumn id="1" name="Product"/>`)
+	wantIn(t, got, "xl/worksheets/sheet1.xml", `<c r="C2"><f>SUM(Items[Product])</f></c>`)
 
 	// A sheet removed: its references become #REF!, wherever they are.
 	wb = openBook(t, richXlsx(t))

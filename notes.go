@@ -37,7 +37,7 @@ func (s *Slide) Notes() string {
 func (s *Slide) AddNotesParagraph(text string) *Paragraph {
 	p := newParagraph(text)
 	s.model.Notes = append(s.model.Notes, p)
-	return wrapParagraph(p, nil)
+	return themed{file: &s.pres.File}.paragraph(p, nil)
 }
 
 // NotesParagraphs returns the paragraphs of the notes of the speaker of the
@@ -45,7 +45,7 @@ func (s *Slide) AddNotesParagraph(text string) *Paragraph {
 func (s *Slide) NotesParagraphs() []*Paragraph {
 	ps := make([]*Paragraph, len(s.model.Notes))
 	for i, p := range s.model.Notes {
-		ps[i] = wrapParagraph(p, nil)
+		ps[i] = themed{file: &s.pres.File}.paragraph(p, nil)
 	}
 	return ps
 }
@@ -56,30 +56,31 @@ func (s *Slide) SetHidden(hidden bool) { s.model.Hidden = hidden }
 // Hidden returns whether the slide show skips the slide.
 func (s *Slide) Hidden() bool { return s.model.Hidden }
 
-// SetBackgroundColor fills the background of the slide with c, in place
-// of the white of its master or of the background it has.
-func (s *Slide) SetBackgroundColor(c Color) { setFillColor(&s.model.Background, c) }
+// SetBackgroundColor fills the background of the slide with c, in place of
+// that of its master, the color Background1 of its theme, white at first, or of
+// the one it has.
+func (s *Slide) SetBackgroundColor(c Color) { s.themed().setFillColor(&s.model.Background, c) }
 
 // BackgroundColor returns the color of the background of the slide, the
 // first of a gradient, the foreground of a pattern, and false when it has
 // none of its own or a picture.
 func (s *Slide) BackgroundColor() (Color, bool) { return fillColorOf(&s.model.Background) }
 
-// SetBackgroundGradient fills the background of the slide with g, in place
-// of the white of its master or of the background it has. It fails as
-// Shape.SetGradient does.
-func (s *Slide) SetBackgroundGradient(g Gradient) error { return setGradient(&s.model.Background, g) }
+// SetBackgroundGradient fills the background of the slide with g, in place of
+// that of its master or of the one it has. It fails as Shape.SetGradient does.
+func (s *Slide) SetBackgroundGradient(g Gradient) error {
+	return s.themed().setGradient(&s.model.Background, g)
+}
 
 // BackgroundGradient returns the gradient of the background of the slide,
 // and false when it has none.
 func (s *Slide) BackgroundGradient() (Gradient, bool) { return gradientOf(&s.model.Background) }
 
-// SetBackgroundPattern fills the background of the slide with the pattern
-// p, its pixels in foreground over background, in place of the white of
-// its master or of the background it has. It fails for a pattern kells
-// does not know.
+// SetBackgroundPattern fills the background of the slide with the pattern p,
+// its pixels in foreground over background, in place of that of its master or
+// of the one it has. It fails for a pattern kells does not know.
 func (s *Slide) SetBackgroundPattern(p Pattern, foreground, background Color) error {
-	return setPattern(&s.model.Background, p, foreground, background)
+	return s.themed().setPattern(&s.model.Background, p, foreground, background)
 }
 
 // BackgroundPattern returns the pattern of the background of the slide,
@@ -90,9 +91,9 @@ func (s *Slide) BackgroundPattern() (p Pattern, foreground, background Color, ok
 
 // SetBackgroundPicture fills the background of the slide with picture, a
 // PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or PICT, stretched over the
-// slide, or tiled at its own size from the top left corner, in place of
-// the white of its master or of the background it has. It fails for data
-// that is no such picture.
+// slide, or tiled at its own size from the top left corner, in place of that
+// of its master or of the one it has. It fails for data that is no such
+// picture.
 func (s *Slide) SetBackgroundPicture(picture []byte, tiled bool) error {
 	return setFillPicture(&s.model.Background, picture, tiled)
 }
@@ -103,6 +104,6 @@ func (s *Slide) BackgroundPicture() (picture []byte, tiled, ok bool) {
 	return fillPictureOf(&s.model.Background)
 }
 
-// RemoveBackground gives the slide the background of its master back:
-// white.
+// RemoveBackground gives the slide the background of its master back: the
+// color Background1 of its theme.
 func (s *Slide) RemoveBackground() { s.model.Background = model.Filling{} }

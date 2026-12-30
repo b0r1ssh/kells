@@ -27,8 +27,16 @@
 //	err = doc.Save("report.docx")
 //
 // Saved in the format it was read from, a file keeps the parts kells does
-// not model, such as the theme of a docx file or the settings of an odt
+// not model, such as the font table of a docx file or the settings of an odt
 // file.
+//
+// The files of every kind have a theme: twelve colors and two fonts, which
+// their text, their fills and their lines take, and follow as it changes:
+//
+//	accent := doc.ThemeColor(kells.Accent1)
+//	err := shape.SetFillColor(accent.Lighter(0.6))
+//	err = doc.SetThemeColor(kells.Accent1, kells.RGB(0xC0, 0, 0))
+//	err = doc.SetThemeFonts("Georgia", "Verdana")
 //
 // Convert opens a file and saves it in another format at once, whatever
 // its kind, the legacy binary formats included:
@@ -108,8 +116,12 @@ func saveDir(path string) string {
 
 // saveFile writes the file at path with write, to a temporary file next to
 // it, then renamed: a save that fails leaves no partial file, and any file
-// already at path as it was. A file replaced keeps its permissions.
+// already at path as it was. A file replaced keeps its permissions, and the
+// symbolic link that path may be to it.
 func saveFile(path string, write func(io.Writer) error) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()

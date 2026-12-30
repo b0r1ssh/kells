@@ -63,7 +63,8 @@ func group(g Record, frame model.Rect, shape func(sp Record, self bool) *model.S
 		r := func(v float64) int64 { return int64(math.Round(v)) }
 		return model.Rect{X: r(min(x0, x1)), Y: r(min(y0, y1)), Width: r(math.Abs(x1 - x0)), Height: r(math.Abs(y1 - y0))}, true
 	}
-	out := &model.Shape{Kind: model.GroupShape, Frame: frame, Alt: props[PropDescription].Text()}
+	out := &model.Shape{Kind: model.GroupShape, Frame: frame}
+	ReadNonVisual(out, props)
 	for _, c := range kids[1:] {
 		switch c.Type {
 		case RecSpContainer:

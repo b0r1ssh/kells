@@ -26,10 +26,10 @@ func readablePresentation(t *testing.T, format Format) *Presentation {
 	s := pres.AddSlide()
 	r := s.AddShape(Rectangle, Rect{X: Cm(2), Y: Cm(2), Width: Cm(6), Height: Cm(3)})
 	r.SetAltText("A red box")
-	r.SetFillColor(RGB(0xC0, 0, 0))
+	check(t, r.SetFillColor(RGB(0xC0, 0, 0)))
 	check(t, r.SetOutline(RGB(0, 0, 0x80), Pt(1)))
-	r.AddParagraph("first")
-	r.AddParagraph("second\tline").Runs()[0].SetBold(true)
+	addParagraph(t, r, "first")
+	addParagraph(t, r, "second\tline").Runs()[0].SetBold(true)
 	l := s.AddLine(Point{Cm(10), Cm(2)}, Point{Cm(12), Cm(8)})
 	check(t, l.SetArrowheads(ArrowStealth, ArrowDiamond))
 	check(t, l.SetOutline(RGB(0, 0x80, 0), Pt(2)))
@@ -292,8 +292,9 @@ func objectsPresentation(t *testing.T, format Format) *Presentation {
 }
 
 // normalizeTables returns the tables of the slides of p as a format writes,
-// then reads them: their widths, the cells merges cover, and their cells'
-// paragraphs as normalizeSlides gives those of shapes.
+// then reads them: their widths, no line inside merged cells and, in
+// PowerPoint, one line along the bottom and along the right side of these, and
+// their cells' paragraphs as normalizeSlides gives those of shapes.
 func normalizeTables(p *model.Presentation, format Format) {
 	q := func(v int64) int64 { return int64(math.Round(float64(v)/36)) * 36 }
 	for _, s := range p.Slides {
@@ -305,13 +306,18 @@ func normalizeTables(p *model.Presentation, format Format) {
 				for i, w := range sh.Table.ColumnWidths {
 					sh.Table.ColumnWidths[i] = q(w)
 				}
-				// The cells a merge covers, which ODF writes without
-				// style, as office suites do not show them.
-				for _, m := range sh.Table.Merges {
-					for r := m.Top; r <= m.Bottom; r++ {
-						for c := m.Left; c <= m.Right; c++ {
-							if r != m.Top || c != m.Left {
-								sh.Table.Cells[r][c] = model.TableCell{}
+			}
+			for _, m := range sh.Table.Merges {
+				for _, side := range []int{model.BottomLine, model.RightLine} {
+					if b, alike := sh.Table.Side(m, side); !alike && format == Pptx {
+						sh.Table.SetSide(m, side, b)
+					}
+				}
+				for r := m.Top; r <= m.Bottom; r++ {
+					for c := m.Left; c <= m.Right; c++ {
+						for side, inside := range [4]bool{r > m.Top, c > m.Left, r < m.Bottom, c < m.Right} {
+							if inside {
+								sh.Table.SetSide(model.CellRange{Top: r, Left: c, Bottom: r, Right: c}, side, model.Opt[model.Border]{})
 							}
 						}
 					}
@@ -389,7 +395,7 @@ func layoutsPresentation(t *testing.T, format Format) *Presentation {
 
 	pres := layoutPresentation(t, format)
 	title, _ := pres.Slides()[0].Placeholder(TitlePlaceholder)
-	title.SetFillColor(RGB(0xFF, 0xF2, 0xCC))
+	check(t, title.SetFillColor(RGB(0xFF, 0xF2, 0xCC)))
 	check(t, title.SetOutline(RGB(0xBF, 0x90, 0), Pt(1.5)))
 	check(t, pres.Slides()[0].SetSubtitle("Sub\ntitle"))
 	pres.Slides()[1].SetNotes("notes of the content")

@@ -20,13 +20,15 @@ func seedDocument() *model.Document {
 	for i := range l.Levels {
 		l.Levels[i] = model.ListLevel{Style: model.NumDecimal, Text: "%1.", Start: 1, Indent: 457200, Hanging: 228600}
 	}
-	footer := &model.HeaderFooter{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "page "}, {Field: model.PageNumber}, {Text: " of "}, {Field: model.PageCount}}}}}
+	footer := &model.HeaderFooter{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Text: "page "}, {Field: model.PageNumber}, {Text: " of "}, {Field: model.PageCount}}}}}
+	theme := model.Theme{Fonts: [...]string{model.HeadingFont: "Aptos Display", model.BodyFont: "Aptos", model.BodyComplexFont: "Arial"}, Colors: model.DefaultTheme.Colors}
+	theme.Colors[model.Accent1] = 0x156082
 	return &model.Document{
 		Page:      model.PageSetup{Width: 7560000, Height: 10692000, Columns: 2, ColumnGap: model.Some[int64](360000)},
-		Headers:   [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
+		Headers:   [model.HeaderKinds]*model.HeaderFooter{{Body: []model.Block{&model.Paragraph{Runs: []*model.Run{{Text: "header"}}}}}, {Body: []model.Block{seedTable()}}},
 		Footers:   [model.HeaderKinds]*model.HeaderFooter{footer, nil, footer},
 		Watermark: "DRAFT",
-		File: model.File{Original: &model.Original{Format: formatName, Main: documentName, Links: []model.OriginalLink{
+		File: model.File{Theme: &theme, TableStyles: seedTableStyles(), Original: &model.Original{Format: formatName, Main: documentName, Links: []model.OriginalLink{
 			{Kind: opc.RelTheme, Target: "word/theme/theme1.xml"}, {Kind: opc.RelCustomXML, Target: "customXml/item1.xml"},
 		}, Parts: []model.OriginalPart{
 			{Name: "word/theme/theme1.xml", MediaType: "application/vnd.openxmlformats-officedocument.theme+xml", Data: []byte(`<a:theme xmlns:a="` + opc.NSDrawing +
@@ -37,16 +39,17 @@ func seedDocument() *model.Document {
 			{Name: "customXml/itemProps1.xml", MediaType: "application/vnd.openxmlformats-officedocument.customXmlProperties+xml", Data: []byte("<props/>")},
 		}}},
 		Styles: append(model.BuiltinStyles(), &model.Style{Name: "Strong", Kind: model.CharacterStyle, Run: model.RunFormat{Bold: model.Some(true)}}),
-		Lists:  []*model.List{l}, TableStyles: seedTableStyles(),
+		Lists:  []*model.List{l},
 		Body: []model.Block{
-			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []model.Run{{Text: "Heading"}}},
-			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []model.Run{
-				{Text: "plain\ttab"}, {Text: "bold", Style: "Strong", Format: model.RunFormat{Size: model.Some[int64](152400)}},
+			&model.Paragraph{Style: model.HeadingStyle(1), Runs: []*model.Run{{Text: "Heading"}}},
+			&model.Paragraph{Format: model.ParagraphFormat{Align: model.Some(model.AlignCenter)}, Runs: []*model.Run{
+				{Text: "plain\ttab"}, {Text: "of the theme", Format: model.RunFormat{Font: model.HeadingFont.Name(), EastAsianFont: model.BodyEastAsianFont.Name(),
+					Color: model.Some(theme.At(model.Accent1).Vary(-0.25)), Highlight: model.Some(theme.At(model.Accent2).Vary(0.8))}}, {Text: "bold", Style: "Strong", Format: model.RunFormat{Size: model.Some[int64](152400)}},
 				{Text: "link", Link: "https://example.com"},
 			}},
-			&model.Paragraph{List: l, ListLevel: 1, Restart: 3, Runs: []model.Run{{Text: "item"}}},
+			&model.Paragraph{List: l, ListLevel: 1, Restart: 3, Runs: []*model.Run{{Text: "item"}}},
 			seedTable(), styledTable(),
-			&model.Paragraph{Runs: []model.Run{
+			&model.Paragraph{Runs: []*model.Run{
 				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{Width: 190500, Height: 95250}, Picture: seedPicture(), Alt: "alt"}},
 				{Shape: &model.Shape{Kind: model.PictureShape, Frame: model.Rect{X: 360000, Y: 180000, Width: 720000, Height: 360000},
 					Picture: seedPicture(), Wrap: model.WrapSquare, HasLine: true, LineWidth: 12700}},
@@ -65,11 +68,13 @@ func seedTable() *model.Table {
 		t.Cells[r] = make([]model.TableCell, 3)
 		for c := range t.Cells[r] {
 			t.Cells[r][c] = model.TableCell{Top: thin, Bottom: thin, Left: thin, Right: thin,
-				Paragraphs: []*model.Paragraph{{Runs: []model.Run{{Text: "cell"}}}}}
+				Paragraphs: []*model.Paragraph{{Runs: []*model.Run{{Text: "cell"}}}}}
 		}
 	}
-	t.Cells[1][2].Fill = model.Some(model.Color(0xDDEBF7))
+	t.Cells[1][2].Fill = model.FillOf(model.Some(model.Color(0xDDEBF7)))
 	t.Cells[1][2].Bottom = model.Some(model.Border{Style: model.BorderDouble, Color: 0xC00000})
+	t.Cells[1][1].Fill = model.FillOf(model.Some((*model.Theme)(nil).At(model.Accent6)))
+	t.Cells[1][1].Bottom = model.Some(model.Border{Style: model.BorderThin, Color: (*model.Theme)(nil).At(model.Text2).Vary(0.6)})
 	return t
 }
 
@@ -78,7 +83,7 @@ func seedTable() *model.Table {
 func styledTable() *model.Table {
 	t := seedTable()
 	t.Style, t.Look, t.HeaderRows = "Seed", model.TableLookOf(0x1E0), 1
-	t.Cells[0][2], t.Cells[1][0] = model.TableCell{}, model.TableCell{NoFill: true, Top: model.Some(model.Border{})}
+	t.Cells[0][2], t.Cells[1][0] = model.TableCell{}, model.TableCell{Fill: model.Some(model.CellFill{}), Top: model.Some(model.Border{})}
 	return t
 }
 
@@ -87,8 +92,8 @@ func styledTable() *model.Table {
 func seedTableStyles() model.TableStyles {
 	s := &model.TableStyle{Name: "Seed", BasedOn: "Grid Table 4"}
 	s.Parts[model.OddRows].Band = 2
-	s.Parts[model.TopLeftCell].NoFill = true
-	return model.TableStyles{s, model.BuiltinTableStyle("Grid Table 4")}
+	s.Parts[model.TopLeftCell].Fill = model.Some(model.CellFill{})
+	return model.TableStyles{s, model.BuiltinTableStyle("Grid Table 4", nil)}
 }
 
 // seedPicture returns a picture of 2 by 2 pixels.

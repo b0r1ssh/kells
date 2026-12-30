@@ -3,6 +3,7 @@ package model
 import (
 	"math/rand"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -65,7 +66,7 @@ func TestDisjoint(t *testing.T) {
 			top, left := rnd.Intn(40), rnd.Intn(40)
 			ranges[i] = CellRange{top, left, top + rnd.Intn(6), left + rnd.Intn(6)}
 		}
-		kept := disjoint(append([]CellRange(nil), ranges...))
+		kept := disjoint(append([]CellRange(nil), ranges...), func(r CellRange) CellRange { return r })
 		for i, a := range kept {
 			if i > 0 && !kept[i-1].Before(a) {
 				t.Fatalf("%v after %v", a, kept[i-1])
@@ -127,6 +128,71 @@ func TestTouchCells(t *testing.T) {
 		got.TouchCells(ranges)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("%v:\n got %+v\nwant %+v", ranges, got, want)
+		}
+	}
+}
+
+// TestSettleSizes checks which columns take the width a file gives those
+// that state none, those that hold cells, merged ranges or drawings, and
+// that the drawings take the frames their cells give them.
+func TestSettleSizes(t *testing.T) {
+	t.Parallel()
+
+	sheet := func() *Sheet {
+		return &Sheet{Columns: []Column{{Index: 1, Width: 5}, {Index: 2, Hidden: true}, {Index: 9, Format: 3}}}
+	}
+	spread := []Column{{Index: 1, Width: 5}, {Index: 2, Hidden: true, Width: 7}, {Index: 9, Format: 3, Width: 7}}
+	with := func(cols ...int) []Column {
+		var out []Column
+		for i, next := 0, spread; i < 12; i++ {
+			switch {
+			case len(next) > 0 && next[0].Index == i:
+				out, next = append(out, next[0]), next[1:]
+			case slices.Contains(cols, i):
+				out = append(out, Column{Index: i, Width: 7})
+			}
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		fill   func(sh *Sheet)
+		budget int
+		want   []Column
+	}{
+		"nothing":    {func(*Sheet) {}, 100, with()},
+		"a cell":     {func(sh *Sheet) { sh.SetCell(3, Cell{Col: 4, Type: BoolCell}) }, 100, with(0, 3, 4)},
+		"a merge":    {func(sh *Sheet) { sh.Merges = []CellRange{{Right: 3}} }, 100, with(0, 3)},
+		"a drawing":  {func(sh *Sheet) { sh.Drawings = []*Shape{{Cells: CellAnchor{To: CellPoint{Col: 11}}}} }, 100, with(0, 3, 4, 5, 6, 7, 8, 10, 11)},
+		"no budget":  {func(sh *Sheet) { sh.SetCell(3, Cell{Col: 4, Type: BoolCell}) }, 0, with()},
+		"budget cut": {func(sh *Sheet) { sh.SetCell(3, Cell{Col: 4, Type: BoolCell}) }, 2, with(0, 3)},
+	} {
+		sh, budget := sheet(), c.budget
+		c.fill(sh)
+		sh.SettleSizes(7, &budget)
+		if !reflect.DeepEqual(sh.Columns, c.want) || budget != c.budget-(len(c.want)-len(spread)) {
+			t.Errorf("%s: columns %+v, want %+v; %d left", name, sh.Columns, c.want, budget)
+		}
+	}
+	sh, budget := sheet(), 100
+	sh.SetCell(0, Cell{Col: 4, Type: BoolCell})
+	if sh.SettleSizes(0, &budget); !reflect.DeepEqual(sh.Columns, sheet().Columns) {
+		t.Errorf("of no width, columns %+v", sh.Columns)
+	}
+
+	const col, row = ExcelColumnWidth, ExcelRowHeight
+	from, to := CellPoint{Col: 1, Row: 2, X: 9}, CellPoint{Col: 3, Row: 4, Y: 9}
+	sh = &Sheet{Drawings: []*Shape{
+		{Cells: CellAnchor{From: from, To: to}},
+		{Cells: CellAnchor{From: from, To: to, Move: MoveOnly}, Frame: Rect{Width: 77, Height: 88}},
+	}}
+	sh.SettleSizes(0, &budget)
+	want := []Rect{{X: col + 9, Y: 2 * row, Width: 2*col - 9, Height: 2*row + 9}, {X: col + 9, Y: 2 * row, Width: 77, Height: 88}}
+	for i, s := range sh.Drawings {
+		if s.Frame != want[i] {
+			t.Errorf("drawing %d at %+v, want %+v", i, s.Frame, want[i])
+		}
+		if a, b := sh.CornersOf(want[0]); a != from || b != to {
+			t.Errorf("corners at %+v and %+v, want %+v and %+v", a, b, from, to)
 		}
 	}
 }

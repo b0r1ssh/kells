@@ -163,11 +163,12 @@ func TestEditRuns(t *testing.T) {
 		check(t, err)
 		pic, err := p.AddPicture(Rect{}, testPNG(t, 4, 4))
 		check(t, err)
-		page := p.AddPageNumber()
-		if p.Text() != "a b c d" || page.Field() != PageNumberField || d.Text() != "b" {
-			t.Fatalf("%v: text %q", format, p.Text()) // d is taken by its place
+		page, err := p.AddPageNumber()
+		check(t, err)
+		if p.Text() != "a b c d" || page.Field() != PageNumberField || d.Text() != "d" {
+			t.Fatalf("%v: text %q, its last run %q", format, p.Text(), d.Text())
 		}
-		check(t, p.RemoveRun(p.Runs()[3]))
+		check(t, p.RemoveRun(d))
 		check(t, p.RemoveShape(pic))
 		if err := p.RemoveShape(pic); err == nil {
 			t.Errorf("%v: drawing removed twice", format)
@@ -185,8 +186,10 @@ func TestEditRuns(t *testing.T) {
 		if got := p.Text(); got != "a b c 1 end" {
 			t.Errorf("%v: text %q", format, got)
 		}
-		if err := p.RemoveRun(&Run{paragraph: p.model, index: 9}); err == nil {
-			t.Errorf("%v: removed a run out of the paragraph", format)
+		for _, r := range []*Run{d, nil} {
+			if err := p.RemoveRun(r); err == nil {
+				t.Errorf("%v: removed a run out of the paragraph", format)
+			}
 		}
 		other := doc.AddParagraph("other")
 		if err := p.RemoveRun(other.Runs()[0]); err == nil {
@@ -213,6 +216,57 @@ func TestEditRuns(t *testing.T) {
 		read.SetText("")
 		if len(read.Runs()) != 0 {
 			t.Errorf("%v: SetText of nothing left runs", format)
+		}
+	}
+}
+
+// TestKeptRuns edits a paragraph around runs taken before: each stays its piece of
+// text, and one removed changes nothing of the paragraph.
+func TestKeptRuns(t *testing.T) {
+	t.Parallel()
+
+	pres, _ := NewPresentation(Pptx)
+	box := pres.AddSlide().AddTextBox(Rect{Width: Cm(5), Height: Cm(2)}, "")
+	doc, _ := NewDocument(Odt)
+	for name, p := range map[string]*Paragraph{"document": doc.AddParagraph(""), "text box": addParagraph(t, box, "")} {
+		one, two, three, link := p.AddText("one"), p.AddText("two"), p.AddText("three"), p.AddLink("", "https://example.com")
+		zero, err := p.InsertTextBefore(one, "zero ")
+		check(t, err)
+		two.SetBold(true)
+		check(t, p.RemoveRun(one))
+		one.SetText("lost")
+		one.SetItalic(true)
+		_, err = p.InsertTextAfter(two, " ")
+		check(t, err)
+		three.SetText("THREE")
+		var bold []string
+		for _, r := range p.Runs() {
+			if b, _ := r.Bold(); b {
+				bold = append(bold, r.Text())
+			}
+			if i, _ := r.Italic(); i {
+				t.Errorf("%s: %q took the format of the run removed", name, r.Text())
+			}
+		}
+		if p.Text() != "zero two THREE" || !slices.Equal(bold, []string{"two"}) || link.Link() == "" {
+			t.Errorf("%s: text %q, bold %q", name, p.Text(), bold)
+		}
+
+		p.SetText("new")
+		if zero.Text() != "new" || two.Text() != "two" {
+			t.Errorf("%s: SetText left the runs %q and %q", name, zero.Text(), two.Text())
+		}
+		two.SetText("lost")
+		zero.SetBold(true)
+		if b, _ := p.Runs()[0].Bold(); p.Text() != "new" || !b {
+			t.Errorf("%s: text %q, bold %v", name, p.Text(), b)
+		}
+		p.AddText(" end")
+		for _, r := range p.Runs() {
+			check(t, p.RemoveRun(r))
+		}
+		if len(p.Runs()) != 0 {
+			t.Errorf("%s: runs left: %q", name, p.Text())
 		}
 	}
 }

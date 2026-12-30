@@ -141,13 +141,8 @@ func ReadParagraphProperties(se xml.StartElement, f *model.ParagraphFormat) {
 	case "auto":
 		f.KeepTogether = model.Some(false)
 	}
-	switch attr(se, NSFO, "break-before") {
-	case "page":
-		f.BreakBefore = model.Some(model.PageBreak)
-	case "column":
-		f.BreakBefore = model.Some(model.ColumnBreak)
-	case "auto":
-		f.BreakBefore = model.Some(model.NoBreak)
+	if b := ReadBreak(se); b.Set {
+		f.BreakBefore = b
 	}
 }
 
@@ -166,10 +161,9 @@ var underlineStyles = map[string]model.Underline{
 	"dot-dot-dash": model.UnderlineDotted, "wave": model.UnderlineWavy,
 }
 
-// ReadTextProperties reads the attributes of a style:text-properties into
-// f, over what it sets. fonts gives the family of each font face by its
-// name.
-func ReadTextProperties(se xml.StartElement, fonts map[string]string, f *model.RunFormat) {
+// ReadTextProperties reads the style:text-properties se into f, over what it
+// sets. fonts gives the family of each font face by its name.
+func ReadTextProperties(x *xmlx.Reader, se xml.StartElement, fonts map[string]string, f *model.RunFormat) error {
 	font := func(name, family string) string {
 		if n := attr(se, NSStyle, name); n != "" {
 			if fam, ok := fonts[n]; ok {
@@ -248,8 +242,8 @@ func ReadTextProperties(se xml.StartElement, fonts map[string]string, f *model.R
 	if c, ok := ParseColor(attr(se, NSFO, "background-color")); ok {
 		f.Highlight = model.Some(c)
 	}
-	if p := attr(se, NSStyle, "text-position"); p != "" {
-		switch first := strings.Fields(p)[0]; {
+	if p := strings.Fields(attr(se, NSStyle, "text-position")); len(p) > 0 {
+		switch first := p[0]; {
 		case first == "super" || strings.HasSuffix(first, "%") && !strings.HasPrefix(first, "-") && first != "0%":
 			f.VertAlign = model.Some(model.Superscript)
 		case first == "sub" || strings.HasPrefix(first, "-"):
@@ -273,6 +267,17 @@ func ReadTextProperties(se xml.StartElement, fonts map[string]string, f *model.R
 		}
 		f.Language = tag
 	}
+	return x.Children(func(se xml.StartElement) error {
+		return ReadLink(x, se, func(name string) *model.Color {
+			switch {
+			case name == "char" && f.Color.Set:
+				return &f.Color.Value
+			case name == "background" && f.Highlight.Set:
+				return &f.Highlight.Value
+			}
+			return nil
+		})
+	})
 }
 
 // unquote returns a CSS font family without its quotes.
@@ -363,8 +368,7 @@ func (t *Text) Take() string {
 }
 
 // ParseBorder returns the border of a fo:border, as "0.5pt solid #000000",
-// and whether it is one: a solid line thin up to 0.75 point, medium up to
-// 1.75, thick beyond, as the writers write them.
+// and whether it is one.
 func ParseBorder(s string) (model.Border, bool) {
 	fields := strings.Fields(s)
 	if len(fields) == 0 {
@@ -389,21 +393,14 @@ func ParseBorder(s string) (model.Border, bool) {
 	switch style {
 	case "none", "hidden":
 		return model.Border{}, true
-	case "double":
+	case "double", "double-thin":
 		b.Style = model.BorderDouble
-	case "dashed", "long-dash", "dash-dot", "dash-dot-dot", "dot-dash":
+	case "dashed", "fine-dashed", "long-dash", "dash-dot", "dash-dot-dot", "dot-dash":
 		b.Style = model.BorderDashed
-	case "dotted", "fine-dashed":
+	case "dotted":
 		b.Style = model.BorderDotted
 	default:
-		switch {
-		case width <= model.Pixel:
-			b.Style = model.BorderThin
-		case width <= 7*model.Point/4:
-			b.Style = model.BorderMedium
-		default:
-			b.Style = model.BorderThick
-		}
+		b.Style = model.LineStyle(width)
 	}
 	return b, true
 }

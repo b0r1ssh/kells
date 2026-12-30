@@ -7,14 +7,14 @@ import (
 
 // para returns a paragraph of text, in a list when l is not nil.
 func para(text string, l *List) *Paragraph {
-	return &Paragraph{Style: "Body", Runs: []Run{{Text: text, Format: RunFormat{Bold: Some(true)}}}, List: l, ListLevel: 1}
+	return &Paragraph{Style: "Body", Runs: []*Run{{Text: text, Format: RunFormat{Bold: Some(true)}}}, List: l, ListLevel: 1}
 }
 
 // table returns a table of two rows of two cells, with widths and a merge.
 func table() *Table {
 	return &Table{
 		Cells: [][]TableCell{
-			{{Paragraphs: []*Paragraph{para("a1", nil)}, Fill: Some(Color(0xFF0000))}, {Paragraphs: []*Paragraph{para("b1", nil)}}},
+			{{Paragraphs: []*Paragraph{para("a1", nil)}, Fill: fill(0xFF0000)}, {Paragraphs: []*Paragraph{para("b1", nil)}}},
 			{{Paragraphs: []*Paragraph{para("a2", nil)}, Top: Some(Border{Style: 1, Color: 0x00FF00})}, {}},
 		},
 		ColumnWidths: []int64{100, 200},
@@ -47,7 +47,7 @@ func TestParagraphClone(t *testing.T) {
 	t.Parallel()
 	l := &List{}
 	p := para("text", l)
-	p.Runs = append(p.Runs, Run{Shape: &Shape{Kind: TextBoxShape, Paragraphs: []*Paragraph{para("in the box", nil)}}})
+	p.Runs = append(p.Runs, &Run{Shape: &Shape{Kind: TextBoxShape, Paragraphs: []*Paragraph{para("in the box", nil)}}})
 	c := p.Clone()
 	if !reflect.DeepEqual(c, p) {
 		t.Fatalf("the clone differs:\n%+v\n%+v", c, p)
@@ -60,10 +60,39 @@ func TestParagraphClone(t *testing.T) {
 	}
 	c.Runs[0].Text, c.Runs[0].Format.Bold = "changed", Some(false)
 	c.Runs[1].Shape.Paragraphs[0].Runs[0].Text = "changed"
-	c.Runs = append(c.Runs, Run{Text: "more"})
+	c.Runs = append(c.Runs, &Run{Text: "more"})
 	if p.Runs[0].Text != "text" || !p.Runs[0].Format.Bold.Value || len(p.Runs) != 2 ||
 		p.Runs[1].Shape.Paragraphs[0].Runs[0].Text != "in the box" {
 		t.Errorf("changing the clone changed the paragraph: %+v", p)
+	}
+}
+
+// A paragraph copied has formats and runs of its own, and shares its
+// drawings and its list.
+func TestParagraphCopy(t *testing.T) {
+	t.Parallel()
+	l, sh := &List{}, &Shape{Kind: PictureShape}
+	build := func() *Paragraph {
+		p := para("text", l)
+		p.Runs = append(p.Runs, &Run{Shape: sh})
+		return p
+	}
+	p := build()
+	c := p.Copy()
+	if !reflect.DeepEqual(c, p) || c.List != l || c.Runs[1].Shape != sh {
+		t.Fatalf("the copy differs:\n%+v\n%+v", c, p)
+	}
+	c.Format.Align = Some(AlignCenter)
+	c.Runs[0].Text, c.Runs[0].Format.Bold = "changed", Some(false)
+	c.Runs[1].Shape = nil
+	c.Runs = append(c.Runs, &Run{Text: "more"})
+	if want := build(); !reflect.DeepEqual(p, want) {
+		t.Errorf("changing the copy changed the paragraph:\n%+v\nwant\n%+v", p, want)
+	}
+
+	// A paragraph without runs stays without.
+	if c := (&Paragraph{}).Copy(); c.Runs != nil {
+		t.Errorf("an empty paragraph copied: %+v", c)
 	}
 }
 
@@ -105,7 +134,7 @@ func TestTableClone(t *testing.T) {
 		t.Fatalf("the clone differs:\n%+v\n%+v", c, tb)
 	}
 	c.Cells[0][0].Paragraphs[0].Runs[0].Text = "changed"
-	c.Cells[0][1].Fill = Some(Color(0x0000FF))
+	c.Cells[0][1].Fill = fill(0x0000FF)
 	c.Cells[1][0].Top.Value.Style = 2
 	c.Cells[1] = append(c.Cells[1], TableCell{})
 	c.Cells = append(c.Cells, []TableCell{{}})

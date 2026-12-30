@@ -2,11 +2,13 @@ package pptx
 
 import (
 	"bytes"
-	"regexp"
+	"cmp"
+	"encoding/xml"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -117,9 +119,19 @@ type kept struct {
 	masters     [][2]string // the ID and the relationship of each master
 	notesMaster string      // the relationship of the master of notes, "" for none
 	notesName   string      // its part
+	notesOf     model.Theme // its theme, when the presentation has notes
 	handout     string      // the relationship of the master of handouts, "" for none
-	layouts     []model.OriginalPart
+	layouts     []*model.OriginalPart
+	slides      []string // the part of the layout of each slide
 	fragments   map[string][]byte
+	// tables are the definitions of the table styles, and themes the theme of
+	// each slide, when the presentation has table styles.
+	tables *dml.TableStyles
+	themes []*dml.Theme
+	// originals are the parts the presentation keeps, by name, and masterThemes
+	// the themes themeOf read, by the part of their master.
+	originals    map[string]*model.OriginalPart
+	masterThemes map[string]*dml.Theme
 }
 
 // keptOf returns what the writer copies of the parts p keeps, besides
@@ -129,24 +141,35 @@ func keptOf(p *model.Presentation, parts []opc.Part) *kept {
 	if o == nil {
 		return nil
 	}
-	o = withThemeFonts(o, p)
-	ps, rels, names := opc.Kept(o, formatName, presentationName, parts)
-	k := &kept{parts: ps, rels: rels, names: names, fragments: o.Fragments}
+	o = withTheme(o, p)
+	k := &kept{fragments: o.Fragments, tables: &dml.TableStyles{}, originals: partsByName(o), masterThemes: map[string]*dml.Theme{}}
+	for i := range o.Parts {
+		if part := &o.Parts[i]; part.MediaType == typeSlideLayout {
+			k.layouts = append(k.layouts, part)
+		}
+	}
+	for _, s := range p.Slides {
+		k.slides = append(k.slides, k.layoutFor(p, s))
+	}
+	o = k.withTables(o, p)
+	if p.HasNotes() {
+		notes, _ := keptTheme(k.originals[linkTo(o.Links, relNotesMaster)], k.originals)
+		k.notesOf = notes.Model()
+	}
+	k.parts, k.rels, k.names = opc.Kept(o, formatName, presentationName, parts)
 	byTarget := map[string]opc.Rel{}
-	for _, rel := range rels {
+	for _, rel := range k.rels {
 		byTarget[opc.Resolve(presentationName, rel.Target)] = rel
 	}
 	for _, part := range o.Parts {
-		rel, ok := byTarget[names[part.Name]]
+		rel, ok := byTarget[k.names[part.Name]]
 		link, _ := o.Link(part.Name)
 		switch {
-		case part.MediaType == typeSlideLayout:
-			k.layouts = append(k.layouts, part)
 		case !ok:
 		case link.Kind == relSlideMaster:
 			k.masters = append(k.masters, [2]string{part.Props[propMasterID], rel.ID})
 		case link.Kind == relNotesMaster:
-			k.notesMaster, k.notesName = rel.ID, names[part.Name]
+			k.notesMaster, k.notesName = rel.ID, k.names[part.Name]
 		case link.Kind == relHandoutMaster:
 			k.handout = rel.ID
 		}
@@ -178,20 +201,28 @@ func (k *kept) free(name string) string {
 	return free
 }
 
-// layoutFor returns the part of the layout a slide of layout l, whose
-// layout was original, takes among the layouts kept: original when kept,
-// or else that most slides of p of layout l take, or else the first of the
-// type of l, or else the first.
-func (k *kept) layoutFor(p *model.Presentation, original string, l model.Layout) string {
-	if name, ok := k.names[original]; ok && original != "" {
-		return name
+// themeOf returns the theme of the slide master that links lead to, read once.
+func (k *kept) themeOf(links []model.OriginalLink) *dml.Theme {
+	master := linkTo(links, relSlideMaster)
+	t := k.masterThemes[master]
+	if t == nil {
+		t, _ = keptTheme(k.originals[master], k.originals)
+		k.masterThemes[master] = t
 	}
+	return t
+}
+
+// layoutFor returns the part of the layout slide takes among those kept: its
+// own, or else, of those of its theme, that most slides of p of its kind of
+// layout take, or else the first of that kind, or else the first.
+func (k *kept) layoutFor(p *model.Presentation, slide *model.Slide) string {
+	if own := layoutOf(slide); k.originals[own] != nil {
+		return own
+	}
+	theme := *p.ThemeOf(slide).OrDefault()
 	counts, best := map[string]int{}, ""
 	for _, s := range p.Slides {
-		if name := layoutOf(s); name != "" && s.Layout == l {
-			if _, ok := k.names[name]; !ok {
-				continue
-			}
+		if name := layoutOf(s); s.Layout == slide.Layout && k.originals[name] != nil && *p.ThemeOf(s).OrDefault() == theme {
 			counts[name]++
 			if c := counts[name]; c > counts[best] || c == counts[best] && name < best {
 				best = name
@@ -199,64 +230,136 @@ func (k *kept) layoutFor(p *model.Presentation, original string, l model.Layout)
 		}
 	}
 	if best != "" {
-		return k.names[best]
+		return best
 	}
 	types := map[model.Layout][]string{
 		model.BlankLayout: {"blank"}, model.TitleLayout: {"title"}, model.TitleContentLayout: {"obj", "tx", "objTx", "twoObj"},
-	}[l]
-	for _, t := range types {
-		for _, part := range k.layouts {
-			if part.Props[propLayoutType] == t {
-				return k.names[part.Name]
-			}
-		}
-	}
-	if len(k.layouts) == 0 {
-		return ""
-	}
-	return k.names[k.layouts[0].Name]
-}
-
-// fontsRE finds the Latin font of the headings and of the body in a theme.
-var fontsRE = regexp.MustCompile(`(<a:(major|minor)Font>\s*<a:latin\b[^>]*?\btypeface=")([^"]*)(")`)
-
-// withThemeFonts returns o with the theme of the first master of p in the
-// fonts of p, when they differ: a copy, o left as it is.
-func withThemeFonts(o *model.Original, p *model.Presentation) *model.Original {
-	heading, body := p.ThemeFonts()
-	theme := ""
-	for _, part := range o.Parts {
-		if link, ok := o.Link(part.Name); ok && link.Kind == relSlideMaster {
-			for _, rel := range part.Links {
-				if rel.Kind == opc.RelTheme && !rel.External {
-					theme = rel.Target
-				}
-			}
-			break
-		}
-	}
-	for i, part := range o.Parts {
-		if part.Name != theme {
+	}[slide.Layout]
+	var first string
+	for _, part := range k.layouts {
+		if k.themeOf(part.Links).Model() != theme {
 			continue
 		}
-		data := fontsRE.ReplaceAllFunc(part.Data, func(m []byte) []byte {
-			sub := fontsRE.FindSubmatch(m)
-			font := body
-			if string(sub[2]) == "major" {
-				font = heading
-			}
-			if xmlx.Escape(font) == string(sub[3]) {
-				return m
-			}
-			return slices.Concat(sub[1], []byte(xmlx.Escape(font)), sub[4])
-		})
-		if bytes.Equal(data, part.Data) {
-			return o
+		if i := slices.Index(types, part.Props[propLayoutType]); i >= 0 {
+			best, types = part.Name, types[:i] // but for one of a type before
 		}
-		c := *o
-		c.Parts = slices.Clone(o.Parts)
-		c.Parts[i].Data = data
-		return &c
+		first = cmp.Or(first, part.Name)
 	}
-	return o
+	if first == "" && len(k.layouts) > 0 {
+		first = k.layouts[0].Name // of no theme that holds
+	}
+	return cmp.Or(best, first)
+}
+
+// withTables returns o with the definitions of the table styles of p in their
+// part, which it adds when o has none: a copy, o left as it is, which it returns
+// when neither has any. It gives k these definitions and the themes of the
+// slides.
+func (k *kept) withTables(o *model.Original, p *model.Presentation) *model.Original {
+	name, old := linkTo(o.Links, relTableStyles), &dml.TableStyles{}
+	if part := k.originals[name]; part != nil {
+		_ = readKept(part.Data, func(x *xmlx.Reader, root xml.StartElement) (err error) {
+			old, err = dml.ReadTableStyles(x, root)
+			return err
+		})
+	}
+	if len(p.TableStyles) == 0 && len(old.Styles) == 0 {
+		return o
+	}
+	for _, layout := range k.slides {
+		var links []model.OriginalLink
+		if part := k.originals[layout]; part != nil {
+			links = part.Links
+		}
+		k.themes = append(k.themes, k.themeOf(links))
+	}
+	k.tables = defineTables(p, old, func(slide int) *dml.Theme { return k.themes[slide] }, k.themeOf(o.Links))
+	var b bytes.Buffer
+	_ = xmlx.WriteDocument(&b, k.tables.Write) // a bytes.Buffer fails no write
+	c := *o
+	c.Parts = slices.Clone(o.Parts)
+	for i := range c.Parts {
+		if c.Parts[i].Name == name {
+			c.Parts[i].Data = b.Bytes()
+			return &c
+		}
+	}
+	c.Parts = append(c.Parts, model.OriginalPart{Name: tableStylesName, MediaType: typeTableStyles, Data: b.Bytes()})
+	c.Links = append(slices.Clone(o.Links), model.OriginalLink{Kind: relTableStyles, Target: tableStylesName})
+	return &c
+}
+
+// linkTo returns the target of the first of links of kind to a part, "" for
+// none.
+func linkTo(links []model.OriginalLink, kind string) string {
+	for _, l := range links {
+		if l.Kind == kind && l.ToPart() {
+			return l.Target
+		}
+	}
+	return ""
+}
+
+// readKept reads data, a part kept: fn gets the reader inside its root
+// element, and that element.
+func readKept(data []byte, fn func(x *xmlx.Reader, root xml.StartElement) error) error {
+	x := xmlx.NewRawReader(bytes.NewReader(data))
+	root, err := x.Root()
+	if err != nil {
+		return err
+	}
+	return fn(x, root)
+}
+
+// keptTheme returns the theme of master, a part among parts or nil, and the map
+// of its colors.
+func keptTheme(master *model.OriginalPart, parts map[string]*model.OriginalPart) (*dml.Theme, dml.ColorMap) {
+	t, colorMap := dml.NewTheme(), dml.DefaultColorMap
+	if master == nil {
+		return t, colorMap
+	}
+	_ = readKept(master.Data, func(x *xmlx.Reader, _ xml.StartElement) (err error) {
+		colorMap, err = readColorMap(x)
+		return err
+	})
+	if part := parts[linkTo(master.Links, opc.RelTheme)]; part != nil {
+		t = dml.ThemeOf(part.Data, colorMap)
+	}
+	return t, colorMap
+}
+
+// withTheme returns o with the theme of p, when it is not that of its first
+// master any more, in place of that one: for the masters of slides and of notes
+// that had it, the others keeping theirs. It is a copy, o left as it is.
+func withTheme(o *model.Original, p *model.Presentation) *model.Original {
+	parts := partsByName(o)
+	first, _ := keptTheme(parts[linkTo(o.Links, relSlideMaster)], parts)
+	from, to := first.Model(), *p.Theme.OrDefault()
+	if from == to {
+		return o
+	}
+	c := *o
+	c.Parts = slices.Clone(o.Parts)
+	changed := partsByName(&c)
+	for _, link := range o.Links {
+		if link.Kind != relSlideMaster && link.Kind != relNotesMaster || parts[link.Target] == nil {
+			continue
+		}
+		master := parts[link.Target]
+		if t, colorMap := keptTheme(master, parts); t.Model() == from {
+			if part := changed[linkTo(master.Links, opc.RelTheme)]; part != nil {
+				part.Data = dml.ChangeTheme(part.Data, colorMap, from, to)
+			}
+		}
+	}
+	return &c
+}
+
+// partsByName returns the parts of o by name.
+func partsByName(o *model.Original) map[string]*model.OriginalPart {
+	parts := make(map[string]*model.OriginalPart, len(o.Parts))
+	for i := range o.Parts {
+		parts[o.Parts[i].Name] = &o.Parts[i]
+	}
+	return parts
 }

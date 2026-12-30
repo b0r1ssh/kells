@@ -2,6 +2,7 @@ package odf
 
 import (
 	"encoding/xml"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -23,12 +24,6 @@ func EffectsOf(sh *model.Shape) model.Effects {
 	return e
 }
 
-// Extended reports whether e needs the extensions of LibreOffice: the blur
-// of a shadow, a glow or soft edges.
-func Extended(e model.Effects) bool {
-	return e.Shadow.Blur > 0 || e.Glow.Radius > 0 || e.SoftEdges > 0
-}
-
 // WriteEffects writes the effects e that ODF draws: the offset across and
 // down of the shadow, its color and its opacity, and the blur of the
 // shadow, the glow and the soft edges of LibreOffice.
@@ -39,7 +34,7 @@ func WriteEffects(x *xmlx.Writer, e model.Effects) {
 		x.Attr("draw:shadow-offset-x", Length(dx))
 		x.Attr("draw:shadow-offset-y", Length(dy))
 		x.Attr("draw:shadow-color", Color(s.Color))
-		x.Attr("draw:shadow-opacity", opacityAttr(s.Transparency))
+		x.Attr("draw:shadow-opacity", Opacity(s.Transparency))
 		if s.Blur > 0 {
 			x.Attr("loext:shadow-blur", Length(s.Blur))
 		}
@@ -88,6 +83,21 @@ func (s *effectStyle) read(se xml.StartElement) {
 			*c.o = model.Some(v)
 		}
 	}
+	if s.shadow.Set {
+		return
+	}
+	// The shadow of a frame of Writer, as "#808080 0.18cm 0.18cm", or none.
+	switch f := strings.Fields(attr(se, NSStyle, "shadow")); len(f) {
+	case 1:
+		s.shadow = model.Some("hidden")
+	case 3:
+		c, colored := ParseColor(f[0])
+		dx, across := ParseLength(f[1])
+		dy, down := ParseLength(f[2])
+		if colored && across && down {
+			s.shadow, s.color, s.dx, s.dy = model.Some("visible"), model.Some(c), model.Some(dx), model.Some(dy)
+		}
+	}
 }
 
 // merge gives s what from sets and s does not.
@@ -123,7 +133,7 @@ func (s effectStyle) model() model.Effects {
 			m.Color = s.color.Value
 		}
 		if s.opacity.Set {
-			m.Transparency = model.Transparency(1 - percent(s.opacity.Value, 1))
+			m.Transparency = transparencyOf(s.opacity.Value)
 		}
 		m.Distance, m.Angle = model.ShadowAt(s.dx.Value, s.dy.Value)
 		e.Shadow = m

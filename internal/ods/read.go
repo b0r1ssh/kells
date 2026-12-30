@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/odf"
@@ -37,9 +39,11 @@ const (
 type reader struct {
 	zr       *zipx.Reader
 	wb       *model.Workbook
+	theme    model.Theme
 	looks    looks // the styles of tables, columns and rows
 	styles   *styles
 	graphics *odf.GraphicStyles // of the drawings
+	text     odf.TextStyles     // of their text
 	conns    odf.Connections    // joins the connectors of the sheet read to their shapes
 	// columns is how many more columns the sheets may hold, over the
 	// workbook.
@@ -54,13 +58,15 @@ type table struct {
 	columns []span
 	budget  int
 	// placed are the drawings whose cells are known once all the sizes of
-	// the sheet are: those placed on it, and the end of those that keep
-	// their size.
+	// the sheet are: those placed on it, and those that keep their size or
+	// are turned, from the top left corner of the cell they are in.
 	placed []*model.Shape
 	// z is the draw:z-index of each drawing that gives one.
 	z map[*model.Shape]int
 	// entries is how many more columns the sheets of the workbook may hold.
 	entries *int
+	// width is that of the columns no one changed, 0 for that of Excel.
+	width int64
 }
 
 func name(space, local string) xml.Name { return xml.Name{Space: space, Local: local} }
@@ -75,7 +81,8 @@ func attr(se xml.StartElement, space, local string) string {
 // the sheet shown first.
 func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	zr := src.Zip
-	r := &reader{zr: zr, wb: &model.Workbook{}, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr), columns: maxColumnsOfBook, kept: map[string][]byte{}}
+	r := &reader{zr: zr, wb: &model.Workbook{Calculated: true}, theme: model.DefaultTheme, looks: newLooks(), styles: newStyles(), graphics: odf.NewGraphicStyles(zr),
+		text: odf.TextStyles{}, columns: maxColumnsOfBook, kept: map[string][]byte{}}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := odf.ReadMeta(zr); err == nil {
@@ -91,8 +98,15 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err := odf.ReadXML(zr, "content.xml", r.readContent); err != nil {
 		return nil, err
 	}
-	base := r.styles.resolve("Default", 0)
-	r.wb.SetFont(base.f.Run())
+	formula.FreeNames(r.wb)
+	formula.SettleTables(r.wb)
+	// The font of the cells is that of the body of the theme: ODF has none for
+	// themes.
+	text := r.styles.resolve("Default", 0).f.Run()
+	r.theme.Fonts[model.BodyFont], text.Font = text.Font, model.BodyFont.Name()
+	r.wb.SetTheme(r.theme)
+	r.wb.SetFont(text)
+	odf.SettleLinks(r.wb)
 	r.keep()
 	r.wb.ModifyPassword = odf.ReadModifyPassword(zr)
 	if zr.File("settings.xml") != nil {
@@ -124,6 +138,8 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 						return r.readCalculation(x, se)
 					case name(odf.NSTable, "named-expressions"):
 						return r.readNames(x, nil)
+					case name(odf.NSTable, "database-ranges"):
+						return r.readTables(x)
 					case name(odf.NSTable, "table"):
 						style := attr(se, odf.NSTable, "style-name")
 						sh := &model.Sheet{Name: attr(se, odf.NSTable, "name"), Hidden: r.looks.hidden[style]}
@@ -150,21 +166,20 @@ func (r *reader) readContent(x *xmlx.Reader) error {
 								return r.readNames(x, sh)
 							case name(odf.NSTable, "shapes"):
 								return x.Children(func(se xml.StartElement) error {
-									s, err := r.readDrawing(x, se)
-									if s != nil {
+									return r.readDrawing(x, se, 0, func(s *model.Shape, se xml.StartElement) {
 										t.order(s, se)
 										s.Cells.Move = model.Fixed
 										sh.Drawings = append(sh.Drawings, s)
 										t.placed = append(t.placed, s)
-									}
-									return err
+									})
 								})
 							}
 							return nil
 						})
 						r.conns.Resolve()
-						t.settle(r, sh)
-						settleDrawings(sh, t.placed, t.z)
+						t.settle(r, sh, row)
+						t.settleDrawings(sh)
+						sh.SettleSizes(t.width, t.entries)
 						return err
 					}
 					return nil
@@ -193,9 +208,10 @@ func (r *reader) readRows(x *xmlx.Reader, sh *model.Sheet, t *table, row *int) e
 }
 
 // readRow reads a table-row, se, into sh at row, as many times as it
-// stands for: its cells, its height, its format and whether it is hidden. Rows without
-// value repeated up to the end of the sheet format, size or hide the whole
-// sheet, which the model does not hold.
+// stands for: its cells, its height, its format and whether it is hidden.
+// Rows without value up to the end of the sheet, the last of which
+// LibreOffice writes apart, format, size or hide the whole sheet, which the
+// model does not hold.
 func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t *table, row *int) error {
 	n := repeated(se, "number-rows-repeated")
 	if *row >= maxRows {
@@ -203,24 +219,27 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 	}
 	// draw reads the drawing se of the cell at col, which it is placed in.
 	draw := func(se xml.StartElement, col int) error {
-		s, err := r.readDrawing(x, se)
-		if s == nil || col >= maxColumns {
-			return err
-		}
-		t.order(s, se)
-		c := &s.Cells
-		c.From = model.CellPoint{Col: col, Row: *row, X: max(s.Frame.X, 0), Y: max(s.Frame.Y, 0)}
-		if end, ok := parseCellName(attr(se, odf.NSTable, "end-cell-address")); ok {
-			c.To = end
-			c.To.X, _ = odf.ParseLength(attr(se, odf.NSTable, "end-x"))
-			c.To.Y, _ = odf.ParseLength(attr(se, odf.NSTable, "end-y"))
-			c.To.X, c.To.Y = max(c.To.X, 0), max(c.To.Y, 0)
-		} else {
-			c.Move = model.MoveOnly
-			t.placed = append(t.placed, s)
-		}
-		sh.Drawings = append(sh.Drawings, s)
-		return err
+		return r.readDrawing(x, se, 0, func(s *model.Shape, se xml.StartElement) {
+			if col >= maxColumns {
+				return
+			}
+			t.order(s, se)
+			c := &s.Cells
+			c.From = model.CellPoint{Col: col, Row: *row}
+			end, sized := parseCellName(attr(se, odf.NSTable, "end-cell-address"))
+			if !sized {
+				c.Move = model.MoveOnly
+			}
+			if sized && s.Rotation == 0 {
+				end.X, _ = odf.ParseLength(attr(se, odf.NSTable, "end-x"))
+				end.Y, _ = odf.ParseLength(attr(se, odf.NSTable, "end-y"))
+				end.X, end.Y = max(end.X, 0), max(end.Y, 0)
+				c.From.X, c.From.Y, c.To = max(s.Frame.X, 0), max(s.Frame.Y, 0), end
+			} else {
+				t.placed = append(t.placed, s)
+			}
+			sh.Drawings = append(sh.Drawings, s)
+		})
 	}
 	cells, merges, arrays, values, format, err := r.readCells(x, t, attr(se, odf.NSTable, "default-cell-style-name"), draw)
 	if err != nil {
@@ -228,7 +247,7 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 	}
 	height, hidden := r.looks.heights[attr(se, odf.NSTable, "style-name")], hides(se)
 	times := min(n, maxRepeated, maxRows-*row)
-	if !values && n > 1 && sheetEnd(*row+n, 1<<16, maxRows) {
+	if !values && (n > 1 && sheetEnd(*row+n, 1<<16-1, 1<<16, maxRows-1) || *row == maxRows-1) {
 		times = 0
 	}
 	// The cells of a format alone, as many as the sheet may hold yet.
@@ -275,6 +294,13 @@ func (r *reader) readRow(x *xmlx.Reader, se xml.StartElement, sh *model.Sheet, t
 	}
 	*row += n
 	return nil
+}
+
+// spans reports whether a run of columns that ends before end reaches the
+// end of the sheet: the last of the columns the file has, as many as a
+// version of an office suite holds, 256 up to Excel 2003.
+func (t *table) spans(end int) bool {
+	return sheetEnd(end, 1<<10, maxColumns) || end == 1<<8 && len(t.columns) > 0 && t.columns[len(t.columns)-1].end == end
 }
 
 // sheetEnd reports whether a run of rows or columns that ends before end
@@ -343,7 +369,7 @@ func (r *reader) readCells(x *xmlx.Reader, t *table, rowStyle string, draw func(
 				c.Format = r.styles.id(r.wb, own, &c)
 				cells = append(cells, c)
 			}
-		case n > 1 && sheetEnd(col+n, 1<<10, maxColumns):
+		case n > 1 && t.spans(col+n):
 			if style != "" {
 				format = r.styles.id(r.wb, style, &c)
 			}
@@ -398,7 +424,7 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, other func(se xml
 	}
 	switch typ {
 	case "float", "percentage", "currency":
-		if v, err := strconv.ParseFloat(attr(se, odf.NSOffice, "value"), 64); err == nil {
+		if v, err := strconv.ParseFloat(attr(se, odf.NSOffice, "value"), 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			c.Type, c.Number = model.NumberCell, v
 		}
 	case "boolean":
@@ -411,9 +437,10 @@ func (r *reader) readCell(x *xmlx.Reader, se xml.StartElement, other func(se xml
 			c.Type, c.Time = model.DateCell, t
 		}
 	case "time":
-		if days, ok := parseDuration(attr(se, odf.NSOffice, "time-value")); ok {
+		if days, ok := parseTime(attr(se, odf.NSOffice, "time-value")); ok {
+			c.Type, c.Number = model.NumberCell, days
 			if t, ok := numfmt.Time(days, r.wb.Date1904); ok {
-				c.Type, c.Time = model.DateCell, t
+				c.Type, c.Number, c.Time = model.DateCell, 0, t
 			}
 		}
 	case "error":
@@ -496,42 +523,38 @@ func readLine(x *xmlx.Reader) (line, link string, err error) {
 	}
 }
 
-// parseDuration returns in days the duration of an ISO 8601 value such as
-// PT12H30M15S, which ODF gives times as. Those of a date and a time count
-// all its days in hours, more than a time.Duration holds.
-func parseDuration(v string) (days float64, ok bool) {
-	v, neg := strings.CutPrefix(v, "-")
-	v, ok = strings.CutPrefix(v, "P")
-	inTime, seconds := false, 0.0
-	for ok && v != "" {
-		if v[0] == 'T' {
-			inTime, v = true, v[1:]
-			continue
-		}
-		end := strings.IndexFunc(v, func(r rune) bool { return r != '.' && (r < '0' || r > '9') })
-		if end < 0 {
-			return 0, false
-		}
-		n, err := strconv.ParseFloat(v[:end], 64)
-		if err != nil {
-			return 0, false
-		}
-		switch unit := v[end]; {
-		case unit == 'D':
-			n *= 86400
-		case unit == 'H':
-			n *= 3600
-		case unit == 'M' && inTime:
-			n *= 60
-		case unit == 'S':
+// parseTime returns the days of an ISO 8601 duration such as PT12H30M15S,
+// which ODF gives times as.
+func parseTime(v string) (days float64, ok bool) {
+	neg := strings.HasPrefix(v, "-")
+	v = strings.TrimPrefix(v, "-")
+	if !strings.HasPrefix(v, "P") {
+		return 0, false
+	}
+	seconds := 0.0
+	inTime := false
+	num := ""
+	for _, ch := range v[1:] {
+		switch {
+		case ch == 'T':
+			inTime = true
+		case ch >= '0' && ch <= '9' || ch == '.':
+			num += string(ch)
 		default:
-			return 0, false // months and years, which no time holds
+			f, err := strconv.ParseFloat(num, 64)
+			if err != nil || f > 1e9 {
+				return 0, false
+			}
+			num = ""
+			unit := map[rune]float64{'D': 86400, 'H': 3600, 'M': 60, 'S': 1}[ch]
+			if ch == 'M' && !inTime || unit == 0 {
+				return 0, false // months and years, which no time holds
+			}
+			seconds += f * unit
 		}
-		seconds += n
-		v = v[end+1:]
 	}
 	if neg {
 		seconds = -seconds
 	}
-	return seconds / 86400, ok
+	return seconds / 86400, true
 }

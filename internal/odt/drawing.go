@@ -28,6 +28,8 @@ type frameLook struct {
 	hasLine      bool
 	line         model.Color
 	width        int64
+	join         model.LineJoin
+	cap          model.LineCap
 	flipH, flipV bool
 	picture      odf.PictureLook
 }
@@ -38,7 +40,7 @@ func lookOfFrame(sh *model.Shape) frameLook {
 		l.across, l.down = sh.Across, sh.Down
 	}
 	if sh.HasLine {
-		l.line, l.width = sh.Line, sh.LineWidth
+		l.line, l.width, l.join, l.cap = sh.Line, sh.LineWidth, sh.Join, sh.Cap
 	}
 	return l
 }
@@ -46,7 +48,7 @@ func lookOfFrame(sh *model.Shape) frameLook {
 // drawingsOf names the drawings of blocks, with prefix before the names
 // of their styles: the shapes of a group take its wrap and its anchor.
 func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
-	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings, graphics: odf.NewGraphics(prefix, true, &sh.drawings),
+	dr := &drawings{ids: map[*model.Shape]int{}, styles: map[frameLook]string{}, pics: &sh.drawings, graphics: odf.NewGraphics(sh.theme, prefix, true, &sh.drawings),
 		stack: sh.stack}
 	var add func(s *model.Shape, top *model.Shape, depth int)
 	add = func(s, top *model.Shape, depth int) {
@@ -96,9 +98,11 @@ func drawingsOf(blocks []model.Block, prefix string, sh *shared) *drawings {
 }
 
 // drawnPicture reports whether LibreOffice draws the picture s as a shape,
-// of a graphic style: turned, or of an effect it draws.
+// of a graphic style: turned, filled, of an effect it draws or of an
+// outline that the border of a frame is not.
 func drawnPicture(s *model.Shape) bool {
-	return s.Rotation != 0 || s.Shadow.Kind == model.OuterShadow || s.Glow.Radius > 0 || s.SoftEdges > 0
+	return s.Rotation != 0 || s.HasFill || s.Dash != model.SolidLine || s.LineTransparency > 0 ||
+		s.Shadow.Kind == model.OuterShadow || s.Glow.Radius > 0 || s.SoftEdges > 0
 }
 
 // placedLike returns s placed as the drawing top of the text, whose group
@@ -125,7 +129,8 @@ func (dr *drawings) write(x *xmlx.Writer) {
 		x.Start("style:graphic-properties")
 		odf.WritePlace(x, l.wrap, l.across, l.down)
 		if l.hasLine {
-			x.Attr("fo:border", strconv.FormatFloat(float64(l.width)/model.Point, 'f', -1, 64)+"pt solid "+odf.Color(l.line))
+			x.Attr("fo:border", odf.Border(l.width, "solid", l.line))
+			odf.WriteEnds(x, l.join, l.cap)
 		} else {
 			x.Attr("fo:border", "none")
 		}
@@ -133,19 +138,34 @@ func (dr *drawings) write(x *xmlx.Writer) {
 			x.Attr("style:mirror", m)
 		}
 		l.picture.Write(x)
+		if l.hasLine {
+			b := model.Border{Style: model.BorderThin, Color: l.line}
+			odf.WriteBorderLinks(x, [4]model.Border{b, b, b, b})
+		}
 		x.End()
 		x.End()
 	}
 	dr.graphics.Write(x)
 }
 
+// inHiddenText reports whether the drawing sh is hidden by the text it is in,
+// as LibreOffice hides those in the line of their text, and pictures nowhere
+// else: a hidden one leaves the place where it floats. The others hide
+// themselves: see odf.WriteHidden.
+func inHiddenText(sh *model.Shape) bool {
+	return sh.Hidden && (sh.Wrap == model.WrapInline || sh.Kind == model.PictureShape)
+}
+
 // writeDrawing writes the drawing sh in a paragraph: a frame holding its
 // picture, as a character or anchored to the paragraph, with its
 // description; a group as a draw:g of its shapes; another shape as
 // odf.WriteShape writes it, as a character or anchored to its paragraph or
-// its page, its paragraphs with text.
-func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *model.Paragraph)) {
+// its page, its paragraphs with text, which takes whether the shape is hidden.
+func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(sh *model.Shape, hidden bool)) {
 	anchor := odf.AnchorType(sh)
+	if inHiddenText(sh) {
+		anchor = "as-char"
+	}
 	place := func() {
 		x.Attr("text:anchor-type", anchor)
 		x.AttrInt("draw:z-index", int64(dr.stack[sh]))
@@ -160,13 +180,19 @@ func (dr *drawings) writeDrawing(x *xmlx.Writer, sh *model.Shape, text func(p *m
 // writeShape writes s, a drawing of the text or a shape of its group top,
 // moved by dx and dy, place writing the attributes that place a drawing of
 // the text, at telling whether it stands at its position.
-func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64, place func(), at bool, text func(p *model.Paragraph), depth int) {
+func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64, place func(), at bool, text func(sh *model.Shape, hidden bool), depth int) {
 	if odf.StartLink(x, s) {
 		defer x.End()
+	}
+	if write := text; s.Hidden { // with its shapes
+		text = func(sh *model.Shape, _ bool) { write(sh, true) }
 	}
 	moved := *placedLike(s, top)
 	moved.Frame.X += dx
 	moved.Frame.Y += dy
+	if s == top && inHiddenText(s) {
+		moved.Hidden = false
+	}
 	switch s.Kind {
 	case model.TableShape:
 	case model.GroupShape:
@@ -175,6 +201,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64
 		}
 		x.Start("draw:g")
 		x.Attr("draw:style-name", dr.graphics.Name(&moved))
+		odf.WriteHidden(x, &moved)
 		if place != nil {
 			place()
 		}
@@ -186,7 +213,7 @@ func (dr *drawings) writeShape(x *xmlx.Writer, s, top *model.Shape, dx, dy int64
 	case model.PictureShape:
 		dr.writePicture(x, s, &moved, place, at)
 	default:
-		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, odf.TextUnit, nil, text)
+		odf.WriteShape(x, &moved, dr.graphics.Name(&moved), place, nil, at, odf.TextUnit, nil, func() { text(s, false) })
 	}
 }
 
@@ -207,11 +234,12 @@ func (dr *drawings) writePicture(x *xmlx.Writer, s, at *model.Shape, place func(
 	}
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", style)
+	odf.WriteHidden(x, at)
 	x.Attr("draw:name", "Picture "+strconv.Itoa(dr.ids[s]))
 	if place != nil {
 		place()
 	}
-	if positioned {
+	if positioned || s.Rotation != 0 {
 		odf.WritePosition(x, f, s.Rotation)
 	}
 	x.Attr("svg:width", odf.Length(f.Width))

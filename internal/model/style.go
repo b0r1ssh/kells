@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 )
@@ -37,6 +38,12 @@ func (d *Document) Style(name string, kind StyleKind) *Style {
 		}
 	}
 	return nil
+}
+
+// HasStyle reports whether d has a style called name, whatever the case and
+// the kind: Word has one style of a name.
+func (d *Document) HasStyle(name string) bool {
+	return d.File.HasStyle(name) || d.Style(name, ParagraphStyle) != nil || d.Style(name, CharacterStyle) != nil
 }
 
 // StyleKey names a style of a document.
@@ -80,6 +87,29 @@ func inherited[T comparable](index StyleIndex, kind StyleKind, name string, get 
 	return Opt[T]{}
 }
 
+// Formats returns the formats that the style of index called name and of kind
+// kind sets, with what those it is based on do.
+func (index StyleIndex) Formats(kind StyleKind, name string) (ParagraphFormat, RunFormat) {
+	var paragraph ParagraphFormat
+	var run RunFormat
+	for range maxBasedOn {
+		s := index[StyleKey{kind, name}]
+		if s == nil {
+			break
+		}
+		paragraph, run, name = s.Paragraph.Overlay(paragraph), s.Run.Overlay(run), s.BasedOn
+	}
+	return paragraph, run
+}
+
+// Hides reports whether r, a run of the paragraph p, is hidden: by its
+// format, or else by its styles.
+func (index StyleIndex) Hides(p *Paragraph, r *Run) bool {
+	hidden := func(s *Style) Opt[bool] { return s.Run.Hidden }
+	styled := inherited(index, ParagraphStyle, cmp.Or(p.Style, NormalStyle), hidden)
+	return over(over(styled, inherited(index, CharacterStyle, r.Style, hidden)), r.Format.Hidden).Value
+}
+
 // OutlineLevel returns the heading level of the paragraph style called
 // name, that of the style it is based on when it sets none, 0 when it is
 // no heading.
@@ -109,12 +139,17 @@ const (
 // from 1 to 9: "Heading 1".
 func HeadingStyle(level int) string { return "Heading " + strconv.Itoa(level) }
 
-// The defaults of a new document, the same in Word and LibreOffice:
-// Calibri of 11 points, which LibreOffice shows with Carlito, of the same
-// size; 6 points after each paragraph, and lines spaced by 1.1.
+// The defaults of a new document, the same in Word and LibreOffice: its text
+// in the font of the body of its theme, Calibri, and 11 points, which
+// LibreOffice shows with Carlito, of the same size; 6 points after each
+// paragraph, and lines spaced by 1.1.
 var (
+	DocumentTheme = Theme{
+		Colors: DefaultTheme.Colors,
+		Fonts:  [ThemeFonts]string{HeadingFont: "Calibri", BodyFont: "Calibri"},
+	}
 	DefaultRun = RunFormat{
-		Font: "Calibri", EastAsianFont: "Calibri", ComplexFont: "Calibri",
+		Font: BodyFont.Name(), EastAsianFont: BodyFont.Name(), ComplexFont: BodyFont.Name(),
 		Size: Some(int64(11 * Point)),
 	}
 	DefaultParagraph = ParagraphFormat{
@@ -125,8 +160,13 @@ var (
 )
 
 // BuiltinStyles returns the styles of a new document: Normal, Heading 1
-// to 9, Title and Subtitle.
+// to 9, Title and Subtitle, of the font of the headings of its theme but the
+// first and the last.
 func BuiltinStyles() []*Style {
+	heading := func(size int64) RunFormat {
+		font := HeadingFont.Name()
+		return RunFormat{Font: font, EastAsianFont: font, ComplexFont: font, Size: Some(size), Bold: Some(true)}
+	}
 	styles := []*Style{{Name: NormalStyle, Kind: ParagraphStyle}}
 	for level := 1; level <= 9; level++ {
 		size, before := int64(11*Point), int64(12*Point)
@@ -144,7 +184,7 @@ func BuiltinStyles() []*Style {
 				SpaceBefore: Some(before), SpaceAfter: Some(int64(6 * Point)),
 				KeepWithNext: Some(true), KeepTogether: Some(true),
 			},
-			Run: RunFormat{Size: Some(size), Bold: Some(true)},
+			Run: heading(size),
 		}
 		if level >= 4 && level%2 == 0 {
 			h.Run.Italic = Some(true)
@@ -155,12 +195,14 @@ func BuiltinStyles() []*Style {
 		&Style{
 			Name: TitleStyle, Kind: ParagraphStyle, BasedOn: NormalStyle, Next: NormalStyle,
 			Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(12 * Point))},
-			Run:       RunFormat{Size: Some(int64(28 * Point)), Bold: Some(true)},
+			Run:       heading(28 * Point),
 		},
 		&Style{
 			Name: SubtitleStyle, Kind: ParagraphStyle, BasedOn: NormalStyle, Next: NormalStyle,
 			Paragraph: ParagraphFormat{Align: Some(AlignCenter), SpaceAfter: Some(int64(12 * Point))},
-			Run:       RunFormat{Size: Some(int64(15 * Point)), Color: Some(Color(0x595959))},
+			Run: RunFormat{
+				Size: Some(int64(15 * Point)), Color: Some(DefaultTheme.At(Text1).Changed(Lighter, Whole*35/100)),
+			},
 		},
 	)
 }

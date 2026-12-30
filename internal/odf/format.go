@@ -1,8 +1,10 @@
 package odf
 
 import (
+	"encoding/xml"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -26,6 +28,7 @@ type Styles struct {
 	pOrder     []paragraphKey
 	tOrder     []textKey
 	normal     string // the parent of the paragraphs without a style
+	theme      *model.Theme
 	fonts      Fonts
 	prefix     string // of the names of the styles
 	fields     bool   // the runs may be fields
@@ -42,14 +45,16 @@ type textKey struct {
 	format model.RunFormat
 }
 
-// NewStyles returns an empty Styles. normal is the named style the
-// paragraphs without a style inherit from, "" in a presentation, which
-// has none.
-func NewStyles(normal string) *Styles {
+// NewStyles returns an empty Styles, of a file of theme t. normal is the
+// named style the paragraphs without a style inherit from, "" in a
+// presentation, which has none.
+func NewStyles(t *model.Theme, normal string) *Styles {
 	return &Styles{
 		paragraphs: map[paragraphKey]string{},
 		texts:      map[textKey]string{},
 		normal:     normal,
+		theme:      t,
+		fonts:      Fonts{Theme: t},
 	}
 }
 
@@ -107,6 +112,9 @@ func (s *Styles) Add(p *model.Paragraph) {
 			s.pOrder = append(s.pOrder, k)
 		}
 	}
+	if p.HiddenMark.Set {
+		s.addText(textKey{"", model.RunFormat{Hidden: p.HiddenMark}})
+	}
 	for _, r := range p.Runs {
 		if r.Format == (model.RunFormat{}) {
 			continue
@@ -115,17 +123,33 @@ func (s *Styles) Add(p *model.Paragraph) {
 		if r.Style != "" {
 			k.parent = StyleName(r.Style)
 		}
-		if s.texts[k] != "" {
-			continue
-		}
-		s.texts[k] = s.prefix + "T" + strconv.Itoa(len(s.tOrder)+1)
-		s.tOrder = append(s.tOrder, k)
-		s.fonts.Add(r.Format)
+		s.addText(k)
 	}
 }
 
-// Fonts lists the fonts that styles name, each once, in order.
+// addText names the style of text k.
+func (s *Styles) addText(k textKey) {
+	if s.texts[k] != "" {
+		return
+	}
+	s.texts[k] = s.prefix + "T" + strconv.Itoa(len(s.tOrder)+1)
+	s.tOrder = append(s.tOrder, k)
+	s.fonts.Add(k.format)
+}
+
+// hiddenText is the style of hidden text, which hides the drawings in it.
+var hiddenText = textKey{"", model.RunFormat{Hidden: model.Some(true)}}
+
+// AddHidden names the style of hidden text, for Hidden.
+func (s *Styles) AddHidden() { s.addText(hiddenText) }
+
+// Hidden returns the name of the style of hidden text.
+func (s *Styles) Hidden() string { return s.texts[hiddenText] }
+
+// Fonts lists the fonts that the styles of a file of theme Theme name, each
+// once, in order.
 type Fonts struct {
+	Theme *model.Theme
 	names []string
 	seen  map[string]bool
 }
@@ -136,7 +160,7 @@ func (fs *Fonts) Add(f model.RunFormat) {
 		fs.seen = map[string]bool{}
 	}
 	for _, name := range []string{f.Font, f.EastAsianFont, f.ComplexFont} {
-		if name != "" && !fs.seen[name] {
+		if name = fs.Theme.Font(name); name != "" && !fs.seen[name] {
 			fs.seen[name] = true
 			fs.names = append(fs.names, name)
 		}
@@ -190,7 +214,7 @@ func (s *Styles) WriteStyles(x *xmlx.Writer) {
 		if k.parent != "" {
 			x.Attr("style:parent-style-name", k.parent)
 		}
-		WriteTextProperties(x, k.format)
+		WriteTextProperties(x, s.theme, k.format)
 		x.End()
 	}
 }
@@ -205,6 +229,12 @@ func (s *Styles) Paragraph(p *model.Paragraph) string {
 		return ""
 	}
 	return StyleName(p.Style)
+}
+
+// Mark returns the name of the style of the mark that ends p, which hides
+// it, "" for none.
+func (s *Styles) Mark(p *model.Paragraph) string {
+	return s.texts[textKey{"", model.RunFormat{Hidden: p.HiddenMark}}]
 }
 
 // run returns the name of the style of r: its automatic style, or its
@@ -228,10 +258,9 @@ func (s *Styles) run(r *model.Run) string {
 // LibreOffice Impress drops the text of a text:a that holds a text:span,
 // which Writer reads: this order suits both. Fields show 1 until the
 // office suite fills them in.
-func (s *Styles) WriteRuns(x *xmlx.Writer, runs []model.Run) {
+func (s *Styles) WriteRuns(x *xmlx.Writer, runs []*model.Run) {
 	afterSpace := true
-	for i := range runs {
-		r := &runs[i]
+	for _, r := range runs {
 		if r.Field != model.NoField && s.fields {
 			style := s.run(r)
 			if style != "" {
@@ -295,18 +324,18 @@ func onOff(x *xmlx.Writer, o model.Opt[bool], on, off string, names ...string) {
 	}
 }
 
-// WriteTextProperties writes style:text-properties of f, with attrs, the
-// names and values of other attributes.
-func WriteTextProperties(x *xmlx.Writer, f model.RunFormat, attrs ...string) {
+// WriteTextProperties writes style:text-properties of f, in a file of theme t,
+// with attrs, the names and values of other attributes.
+func WriteTextProperties(x *xmlx.Writer, t *model.Theme, f model.RunFormat, attrs ...string) {
 	x.Start("style:text-properties")
-	if f.Font != "" {
-		x.Attr("style:font-name", f.Font)
+	if font := t.Font(f.Font); font != "" {
+		x.Attr("style:font-name", font)
 	}
-	if f.EastAsianFont != "" {
-		x.Attr("style:font-name-asian", f.EastAsianFont)
+	if font := t.Font(f.EastAsianFont); font != "" {
+		x.Attr("style:font-name-asian", font)
 	}
-	if f.ComplexFont != "" {
-		x.Attr("style:font-name-complex", f.ComplexFont)
+	if font := t.Font(f.ComplexFont); font != "" {
+		x.Attr("style:font-name-complex", font)
 	}
 	if f.Size.Set {
 		size := points(f.Size.Value)
@@ -371,11 +400,18 @@ func WriteTextProperties(x *xmlx.Writer, f model.RunFormat, attrs ...string) {
 			x.Attr("fo:letter-spacing", Length(f.LetterSpacing.Value))
 		}
 	}
+	onOff(x, f.Hidden, "none", "true", "text:display")
 	if f.Language != "" {
 		writeLanguage(x, f.Language)
 	}
 	for i := 0; i+1 < len(attrs); i += 2 {
 		x.Attr(attrs[i], attrs[i+1])
+	}
+	if f.Color.Set {
+		WriteLink(x, "char", f.Color.Value)
+	}
+	if f.Highlight.Set {
+		WriteLink(x, "background", f.Highlight.Value)
 	}
 	x.End()
 }
@@ -409,6 +445,13 @@ var textAligns = [...]string{model.AlignLeft: "left", model.AlignCenter: "center
 
 // WriteParagraphProperties writes style:paragraph-properties of f.
 func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
+	StartParagraphProperties(x, f)
+	x.End()
+}
+
+// StartParagraphProperties starts style:paragraph-properties of f, with attrs,
+// the names and values of other attributes.
+func StartParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat, attrs ...string) {
 	x.Start("style:paragraph-properties")
 	if f.Align.Set {
 		x.Attr("fo:text-align", textAligns[f.Align.Value])
@@ -442,7 +485,18 @@ func WriteParagraphProperties(x *xmlx.Writer, f model.ParagraphFormat) {
 	if f.BreakBefore.Set {
 		x.Attr("fo:break-before", breaks[f.BreakBefore.Value])
 	}
-	x.End()
+	for i := 0; i+1 < len(attrs); i += 2 {
+		x.Attr(attrs[i], attrs[i+1])
+	}
 }
 
 var breaks = [...]string{model.NoBreak: "auto", model.PageBreak: "page", model.ColumnBreak: "column"}
+
+// ReadBreak returns the fo:break-before of se, the properties of a paragraph
+// or a table.
+func ReadBreak(se xml.StartElement) model.Opt[model.Break] {
+	if i := slices.Index(breaks[:], attr(se, NSFO, "break-before")); i >= 0 {
+		return model.Some(model.Break(i))
+	}
+	return model.Opt[model.Break]{}
+}

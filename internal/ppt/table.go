@@ -25,7 +25,7 @@ const (
 type tableCell struct {
 	a     [4]int32
 	paras []*model.Paragraph
-	fill  model.Opt[model.Color]
+	fill  model.Opt[model.CellFill]
 }
 
 // rule is a line of the group of a table: a border of the cells along it.
@@ -57,10 +57,11 @@ func (sc *scope) table(self *sp, kids []record, frame model.Rect, m space) *mode
 		}
 		var look model.Shape
 		msbin.Paint(&look, s.props, sc.scheme, nil, true, false)
-		paras, _ := sc.textOf(s)
+		paras, typ := sc.textOf(s)
+		sc.ownColor(paras, typ)
 		c := tableCell{a: s.child, paras: paras}
 		if look.HasFill {
-			c.fill = model.Some(look.Fill)
+			c.fill = model.Some(look.OfCell())
 		}
 		if self.hasGroup && !within(c.a, self.group) {
 			// Some files hold a cell whose anchor is off the table: it may
@@ -148,7 +149,9 @@ func (sc *scope) table(self *sp, kids []record, frame model.Rect, m space) *mode
 	if !alike {
 		t.ColumnWidths = widths
 	}
-	return &model.Shape{Kind: model.TableShape, Frame: frame, Table: t, Alt: self.props[msbin.PropDescription].Text()}
+	sh := &model.Shape{Kind: model.TableShape, Frame: frame, Table: sc.styleTable(t, self)}
+	msbin.ReadNonVisual(sh, self.props)
+	return sh
 }
 
 // borders gives the cells of t the borders of the lines rules along the
@@ -208,13 +211,7 @@ func (sc *scope) border(s *sp) (model.Border, bool) {
 	if !look.HasLine {
 		return model.Border{}, false
 	}
-	b := model.Border{Style: model.BorderThick, Color: look.Line}
-	switch {
-	case look.LineWidth <= model.Point:
-		b.Style = model.BorderThin
-	case look.LineWidth <= 2*model.Point:
-		b.Style = model.BorderMedium
-	}
+	b := model.Border{Style: model.LineStyle(look.LineWidth), Color: look.Line}
 	val := func(id uint16) uint32 {
 		if p, ok := s.props[id]; ok && p.Complex == nil {
 			return p.Value

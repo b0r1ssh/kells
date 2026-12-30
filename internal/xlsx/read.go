@@ -11,6 +11,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -90,7 +91,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reader{zr: zr, wb: &model.Workbook{}, colors: colors{theme: officeTheme}, theme: dml.NewTheme(), shared: maxShared, columns: maxColumnsOfBook}
+	r := &reader{zr: zr, wb: &model.Workbook{Calculated: true}, shared: maxShared, columns: maxColumnsOfBook}
 	// Properties damaged do not keep the workbook from being read, as
 	// office suites open it.
 	if m, err := opc.ReadProperties(zr); err == nil {
@@ -118,6 +119,9 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 			case name("calcPr"):
 				book.Attrs(se, calcPrKey, calcAttrs)
 				r.wb.Calculation = readCalculation(se)
+				// Programs that do not compute formulas ask Excel to, and may
+				// state 0 for each.
+				r.wb.Calculated = !on(attr(se, "fullCalcOnLoad")) && attr(se, "calcCompleted") != "0"
 			case name("workbookPr"):
 				r.wb.Date1904 = on(attr(se, "date1904"))
 			case name("bookViews"):
@@ -159,20 +163,15 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 			parts[rel.Type] = target
 		}
 	}
-	// The theme first, whose colors the styles take.
+	r.readTheme(parts[opc.RelTheme]) // the styles name its colors
+	r.readPalette(parts[opc.RelStyles])
 	for _, p := range []struct {
 		rel  string
 		read func(x *xmlx.Reader, root xml.StartElement) error
 	}{
-		{opc.RelTheme, nil}, {opc.RelStyles, r.readStyles}, {relSharedStrings, r.readSharedStrings},
+		{opc.RelStyles, r.readStyles}, {relSharedStrings, r.readSharedStrings},
 	} {
-		target, ok := parts[p.rel]
-		switch {
-		case !ok:
-		case p.read == nil:
-			// A theme damaged leaves the colors of Office, as Excel does.
-			_ = r.colors.readTheme(r, target)
-		default:
+		if target, ok := parts[p.rel]; ok {
 			if err := opc.ReadRaw(zr, target, p.read); err != nil {
 				return nil, err
 			}
@@ -211,6 +210,7 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 		}
 		r.wb.Names = append(r.wb.Names, n.Name)
 	}
+	formula.SettleTables(r.wb)
 	if r.keeper != nil {
 		r.wb.Original = r.keeper.Original()
 		r.wb.Original.Fragments = book.M
@@ -266,13 +266,13 @@ func readText(x *xmlx.Reader) (string, error) {
 		switch se.Name {
 		case name("t"):
 			t, err := x.Text()
-			b.WriteString(t)
+			b.WriteString(unescape(t))
 			return err
 		case name("r"):
 			return x.Children(func(se xml.StartElement) error {
 				if se.Name == name("t") {
 					t, err := x.Text()
-					b.WriteString(t)
+					b.WriteString(unescape(t))
 					return err
 				}
 				return nil
@@ -283,9 +283,9 @@ func readText(x *xmlx.Reader) (string, error) {
 	return b.String(), err
 }
 
-// readSheet reads the worksheet part called name into sh: the color of its
-// tab, its panes, its columns, its merged cells, and its cells, row
-// by row, and their hyperlinks.
+// readSheet reads the worksheet part called part into sh: the color of its
+// tab, its panes, its columns, its merged cells, its cells, row by row, their
+// hyperlinks, and its tables.
 func (r *reader) readSheet(part string, sh *model.Sheet) error {
 	rels, err := opc.ReadRels(r.zr, part)
 	if err != nil {
@@ -298,6 +298,7 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		}
 	}
 	sr := &sheetReader{reader: r, sh: sh}
+	var tables []string // the IDs of their relationships
 	err = opc.ReadRaw(r.zr, part, func(x *xmlx.Reader, root xml.StartElement) error {
 		if err := xmlx.CheckRoot(root, name("worksheet")); err != nil {
 			return err
@@ -324,6 +325,12 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 				return sr.readMerges(x)
 			case name("sheetData"):
 				return sr.readRows(x)
+			case name("tableParts"):
+				return x.Children(func(se xml.StartElement) error {
+					id, _ := xmlx.Attr(se, opc.NSRelationship, "id")
+					tables = append(tables, id)
+					return nil
+				})
 			case name("hyperlinks"):
 				return x.Children(func(se xml.StartElement) error {
 					if se.Name != name("hyperlink") {
@@ -349,16 +356,16 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 			return nil
 		})
 	})
-	sr.settle()
 	if err != nil {
 		return err
 	}
+	sh.Settle()
 	for _, rel := range rels {
 		if rel.Type != relDrawing || rel.External {
 			continue
 		}
 		if p := opc.Resolve(part, rel.Target); r.zr.File(p) != nil {
-			modeled, err := r.readDrawing(p, sh)
+			modeled, err := sr.readDrawing(p)
 			if err != nil {
 				return err
 			}
@@ -368,8 +375,9 @@ func (r *reader) readSheet(part string, sh *model.Sheet) error {
 		}
 		break
 	}
+	sh.SettleSizes(sr.width, &r.columns)
 	r.keepSheet(sh, part, rels, sr.kept)
-	return nil
+	return r.readTables(sh, part, rels, tables)
 }
 
 // readRows reads sheetData: its rows and their cells, in order. A row or
@@ -478,8 +486,10 @@ func (r *reader) readValue(x *xmlx.Reader, se xml.StartElement, col, style int) 
 		if i, ok := parseInt(value); ok && i >= 0 && i < len(r.strings) {
 			c.Type, c.Text = model.TextCell, r.strings[i]
 		}
-	case "inlineStr", "str", "e":
+	case "inlineStr", "e":
 		c.Type, c.Text = model.TextCell, value
+	case "str":
+		c.Type, c.Text = model.TextCell, unescape(value)
 	case "b":
 		c.Type, c.Bool = model.BoolCell, strings.TrimSpace(value) == "1"
 	case "d":
@@ -512,10 +522,11 @@ func parseInt(v string) (int, bool) {
 	return i, err == nil
 }
 
-// parseFloat returns the number of v, and whether it is one.
+// parseFloat returns the number of v, and whether it is one, NaN and the
+// infinite ones, which no cell holds, being none.
 func parseFloat(v string) (float64, bool) {
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	return f, err == nil
+	return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 // parseRef returns the row and the column, from 0, of a reference such as

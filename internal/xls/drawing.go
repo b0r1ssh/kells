@@ -120,7 +120,7 @@ func (sr *sheetReader) txoText(r *record) ([]*model.Paragraph, [][]byte) {
 				continue
 			}
 			if i > from {
-				p.Runs = append(p.Runs, model.Run{Text: string(utf16.Decode(u[from:i])), Format: f})
+				p.Runs = append(p.Runs, &model.Run{Text: string(utf16.Decode(u[from:i])), Format: f})
 			}
 			if u[i] == '\r' && i+1 < end && u[i+1] == '\n' {
 				i++
@@ -130,17 +130,24 @@ func (sr *sheetReader) txoText(r *record) ([]*model.Paragraph, [][]byte) {
 			paras = append(paras, p)
 		}
 		if end > from {
-			p.Runs = append(p.Runs, model.Run{Text: string(utf16.Decode(u[from:end])), Format: f})
+			p.Runs = append(p.Runs, &model.Run{Text: string(utf16.Decode(u[from:end])), Format: f})
 		}
 	}
-	at, font := 0, sr.font(0)
+	fontOf := func(i int) model.RunFormat {
+		f := sr.font(&xf{font: i})
+		if !f.Color.Set {
+			f.Color = model.Some[model.Color](0) // automatic: black
+		}
+		return f
+	}
+	at, font := 0, fontOf(0)
 	for i := 0; i+8 <= len(runs); i += 8 {
 		ich := min(int(binx.U16(runs, i)), len(u))
 		if ich > at {
 			add(at, ich, font)
 			at = ich
 		}
-		font = sr.font(int(binx.U16(runs, i+2)))
+		font = fontOf(int(binx.U16(runs, i+2)))
 	}
 	add(at, len(u), font)
 	return paras, more
@@ -307,7 +314,8 @@ func (sr *sheetReader) place(sp msbin.Record) (model.CellAnchor, model.Rect, boo
 func (sr *sheetReader) look(sp msbin.Record, store []msbin.Record, scheme []model.Color) *model.Shape {
 	s := &model.Shape{}
 	props := msbin.ShapeProps(sp)
-	s.Alt, s.Action = props[msbin.PropDescription].Text(), msbin.Click(props, sr.decode)
+	msbin.ReadNonVisual(s, props)
+	s.Action = msbin.Click(props, sr.decode)
 	typ, flags, ok := msbin.ShapeType(sp)
 	if !ok {
 		return nil

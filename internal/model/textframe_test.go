@@ -8,7 +8,7 @@ import "testing"
 func TestSettleText(t *testing.T) {
 	t.Parallel()
 
-	text := []*Paragraph{{Runs: []Run{{Text: "x"}}}}
+	text := []*Paragraph{{Runs: []*Run{{Text: "x"}}}}
 	for name, c := range map[string]struct {
 		sh   Shape
 		want TextFrame

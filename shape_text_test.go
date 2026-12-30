@@ -2,8 +2,11 @@ package kells
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -57,8 +60,8 @@ func TestReadShapeText(t *testing.T) {
 
 	pres, _ := NewPresentation(Pptx)
 	sh := pres.AddSlide().AddShape(Rectangle, Rect{Width: Cm(5), Height: Cm(3)})
-	sh.AddParagraph("kells")
-	check(t, sh.AddParagraph("deeper").SetLevel(2))
+	addParagraph(t, sh, "kells")
+	check(t, addParagraph(t, sh, "deeper").SetLevel(2))
 	shape := func(style, body string) string {
 		return `<p:sp><p:nvSpPr><p:cNvPr id="9" name=""/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:prstGeom prst="rect"/></p:spPr>` + style + `<p:txBody>` + body + `</p:txBody></p:sp>`
 	}
@@ -84,7 +87,7 @@ func TestReadShapeText(t *testing.T) {
 	sheet, _ := wb.AddSheet("S")
 	sh, err := sheet.AddShape(Rectangle, "B2:C4")
 	check(t, err)
-	sh.AddParagraph("kells")
+	addParagraph(t, sh, "kells")
 	parts = written(t, wb)
 	shape = func(style, body string) string {
 		return `<xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="9" cy="9"/><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="9" name=""/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:prstGeom prst="rect"/></xdr:spPr>` +
@@ -201,4 +204,36 @@ func TestReadODFShapeText(t *testing.T) {
 	wb, err := ReadWorkbook(src, src.Size())
 	check(t, err)
 	checkTexts(t, "ods", wb.Sheets()[0].Shapes(), want...)
+}
+
+// TestReadCutShapeText checks that a file of ODF cut in the text of a shape is
+// said to be damaged.
+func TestReadCutShapeText(t *testing.T) {
+	t.Parallel()
+
+	frame := Rect{Width: Cm(4), Height: Cm(2)}
+	pres, _ := NewPresentation(Odp)
+	addParagraph(t, pres.AddSlide().AddShape(Rectangle, frame), "cut here")
+	doc, _ := NewDocument(Odt)
+	sh, err := doc.AddParagraph("").AddShape(Rectangle, frame)
+	check(t, err)
+	addParagraph(t, sh, "cut here")
+	book, _ := NewWorkbook(Ods)
+	sheet, _ := book.AddSheet("Cut")
+	sh, err = sheet.AddShape(Rectangle, "B2:D6")
+	check(t, err)
+	addParagraph(t, sh, "cut here")
+	for name, f := range map[string]File{"cut.odp": pres, "cut.odt": doc, "cut.ods": book} {
+		parts := written(t, f)
+		content, _, found := bytes.Cut(parts["content.xml"], []byte("here"))
+		if !found {
+			t.Fatalf("%s: no text in the shape", name)
+		}
+		parts["content.xml"] = content
+		path := filepath.Join(t.TempDir(), name)
+		check(t, os.WriteFile(path, rebuild(t, parts, slices.Sorted(maps.Keys(parts))), 0o600))
+		if _, err := Open(path); !errors.Is(err, ErrCorrupt) {
+			t.Errorf("%s: %v, want ErrCorrupt", name, err)
+		}
+	}
 }

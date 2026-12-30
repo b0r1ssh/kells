@@ -25,10 +25,10 @@ func TestSheetDrawings(t *testing.T) {
 		pic.SetAltText("a gradient")
 		rect, err := sh.AddShape(Rectangle, "E3:D6") // the corners in any order
 		check(t, err)
-		rect.AddParagraph("rectangle")
+		addParagraph(t, rect, "rectangle")
 		oval, err := sh.AddShape(Ellipse, "G3:H6")
 		check(t, err)
-		oval.SetFillColor(RGB(0xC0, 0x50, 0x4D))
+		check(t, oval.SetFillColor(RGB(0xC0, 0x50, 0x4D)))
 		box, err := sh.AddTextBox("B9:D11", "one\ntwo")
 		check(t, err)
 		line, err := sh.AddLine("H12", "F9")
@@ -37,6 +37,8 @@ func TestSheetDrawings(t *testing.T) {
 		moved, err := sh.AddShape(Rectangle, "A20")
 		check(t, err)
 		check(t, moved.SetCells("J2:K3"))
+		link, err := sh.AddLinkedPicture("B13:C15", "photo.png")
+		check(t, err)
 		gone, err := sh.AddShape(Ellipse, "A30")
 		check(t, err)
 		check(t, sh.RemoveShape(gone))
@@ -50,7 +52,7 @@ func TestSheetDrawings(t *testing.T) {
 			shape    *Shape
 			from, to string
 		}{
-			{pic, "B3", "C7"}, {rect, "D3", "F7"}, {oval, "G3", "I7"}, {box, "B9", "E12"}, {line, "F9", "H12"}, {moved, "J2", "L4"},
+			{pic, "B3", "C7"}, {rect, "D3", "F7"}, {oval, "G3", "I7"}, {box, "B9", "E12"}, {line, "F9", "H12"}, {moved, "J2", "L4"}, {link, "B13", "D16"},
 		}
 		if len(got) != len(want) {
 			t.Fatalf("%v: %d drawings, want %d", format, len(got), len(want))
@@ -80,11 +82,51 @@ func TestSheetDrawings(t *testing.T) {
 		if f := got[0].Frame(); !near(f.Width, 120*9525) || !near(f.Height, 80*9525) {
 			t.Errorf("%v: picture %v by %v, want 120 by 80 pixels", format, f.Width, f.Height)
 		}
+		if target, _ := got[6].PictureLink(); target != "photo.png" {
+			t.Errorf("%v: picture linked to %q", format, target)
+		}
 		if s, e := got[4].Endpoints(); s.X <= e.X || s.Y <= e.Y {
 			t.Errorf("%v: line from %v to %v, want from the bottom right", format, s, e)
 		}
 		if _, end := got[4].Arrowheads(); end != ArrowTriangle {
 			t.Errorf("%v: line ends in %v", format, end)
+		}
+	}
+}
+
+// The text of the shapes of a sheet keeps its formats and its links.
+func TestSheetShapeText(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Xlsx, Ods} {
+		book, _ := NewWorkbook(format)
+		sh, _ := book.AddSheet("Sheet1")
+		rect, err := sh.AddShape(Rectangle, "B2:D6")
+		check(t, err)
+		p := addParagraph(t, rect, "plain ")
+		check(t, p.SetAlignment(AlignRight))
+		r := p.AddText("formatted")
+		r.SetFont("Georgia")
+		check(t, r.SetSize(Pt(20)))
+		r.SetBold(true)
+		r.SetColor(RGB(0xC0, 0, 0))
+		p.AddLink("link", "https://example.com/")
+
+		p = resaved(t, book).Sheets()[0].Shapes()[0].Paragraphs()[0]
+		runs := p.Runs()
+		if len(runs) != 3 || runs[0].Text() != "plain " || runs[1].Text() != "formatted" || runs[2].Text() != "link" {
+			t.Fatalf("%v: runs %+v", format, p.model.Runs)
+		}
+		if a, _ := p.Alignment(); a != AlignRight {
+			t.Errorf("%v: aligned %v", format, a)
+		}
+		size, _ := runs[1].Size()
+		bold, _ := runs[1].Bold()
+		if c, _ := runs[1].Color(); runs[1].Font() != "Georgia" || size != Pt(20) || !bold || c != RGB(0xC0, 0, 0) {
+			t.Errorf("%v: a text in %s of %v, bold %v, of color %v", format, runs[1].Font(), size, bold, c)
+		}
+		if bold, set := runs[0].Bold(); bold || set || runs[0].Link() != "" || runs[1].Link() != "" || runs[2].Link() != "https://example.com/" {
+			t.Errorf("%v: the text around is bold %v, %v, with the links %q, %q and %q", format, bold, set, runs[0].Link(), runs[1].Link(), runs[2].Link())
 		}
 	}
 }
@@ -109,7 +151,7 @@ func TestSheetDrawingFrame(t *testing.T) {
 	}
 	line, err := sh.AddLine("A1", "C3")
 	check(t, err)
-	line.SetEndpoints(Point{X: 0, Y: row}, Point{X: col, Y: 0})
+	check(t, line.SetEndpoints(Point{X: 0, Y: row}, Point{X: col, Y: 0}))
 	if from, to := line.Cells(); from != "A1" || to != "B2" {
 		t.Errorf("line over %s-%s", from, to)
 	}
@@ -127,6 +169,12 @@ func TestSheetDrawingErrors(t *testing.T) {
 	if _, err := sh.AddPicture("2B", testPNG(t, 2, 2)); err == nil {
 		t.Error("a picture at no cell")
 	}
+	if _, err := sh.AddLinkedPicture("A1:B2", " "); err == nil {
+		t.Error("a picture linked to nothing")
+	}
+	if _, err := sh.AddLinkedPicture("A1:B", "a.png"); err == nil {
+		t.Error("a linked picture over no range")
+	}
 	if _, err := sh.AddShape(Rectangle, "A1:B"); err == nil {
 		t.Error("a shape over no range")
 	}
@@ -143,6 +191,9 @@ func TestSheetDrawingErrors(t *testing.T) {
 	}
 	if err := other.RemoveShape(rect); err == nil {
 		t.Error("the shape of another sheet removed")
+	}
+	if err := sh.RemoveShape(nil); err == nil {
+		t.Error("no shape removed")
 	}
 	pres, _ := NewPresentation(Pptx)
 	box := pres.AddSlide().AddTextBox(Rect{Width: Cm(2), Height: Cm(1)}, "slide")
@@ -243,7 +294,7 @@ func TestTurnedAnchors(t *testing.T) {
 	check(t, err)
 	frame := Rect{X: Cm(4), Y: Cm(4), Width: Cm(6), Height: Cm(2)}
 	sh.SetFrame(frame)
-	sh.SetRotation(90)
+	check(t, sh.SetRotation(90))
 	var b bytes.Buffer
 	check(t, book.Write(&b))
 	parts, _ := readZip(t, b.Bytes())

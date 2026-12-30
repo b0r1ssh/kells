@@ -70,7 +70,7 @@ func (s *Slide) GroupShapes(shapes ...*Shape) (*Shape, error) {
 	}
 	g := newGroup(ms, frames)
 	regroup(&s.model.Shapes, places, g)
-	return &Shape{model: g, in: &s.model.Shapes, pres: s.pres}, nil
+	return s.shape(g), nil
 }
 
 // GroupShapes groups drawings of the sheet, two at least, as
@@ -83,18 +83,16 @@ func (s *Sheet) GroupShapes(shapes ...*Shape) (*Shape, error) {
 	}
 	frames := make([]model.Rect, len(ms))
 	for i, sh := range ms {
-		frames[i] = sheetFrame(s.model, sh)
+		frames[i] = s.model.FrameOf(sh)
+		sh.SetFrame(frames[i])
 	}
 	g := newGroup(ms, frames)
 	for _, sh := range ms {
 		sh.Cells = model.CellAnchor{}
 	}
-	g.Cells = model.CellAnchor{
-		From: s.model.PointAt(g.Frame.X, g.Frame.Y, model.ExcelColumnWidth, model.ExcelRowHeight),
-		To:   s.model.PointAt(g.Frame.X+g.Frame.Width, g.Frame.Y+g.Frame.Height, model.ExcelColumnWidth, model.ExcelRowHeight),
-	}
+	g.Cells.From, g.Cells.To = s.model.CornersOf(g.Frame)
 	regroup(&s.model.Drawings, places, g)
-	return &Shape{model: g, sheet: s.model, in: &s.model.Drawings}, nil
+	return s.shape(g), nil
 }
 
 // GroupShapes groups floating drawings of the paragraph, two at least,
@@ -128,7 +126,7 @@ func (p *Paragraph) GroupShapes(shapes ...*Shape) (*Shape, error) {
 	g := newGroup(ms, frames)
 	g.Wrap, g.Across, g.Down, g.Z = first.Wrap, model.Placement{From: first.Across.From}, model.Placement{From: first.Down.From}, first.Z
 	kept := false // the run of the first drawing, which the group takes
-	p.model.Runs = slices.DeleteFunc(p.model.Runs, func(r model.Run) bool {
+	p.model.Runs = slices.DeleteFunc(p.model.Runs, func(r *model.Run) bool {
 		if r.Shape == nil || !slices.Contains(ms, r.Shape) {
 			return false
 		}
@@ -143,7 +141,7 @@ func (p *Paragraph) GroupShapes(shapes ...*Shape) (*Shape, error) {
 			p.model.Runs[i].Shape = g
 		}
 	}
-	return &Shape{model: g, doc: p.doc}, nil
+	return p.drawing(g), nil
 }
 
 // Shapes returns the shapes of a group, from back to front, their frames
@@ -153,9 +151,10 @@ func (sh *Shape) Shapes() []*Shape {
 	if sh.model.Kind != model.GroupShape {
 		return nil
 	}
+	sh.placeFrame()
 	shapes := make([]*Shape, len(sh.model.Shapes))
 	for i, m := range sh.model.Shapes {
-		shapes[i] = &Shape{model: m, doc: sh.doc, sheet: sh.sheet, in: &sh.model.Shapes, group: sh.model, pres: sh.pres}
+		shapes[i] = &Shape{themed: sh.themed, model: m, doc: sh.doc, sheet: sh.sheet, in: &sh.model.Shapes, group: sh.model, pres: sh.pres}
 	}
 	return shapes
 }
@@ -168,16 +167,13 @@ func (sh *Shape) Ungroup() ([]*Shape, error) {
 	if g.Kind != model.GroupShape {
 		return nil, fmt.Errorf("kells: ungrouping a %v", sh.Kind())
 	}
-	origin := g.Frame
-	if sh.sheet != nil && sh.group == nil {
-		origin = sheetFrame(sh.sheet, g)
-	}
-	ms := g.Shapes
+	sh.placeFrame()
+	origin, ms := g.Frame, g.Shapes
 	shapes := make([]*Shape, len(ms))
 	for i, m := range ms {
 		m.Frame.X += origin.X
 		m.Frame.Y += origin.Y
-		shapes[i] = &Shape{model: m, doc: sh.doc, sheet: sh.sheet, in: sh.in, group: sh.group, pres: sh.pres}
+		shapes[i] = &Shape{themed: sh.themed, model: m, doc: sh.doc, sheet: sh.sheet, in: sh.in, group: sh.group, pres: sh.pres}
 	}
 	undo := func() {
 		for _, m := range ms {
@@ -197,14 +193,11 @@ func (sh *Shape) Ungroup() ([]*Shape, error) {
 		undo()
 		return nil, fmt.Errorf("kells: ungrouping a group that is no longer where it was")
 	}
-	if sh.sheet != nil && sh.group == nil {
-		for _, m := range ms {
-			f := m.Frame
-			m.Cells = model.CellAnchor{
-				From: sh.sheet.PointAt(f.X, f.Y, model.ExcelColumnWidth, model.ExcelRowHeight),
-				To:   sh.sheet.PointAt(f.X+f.Width, f.Y+f.Height, model.ExcelColumnWidth, model.ExcelRowHeight),
-				Move: g.Cells.Move,
-			}
+	for _, m := range ms {
+		m.Hidden = m.Hidden || g.Hidden
+		if sh.sheet != nil && sh.group == nil {
+			m.Cells = model.CellAnchor{Move: g.Cells.Move}
+			m.Cells.From, m.Cells.To = sh.sheet.CornersOf(m.Frame)
 		}
 	}
 	*sh.in = slices.Insert(slices.Delete(*sh.in, i, i+1), i, ms...)
@@ -224,10 +217,10 @@ func (sh *Shape) ungroupText(ms []*model.Shape) bool {
 				if found || r.Shape != g {
 					continue
 				}
-				runs := make([]model.Run, len(ms))
+				runs := make([]*model.Run, len(ms))
 				for k, m := range ms {
-					m.Wrap, m.Across, m.Down, m.Z = g.Wrap, g.Across, g.Down, g.Z
-					runs[k] = model.Run{Shape: m}
+					m.Wrap, m.Across, m.Down, m.Z, m.Hidden = g.Wrap, g.Across, g.Down, g.Z, m.Hidden || g.Hidden
+					runs[k] = &model.Run{Shape: m}
 				}
 				p.Runs = slices.Insert(slices.Delete(p.Runs, i, i+1), i, runs...)
 				found = true

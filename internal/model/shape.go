@@ -62,6 +62,8 @@ type Shape struct {
 	Crop                Crop
 	// Alt is the alternative text of the shape, which screen readers say.
 	Alt string
+	// Hidden keeps the shape, with those of a group, from showing.
+	Hidden bool
 	// Action is what a click on the shape does: open a link, or in a
 	// slide show go to a slide.
 	Action Action
@@ -329,18 +331,16 @@ func ShapeParagraph(sh *Shape, p *Paragraph) *Paragraph {
 	if sh.Kind != DrawnShape {
 		return p
 	}
-	q := *p
+	q := p.Copy()
 	if !q.Format.Align.Set {
 		q.Format.Align = Some(AlignCenter)
 	}
-	q.Runs = make([]Run, len(p.Runs))
-	for i, r := range p.Runs {
+	for _, r := range q.Runs {
 		if !r.Format.Color.Set {
 			r.Format.Color = Some[Color](0xFFFFFF)
 		}
-		q.Runs[i] = r
 	}
-	return &q
+	return q
 }
 
 // SettleParagraph sets in p, a paragraph read of the shape sh, what its
@@ -354,7 +354,7 @@ func SettleParagraph(sh *Shape, p *Paragraph, align Align, color Color) {
 		p.Format.Align = Some(align)
 	}
 	for i := range p.Runs {
-		if f := &p.Runs[i].Format; !f.Color.Set && color != 0xFFFFFF {
+		if f := &p.Runs[i].Format; !f.Color.Set && color.RGB() != 0xFFFFFF {
 			f.Color = Some(color)
 		}
 	}
@@ -373,8 +373,7 @@ func (d *Document) SettleParagraphs(sh *Shape, index StyleIndex, align Align, co
 		styled := inherited(index, ParagraphStyle, style, func(s *Style) Opt[Align] { return s.Paragraph.Align })
 		p.Format.Align = over(over(d.DefaultParagraph.Align, styled), p.Format.Align)
 		text := over(d.DefaultRun.Color, inherited(index, ParagraphStyle, style, colorOf))
-		for i := range p.Runs {
-			r := &p.Runs[i]
+		for _, r := range p.Runs {
 			r.Format.Color = over(over(text, inherited(index, CharacterStyle, r.Style, colorOf)), r.Format.Color)
 		}
 		SettleParagraph(sh, p, align, color)

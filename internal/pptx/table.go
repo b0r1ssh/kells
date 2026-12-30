@@ -1,7 +1,9 @@
 package pptx
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -9,36 +11,86 @@ import (
 )
 
 // shapeParagraphs returns the paragraphs of sh: its own, and those of the
-// cells of its table.
+// cells of its table that show.
 func shapeParagraphs(sh *model.Shape) []*model.Paragraph {
 	if sh.Table == nil {
 		return sh.Paragraphs
 	}
 	var ps []*model.Paragraph
-	for _, row := range sh.Table.Cells {
-		for _, c := range row {
-			ps = append(ps, c.Paragraphs...)
+	for r, row := range sh.Table.Cells {
+		for c := range row {
+			if m := sh.Table.Span(r, c); r == m.Top && c == m.Left {
+				ps = append(ps, row[c].Paragraphs...)
+			}
 		}
 	}
 	return ps
 }
 
-// borderLines are the widths and the dashes of the border styles, those of
-// Word for documents: a thin border of half a point.
-var borderLines = [...]struct {
-	width int64
-	dash  string
-}{
-	model.BorderThin: {model.Point / 2, ""}, model.BorderMedium: {3 * model.Point / 2, ""}, model.BorderThick: {9 * model.Point / 4, ""},
-	model.BorderDashed: {model.Point / 2, "dash"}, model.BorderDotted: {model.Point / 2, "sysDot"}, model.BorderDouble: {3 * model.Point / 2, ""},
+// tableStyles gives the tables of the slides of a theme their styles.
+type tableStyles struct {
+	file  *dml.TableStyles // the definitions of the styles of the presentation
+	theme *dml.Theme
+	own   model.Theme
+	index model.TableIndex // of those styles, in the colors of the theme
+}
+
+// tableStylesOf returns the table styles of p, whose definitions are file, for
+// its slides of theme t.
+func tableStylesOf(p *model.Presentation, file *dml.TableStyles, t *dml.Theme) tableStyles {
+	own, styles := t.Model(), slices.Clone(p.TableStyles)
+	for i, s := range styles {
+		styles[i] = own.OwnStyle(s, p.Theme)
+		if d := file.Named(s.Name); d != nil && *p.Theme.OwnStyle(d.Style(t), &own) == *s {
+			styles[i] = d.Style(t) // linked to this theme, not to that of p
+		}
+	}
+	return tableStyles{file: file, theme: t, own: own, index: styles.SlideIndex()}
+}
+
+// defineTables returns the definitions of the table styles of p for a file
+// whose part of them held old. themes gives the themes of its slides, first
+// the one of the styles no table has.
+func defineTables(p *model.Presentation, old *dml.TableStyles, themes func(slide int) *dml.Theme, first *dml.Theme) *dml.TableStyles {
+	used := map[string][]*dml.Theme{}
+	for i, s := range p.Slides {
+		for sh := range model.AllShapes(s.Shapes) {
+			if sh.Table == nil || sh.Table.Style == "" {
+				continue
+			}
+			name := strings.ToLower(sh.Table.Style)
+			if t := themes(i); !slices.Contains(used[name], t) {
+				used[name] = append(used[name], t)
+			}
+		}
+	}
+	return old.Define(p.TableStyles, p.Theme, func(name string) []*dml.Theme {
+		if ts := used[strings.ToLower(name)]; ts != nil {
+			return ts
+		}
+		return []*dml.Theme{first}
+	})
+}
+
+// fit returns t with the ID of its style, "" for none. The cells returned set
+// what the definition of the style does not give them with the theme of the
+// slide.
+func (ts tableStyles) fit(t *model.Table) (*model.Table, string) {
+	var defined model.TableIndex
+	id := ""
+	if d := ts.file.Named(t.Style); d != nil {
+		defined, id = d.Index(ts.theme), d.ID
+	}
+	return model.FitSlideTable(t, &ts.own, ts.index.Looks(t).Cell, defined.Looks(t).Cell), id
 }
 
 // writeTable writes the table sh, of shape ID id, in a graphic frame: its
-// columns, alike across the frame or of their widths, and its rows, alike
-// down the frame; a merged range as its first cell spanning its rows and
-// columns, the others merged into it.
+// style, its columns, alike across the frame or of their widths, and its
+// rows, alike down the frame; a merged range as its first cell spanning its
+// rows and columns, the others merged into it. Those of its first row and of
+// its first column say what they span too, as PowerPoint wants them to.
 func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
-	t := sh.Table
+	t, style := sl.tables.fit(sh.Table)
 	cols, rows := int64(t.Columns()), int64(len(t.Cells))
 	x.Start("p:graphicFrame")
 	x.Start("p:nvGraphicFramePr")
@@ -55,7 +107,21 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 	x.AttrInt("cy", sh.Frame.Height)
 	x.End()
 	x.End()
-	x.Raw(`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/>`)
+	x.Raw(`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl>`)
+	x.Start("a:tblPr")
+	if style != "" {
+		for _, part := range []struct {
+			name string
+			on   bool
+		}{{"firstRow", t.Look.HeaderRow}, {"firstCol", t.Look.FirstColumn}, {"lastRow", t.Look.TotalRow}, {"lastCol", t.Look.LastColumn},
+			{"bandRow", t.Look.BandedRows}, {"bandCol", t.Look.BandedColumns}} {
+			if part.on {
+				x.Attr(part.name, "1")
+			}
+		}
+		x.Leaf("a:tableStyleId", style)
+	}
+	x.End()
 	x.Start("a:tblGrid")
 	for i := range cols {
 		x.Start("a:gridCol")
@@ -71,23 +137,24 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 		x.Start("a:tr")
 		x.AttrInt("h", sh.Frame.Height/rows)
 		for c := range t.Cells[r] {
-			cell := &t.Cells[r][c]
+			cell, m := &t.Cells[r][c], t.Span(r, c)
 			x.Start("a:tc")
-			if m, ok := t.Merge(r, c); ok {
-				if r == m.Top && c == m.Left {
-					if n := m.Bottom - m.Top + 1; n > 1 {
-						x.AttrInt("rowSpan", int64(n))
-					}
-					if n := m.Right - m.Left + 1; n > 1 {
-						x.AttrInt("gridSpan", int64(n))
-					}
-				}
-				if c > m.Left {
-					x.Attr("hMerge", "1")
-				}
-				if r > m.Top {
-					x.Attr("vMerge", "1")
-				}
+			if n := m.Bottom - m.Top + 1; n > 1 && r == m.Top {
+				x.AttrInt("rowSpan", int64(n))
+			}
+			if n := m.Right - m.Left + 1; n > 1 && c == m.Left {
+				x.AttrInt("gridSpan", int64(n))
+			}
+			if c > m.Left {
+				x.Attr("hMerge", "1")
+			}
+			if r > m.Top {
+				x.Attr("vMerge", "1")
+			}
+			if r > m.Top || c > m.Left {
+				x.Raw(`<a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/>`)
+				x.End()
+				continue
 			}
 			x.Raw(`<a:txBody><a:bodyPr/><a:lstStyle/>`)
 			for _, p := range cell.Paragraphs {
@@ -98,27 +165,18 @@ func writeTable(x *xmlx.Writer, sh *model.Shape, id int, sl *slideLinks) {
 			}
 			x.Raw(`</a:txBody>`)
 			x.Start("a:tcPr")
-			for i, name := range []string{"a:lnL", "a:lnR", "a:lnT", "a:lnB"} {
-				b := [4]model.Opt[model.Border]{cell.Left, cell.Right, cell.Top, cell.Bottom}[i].Value
-				if b.Style == model.NoBorder {
-					continue
+			// The lines of a merged range are those of its first column, and of
+			// its first row: the cells across give the others.
+			for _, line := range [...]struct {
+				name   string
+				border model.Opt[model.Border]
+			}{{"a:lnL", cell.Left}, {"a:lnR", t.Cells[r][m.Right].Right}, {"a:lnT", cell.Top}, {"a:lnB", t.Cells[m.Bottom][c].Bottom}} {
+				if line.border.Set || style == "" { // PowerPoint draws the lines nothing sets
+					dml.WriteBorder(x, line.name, line.border.Value)
 				}
-				line := borderLines[b.Style]
-				x.Start(name)
-				x.AttrInt("w", line.width)
-				if b.Style == model.BorderDouble {
-					x.Attr("cmpd", "dbl")
-				}
-				dml.SolidFill(x, "a:solidFill", b.Color)
-				if line.dash != "" {
-					x.Start("a:prstDash")
-					x.Attr("val", line.dash)
-					x.End()
-				}
-				x.End()
 			}
 			if cell.Fill.Set {
-				dml.SolidFill(x, "a:solidFill", cell.Fill.Value)
+				dml.WriteCellFill(x, cell.Fill.Value)
 			}
 			x.End()
 			x.End()

@@ -86,3 +86,19 @@ func (sc *scope) textStyle(typ uint16) *textStyle {
 	sc.styles[typ] = ts
 	return ts
 }
+
+// ownColor sets in ps, paragraphs of a text of type typ, the color their style
+// gives them where they set none, on a slide whose scheme has another color of
+// text than the theme, which they would show in.
+func (sc *scope) ownColor(ps []*model.Paragraph, typ uint16) {
+	if _, linked := sc.scheme[1].Link(); linked {
+		return
+	}
+	for _, p := range ps {
+		for i := range p.Runs {
+			if c := &p.Runs[i].Format.Color; !c.Set {
+				*c = model.Some(sc.textStyle(typ)[min(p.ListLevel, 4)].color)
+			}
+		}
+	}
+}

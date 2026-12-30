@@ -3,6 +3,7 @@ package kells
 import (
 	"bytes"
 	"math"
+	"path/filepath"
 	"testing"
 )
 
@@ -23,8 +24,8 @@ func TestSlideGroups(t *testing.T) {
 		pres, _ := NewPresentation(format)
 		s := pres.AddSlide()
 		turned := s.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(4), Height: Cm(2)})
-		turned.AddParagraph("turned")
-		turned.SetRotation(30)
+		addParagraph(t, turned, "turned")
+		check(t, turned.SetRotation(30))
 		oval := s.AddShape(Ellipse, Rect{X: Cm(8), Y: Cm(2), Width: Cm(2), Height: Cm(2)})
 		line := s.AddLine(Point{X: Cm(12), Y: Cm(4)}, Point{X: Cm(10), Y: Cm(2)})
 		pic, err := s.AddPicture(Rect{X: Cm(8), Y: Cm(6), Width: Cm(2), Height: Cm(1)}, testPNG(t, 20, 10))
@@ -81,10 +82,15 @@ func TestShapeRotation(t *testing.T) {
 
 	pres, _ := NewPresentation(Pptx)
 	sh := pres.AddSlide().AddShape(Rectangle, Rect{Width: Cm(2), Height: Cm(1)})
-	for _, c := range []struct{ set, want float64 }{{30, 30}, {-90, 270}, {720.5, 0.5}, {math.NaN(), 0}, {360, 0}} {
-		sh.SetRotation(c.set)
+	for _, c := range []struct{ set, want float64 }{{30, 30}, {-90, 270}, {720.5, 0.5}, {360, 0}, {45, 45}} {
+		check(t, sh.SetRotation(c.set))
 		if got := sh.Rotation(); math.Abs(got-c.want) > 1e-6 {
 			t.Errorf("SetRotation(%v): %v, want %v", c.set, got, c.want)
+		}
+	}
+	for _, angle := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if err := sh.SetRotation(angle); err == nil || sh.Rotation() != 45 {
+			t.Errorf("SetRotation(%v): %v, turned %v", angle, err, sh.Rotation())
 		}
 	}
 }
@@ -131,7 +137,7 @@ func TestDocumentGroups(t *testing.T) {
 		p := doc.AddParagraph("drawings")
 		rect, err := p.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(3), Height: Cm(2)})
 		check(t, err)
-		rect.AddParagraph("in the group")
+		addParagraph(t, rect, "in the group")
 		oval, err := p.AddShape(Ellipse, Rect{X: Cm(5), Y: Cm(1), Width: Cm(2), Height: Cm(2)})
 		check(t, err)
 		line, err := p.AddLine(Point{X: Cm(5), Y: Cm(4)}, Point{X: Cm(8), Y: Cm(3)})
@@ -139,7 +145,7 @@ func TestDocumentGroups(t *testing.T) {
 		pic, err := p.AddPicture(Rect{X: Cm(10), Y: Cm(1), Width: Cm(2), Height: Cm(1)}, testPNG(t, 20, 10))
 		check(t, err)
 		check(t, pic.SetWrap(WrapInFront))
-		pic.SetRotation(45)
+		check(t, pic.SetRotation(45))
 		inner, err := p.GroupShapes(oval, line)
 		check(t, err)
 		g, err := p.GroupShapes(rect, inner)
@@ -192,6 +198,40 @@ func TestDocumentGroups(t *testing.T) {
 	}
 }
 
+// TestGroupsBetweenRuns groups and ungroups drawings before a run taken
+// before, which stays its text; the runs of the drawings are of the
+// paragraph no longer.
+func TestGroupsBetweenRuns(t *testing.T) {
+	t.Parallel()
+
+	doc, _ := NewDocument(Docx)
+	p := doc.AddParagraph("")
+	shapes := make([]*Shape, 3)
+	for i := range shapes {
+		sh, err := p.AddShape(Rectangle, Rect{X: Cm(3 * float64(i)), Width: Cm(2), Height: Cm(2)})
+		check(t, err)
+		shapes[i] = sh
+	}
+	drawings, text := p.Runs(), p.AddText("text")
+	g, err := p.GroupShapes(shapes...)
+	check(t, err)
+	text.SetText("after a group")
+	if len(p.Runs()) != 2 || p.Text() != "after a group" {
+		t.Errorf("grouped: %d runs of the text %q", len(p.Runs()), p.Text())
+	}
+	_, err = g.Ungroup()
+	check(t, err)
+	text.SetText("after shapes")
+	if len(p.Runs()) != 4 || p.Text() != "after shapes" || len(p.Shapes()) != 3 {
+		t.Errorf("ungrouped: %d runs of the text %q", len(p.Runs()), p.Text())
+	}
+	for i, r := range drawings {
+		if err := p.RemoveRun(r); err == nil {
+			t.Errorf("run %d of a drawing grouped then ungrouped is still of the paragraph", i)
+		}
+	}
+}
+
 // TestSheetGroups writes and reads a group of drawings of a sheet, a group
 // in it, and a turned picture.
 func TestSheetGroups(t *testing.T) {
@@ -202,7 +242,7 @@ func TestSheetGroups(t *testing.T) {
 		sh, _ := book.AddSheet("Groups")
 		rect, err := sh.AddShape(Rectangle, "C3:D5")
 		check(t, err)
-		rect.AddParagraph("rectangle")
+		addParagraph(t, rect, "rectangle")
 		oval, err := sh.AddShape(Ellipse, "F3:G5")
 		check(t, err)
 		line, err := sh.AddLine("H10", "C8")
@@ -216,7 +256,7 @@ func TestSheetGroups(t *testing.T) {
 		}
 		pic, err := sh.AddPicture("J3", testPNG(t, 120, 60))
 		check(t, err)
-		pic.SetRotation(30)
+		check(t, pic.SetRotation(30))
 		pic.SendToBack()
 
 		var b bytes.Buffer
@@ -257,6 +297,104 @@ func TestSheetGroups(t *testing.T) {
 	}
 }
 
+// TestGroupSizes sizes a group of two shapes side by side, which it sizes with
+// it in every format, before and after it is saved.
+func TestGroupSizes(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []Format{Docx, Odt, Pptx, Odp, Xlsx, Ods} {
+		var f File
+		var shapes [2]*Shape
+		var group func(shapes ...*Shape) (*Shape, error)
+		var drawings func(f File) []*Shape
+		at := func(i int) Rect { return Rect{X: Cm(1 + 2*float64(i)), Y: Cm(1), Width: Cm(2), Height: Cm(1)} }
+		switch format {
+		case Docx, Odt:
+			doc, _ := NewDocument(format)
+			p := doc.AddParagraph("")
+			for i := range shapes {
+				sh, err := p.AddShape(Rectangle, at(i))
+				check(t, err)
+				shapes[i] = sh
+			}
+			f, group, drawings = doc, p.GroupShapes, func(f File) []*Shape { return f.(*Document).FloatingShapes() }
+		case Pptx, Odp:
+			pres, _ := NewPresentation(format)
+			s := pres.AddSlide()
+			for i := range shapes {
+				shapes[i] = s.AddShape(Rectangle, at(i))
+			}
+			f, group, drawings = pres, s.GroupShapes, func(f File) []*Shape { return f.(*Presentation).Slides()[0].Shapes() }
+		default:
+			book, _ := NewWorkbook(format)
+			s, err := book.AddSheet("A")
+			check(t, err)
+			for i := range shapes {
+				sh, err := s.AddShape(Rectangle, "A1")
+				check(t, err)
+				sh.SetFrame(at(i))
+				shapes[i] = sh
+			}
+			f, group, drawings = book, s.GroupShapes, func(f File) []*Shape { return f.(*Workbook).Sheets()[0].Shapes() }
+		}
+		g, err := group(shapes[0], shapes[1])
+		check(t, err)
+		frame := Rect{X: Cm(2), Y: Cm(3), Width: Cm(8), Height: Cm(3)}
+		g.SetFrame(frame)
+		path := filepath.Join(t.TempDir(), "a."+format.String())
+		check(t, f.Save(path))
+		read, err := Open(path)
+		check(t, err)
+		for when, drawn := range map[string][]*Shape{"set": {g}, "read": drawings(read)} {
+			if len(drawn) != 1 || len(drawn[0].Shapes()) != 2 {
+				t.Fatalf("%v, %s: %d drawings", format, when, len(drawn))
+			}
+			in := drawn[0].Shapes()
+			if !nearFrame(drawn[0].Frame(), frame) || !nearFrame(in[0].Frame(), Rect{Width: Cm(4), Height: Cm(3)}) || !nearFrame(in[1].Frame(), Rect{X: Cm(4), Width: Cm(4), Height: Cm(3)}) {
+				t.Errorf("%v, %s: a group over %+v of shapes over %+v and %+v", format, when, drawn[0].Frame(), in[0].Frame(), in[1].Frame())
+			}
+		}
+	}
+}
+
+// TestGroupsOverCells changes the cells a group lies over, and their widths,
+// which size it and its shapes with it.
+func TestGroupsOverCells(t *testing.T) {
+	t.Parallel()
+
+	const column, row = Length(64 * 9525), Length(20 * 9525)
+	for _, format := range []Format{Xlsx, Ods} {
+		book, _ := NewWorkbook(format)
+		s, err := book.AddSheet("A")
+		check(t, err)
+		left, err := s.AddShape(Rectangle, "B2")
+		check(t, err)
+		right, err := s.AddShape(Rectangle, "C2")
+		check(t, err)
+		g, err := s.GroupShapes(left, right)
+		check(t, err)
+		check(t, s.SetColumnWidth("B", 3*column)) // of 4 columns now
+		var b bytes.Buffer
+		check(t, book.Write(&b))
+		for when, g := range map[string]*Shape{"set": g, "read": openBook(t, b.Bytes()).Sheets()[0].Shapes()[0]} {
+			in := g.Shapes()
+			if len(in) != 2 || !nearFrame(in[0].Frame(), Rect{Width: 2 * column, Height: row}) || !nearFrame(in[1].Frame(), Rect{X: 2 * column, Width: 2 * column, Height: row}) {
+				t.Errorf("%v, %s: a group over %+v of shapes over %+v and %+v", format, when, g.Frame(), in[0].Frame(), in[1].Frame())
+			}
+		}
+		// Over A1:D4, 6 columns wide: ungrouped, its shapes are 3 wide each.
+		check(t, g.SetCells("A1:D4"))
+		shapes, err := g.Ungroup()
+		check(t, err)
+		if !nearFrame(shapes[0].Frame(), Rect{Width: 3 * column, Height: 4 * row}) || !nearFrame(shapes[1].Frame(), Rect{X: 3 * column, Width: 3 * column, Height: 4 * row}) {
+			t.Errorf("%v: ungrouped over %+v and %+v", format, shapes[0].Frame(), shapes[1].Frame())
+		}
+		if from, to := shapes[1].Cells(); from != "B1" || to != "D4" && to != "E5" {
+			t.Errorf("%v: the second shape is over %s to %s", format, from, to)
+		}
+	}
+}
+
 // flips are how the shapes of flipShapes are mirrored.
 var flips = [][2]bool{{true, false}, {false, true}, {true, true}, {false, true}}
 
@@ -269,16 +407,16 @@ func flipShapes(t *testing.T, add func(kind ShapeKind, i int) (*Shape, error), g
 	for i, f := range flips {
 		sh, err := add([]ShapeKind{Picture, Rectangle, Ellipse, Picture}[i], i)
 		check(t, err)
-		sh.SetFlipped(f[0], f[1])
+		check(t, sh.SetFlipped(f[0], f[1]))
 	}
 	left, err := add(Rectangle, 4)
 	check(t, err)
 	right, err := add(Rectangle, 6)
 	check(t, err)
-	left.AddParagraph("left")
+	addParagraph(t, left, "left")
 	g, err := group(left, right)
 	check(t, err)
-	g.SetFlipped(true, false)
+	check(t, g.SetFlipped(true, false))
 	if h, v := g.Flipped(); h || v {
 		t.Errorf("a group mirrored itself: %v %v", h, v)
 	}

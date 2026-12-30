@@ -22,22 +22,28 @@ type Codec struct{}
 
 // Write writes wb to w as an ods file.
 func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
-	sheets := wb.Sheets
-	if len(sheets) == 0 {
-		sheets = []*model.Sheet{{Name: model.DefaultSheetName}}
+	original := wb.Sheets
+	if len(original) == 0 {
+		original = []*model.Sheet{{Name: model.DefaultSheetName}}
 	}
-	known := formula.Known{Names: map[string]bool{}}
-	for i := range wb.Names {
-		if n := &wb.Names[i]; states(n) {
-			known.Names[strings.ToUpper(n.Name)] = true
+	// OpenDocument has neither styles for the tables of sheets nor references
+	// to them: their cells have the look, and formulas the cells.
+	known := formula.Known{Names: map[string]bool{}, Cells: formula.TablesOf(original)}
+	names := make([]model.Name, 0, len(wb.Names))
+	for _, n := range wb.Names {
+		n.Formula = known.Cells.Resolve(n.Formula, nil, 0, nil)
+		if states(&n) {
+			names, known.Names[strings.ToUpper(n.Name)] = append(names, n), true
 		}
 	}
-	original := sheets
-	sheets = make([]*model.Sheet, len(original))
+	stated := *wb
+	stated.Names, stated.Sheets = names, make([]*model.Sheet, len(original))
 	for i, sh := range original {
-		sheets[i] = formula.Stated(sh, known)
+		stated.Sheets[i] = formula.Stated(sh, known)
 	}
-	d := drawingsOf(sheets)
+	wb = stated.Drawn()
+	sheets := wb.Sheets
+	d := drawingsOf(wb.Theme, sheets)
 	parts := append([]odf.Part{
 		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, wb, original, sheets, d) })},
 		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, wb, d) })},
@@ -85,6 +91,9 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:loext", odf.NSLoext)
 	x.Attr("xmlns:draw", odf.NSDraw)
+	if hasTotals(sheets) || wb.Calculated && model.HasFormulas(sheets) {
+		x.Attr("xmlns:calcext", nsCalcExt)
+	}
 	if d.graphics.Extruded() {
 		x.Attr("xmlns:dr3d", odf.NSDR3D)
 	}
@@ -98,21 +107,20 @@ func writeContent(x *xmlx.Writer, wb *model.Workbook, original, sheets []*model.
 	}
 	x.Attr("office:version", odf.Version)
 	styles.fonts.Write(x)
-	if len(styles.order) > 0 || !layout.empty() || d.count > 0 {
-		x.Start("office:automatic-styles")
-		layout.write(x)
-		styles.write(x)
-		d.graphics.Write(x)
-		d.text.WriteStyles(x)
-		x.End()
-	}
+	x.Start("office:automatic-styles")
+	layout.write(x)
+	styles.write(x)
+	d.graphics.Write(x)
+	d.text.WriteStyles(x)
+	x.End()
 	x.Start("office:body")
 	x.Start("office:spreadsheet")
 	writeCalculation(x, wb)
 	for i, sh := range sheets {
-		writeSheet(x, sh, styles, layout, wb.Date1904, d, func() { writeNames(x, wb.Names, original[i], sh.Name) })
+		writeSheet(x, sh, styles, layout, d, func() { writeNames(x, wb.Names, original[i], sh.Name) })
 	}
 	writeNames(x, wb.Names, nil, sheets[0].Name)
+	writeTables(x, sheets)
 	x.End()
 	x.End()
 	x.End()
@@ -129,10 +137,10 @@ func mergedCell(sh *model.Sheet, m model.CellRange) *model.Cell {
 // writeCell writes a cell as element, a table:table-cell or a
 // table:covered-table-cell: its style, by its place, 0 for none, the cells
 // it spans when it starts
-// the merged range m, its type, its value, and its text as its number
-// format shows it, a paragraph per line, in a hyperlink when the cell has
-// one.
-func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles *cellStyles, date1904 bool, m, array *model.CellRange, inside func()) {
+// the merged range m, its formula, that of the cells of array when it is one of
+// theirs, its type, its value, and its text as its number format shows it, a
+// paragraph per line, in a hyperlink when the cell has one.
+func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles *cellStyles, m, array *model.CellRange, inside func()) {
 	x.Start(element)
 	defer func() {
 		if inside != nil {
@@ -144,41 +152,50 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		x.AttrInt("table:number-columns-spanned", int64(m.Right-m.Left+1))
 		x.AttrInt("table:number-rows-spanned", int64(m.Bottom-m.Top+1))
 	}
-	var f model.CellFormat
-	typ := "float"
+	code, typ := "", "float" // the number format, and the type of the numbers it shows
 	switch {
 	case style > 0:
-		f, typ = styles.order[style-1], styles.types[style-1]
+		code, typ = styles.order[style-1].NumFmt, styles.types[style-1]
 		x.Attr("table:style-name", styles.names[style-1])
 	case style == reset:
 		x.Attr("table:style-name", "Default")
 	}
-	text := c.Text
-	switch c.Type {
-	case model.NoValue:
-		return
-	case model.FormulaCell:
-		// No value nor text: office suites compute the formula on open,
-		// LibreOffice all those of a file it did not write.
+	isError := false
+	if c.Type == model.FormulaCell {
 		x.Attr("table:formula", formula.ToODF(c.Text))
 		if array != nil {
 			x.AttrInt("table:number-matrix-columns-spanned", int64(array.Right-array.Left+1))
 			x.AttrInt("table:number-matrix-rows-spanned", int64(array.Bottom-array.Top+1))
 		}
+	}
+	if c.Type == model.FormulaCell || c.Type == model.NoValue {
+		// The result, that LibreOffice computes again in a file it did not write.
+		result := c.ResultValue()
+		if code == booleanCode && result.Type == model.NumberCell {
+			result.Type, result.Bool = model.BoolCell, result.Number != 0
+		}
+		if c = &result; !styles.book.Calculated {
+			return
+		}
+		isError = formula.IsError(c.Text) || strings.HasPrefix(c.Text, "Err:")
+	}
+	text, date1904 := c.Text, styles.book.Date1904
+	switch c.Type {
+	case model.NoValue:
 		return
 	case model.TextCell:
 		x.Attr("office:value-type", "string")
-	case model.NumberCell:
-		value := strconv.FormatFloat(c.Number, 'g', -1, 64)
-		text = value
-		if f.NumFmt != "" {
-			text = numfmt.Format(c.Number, f.NumFmt, date1904)
+		if isError {
+			x.Attr("office:string-value", "")
+			x.Attr("calcext:value-type", "error")
 		}
-		if typ != "percentage" {
-			typ = "float"
+	case model.NumberCell, model.DateCell:
+		v := writeNumber(x, c, typ, date1904)
+		if code == "" {
+			text = strconv.FormatFloat(v, 'g', -1, 64)
+		} else {
+			text = numfmt.Format(v, code, date1904)
 		}
-		x.Attr("office:value-type", typ)
-		x.Attr("office:value", value)
 	case model.BoolCell:
 		text = "FALSE"
 		if c.Bool {
@@ -186,26 +203,6 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 		}
 		x.Attr("office:value-type", "boolean")
 		x.Attr("office:boolean-value", strconv.FormatBool(c.Bool))
-	case model.DateCell:
-		days := numfmt.Serial(c.Time, date1904)
-		text = numfmt.Format(days, f.NumFmt, date1904)
-		if typ == "time" && days < 61 {
-			// A time of day or a duration, such as 36:00:00: before March
-			// 1900, LibreOffice counts dates from another day than Excel.
-			x.Attr("office:value-type", "time")
-			x.Attr("office:time-value", formatDuration(days))
-			break
-		}
-		t := c.Time
-		if !date1904 && days >= 0 && days < 1 {
-			t = t.AddDate(0, 0, -1) // to day0
-		}
-		x.Attr("office:value-type", "date")
-		if t.Equal(t.Truncate(24 * time.Hour)) {
-			x.Attr("office:date-value", t.Format(time.DateOnly))
-		} else {
-			x.Attr("office:date-value", t.Format("2006-01-02T15:04:05.999999999"))
-		}
 	}
 	for line := range strings.SplitSeq(text, "\n") {
 		x.Start("text:p")
@@ -226,17 +223,55 @@ func writeCell(x *xmlx.Writer, element string, c *model.Cell, style int, styles 
 // whose 1900 has a 29 February, is the next day.
 var day0 = time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
 
-// formatDuration returns days as the value of an office:time-value, to the
-// millisecond: PT36H00M00S for 1.5.
-func formatDuration(days float64) string {
-	ms := int64(math.Round(days * 86400000))
-	sign := ""
-	if ms < 0 {
-		sign, ms = "-", -ms
+// writeNumber writes the value of c, a number or a date, as typ, the type
+// its number format shows it as, whichever the cell holds: office suites
+// tell a date from a number by its format alone. It returns the number, a
+// date counted as Excel does.
+func writeNumber(x *xmlx.Writer, c *model.Cell, typ string, date1904 bool) float64 {
+	v, t, ok := c.Number, c.Time, true
+	switch {
+	case c.Type == model.DateCell:
+		v = numfmt.Serial(t, date1904)
+	case typ == "date", typ == "time":
+		t, ok = numfmt.Time(v, date1904)
 	}
+	switch {
+	case !ok:
+		typ = "float" // the number of no date
+	case typ == "date" && !date1904 && v >= -1 && v < 0:
+		typ = "time" // its date, day0, is that of another number in ods
+	}
+	x.Attr("office:value-type", typ)
+	switch typ {
+	case "date":
+		if !date1904 && v >= 0 && v < 1 {
+			t = t.AddDate(0, 0, -1) // to day0
+		}
+		layout := "2006-01-02T15:04:05.999999999"
+		if t.Equal(t.Truncate(24 * time.Hour)) {
+			layout = time.DateOnly
+		}
+		x.Attr("office:date-value", t.Format(layout))
+	case "time":
+		x.Attr("office:time-value", formatTime(v))
+	default:
+		x.Attr("office:value", strconv.FormatFloat(v, 'g', -1, 64))
+	}
+	return v
+}
+
+// formatTime returns the time value of days as LibreOffice writes it, in
+// hours, however many they are: PT36H00M00S. It is that of Excel, to the
+// millisecond.
+func formatTime(days float64) string {
+	sign := ""
+	if days < 0 {
+		sign = "-"
+	}
+	ms := int64(math.Round(math.Abs(days) * 86400000))
 	s := fmt.Sprintf("%sPT%02dH%02dM%02d", sign, ms/3600000, ms/60000%60, ms/1000%60)
-	if ms%1000 != 0 {
-		s += fmt.Sprintf(".%03d", ms%1000)
+	if ms %= 1000; ms > 0 {
+		s += fmt.Sprintf(".%03d", ms)
 	}
 	return s + "S"
 }
@@ -265,35 +300,34 @@ func writeStyles(x *xmlx.Writer, wb *model.Workbook, d *drawings) {
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:draw", odf.NSDraw) // for the markers of arrowheads, the dashes of outlines and gradients
-	if odf.Gradiented(d.graphics) {
-		x.Attr("xmlns:loext", odf.NSLoext)
-	}
+	x.Attr("xmlns:loext", odf.NSLoext)
 	if odf.FillImaged(d.graphics) {
 		x.Attr("xmlns:xlink", odf.NSXLink)
 	}
 	x.Attr("office:version", odf.Version)
 	f := wb.CellText(model.RunFormat{})
 	f.EastAsianFont, f.ComplexFont = f.Font, f.Font
-	var fonts odf.Fonts
+	fonts := odf.Fonts{Theme: wb.Theme}
 	fonts.Add(f)
 	fonts.Write(x)
 	x.Start("office:styles")
+	odf.WriteTheme(x, wb.Theme)
 	odf.WriteDrawStyles(x, d.graphics)
 	if d.count > 0 {
 		// The text of shapes in the font of the cells, as in xlsx.
 		x.Start("style:default-style")
 		x.Attr("style:family", "graphic")
-		odf.WriteTextProperties(x, model.RunFormat{Font: f.Font, Size: f.Size})
+		odf.WriteTextProperties(x, wb.Theme, model.RunFormat{Font: f.Font, Size: f.Size})
 		x.End()
 	}
 	x.Start("style:default-style")
 	x.Attr("style:family", "table-cell")
-	odf.WriteTextProperties(x, f)
+	odf.WriteTextProperties(x, wb.Theme, f)
 	x.End()
 	x.Start("style:style")
 	x.Attr("style:name", "Default")
 	x.Attr("style:family", "table-cell")
-	odf.WriteTextProperties(x, f)
+	odf.WriteTextProperties(x, wb.Theme, f)
 	x.End()
 	x.End()
 	x.End()

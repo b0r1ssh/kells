@@ -40,7 +40,7 @@ func headerBlocks(d *model.Document) []model.Block {
 // headers and footers, the defaults of the document, its named styles,
 // then the page: its layout, its headers and footers with the watermark.
 func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.Graphics) {
-	var fonts odf.Fonts
+	fonts := odf.Fonts{Theme: d.Theme}
 	fonts.Add(d.DefaultRun)
 	for _, s := range d.Styles {
 		fonts.Add(s.Run)
@@ -61,18 +61,17 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:draw", odf.NSDraw)   // for the watermark, the drawings of the headers and the markers of lines
 	x.Attr("xmlns:xlink", odf.NSXLink) // for the links and pictures of the headers
+	x.Attr("xmlns:loext", odf.NSLoext)
 	if heads.dr.graphics.Extruded() {
 		x.Attr("xmlns:dr3d", odf.NSDR3D)
 	}
 	if len(heads.tables.tables) > 0 {
 		x.Attr("xmlns:table", odf.NSTable)
 	}
-	if len(heads.ls.order) > 0 || heads.dr.graphics.Extended() || odf.Gradiented(markers...) {
-		x.Attr("xmlns:loext", odf.NSLoext)
-	}
 	x.Attr("office:version", odf.Version)
 	fonts.Write(x)
 	x.Start("office:styles")
+	odf.WriteTheme(x, d.Theme)
 	odf.WriteDrawStyles(x, markers...)
 	// LibreOffice gives its own parents to the headings, the title and the
 	// subtitle, which then do not inherit from Normal as in Word: what
@@ -85,14 +84,16 @@ func writeStyles(x *xmlx.Writer, d *model.Document, heads *text, markers []*odf.
 	x.Attr("style:family", "paragraph")
 	odf.WriteParagraphProperties(x, para)
 	if run.Color.Set {
-		odf.WriteTextProperties(x, run)
+		odf.WriteTextProperties(x, d.Theme, run)
 	} else { // black, or white on a dark cell, as in Word: LibreOffice takes a color not stated for black
-		odf.WriteTextProperties(x, run, "style:use-window-font-color", "true")
+		odf.WriteTextProperties(x, d.Theme, run, "style:use-window-font-color", "true")
 	}
 	x.End()
 	for _, s := range d.Styles {
 		writeStyle(x, d, s)
 	}
+	// Without the margins and the border LibreOffice gives it.
+	x.Raw(`<style:style style:name="` + odf.FrameStyle + `" style:family="graphic"/>`)
 	x.End()
 	x.Start("office:automatic-styles")
 	heads.writeStyles(x)
@@ -140,9 +141,10 @@ func writePageLayout(x *xmlx.Writer, d *model.Document, graphics *odf.Graphics) 
 	x.Attr("fo:margin-bottom", odf.Length(bottom))
 	x.Attr("fo:margin-left", odf.Length(m.Left))
 	x.Attr("fo:margin-right", odf.Length(m.Right))
-	if d.Background.HasFill {
-		graphics.WriteFill(x, odf.FillPaint(&d.Background))
+	if background := odf.FillPaint(&d.Background); d.Background.HasFill {
+		graphics.WriteFill(x, background)
 		x.Attr("draw:background-size", "full")
+		graphics.WriteLinks(x, background)
 	}
 	if p.Columns > 1 {
 		x.Start("style:columns")
@@ -222,18 +224,19 @@ func writeMasterPage(x *xmlx.Writer, d *model.Document, heads *text) {
 			// The watermark goes in the first paragraph, be it in a table,
 			// so as not to make the header higher.
 			if lead != nil && !hasParagraph(blocks) {
-				x.Start("text:p")
-				lead()
-				x.End()
+				heads.writeParagraph(x, &model.Paragraph{}, lead)
 				lead = nil
 			}
 			heads.writeBlocks(x, blocks, lead)
 			// Word ends a header or a footer with a paragraph, which makes
-			// it a line higher after a table: so does this one.
-			if len(blocks) > 0 {
-				if _, ok := blocks[len(blocks)-1].(*model.Table); ok {
-					x.Raw(`<text:p/>`)
-				}
+			// it a line higher after a table: so does this one. LibreOffice
+			// shows none on any page when one of them holds nothing.
+			last := false
+			if n := len(blocks); n > 0 {
+				_, last = blocks[n-1].(*model.Table)
+			}
+			if last || len(blocks) == 0 && !watermark {
+				heads.writeParagraph(x, &model.Paragraph{}, nil)
 			}
 			x.End()
 		}

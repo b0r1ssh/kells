@@ -226,9 +226,9 @@ func (p PatternFill) Tile() *Picture {
 
 // PatternTile returns the pattern the picture pic paints when it is the
 // tile of one: 8 by 8 opaque pixels of two colors, either of which may
-// draw the pattern. The one that is fg goes first, then the darker one, as
-// patterns mostly are: a pattern and its negative look the same in
-// swapped colors.
+// draw the pattern. The one that is fg goes first, linked as fg is, then the
+// darker one, as patterns mostly are: a pattern and its negative look the same
+// in swapped colors.
 func PatternTile(pic *Picture, fg Opt[Color]) (*PatternFill, bool) {
 	if pic == nil || pic.PixelWidth != 8 || pic.PixelHeight != 8 || pic.Type != PNG && pic.Type != BMP && pic.Type != GIF {
 		return nil, false
@@ -280,7 +280,8 @@ func PatternTile(pic *Picture, fg Opt[Color]) (*PatternFill, bool) {
 		}
 		f := &PatternFill{Pattern: p, Foreground: c, Background: colors[1-i]}
 		switch {
-		case fg.Set && c == fg.Value:
+		case fg.Set && c == fg.Value.RGB():
+			f.Foreground = fg.Value
 			return f, true
 		case best == nil, !fg.Set && luma(c) < luma(best.Foreground):
 			best = f

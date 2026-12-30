@@ -29,10 +29,11 @@ func TestShapes(t *testing.T) {
 		t.Error("an unknown kind is no rectangle")
 	}
 	for _, sh := range []*Shape{rect, ellipse} {
-		if c, ok := sh.FillColor(); !ok || c != RGB(0x44, 0x72, 0xC4) {
+		if c, ok := sh.FillColor(); !ok || c != accent {
 			t.Errorf("%v fill %v, %v", sh.Kind(), c, ok)
 		}
-		if c, w, ok := sh.Outline(); !ok || c != RGB(0x2F, 0x52, 0x8F) || w != Pt(1) {
+		c, w, ok := sh.Outline()
+		if to, linked := c.Theme(); !ok || c.Hex() != "2F528F" || !linked || to != Accent1 || w != Pt(1) {
 			t.Errorf("%v outline %v %v %v", sh.Kind(), c, w, ok)
 		}
 	}
@@ -45,14 +46,14 @@ func TestShapes(t *testing.T) {
 	if _, ok := line.FillColor(); ok {
 		t.Error("a line has a fill")
 	}
-	if c, w, ok := line.Outline(); !ok || c != RGB(0x44, 0x72, 0xC4) || w != Pt(0.75) {
+	if c, w, ok := line.Outline(); !ok || c != accent || w != Pt(0.75) {
 		t.Errorf("line outline %v %v %v", c, w, ok)
 	}
 	if start, end := line.Endpoints(); start != (Point{Cm(1), Cm(2)}) || end != (Point{Cm(9), Cm(6)}) {
 		t.Errorf("line across its frame from %v to %v", start, end)
 	}
 
-	rect.SetFillColor(RGB(1, 2, 3))
+	check(t, rect.SetFillColor(RGB(1, 2, 3)))
 	if c, _ := rect.FillColor(); c != RGB(1, 2, 3) {
 		t.Errorf("fill %v", c)
 	}
@@ -78,8 +79,8 @@ func TestShapes(t *testing.T) {
 		t.Errorf("frame %v", f)
 	}
 
-	ellipse.AddParagraph("one")
-	ellipse.AddParagraph("two\nlines")
+	addParagraph(t, ellipse, "one")
+	addParagraph(t, ellipse, "two\nlines")
 	if got := ellipse.Text(); got != "one\ntwo\nlines" || len(ellipse.Paragraphs()) != 2 {
 		t.Errorf("text %q", got)
 	}
@@ -107,7 +108,7 @@ func TestLines(t *testing.T) {
 	if f := line.Frame(); f.Width != 0 || f.Height != 0 {
 		t.Errorf("a line to its start has frame %v", f)
 	}
-	line.SetEndpoints(b, a)
+	check(t, line.SetEndpoints(b, a))
 	if start, end := line.Endpoints(); start != b || end != a {
 		t.Errorf("SetEndpoints: %v %v", start, end)
 	}
@@ -131,11 +132,11 @@ func shapesPresentation(t *testing.T, format Format) *Presentation {
 	t.Helper()
 	pres, _ := NewPresentation(format)
 	s := pres.AddSlide()
-	s.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(8), Height: Cm(4)}).AddParagraph("Rectangle")
+	addParagraph(t, s.AddShape(Rectangle, Rect{X: Cm(1), Y: Cm(1), Width: Cm(8), Height: Cm(4)}), "Rectangle")
 	e := s.AddShape(Ellipse, Rect{X: Cm(10), Y: Cm(1), Width: Cm(8), Height: Cm(4)})
-	e.SetFillColor(RGB(0xED, 0x7D, 0x31))
+	check(t, e.SetFillColor(RGB(0xED, 0x7D, 0x31)))
 	check(t, e.SetOutline(RGB(0, 0, 0), Pt(3)))
-	p := e.AddParagraph("Left")
+	p := addParagraph(t, e, "Left")
 	check(t, p.SetAlignment(AlignLeft))
 	n := s.AddShape(Rectangle, Rect{X: Cm(19), Y: Cm(1), Width: Cm(4), Height: Cm(4)})
 	n.RemoveFill()
@@ -151,19 +152,20 @@ func TestShapesWritten(t *testing.T) {
 
 	wants := map[Format]map[string][]string{
 		Pptx: {"ppt/slides/slide1.xml": {
-			`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Rectangle 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="360000" y="360000"/><a:ext cx="2880000" cy="1440000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="2F528F"/></a:solidFill></a:ln></p:spPr>`,
+			`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Rectangle 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="360000" y="360000"/><a:ext cx="2880000" cy="1440000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln w="12700"><a:solidFill><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:solidFill></a:ln></p:spPr>`,
 			`<a:bodyPr wrap="square" rtlCol="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle><a:p><a:r><a:t>Rectangle</a:t></a:r></a:p>`,
 			`name="Oval 2"/>`, `<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="ED7D31"/></a:solidFill><a:ln w="38100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>`,
 			`<a:pPr algn="l"/><a:r><a:t>Left</a:t></a:r>`,
 			`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>`,
-			`<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="5" name="Straight Connector 4"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm flipH="1" flipV="1"><a:off x="720000" y="2520000"/><a:ext cx="4320000" cy="720000"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="9525"><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill><a:headEnd type="oval"/><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>`,
+			`<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="5" name="Straight Connector 4"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm flipH="1" flipV="1"><a:off x="720000" y="2520000"/><a:ext cx="4320000" cy="720000"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="9525"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:headEnd type="oval"/><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>`,
 			`<p:cNvPr id="6" name="TextBox 5"/><p:cNvSpPr txBox="1"/>`, `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" rtlCol="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/>`,
 		}},
 		Odp: {
 			"content.xml": {
-				`<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#2F528F" svg:stroke-width="0.0353cm" draw:fill="solid" draw:fill-color="#4472C4" draw:auto-grow-height="false" draw:textarea-vertical-align="middle" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"/></style:style>`,
+				`<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#2F528F" svg:stroke-width="0.0353cm" draw:fill="solid" draw:fill-color="#4472C4" draw:auto-grow-height="false" draw:textarea-vertical-align="middle" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm">` +
+					odfLink("stroke", "accent1", "shade", "5000") + odfLink("fill", "accent1") + `</style:graphic-properties></style:style>`,
 				`<style:graphic-properties draw:stroke="none" draw:fill="none" draw:auto-grow-height="false" draw:textarea-vertical-align="middle" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"/>`,
-				`<style:graphic-properties draw:stroke="solid" svg:stroke-color="#4472C4" svg:stroke-width="0.0265cm" draw:marker-start="msArrowOvalEnd_20_5" draw:marker-start-width="0.2117cm" draw:marker-end="msArrowEnd_20_5" draw:marker-end-width="0.2117cm"/>`,
+				`<style:graphic-properties draw:stroke="solid" svg:stroke-color="#4472C4" svg:stroke-width="0.0265cm" draw:marker-start="msArrowOvalEnd_20_5" draw:marker-start-width="0.2117cm" draw:marker-end="msArrowEnd_20_5" draw:marker-end-width="0.2117cm">` + odfLink("stroke", "accent1") + `</style:graphic-properties>`,
 				`<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>`,
 				`<style:style style:name="T1" style:family="text"><style:text-properties fo:color="#FFFFFF"/></style:style>`,
 				`<draw:custom-shape draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><text:p text:style-name="P1"><text:span text:style-name="T1">Rectangle</text:span></text:p>` +

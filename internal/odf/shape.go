@@ -24,6 +24,7 @@ type look struct {
 	wrap         model.Wrap
 	across, down model.Placement
 	text         model.TextFrame // of a text box, a rectangle or an ellipse
+	align        model.Align     // of its text that does not wrap, which goes past its edges from there
 	flipH, flipV bool            // of a picture
 	picture      PictureLook
 	effects      model.Effects
@@ -34,6 +35,19 @@ type look struct {
 	// Of Fontwork, whose fill colors its letters, those its style sets.
 	fontwork bool
 	letters  letters
+	parent   string // the style that gives what it does not set, "" for the default one
+}
+
+// FrameStyle is the style of the frames of LibreOffice Writer. The text of
+// a drawing whose style is based on it is text of the document, with its
+// styles, its pictures and its fields; that of the others has none of them.
+const FrameStyle = "Frame"
+
+// inFrame reports whether sh, a drawing of a text document, holds text of
+// the document: any but one turned or bent with it, which that of a frame
+// is not.
+func inFrame(sh *model.Shape) bool {
+	return sh.Rotation == 0 && !fontwork(sh) && (sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape && len(sh.Paragraphs) > 0)
 }
 
 // Paint is the fill and the outline of a shape, which its style sets; a
@@ -112,6 +126,9 @@ func lookOf(sh *model.Shape, inText bool) look {
 			l.kind = model.TextBoxShape
 		}
 		l.text = sh.Text
+		if sh.Text.NoWrap && len(sh.Paragraphs) > 0 {
+			l.align = model.ShapeParagraph(sh, sh.Paragraphs[0]).Format.Align.Value
+		}
 	}
 	if fontwork(sh) {
 		var c model.Color
@@ -132,6 +149,9 @@ func lookOf(sh *model.Shape, inText bool) look {
 	}
 	if inText {
 		l.wrap, l.across, l.down = sh.Wrap, sh.Across, sh.Down
+		if inFrame(sh) {
+			l.parent = FrameStyle
+		}
 	}
 	return l
 }
@@ -140,6 +160,7 @@ func lookOf(sh *model.Shape, inText bool) look {
 // one per look, and the markers their arrowheads need. Those of the
 // drawings of a text document place them in its text.
 type Graphics struct {
+	theme   *model.Theme
 	prefix  string
 	inText  bool
 	names   map[look]string
@@ -165,10 +186,10 @@ type namedGradient struct {
 	gradient *model.Gradient
 }
 
-// NewGraphics returns the graphic styles of the shapes of a presentation,
+// NewGraphics returns the graphic styles of the shapes of a file of theme t,
 // or of the drawings of a text document when inText, named after prefix.
-func NewGraphics(prefix string, inText bool, pictures *Pictures) *Graphics {
-	return &Graphics{prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{},
+func NewGraphics(t *model.Theme, prefix string, inText bool, pictures *Pictures) *Graphics {
+	return &Graphics{theme: t, prefix: prefix, inText: inText, names: map[look]string{}, markers: map[marker]bool{}, dashes: map[model.LineDash]bool{},
 		gradientNames: map[string]string{}, opacityNames: map[string]string{}, pictures: pictures, imageNames: map[string]string{}, tiles: map[model.PatternFill]*model.Picture{}}
 }
 
@@ -237,7 +258,8 @@ func (g *Graphics) fillImage(p Paint) string {
 }
 
 // WritePaint writes the outline and the fill p sets, or none, those of a
-// line but its fill, the gradients and dashes AddPaint kept.
+// line but its fill, the gradients and dashes AddPaint kept: WriteLinks
+// writes the links of their colors.
 func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 	if p.hasLine {
 		if p.dash != model.SolidLine {
@@ -248,14 +270,9 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 		}
 		x.Attr("svg:stroke-color", Color(p.stroke))
 		x.Attr("svg:stroke-width", Length(p.width))
-		if p.join != model.DefaultJoin {
-			x.Attr("draw:stroke-linejoin", joinNames[p.join])
-		}
-		if p.cap != model.DefaultCap {
-			x.Attr("svg:stroke-linecap", capNames[p.cap])
-		}
+		WriteEnds(x, p.join, p.cap)
 		if p.lineTransparency > 0 {
-			x.Attr("svg:stroke-opacity", opacityAttr(p.lineTransparency))
+			x.Attr("svg:stroke-opacity", Opacity(p.lineTransparency))
 		}
 	} else {
 		x.Attr("draw:stroke", "none")
@@ -265,8 +282,19 @@ func (g *Graphics) WritePaint(x *xmlx.Writer, p Paint) {
 	}
 }
 
+// WriteEnds writes the corners join and the ends cap of an outline, where it
+// sets them.
+func WriteEnds(x *xmlx.Writer, join model.LineJoin, cap model.LineCap) {
+	if join != model.DefaultJoin {
+		x.Attr("draw:stroke-linejoin", joinNames[join])
+	}
+	if cap != model.DefaultCap {
+		x.Attr("svg:stroke-linecap", capNames[cap])
+	}
+}
+
 // WriteFill writes the fill p sets, or none, and its transparency, the
-// gradients and pictures AddFill kept.
+// gradients and pictures AddFill kept: WriteLinks writes the link of its color.
 func (g *Graphics) WriteFill(x *xmlx.Writer, p Paint) {
 	href := g.fillImage(p)
 	switch {
@@ -299,7 +327,18 @@ func (g *Graphics) WriteFill(x *xmlx.Writer, p Paint) {
 	case p.opacity != "":
 		x.Attr("draw:opacity-name", g.opacityNames[p.opacity])
 	case p.fillTransparency > 0:
-		x.Attr("draw:opacity", opacityAttr(p.fillTransparency))
+		x.Attr("draw:opacity", Opacity(p.fillTransparency))
+	}
+}
+
+// WriteLinks writes, after the attributes of the properties that WritePaint or
+// WriteFill wrote p in, the links of its colors to the theme.
+func (g *Graphics) WriteLinks(x *xmlx.Writer, p Paint) {
+	if p.hasLine {
+		WriteLink(x, "stroke", p.stroke)
+	}
+	if p.hasFill && p.gradient == "" && (p.patterned || g.fillImage(p) == "") {
+		WriteLink(x, "fill", p.fill)
 	}
 }
 
@@ -319,9 +358,15 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		x.Start("style:style")
 		x.Attr("style:name", g.names[l])
 		x.Attr("style:family", "graphic")
+		if l.parent != "" {
+			x.Attr("style:parent-style-name", l.parent)
+		}
 		x.Start("style:graphic-properties")
 		g.WritePaint(x, l.paint)
 		WriteEffects(x, l.effects)
+		if l.parent == FrameStyle && l.kind == model.TextBoxShape {
+			writeFrame(x, l.paint, l.effects.Shadow)
+		}
 		if l.extruded {
 			x.Attr("draw:secondary-fill-color", Color(l.sides))
 		}
@@ -336,6 +381,12 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		}
 		if l.kind == model.TextBoxShape || l.kind == model.DrawnShape {
 			writeTextFrame(x, l.kind, l.text)
+			if l.text.NoWrap && l.text.Direction == model.Horizontal {
+				x.Attr("draw:textarea-horizontal-align", textAligns[l.align])
+			}
+			if l.inText && !l.text.NoWrap {
+				x.Attr("fo:wrap-option", "wrap") // which shapes do unless told otherwise but in a text document
+			}
 		}
 		l.picture.Write(x)
 		if m := Mirror(l.flipH, l.flipV); m != "" {
@@ -344,9 +395,10 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		if l.inText {
 			WritePlace(x, l.wrap, l.across, l.down)
 		}
+		g.WriteLinks(x, l.paint)
 		x.End()
 		if l.fontwork {
-			writeLetters(x, l.letters)
+			g.writeLetters(x, l.letters)
 		}
 		x.End()
 	}
@@ -447,6 +499,33 @@ func AnchorType(sh *model.Shape) string {
 	return "paragraph"
 }
 
+// writeFrame writes the outline of p and the shadow s as the border and the
+// shadow of a frame of a text document, which LibreOffice draws in place of
+// those of a shape.
+func writeFrame(x *xmlx.Writer, p Paint, s model.Shadow) {
+	if p.hasLine {
+		style := "dashed"
+		switch p.dash {
+		case model.SolidLine:
+			style = "solid"
+		case model.Dot, model.ShortDot:
+			style = "dotted"
+		}
+		x.Attr("fo:border", Border(p.width, style, p.stroke))
+	}
+	if s.Kind == model.OuterShadow {
+		dx, dy := s.Offset()
+		x.Attr("style:shadow", Color(model.Mix(s.Color, 0xFFFFFF, 1-s.Transparency))+" "+Length(dx)+" "+Length(dy))
+	}
+}
+
+// Border returns the fo:border of a line of width, in EMU, of style, solid,
+// dashed or dotted, and of color c: one of no width, the thinnest line, is as
+// LibreOffice writes that, which draws no border of no width.
+func Border(width int64, style string, c model.Color) string {
+	return strconv.FormatFloat(max(float64(width)/model.Point, 0.06), 'f', -1, 64) + "pt " + style + " " + Color(c)
+}
+
 // writeTextFrame writes how the text sits in a shape of kind, a text box
 // or a rectangle, of text frame f: where from top to bottom, whether the
 // shape grows to fit it or it shrinks, the space between the edges of the
@@ -455,8 +534,8 @@ func AnchorType(sh *model.Shape) string {
 func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
 	insets, anchor := model.TextLayout(&model.Shape{Kind: kind, Text: f})
 	x.Attr("draw:auto-grow-height", strconv.FormatBool(f.AutoFit == model.GrowShape))
-	if kind == model.TextBoxShape {
-		x.Attr("draw:auto-grow-width", "false")
+	if kind == model.TextBoxShape { // whose text wraps unless it grows
+		x.Attr("draw:auto-grow-width", strconv.FormatBool(f.NoWrap))
 	}
 	x.Attr("draw:textarea-vertical-align", [...]string{model.VAlignTop: "top", model.VAlignMiddle: "middle", model.VAlignBottom: "bottom"}[anchor])
 	if f.AutoFit == model.ShrinkText {
@@ -477,19 +556,6 @@ func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
 	}
 }
 
-// Extended reports whether the graphic styles use the extensions of
-// LibreOffice, whose namespace, loext, the part then declares: the
-// directions of vertical text, the effects of LibreOffice and the metals
-// of Office of extrusions.
-func (g *Graphics) Extended() bool {
-	for _, l := range g.order {
-		if l.text.Direction != model.Horizontal || Extended(l.effects) || l.msMetal {
-			return true
-		}
-	}
-	return false
-}
-
 // Extruded reports whether the graphic styles are those of extruded
 // custom shapes, whose geometries take attributes of the namespace dr3d,
 // which the part then declares.
@@ -497,19 +563,6 @@ func (g *Graphics) Extruded() bool {
 	for _, l := range g.order {
 		if l.extruded {
 			return true
-		}
-	}
-	return false
-}
-
-// Gradiented reports whether the gradients of gs need the stops of
-// LibreOffice 7.6, whose namespace, loext, office:styles then declares.
-func Gradiented(gs ...*Graphics) bool {
-	for _, g := range gs {
-		for _, n := range append(g.gradients, g.opacities...) {
-			if !bordered(odfStops(n.gradient)) {
-				return true
-			}
 		}
 	}
 	return false
@@ -564,6 +617,16 @@ func FillImaged(gs ...*Graphics) bool {
 	return false
 }
 
+// WriteHidden writes the attribute of the element of sh, hidden, that keeps
+// it from showing: one OpenOffice adds to those of ODF 1.3. A frame of a text
+// document has none.
+func WriteHidden(x *xmlx.Writer, sh *model.Shape) {
+	if sh.Hidden {
+		x.Attr("xmlns:drawooo", NSDrawOOo)
+		x.Attr("drawooo:display", "none")
+	}
+}
+
 // WriteDesc writes the alternative text of sh, when it has one.
 func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 	if sh.Alt != "" {
@@ -575,20 +638,25 @@ func WriteDesc(x *xmlx.Writer, sh *model.Shape) {
 
 // WriteShape writes sh, a text box, a shape of a preset geometry or a line,
 // of the graphic style style: a text box as a draw:frame holding a
-// draw:text-box, a shape of a preset geometry as a draw:custom-shape
-// holding its paragraphs, which wraps their text, as LibreOffice writes
-// them, its geometry in units of unit EMU, DrawUnit or TextUnit, a line as
-// a draw:line between its points, or as a draw:connector, of the glue
-// points of the shapes it joins by the IDs ids gives them; each with its
-// ID, and its alternative text where ODF puts it. place, when not nil,
-// writes after its style the attributes that place it: text:anchor-type and
-// draw:z-index in a text document, table:end-cell-address and the like in a
-// spreadsheet. at tells whether it stands at the position of its frame,
-// which a shape in the line of the text does not. events, when not nil,
-// writes its office:event-listeners where ODF puts them. paragraph writes
-// each of its paragraphs, as ShapeParagraph shows them.
-func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, ids map[*model.Shape]string, paragraph func(p *model.Paragraph)) {
+// draw:text-box; a shape of a preset geometry, and in a text document a text
+// box of a group, which holds no frames, or a hidden one, which a frame is
+// not, as a draw:custom-shape holding its paragraphs, which wraps their text,
+// as LibreOffice writes them, its geometry in units of unit EMU, DrawUnit or
+// TextUnit; a line as a draw:line between its points, or as a draw:connector,
+// of the glue points of the shapes it joins by the IDs ids gives them; each
+// with its ID, whether it is hidden, and its alternative text where ODF puts
+// it. place, when not nil, writes after its
+// style the attributes that place it: text:anchor-type and draw:z-index in a
+// text document, table:end-cell-address and the like in a spreadsheet. at
+// tells whether it stands at the position of its frame, which a shape in the
+// line of the text does not: it writes its position only when it is turned,
+// as LibreOffice does. events, when not nil, writes its office:event-listeners
+// where ODF puts them. text writes its paragraphs, as ShapeParagraph shows
+// them.
+func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events func(), at bool, unit float64, ids map[*model.Shape]string, text func()) {
 	f := sh.Frame
+	// Fontwork is a custom shape too.
+	frame := sh.Kind == model.TextBoxShape && !fontwork(sh) && (unit != TextUnit || place != nil && !sh.Hidden)
 	if place == nil {
 		place = func() {}
 	}
@@ -600,6 +668,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		if isConnector(sh) {
 			x.Start("draw:connector")
 			x.Attr("draw:style-name", style)
+			WriteHidden(x, sh)
 			place()
 			x.Attr("draw:type", connectorType(sh))
 			for _, e := range []struct {
@@ -614,6 +683,7 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		} else {
 			x.Start("draw:line")
 			x.Attr("draw:style-name", style)
+			WriteHidden(x, sh)
 			place()
 		}
 		x.Attr("svg:x1", Length(x1))
@@ -626,29 +696,35 @@ func WriteShape(x *xmlx.Writer, sh *model.Shape, style string, place, events fun
 		return
 	}
 	element := "draw:custom-shape"
-	frame := sh.Kind == model.TextBoxShape && !fontwork(sh) // Fontwork is a custom shape
 	if frame {
 		element = "draw:frame"
 	}
 	solid, rotation, extruded := extrusionOf(sh) // which turns the shape too
 	x.Start(element)
 	x.Attr("draw:style-name", style)
+	WriteHidden(x, sh)
 	place()
 	WriteID(x, sh, ids)
-	if at {
+	if at || rotation != 0 {
 		WritePosition(x, f, rotation)
 	}
 	x.Attr("svg:width", Length(f.Width))
 	x.Attr("svg:height", Length(f.Height))
 	if frame {
 		x.Start("draw:text-box")
+		if unit == TextUnit { // where a frame says that it grows with its text
+			if sh.Text.AutoFit == model.GrowShape {
+				x.Attr("fo:min-height", Length(f.Height))
+			}
+			if sh.Text.NoWrap {
+				x.Attr("fo:min-width", Length(f.Width))
+			}
+		}
 	} else {
 		WriteDesc(x, sh) // a custom shape has its description and events before its text
 		events()
 	}
-	for _, p := range sh.Paragraphs {
-		paragraph(model.ShapeParagraph(sh, p))
-	}
+	text()
 	if frame {
 		x.End()
 		events() // a frame after its content, before its description
@@ -667,6 +743,10 @@ const (
 	DrawUnit = 360
 	TextUnit = model.Twip
 )
+
+// textBoxType is the draw:type of the custom shapes that are text boxes, by
+// the number of those of the binary formats, as LibreOffice names them.
+const textBoxType = "mso-spt202"
 
 // geometries are the enhanced geometries of rectangles and ellipses, as
 // LibreOffice writes them: their view box, type, text area and path.
@@ -701,6 +781,9 @@ func writeGeometry(x *xmlx.Writer, sh *model.Shape, unit float64, solid extrusio
 	g, ok := geometries[sh.Geometry.Preset]
 	if !ok || sh.Geometry.Path != nil {
 		g, ok = enhanced(sh, unit), false
+	}
+	if sh.Kind == model.TextBoxShape {
+		g[1] = textBoxType
 	}
 	x.Attr("svg:viewBox", g[0])
 	x.Attr("draw:type", g[1])

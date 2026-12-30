@@ -180,16 +180,17 @@ func (r *reader) readNames(x *xmlx.Reader, sh *model.Sheet) error {
 // OpenFormula cannot refer to.
 func states(n *model.Name) bool {
 	l := formula.LinksOf(n.Formula)
-	return !strings.HasPrefix(n.Name, "_xlnm.") && !l.Files && !l.Books && !l.Tables && !l.Self && !l.Scoped
+	return !strings.HasPrefix(n.Name, "_xlnm.") && !l.Files && !l.Books && len(l.Tables) == 0 && !l.Self && !l.Scoped
 }
 
-// writeNames writes the names of sh, or those of the workbook when it is
-// nil, their relative references seen from cell A1 of the sheet base.
+// writeNames writes the names among names, those the file states, of sh, or of
+// the workbook when it is nil, their relative references seen from cell A1 of
+// the sheet base.
 func writeNames(x *xmlx.Writer, names []model.Name, sh *model.Sheet, base string) {
 	open := false
 	for i := range names {
 		n := &names[i]
-		if n.Sheet != sh || !states(n) {
+		if n.Sheet != sh {
 			continue
 		}
 		if !open {

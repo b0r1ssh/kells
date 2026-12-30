@@ -8,11 +8,18 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// fileModel is the model of a kind of file, by pointer, which gives what
-// the models of every kind hold.
+// fileModel is the model of a kind of file, by pointer.
 type fileModel interface {
 	codec.Model
-	Shared() *model.File
+	anyModel
+}
+
+// anyModel is the model of a file of any kind: it gives what they all hold,
+// tells the names its styles take, and removes the styles of its tables.
+type anyModel interface {
+	model.Colored
+	HasStyle(name string) bool
+	RemoveTableStyle(s *model.TableStyle)
 }
 
 // file is what documents, presentations and workbooks share: their format,
@@ -79,7 +86,10 @@ func (f *file[M]) Save(path string, opts ...Option) error {
 		return err
 	}
 	dir := saveDir(path)
-	p := f.protection.with(optionsOf(opts))
+	p, err := f.protection.with(optionsOf(opts))
+	if err != nil {
+		return fmt.Errorf("kells: saving %s: %w", path, err)
+	}
 	if err := saveFile(path, func(w io.Writer) error {
 		return p.write(w, format, func(w io.Writer) error { return writeModel(w, f.model, format, f.formats, dir) })
 	}); err != nil {
@@ -94,7 +104,10 @@ func (f *file[M]) Save(path string, opts ...Option) error {
 // Word and PowerPoint do not find: save the file with Save, or link to full
 // paths or URLs.
 func (f *file[M]) Write(w io.Writer, opts ...Option) error {
-	p := f.protection.with(optionsOf(opts))
+	p, err := f.protection.with(optionsOf(opts))
+	if err != nil {
+		return fmt.Errorf("kells: %w", err)
+	}
 	if err := p.write(w, f.format, func(w io.Writer) error { return writeModel(w, f.model, f.format, f.formats, "") }); err != nil {
 		return fmt.Errorf("kells: %w", err)
 	}

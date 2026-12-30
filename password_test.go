@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/b0r1ssh/cfb"
@@ -166,6 +167,30 @@ func TestPasswordIgnored(t *testing.T) {
 	check(t, err)
 	if !bytes.HasPrefix(bytesOf(t, opened), zipSignature) {
 		t.Error("a file without a password got one")
+	}
+}
+
+// An empty password, as that of a setting left out, protects no file: it opens those
+// that need none, but writes none.
+func TestPasswordEmpty(t *testing.T) {
+	t.Parallel()
+	doc, err := NewDocument(Docx)
+	check(t, err)
+	opened, err := readFrom(document, bytesOf(t, doc), WithPassword(""))
+	check(t, err)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.docx")
+	for name, err := range map[string]error{
+		"Save":         doc.Save(path, WithPassword("")),
+		"Save as read": opened.Save(path, WithoutPassword(), WithPassword("")),
+		"Write":        doc.Write(io.Discard, WithPassword("")),
+	} {
+		if err == nil || !strings.HasPrefix(err.Error(), "kells: ") || !strings.Contains(err.Error(), "an empty password") {
+			t.Errorf("%s with an empty password: %v", name, err)
+		}
+	}
+	if got := entries(t, dir); got != "" {
+		t.Errorf("files left: %s", got)
 	}
 }
 

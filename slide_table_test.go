@@ -98,16 +98,16 @@ func TestSlideTablesWritten(t *testing.T) {
 				`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="2" name="Table 1" descr="alt"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` +
 					`<p:xfrm><a:off x="360000" y="360000"/><a:ext cx="2160000" cy="720000"/></p:xfrm>` +
 					`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="1080000"/><a:gridCol w="1080000"/></a:tblGrid>` +
-					`<a:tr h="360000"><a:tc gridSpan="2"><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr u="sng"><a:solidFill><a:srgbClr val="0563C1"/></a:solidFill><a:hlinkClick r:id="rId2"/></a:rPr><a:t>head</a:t></a:r></a:p></a:txBody>` +
+					`<a:tr h="360000"><a:tc gridSpan="2"><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr u="sng"><a:solidFill><a:schemeClr val="hlink"/></a:solidFill><a:hlinkClick r:id="rId2"/></a:rPr><a:t>head</a:t></a:r></a:p></a:txBody>` +
 					`<a:tcPr>` + grid + `<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></a:tcPr></a:tc>` +
-					`<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr>` + grid + `</a:tcPr></a:tc></a:tr>`,
+					`<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc></a:tr>`,
 				`<a:lnB w="6350"><a:solidFill><a:srgbClr val="0000C0"/></a:solidFill><a:prstDash val="dash"/></a:lnB>`,
 			},
 			"ppt/slides/_rels/slide1.xml.rels": {`Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/t" TargetMode="External"`},
 		},
 		Odp: {
 			"content.xml": {
-				`xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"`,
+				`xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"`,
 				`<style:style style:name="co1" style:family="table-column"><style:table-column-properties style:column-width="3cm" style:use-optimal-column-width="false"/></style:style>` +
 					`<style:style style:name="ro1" style:family="table-row"><style:table-row-properties style:row-height="1cm" style:use-optimal-row-height="false"/></style:style>` +
 					`<style:style style:name="ce1" style:family="table-cell"><loext:graphic-properties draw:fill="solid" draw:fill-color="#4472C4" draw:textarea-vertical-align="top" fo:padding-top="0.127cm" fo:padding-bottom="0.127cm" fo:padding-left="0.254cm" fo:padding-right="0.254cm"/>` +

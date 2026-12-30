@@ -10,7 +10,7 @@ import (
 // backgrounds of the slides, it keeps the gradients, dashes and pictures
 // of their paint, the pictures in pics.
 func newGraphicStyles(p *model.Presentation, pics *odf.Pictures) *odf.Graphics {
-	g := odf.NewGraphics("", false, pics)
+	g := odf.NewGraphics(p.Theme, "", false, pics)
 	for _, s := range p.Slides {
 		g.AddFill(&s.Background)
 		for sh := range model.AllShapes(s.Shapes) {

@@ -22,15 +22,17 @@ const formatName = "odp"
 // Codec reads and writes odp files: see [codec.Codec].
 type Codec struct{}
 
-// Write writes p to w as an odp file, with the files p keeps of the odp
-// file it was read from.
+// Write writes p to w as an odp file, of one master and one theme, with the
+// files p keeps of the odp file it was read from.
 func (Codec) Write(w io.Writer, p *model.Presentation, _ codec.Options) error {
+	p = p.InOneTheme()
 	pics := picturesOf(p)
 	graphics := newGraphicStyles(p, pics)
 	pages := pageStylesOf(p)
+	tables := tableStylesOf(p)
 	parts := append([]odf.Part{
-		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics, pages) })},
-		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics) })},
+		{Name: "content.xml", Write: odf.XML(func(x *xmlx.Writer) { writeContent(x, p, graphics, pics, pages, tables) })},
+		{Name: "styles.xml", Write: odf.XML(func(x *xmlx.Writer) { writeStyles(x, p, graphics, tables.templates) })},
 		odf.MetaPart(&p.Meta),
 	}, pics.Parts()...)
 	parts = append(parts, odf.Kept(p.Original, formatName, parts)...)
@@ -38,11 +40,11 @@ func (Codec) Write(w io.Writer, p *model.Presentation, _ codec.Options) error {
 }
 
 // writeStyles writes styles.xml: the markers, dashes, gradients and
-// pictures of the fills of shapes and backgrounds, then the master page of
-// every slide, whose page layout gives the size of the slides, with its
-// notes page. LibreOffice takes that size only from a styles.xml that has
-// office:styles, be it empty.
-func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics) {
+// pictures of the fills of shapes and backgrounds, the templates of the table
+// styles, then the master page of every slide, whose page layout gives the
+// size of the slides, with its notes page. LibreOffice takes that size only
+// from a styles.xml that has office:styles, be it empty.
+func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, templates []*template) {
 	notes := p.HasNotes()
 	x.Start("office:document-styles")
 	x.Attr("xmlns:office", odf.NSOffice)
@@ -55,12 +57,21 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics) 
 	if odf.FillImaged(graphics) {
 		x.Attr("xmlns:xlink", odf.NSXLink)
 	}
-	if odf.Gradiented(graphics) {
-		x.Attr("xmlns:loext", odf.NSLoext)
+	if len(templates) > 0 {
+		x.Attr("xmlns:table", odf.NSTable)
 	}
+	x.Attr("xmlns:loext", odf.NSLoext)
 	x.Attr("office:version", odf.Version)
+	fonts := odf.Fonts{Theme: p.Theme}
+	for _, tt := range templates {
+		for i := range tt.looks {
+			fonts.Add(tt.looks[i].Run)
+		}
+	}
+	fonts.Write(x)
 	x.Start("office:styles")
 	odf.WriteDrawStyles(x, graphics)
+	writeTemplates(x, p.Theme, templates)
 	if notes {
 		writeNotesStyle(x)
 	}
@@ -87,11 +98,14 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics) 
 	if notes {
 		writeNotesPage(x)
 	}
+	writeMasterStyle(x, p.Theme.At(model.Background1))
 	x.End()
 	x.Start("office:master-styles")
 	x.Start("style:master-page")
 	x.Attr("style:name", "Default")
 	x.Attr("style:page-layout-name", "PM1")
+	x.Attr("draw:style-name", masterStyle)
+	odf.WriteTheme(x, p.Theme)
 	if title, content := layoutsUsed(p); title || content {
 		writeMasterPlaceholders(x, p)
 	}
@@ -106,8 +120,8 @@ func writeStyles(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics) 
 // writeContent writes content.xml: the fonts and the automatic styles of
 // the text, the graphic styles of the shapes, one per distinct look, and
 // the slides.
-func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, pics *odf.Pictures, pages *pageStyles) {
-	styles := odf.NewStyles("")
+func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics, pics *odf.Pictures, pages *pageStyles, tables *tableStyles) {
+	styles := odf.NewStyles(p.Theme, "")
 	for _, s := range p.Slides {
 		for _, para := range s.Notes {
 			styles.Add(para)
@@ -117,7 +131,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 				styles.Add(placeholderParagraph(sh, s.Layout, model.ShapeParagraph(sh, para)))
 			}
 			if sh.Table != nil {
-				for _, row := range sh.Table.Cells {
+				for _, row := range tables.tables[sh.Table].Cells {
 					for _, c := range row {
 						for _, para := range c.Paragraphs {
 							styles.Add(para)
@@ -127,7 +141,6 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 			}
 		}
 	}
-	tables := tableStylesOf(p)
 	placeholders := placeholderStylesOf(p)
 	x.Start("office:document-content")
 	x.Attr("xmlns:office", odf.NSOffice)
@@ -140,29 +153,27 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 	x.Attr("xmlns:xlink", odf.NSXLink)
 	x.Attr("xmlns:script", odf.NSScript)
 	x.Attr("xmlns:dom", odf.NSDOM)
+	x.Attr("xmlns:loext", odf.NSLoext)
 	if !tables.empty() {
 		x.Attr("xmlns:table", odf.NSTable)
-	}
-	if !tables.empty() || graphics.Extended() || placeholders.extended() {
-		x.Attr("xmlns:loext", odf.NSLoext)
 	}
 	if graphics.Extruded() {
 		x.Attr("xmlns:dr3d", odf.NSDR3D)
 	}
 	x.Attr("office:version", odf.Version)
 	styles.WriteFontFaces(x)
+	x.Start("office:automatic-styles")
+	graphics.Write(x)
 	// The name of the page of each slide, which a click goes to.
 	pageNames := make(map[*model.Slide]string, len(p.Slides))
 	for i, s := range p.Slides {
 		pageNames[s] = "page" + strconv.Itoa(i+1)
 	}
-	x.Start("office:automatic-styles")
-	graphics.Write(x)
-	tables.write(x)
+	tables.write(x, p.Theme)
 	pages.write(x, graphics)
 	placeholders.write(x, graphics)
 	if _, content := layoutsUsed(p); content {
-		writeBullets(x)
+		writeBullets(x, p.Theme.At(model.Text1))
 	}
 	styles.WriteStyles(x)
 	x.End()
@@ -186,7 +197,7 @@ func writeContent(x *xmlx.Writer, p *model.Presentation, graphics *odf.Graphics,
 			switch {
 			case sh.Kind == model.TableShape:
 				if sh.Table != nil {
-					tables.writeTable(x, sh, styles, graphics)
+					tables.writeTable(x, sh, styles, graphics, events(sh))
 				}
 			case sh.Placeholder != model.NoPlaceholder:
 				writePlaceholder(x, sh, s.Layout, styles, placeholders, ids, events(sh))
@@ -212,6 +223,7 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, dx, dy int64, ids map[*m
 		if sh.Kind == model.GroupShape {
 			if depth < model.MaxGroupDepth {
 				x.Start("draw:g")
+				odf.WriteHidden(x, sh)
 				odf.WriteDesc(x, sh)
 				events(sh)()
 				writeShapes(x, sh.Shapes, dx+sh.Frame.X, dy+sh.Frame.Y, ids, write, events, depth+1)
@@ -238,13 +250,16 @@ func writeShapes(x *xmlx.Writer, shapes []*model.Shape, dx, dy int64, ids map[*m
 // events writes its event listeners.
 func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *odf.Graphics, pics *odf.Pictures, ids map[*model.Shape]string, events func()) {
 	if sh.Kind != model.PictureShape {
-		odf.WriteShape(x, sh, graphics.Name(sh), nil, events, true, odf.DrawUnit, ids, func(p *model.Paragraph) {
-			x.Start("text:p")
-			if name := styles.Paragraph(p); name != "" {
-				x.Attr("text:style-name", name)
+		odf.WriteShape(x, sh, graphics.Name(sh), nil, events, true, odf.DrawUnit, ids, func() {
+			for _, p := range sh.Paragraphs {
+				p = model.ShapeParagraph(sh, p)
+				x.Start("text:p")
+				if name := styles.Paragraph(p); name != "" {
+					x.Attr("text:style-name", name)
+				}
+				styles.WriteRuns(x, p.Runs)
+				x.End()
 			}
-			styles.WriteRuns(x, p.Runs)
-			x.End()
 		})
 		return
 	}
@@ -255,6 +270,7 @@ func writeShape(x *xmlx.Writer, sh *model.Shape, styles *odf.Styles, graphics *o
 	f := sh.Frame
 	x.Start("draw:frame")
 	x.Attr("draw:style-name", graphics.Name(sh))
+	odf.WriteHidden(x, sh)
 	odf.WriteID(x, sh, ids)
 	odf.WritePosition(x, f, odf.PictureRotation(sh))
 	x.Attr("svg:width", odf.Length(f.Width))

@@ -64,6 +64,15 @@ func Check(f string) (string, error) {
 	return f, nil
 }
 
+// IsError reports whether text, the result of a formula, is an error of Excel.
+func IsError(text string) bool {
+	switch text {
+	case "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A", "#GETTING_DATA":
+		return true
+	}
+	return false
+}
+
 // length returns the characters of f as Excel counts them.
 func length(f string) int {
 	n := 0

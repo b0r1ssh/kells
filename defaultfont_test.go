@@ -32,8 +32,11 @@ func TestDefaultFont(t *testing.T) {
 			wantIn(t, written(t, wb), "styles.xml", `<style:default-style style:family="table-cell">`, `fo:color="#336699"`, `<style:style style:name="Default" style:family="table-cell">`, `fo:color="#336699"`)
 		}
 		read := resaved(t, wb)
-		if read.model.Font != wb.model.Font {
-			t.Errorf("%v: default font %+v, want %+v", format, read.model.Font, wb.model.Font)
+		if got, want := read.model.Font, wb.model.Font; got.Bold != want.Bold || got.Color != want.Color {
+			t.Errorf("%v: default font %+v, want %+v", format, got, want)
+		}
+		if name, size := read.DefaultFont(); name != "Georgia" || size != Pt(12) {
+			t.Errorf("%v: a default font of %s of %v", format, name, size)
 		}
 		if got, want := formattedCells(read), formattedCells(wb); !reflect.DeepEqual(got, want) {
 			t.Errorf("%v:\n got %+v\nwant %+v", format, got, want)
@@ -58,4 +61,15 @@ func TestDefaultFontOds(t *testing.T) {
 	if name, size := openBook(t, handmadeOds(t, style, table, "")).DefaultFont(); name != "Arial" || size != Pt(10) {
 		t.Errorf("a default style without size: %s of %v", name, size)
 	}
+}
+
+// A default font keeps the color of the text, that of the theme.
+func TestDefaultFontColor(t *testing.T) {
+	t.Parallel()
+
+	wb, err := NewWorkbook(Xlsx)
+	check(t, err)
+	check(t, wb.SetThemeColor(Text1, RGB(0xFF, 0xFF, 0xFF)))
+	check(t, wb.SetDefaultFont("Arial", Pt(10)))
+	wantIn(t, written(t, wb), "xl/styles.xml", `<fonts count="1">`, `<color theme="1"/>`, `<name val="Arial"/>`)
 }

@@ -48,18 +48,28 @@ type text struct {
 	ls     *lists
 	ids    map[*model.List]string // the xml:id of the last piece of each list
 	n      *int                   // the pieces of lists written
+	// Named is whether every paragraph names its style, Standard at least:
+	// in headers, footers and drawings, LibreOffice gives those that name
+	// none a style of its own.
+	named bool
+	// hidden is whether the text is that of a hidden shape, which LibreOffice
+	// shows unless it is hidden too.
+	hidden bool
 }
 
 // newText names the styles of blocks: those of the body, with every list
 // of d, or those of the headers and footers, with names of their own, as
 // LibreOffice names them, apart from those of content.xml.
 func newText(d *model.Document, blocks []model.Block, headers bool, sh *shared) *text {
-	styles, prefix := odf.NewStyles(odf.StyleName(model.NormalStyle)).WithFields(), ""
+	styles, prefix := odf.NewStyles(d.Theme, odf.StyleName(model.NormalStyle)).WithFields(), ""
 	if headers {
 		styles, prefix = styles.ForHeaders(), "M"
 	}
 	model.BlockParagraphs(blocks, styles.Add)
 	model.Drawings(blocks, func(sh *model.Shape) {
+		if sh.Hidden {
+			styles.AddHidden()
+		}
 		for _, p := range sh.Paragraphs {
 			styles.Add(model.ShapeParagraph(sh, p)) // as odf.WriteShape writes it
 		}
@@ -70,6 +80,7 @@ func newText(d *model.Document, blocks []model.Block, headers bool, sh *shared) 
 		dr:     drawingsOf(blocks, prefix, sh),
 		ls:     listsOf(d, blocks, !headers, prefix, sh),
 		ids:    map[*model.List]string{}, n: &sh.lists,
+		named: headers,
 	}
 }
 
@@ -84,9 +95,6 @@ func (t *text) writeNamespaces(x *xmlx.Writer) {
 	}
 	if t.dr.graphics.Extruded() {
 		x.Attr("xmlns:dr3d", odf.NSDR3D)
-	}
-	if len(t.ls.order) > 0 || t.dr.graphics.Extended() {
-		x.Attr("xmlns:loext", odf.NSLoext)
 	}
 }
 
@@ -148,6 +156,7 @@ func writeContent(x *xmlx.Writer, d *model.Document, t *text) {
 	x.Attr("xmlns:fo", odf.NSFO)
 	x.Attr("xmlns:svg", odf.NSSVG)
 	x.Attr("xmlns:xlink", odf.NSXLink)
+	x.Attr("xmlns:loext", odf.NSLoext)
 	t.writeNamespaces(x)
 	x.Attr("office:version", odf.Version)
 	t.styles.WriteFontFaces(x)
@@ -175,8 +184,28 @@ func (t *text) writeParagraph(x *xmlx.Writer, p *model.Paragraph, lead func()) {
 	} else {
 		x.Start("text:p")
 	}
-	if name := t.styles.Paragraph(p); name != "" {
+	name := t.styles.Paragraph(p)
+	if name == "" && t.named {
+		name = odf.StyleName(model.NormalStyle)
+	}
+	if name != "" {
 		x.Attr("text:style-name", name)
+	}
+	mark := t.styles.Mark(p)
+	if t.hidden {
+		mark = t.styles.Hidden()
+	}
+	if mark != "" {
+		x.Attr("loext:marker-style-name", mark)
+	}
+	// hide starts the text:span of a hidden text, or drawing.
+	hide := func() {
+		x.Start("text:span")
+		x.Attr("text:style-name", t.styles.Hidden())
+	}
+	if t.hidden {
+		hide()
+		defer x.End()
 	}
 	if lead != nil {
 		lead()
@@ -187,7 +216,21 @@ func (t *text) writeParagraph(x *xmlx.Writer, p *model.Paragraph, lead func()) {
 			continue
 		}
 		t.styles.WriteRuns(x, p.Runs[start:i])
-		t.dr.writeDrawing(x, r.Shape, func(q *model.Paragraph) { t.writeParagraph(x, q, nil) })
+		if inHiddenText(r.Shape) {
+			hide()
+		}
+		t.dr.writeDrawing(x, r.Shape, func(sh *model.Shape, hidden bool) {
+			shown := make([]model.Block, len(sh.Paragraphs))
+			for j, q := range sh.Paragraphs {
+				shown[j] = model.ShapeParagraph(sh, q)
+			}
+			held := *t
+			held.named, held.hidden = true, hidden
+			held.writeBlocks(x, shown, nil)
+		})
+		if inHiddenText(r.Shape) {
+			x.End()
+		}
 		start = i + 1
 	}
 	t.styles.WriteRuns(x, p.Runs[start:])
@@ -221,7 +264,7 @@ func writeStyle(x *xmlx.Writer, d *model.Document, s *model.Style) {
 		odf.WriteParagraphProperties(x, s.Paragraph)
 	}
 	if s.Run != (model.RunFormat{}) {
-		odf.WriteTextProperties(x, s.Run)
+		odf.WriteTextProperties(x, d.Theme, s.Run)
 	}
 	x.End()
 }

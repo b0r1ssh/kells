@@ -53,7 +53,7 @@ func TestSlides(t *testing.T) {
 	second := pres.AddSlide()
 	frame := Rect{X: Cm(2), Y: -Cm(1), Width: Cm(20), Height: -Cm(3)}
 	box := second.AddTextBox(frame, "Title\r\n\tIndented\n")
-	box.AddParagraph("line\nbreak")
+	addParagraph(t, box, "line\nbreak")
 	if n := len(pres.Slides()); n != 2 || len(first.Shapes()) != 0 || len(second.Shapes()) != 1 {
 		t.Fatalf("%d slides, text boxes %d and %d", n, len(first.Shapes()), len(second.Shapes()))
 	}
@@ -225,23 +225,23 @@ var contentWant = map[Format]map[string][]string{
 			`svg:x="2cm" svg:y="1.5cm" svg:width="20cm" svg:height="3cm"><draw:text-box><text:p>Title</text:p><text:p>second<text:s text:c="2"/>line</text:p></draw:text-box>`,
 			`svg:width="2.54cm" svg:height="2.54cm"><draw:text-box><text:p/></draw:text-box>`,
 		},
-		"styles.xml": {`<office:styles><style:default-style style:family="graphic"><style:text-properties fo:font-family="Calibri"`, `fo:page-width="33.8667cm" fo:page-height="19.05cm"`, `<style:master-page style:name="Default" style:page-layout-name="PM1"/>`},
+		"styles.xml": {`<office:styles><style:default-style style:family="graphic"><style:text-properties fo:font-family="Calibri"`, `fo:page-width="33.8667cm" fo:page-height="19.05cm"`, `<style:master-page style:name="Default" style:page-layout-name="PM1" draw:style-name="Mdp1"><loext:theme `},
 	},
 	Xlsx: {
 		"xl/workbook.xml":      {`<sheet name="Data" sheetId="1" r:id="rId1"/><sheet name="Empty" sheetId="2" r:id="rId2"/>`},
 		"xl/sharedStrings.xml": {`count="3" uniqueCount="2"`, `<si><t>Region</t></si><si><t xml:space="preserve"> spaced  text` + "\n" + `line</t></si>`},
 		"xl/worksheets/sheet1.xml": {
 			`<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>46.5</v></c></row><row r="2"><c r="A2" t="s"><v>0</v></c></row>`,
-			`<row r="4"><c r="D4" t="s"><v>1</v></c></row><row r="10"><c r="AA10"><v>-1e-07</v></c></row>`,
+			`<row r="4"><c r="D4" s="1" t="s"><v>1</v></c></row><row r="10"><c r="AA10"><v>-1e-07</v></c></row>`,
 		},
 		"xl/worksheets/sheet2.xml": {`<sheetData/>`},
 	},
 	Ods: {"content.xml": {
-		`<table:table table:name="Data"><table:table-column table:number-columns-repeated="27"/>`,
+		`<table:table table:name="Data"><table:table-column table:style-name="co0" table:number-columns-repeated="16384"/>`,
 		`<table:table-row><table:table-cell office:value-type="string"><text:p>Region</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="46.5"><text:p>46.5</text:p></table:table-cell></table:table-row>`,
 		`<table:table-row><table:table-cell table:number-columns-repeated="3"/><table:table-cell office:value-type="string"><text:p><text:s/>spaced<text:s text:c="2"/>text</text:p><text:p>line</text:p></table:table-cell></table:table-row>`,
 		`<table:table-row table:number-rows-repeated="5"><table:table-cell/></table:table-row><table:table-row><table:table-cell table:number-columns-repeated="26"/><table:table-cell office:value-type="float" office:value="-1e-07">`,
-		`<table:table table:name="Empty"><table:table-column/><table:table-row><table:table-cell/></table:table-row></table:table>`,
+		`<table:table table:name="Empty"><table:table-column table:style-name="co0" table:number-columns-repeated="16384"/><table:table-row><table:table-cell/></table:table-row></table:table>`,
 	}},
 }
 

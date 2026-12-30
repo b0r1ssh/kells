@@ -9,9 +9,27 @@ import (
 	"github.com/b0r1ssh/kells/internal/model"
 )
 
-// cellLooks returns how the cells of tb show, row by row: the fill of each,
-// or "-", then its sides, top, right, bottom and left, each by its style, or
-// 0, and its color when it is not black.
+// cellLook returns how c shows: its fill, or "-", then its sides, top, right,
+// bottom and left, each by its style, or 0, and its color when it is not black.
+func cellLook(c interface {
+	FillColor() (Color, bool)
+	Border(side BorderSides) (BorderStyle, Color)
+}) string {
+	look := "-:"
+	if fill, ok := c.FillColor(); ok {
+		look = fill.Hex() + ":"
+	}
+	for _, side := range []BorderSides{BorderTop, BorderRight, BorderBottom, BorderLeft} {
+		style, col := c.Border(side)
+		look += string(rune('0' + style))
+		if col.Hex() != "000000" {
+			look += "(" + col.Hex() + ")"
+		}
+	}
+	return look
+}
+
+// cellLooks returns how the cells of tb show, row by row.
 func cellLooks(t *testing.T, tb *Table) []string {
 	t.Helper()
 
@@ -21,18 +39,7 @@ func cellLooks(t *testing.T, tb *Table) []string {
 		for c := range cells {
 			cell, err := tb.Cell(r+1, c+1)
 			check(t, err)
-			cells[c] = "-"
-			if fill, ok := cell.FillColor(); ok {
-				cells[c] = fill.Hex()
-			}
-			cells[c] += ":"
-			for _, side := range []BorderSides{BorderTop, BorderRight, BorderBottom, BorderLeft} {
-				style, col := cell.Border(side)
-				cells[c] += string(rune('0' + style))
-				if col != (Color{}) {
-					cells[c] += "(" + col.Hex() + ")"
-				}
-			}
+			cells[c] = cellLook(cell)
 		}
 		rows[r] = strings.Join(cells, " ")
 	}
@@ -64,9 +71,9 @@ func TestSetTableStyle(t *testing.T) {
 	if tb.Style() != StyleGridTable4Accent1 || c.Text() != "kept" || !tb.HeaderRow() || !tb.BandedRows() || tb.TotalRow() || tb.FirstColumn() {
 		t.Errorf("style %q, header row %v, banded rows %v", tb.Style(), tb.HeaderRow(), tb.BandedRows())
 	}
-	const line, blue = "1(8EAADB)", "1(4472C4)"
+	const line, blue = "1(8FAADC)", "1(4472C4)"
 	header, whole := "4472C4:"+blue+"0"+blue+blue+" 4472C4:"+blue+blue+blue+"0", ":"+line+line+line+line
-	wantLooks(t, "a header row and banded rows", tb, header, "D9E2F3"+whole+" D9E2F3"+whole, "-"+whole+" -"+whole)
+	wantLooks(t, "a header row and banded rows", tb, header, "DAE3F3"+whole+" DAE3F3"+whole, "-"+whole+" -"+whole)
 
 	// The parts that show change, not what they look like.
 	tb.SetHeaderRow(false)
@@ -75,8 +82,8 @@ func TestSetTableStyle(t *testing.T) {
 	tb.SetLastColumn(true)
 	tb.SetTotalRow(true)
 	wantLooks(t, "banded columns, a last column and a total row", tb,
-		"D9E2F3"+whole+" -"+whole, "D9E2F3"+whole+" -"+whole,
-		"D9E2F3:6(4472C4)"+line+line+line+" -:6(4472C4)"+line+line+line)
+		"DAE3F3"+whole+" -"+whole, "DAE3F3"+whole+" -"+whole,
+		"DAE3F3:6(4472C4)"+line+line+line+" -:6(4472C4)"+line+line+line)
 	if !tb.BandedColumns() || !tb.LastColumn() || !tb.TotalRow() || tb.HeaderRow() || tb.BandedRows() {
 		t.Error("the getters of the parts that show do not follow the setters")
 	}
@@ -98,8 +105,8 @@ func TestSetTableStyle(t *testing.T) {
 	}
 	pres, _ := NewPresentation(Pptx)
 	onSlide, _ := pres.AddSlide().AddTable(Rect{Width: Cm(3), Height: Cm(3)}, 1, 1)
-	if onSlide.SetStyle(StyleTableGrid) == nil || onSlide.SetRepeatedHeaderRows(1) == nil {
-		t.Error("the table of a slide takes a style of documents, or repeats rows")
+	if onSlide.SetRepeatedHeaderRows(1) == nil {
+		t.Error("the table of a slide repeats rows")
 	}
 }
 
@@ -151,7 +158,7 @@ func TestCellsOverTableStyle(t *testing.T) {
 	check(t, tb.SetStyle(""))
 	check(t, tb.SetBorder(BorderInsideVertical, BorderThin, Color{}))
 	first.RemoveFill()
-	if m := tb.model.Cells[0][0]; m.NoFill || m.Top.Set || m.Left.Set || !m.Right.Set {
+	if m := tb.model.Cells[0][0]; m.Fill.Set || m.Top.Set || m.Left.Set || !m.Right.Set {
 		t.Errorf("a cell without style sets %+v", m)
 	}
 }
@@ -206,7 +213,7 @@ func TestAddTableStyle(t *testing.T) {
 		if rows, columns := s.BandSizes(); rows != 2 || columns != 1 {
 			t.Errorf("%s: bands of %d rows, of %d columns", name, rows, columns)
 		}
-		if _, ok := part(s, TableLastColumn).FillColor(); ok || !s.model.Parts[model.LastColumn].NoFill {
+		if _, ok := part(s, TableLastColumn).FillColor(); ok || !s.model.Parts[model.LastColumn].Fill.Set {
 			t.Errorf("%s: the last column is filled", name)
 		}
 	}
@@ -366,7 +373,7 @@ func TestEditRepeatedRows(t *testing.T) {
 	c, _ = tb.Cell(last, 1)
 	c.RemoveFill()
 	check(t, tb.InsertRow(last+1))
-	if m := tb.model.Cells[last][0]; !m.NoFill {
+	if m := tb.model.Cells[last][0]; m.Fill != model.Some(model.CellFill{}) {
 		t.Errorf("the row inserted sets %+v", m)
 	}
 }
@@ -453,7 +460,7 @@ func TestReadTableStyles(t *testing.T) {
 		t.Errorf("odd columns %+v", b)
 	}
 	// Lines that cross, black over white, and a pattern that is none.
-	if a, b := m.Parts[model.BottomLeftCell].Fill, m.Parts[model.BottomRightCell].Fill; a != model.Some(model.Color(0x8F8F8F)) || b != model.Some(model.Color(0x0000FF)) {
+	if a, b := m.Parts[model.BottomLeftCell].Fill, m.Parts[model.BottomRightCell].Fill; a != model.FillOf(model.Some(model.Color(0x8F8F8F))) || b != model.FillOf(model.Some(model.Color(0x0000FF))) {
 		t.Errorf("corners filled with %+v and %+v", a, b)
 	}
 	grid, _ := doc.TableStyle("Table Grid")
@@ -523,16 +530,16 @@ func TestTableStylesWritten(t *testing.T) {
 		`<w:style w:type="table" w:default="1" w:styleId="TableNormal">`,
 		`<w:style w:type="table" w:styleId="GridTable4Accent2"><w:name w:val="Grid Table 4 Accent 2"/><w:basedOn w:val="TableNormal"/>`+
 			`<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>`+
-			`<w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblStyleColBandSize w:val="1"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="F4B083"/>`,
-		`<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/><w:color w:val="FFFFFF"/></w:rPr><w:tblPr/><w:tcPr><w:tcBorders><w:top `,
-		`<w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="ED7D31"/></w:tcPr></w:tblStylePr>`)
+			`<w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblStyleColBandSize w:val="1"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="F4B183" w:themeColor="accent2" w:themeTint="99"/>`,
+		`<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/><w:color w:val="FFFFFF" w:themeColor="background1"/></w:rPr><w:tblPr/><w:tcPr><w:tcBorders><w:top `,
+		`<w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tcBorders><w:shd w:val="clear" w:color="auto" w:fill="ED7D31" w:themeFill="accent2"/></w:tcPr></w:tblStylePr>`)
 
 	// In odt, the cells have the look of the style, and its text too.
 	c, _ := tb.Cell(1, 1)
 	c.AddParagraph("Header")
 	doc.format = Odt
 	parts = written(t, doc)
-	wantIn(t, parts, "content.xml", `fo:font-weight="bold"`, `fo:background-color="#ED7D31"`, `fo:background-color="#FBE4D5"`,
+	wantIn(t, parts, "content.xml", `fo:font-weight="bold"`, `fo:background-color="#ED7D31"`, `fo:background-color="#FBE5D6"`,
 		`<table:table-header-rows><table:table-row>`, `</table:table-row></table:table-header-rows><table:table-row>`)
 	wantNone(t, parts, "content.xml", "template")
 	read := reread(t, doc)
@@ -544,7 +551,7 @@ func TestTableStylesWritten(t *testing.T) {
 	if bold, _ := r.Bold(); !bold {
 		t.Error("the header row is not bold in odt")
 	}
-	if col, _ := r.Color(); col != RGB(0xFF, 0xFF, 0xFF) {
+	if col, _ := r.Color(); col != read.ThemeColor(Background1) {
 		t.Errorf("the text of the header row is %v in odt", col)
 	}
 	if doc.Tables()[0].Style() != StyleGridTable4Accent2 || len(c.Paragraphs()) != 1 {

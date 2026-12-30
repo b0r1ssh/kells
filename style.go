@@ -54,14 +54,14 @@ type CharacterStyle struct {
 func wrapParagraphStyle(s *model.Style, doc *model.Document) *ParagraphStyle {
 	return &ParagraphStyle{
 		paragraphFormatting: paragraphFormatting{format: func() *model.ParagraphFormat { return &s.Paragraph }},
-		runFormatting:       runFormatting{format: func() *model.RunFormat { return &s.Run }},
+		runFormatting:       runFormatting{themed: themed{file: &doc.File}, format: func() *model.RunFormat { return &s.Run }, document: true},
 		doc:                 doc, model: s,
 	}
 }
 
 func wrapCharacterStyle(s *model.Style, doc *model.Document) *CharacterStyle {
 	return &CharacterStyle{
-		runFormatting: runFormatting{format: func() *model.RunFormat { return &s.Run }},
+		runFormatting: runFormatting{themed: themed{file: &doc.File}, format: func() *model.RunFormat { return &s.Run }, document: true},
 		doc:           doc, model: s,
 	}
 }
@@ -162,11 +162,28 @@ func (s *ParagraphStyle) SetHeadingLevel(level int) error {
 
 // AddHeading adds a heading of text at the end of the document, of level 1
 // to 9, of the style Heading 1 to Heading 9: a level under 1 counts as 1,
-// over 9 as 9.
+// over 9 as 9. A document read without this style gets that of a new
+// document, and a style its file gives no level gets this one.
 func (d *Document) AddHeading(text string, level int) *Paragraph {
 	p := d.AddParagraph(text)
-	p.model.Style = model.HeadingStyle(min(max(level, 1), 9))
+	p.model.Style = d.headingStyle(min(max(level, 1), 9)).Name
 	return p
+}
+
+// headingStyle returns the style of the headings of level, 1 to 9, which it
+// adds to a document read that lacks it, and makes one of headings when the
+// file gives it no level.
+func (d *Document) headingStyle(level int) *model.Style {
+	name := model.HeadingStyle(level)
+	s := d.model.Style(name, model.ParagraphStyle)
+	if s == nil {
+		s = model.BuiltinStyles()[level] // after Normal, the first
+		d.model.Styles = append(d.model.Styles, s)
+	}
+	if d.model.OutlineLevel(name) == 0 {
+		s.Outline = level
+	}
+	return s
 }
 
 // AddParagraphStyle adds a paragraph style called name, based on Normal,
@@ -202,9 +219,9 @@ func (d *Document) addStyle(name string, kind model.StyleKind) (*model.Style, er
 	return s, nil
 }
 
-// checkNewStyle tells why doc cannot take a style called name, nil when it
-// can: Word has one style of a name, whatever its kind.
-func checkNewStyle(doc *model.Document, name string) error {
+// checkNewStyle tells why m cannot take a style called name, nil when it
+// can.
+func checkNewStyle(m anyModel, name string) error {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("kells: style without a name")
 	}
@@ -213,9 +230,8 @@ func checkNewStyle(doc *model.Document, name string) error {
 			return fmt.Errorf("kells: style name %q holds a control character", name)
 		}
 	}
-	if doc.Style(name, model.ParagraphStyle) != nil || doc.Style(name, model.CharacterStyle) != nil ||
-		doc.TableStyles.Index().Style(name) != nil {
-		return fmt.Errorf("kells: the document has a style %q", name)
+	if m.HasStyle(name) {
+		return fmt.Errorf("kells: there is a style %q already", name)
 	}
 	return nil
 }

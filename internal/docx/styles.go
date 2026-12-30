@@ -81,7 +81,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, ids styleIDs) {
 	writeRunFormat(x, "", d.DefaultRun)
 	x.End()
 	x.Start("w:pPrDefault")
-	writeParagraphFormat(x, "", d.DefaultParagraph, 0, numPr{})
+	writeParagraphFormat(x, paragraphFormat{format: d.DefaultParagraph})
 	x.End()
 	x.End()
 	x.Raw(string(kept[stylesPrefix+"latentStyles"]))
@@ -108,7 +108,7 @@ func writeStyles(x *xmlx.Writer, d *model.Document, ids styleIDs) {
 		x.Start("w:qFormat")
 		x.End()
 		if s.Kind == model.ParagraphStyle {
-			writeParagraphFormat(x, "", s.Paragraph, s.Outline, numPr{})
+			writeParagraphFormat(x, paragraphFormat{format: s.Paragraph, outline: s.Outline})
 		}
 		writeRunFormat(x, "", s.Run)
 		x.End()

@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 // RunBreak is a page or column break among the runs of a paragraph read,
 // before its run At.
 type RunBreak struct {
@@ -12,7 +14,8 @@ type RunBreak struct {
 // go to a paragraph of the same style and format, out of any list, that
 // starts on a new page or column. A break that starts a paragraph starts
 // the paragraph itself on a new page or column; one that ends it, the
-// paragraph after it, in the same blocks. Its zero value is ready to use.
+// paragraph after it, in the same blocks. The mark that ends the paragraph
+// ends what is after its last break. Its zero value is ready to use.
 type Breaker struct {
 	pending   Break
 	pendingIn *[]Block
@@ -35,7 +38,8 @@ func (b *Breaker) Add(blocks *[]Block, p *Paragraph, breaks []RunBreak) {
 		*blocks = append(*blocks, p)
 		return
 	}
-	p.Runs = runs[:kept[0].At:kept[0].At]
+	mark := p.HiddenMark
+	p.Runs, p.HiddenMark = runs[:kept[0].At:kept[0].At], Opt[bool]{}
 	out := []*Paragraph{p}
 	for i, br := range kept {
 		end := len(runs)
@@ -58,17 +62,64 @@ func (b *Breaker) Add(blocks *[]Block, p *Paragraph, breaks []RunBreak) {
 			out = append(out, q)
 		}
 	}
+	if b.pending == NoBreak {
+		out[len(out)-1].HiddenMark = mark
+	}
 	for _, q := range out {
 		*blocks = append(*blocks, q)
 	}
 }
 
-// End adds the break that ended the last paragraph of blocks, the text of
-// a body, header, footer or cell read, or that before a table, as an empty
-// paragraph that starts on a new page or column.
-func (b *Breaker) End(blocks *[]Block) {
-	if b.pending != NoBreak && b.pendingIn == blocks {
-		*blocks = append(*blocks, &Paragraph{Format: ParagraphFormat{BreakBefore: Some(b.pending)}})
+// Break makes what blocks take next, a paragraph or a table, start on a new
+// page or column, as a section does.
+func (b *Breaker) Break(blocks *[]Block, kind Break) { b.pending, b.pendingIn = kind, blocks }
+
+// Take returns what the next one of blocks starts on, a table, which the
+// caller makes start there with StartAt once it is read.
+func (b *Breaker) Take(blocks *[]Block) Break {
+	kind := b.pending
+	if b.pendingIn != blocks {
+		kind = NoBreak
 	}
 	b.pending, b.pendingIn = NoBreak, nil
+	return kind
+}
+
+// End adds the break that ended the last paragraph of blocks, the text of
+// a body, header, footer or cell read, as an empty paragraph that starts on
+// a new page or column.
+func (b *Breaker) End(blocks *[]Block) {
+	if kind := b.Take(blocks); kind != NoBreak {
+		*blocks = append(*blocks, &Paragraph{Format: ParagraphFormat{BreakBefore: Some(kind)}})
+	}
+}
+
+// StartAt makes block i of blocks, if there is one, start on a new page or
+// column: a paragraph does it itself, a table the first paragraph of its
+// first cell, or, for a column, which cells do not start, an empty one
+// before the table.
+func StartAt(blocks *[]Block, i int, kind Break) {
+	if i >= len(*blocks) || kind == NoBreak {
+		return
+	}
+	var p *Paragraph
+	switch b := (*blocks)[i].(type) {
+	case *Paragraph:
+		p = b
+	case *Table:
+		if kind == PageBreak && b.Columns() > 0 {
+			first := &b.Cells[0][0]
+			if len(first.Paragraphs) == 0 {
+				first.Paragraphs = []*Paragraph{{}}
+			}
+			p = first.Paragraphs[0]
+		}
+	}
+	if p == nil {
+		p = &Paragraph{}
+		*blocks = slices.Insert(*blocks, i, Block(p))
+	}
+	if p.Format.BreakBefore.Value != PageBreak {
+		p.Format.BreakBefore = Some(kind)
+	}
 }

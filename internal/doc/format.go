@@ -189,6 +189,8 @@ func (rd *reader) applyChar(f *model.RunFormat, x *charState, op uint16, arg []b
 		f.Caps = toggle(v, styled.Caps)
 	case sprmCFSmallCaps:
 		f.SmallCaps = toggle(v, styled.SmallCaps)
+	case sprmCFVanish:
+		f.Hidden = toggle(v, styled.Hidden)
 	case sprmCKul:
 		u, ok := underlines[v]
 		if !ok {

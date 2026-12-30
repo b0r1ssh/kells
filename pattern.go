@@ -91,16 +91,16 @@ func (sh *Shape) SetPattern(p Pattern, foreground, background Color) error {
 	if err := sh.filled("a pattern"); err != nil {
 		return err
 	}
-	return setPattern(&sh.model.Filling, p, foreground, background)
+	return sh.setPattern(&sh.model.Filling, p, foreground, background)
 }
 
 // setPattern fills f with the pattern p in place of another fill, of the
 // transparency it had. It fails for a pattern kells does not know.
-func setPattern(f *model.Filling, p Pattern, foreground, background Color) error {
+func (t themed) setPattern(f *model.Filling, p Pattern, foreground, background Color) error {
 	if p < Percent5Pattern || p > ZigZagPattern {
 		return fmt.Errorf("kells: unknown pattern %d", p)
 	}
-	pf := &model.PatternFill{Pattern: model.Pattern(p), Foreground: model.Color(foreground.rgb()), Background: model.Color(background.rgb())}
+	pf := &model.PatternFill{Pattern: model.Pattern(p), Foreground: t.own(foreground), Background: t.own(background)}
 	*f = model.Filling{HasFill: true, Fill: pf.Foreground, Pattern: pf, FillTransparency: f.FillTransparency}
 	return nil
 }
@@ -117,9 +117,7 @@ func patternOf(f *model.Filling) (p Pattern, foreground, background Color, ok bo
 	if m == nil || !f.HasFill {
 		return 0, Color{}, Color{}, false
 	}
-	fg, _ := color(model.Some(m.Foreground))
-	bg, _ := color(model.Some(m.Background))
-	return Pattern(m.Pattern), fg, bg, true
+	return Pattern(m.Pattern), colorOf(m.Foreground), colorOf(m.Background), true
 }
 
 // SetFillPicture fills the shape with picture, PNG, JPEG, GIF, TIFF, BMP,

@@ -3,6 +3,7 @@ package docx
 import (
 	"encoding/base64"
 	"strconv"
+	"strings"
 
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -117,20 +118,20 @@ func (h *headersFooters) parts(d *model.Document, ids styleIDs, num *numbering) 
 // settings returns the settings part and its relationship, which every
 // document has: without the compatibility of its settings, Word opens it
 // in compatibility mode, as a document of Word 2007.
-func settings(d *model.Document, even, background bool) ([]opc.Rel, []opc.Part) {
-	h := model.OfficeHash(d.ModifyPassword)
-	kept := fragmentsOf(d)
+func settings(d *model.Document, ids styleIDs, even, newTheme bool) ([]opc.Rel, []opc.Part) {
 	return []opc.Rel{{ID: "rIdSettings", Type: relSettings, Target: "settings.xml"}},
-		[]opc.Part{{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.XML(func(x *xmlx.Writer) { writeSettings(x, h, even, background, kept) })}}
+		[]opc.Part{{Name: "word/settings.xml", ContentType: typeSettings, Write: opc.XML(func(x *xmlx.Writer) { writeSettings(x, d, ids, even, newTheme) })}}
 }
 
-// writeSettings writes the settings: the hash of the password asked before
-// the document is changed, as Word writes it, h, nil for none; whether
-// Word shows the background of the pages; whether the even pages have
-// their own headers and footers; and between them,
-// in the order of the schema, the settings kept of those read, or the
+// writeSettings writes the settings of d: the hash of the password asked
+// before it is changed, as Word writes it, when it has one; whether Word shows
+// the background of the pages; whether the even pages have their own headers
+// and footers, even; the map of the colors of the theme when the writer gives
+// it a new one, newTheme; and between them, in the order of the schema, the
+// settings kept of those read, but for the styles removed since, or the
 // compatibility of a new document when it keeps none.
-func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even, background bool, kept map[string][]byte) {
+func writeSettings(x *xmlx.Writer, d *model.Document, ids styleIDs, even, newTheme bool) {
+	h, kept := model.OfficeHash(d.ModifyPassword), fragmentsOf(d)
 	_, own := kept[settingsPrefix+opc.NamespacesKey]
 	x.Start("w:settings")
 	x.Attr("xmlns:w", nsW)
@@ -140,15 +141,25 @@ func writeSettings(x *xmlx.Writer, h *model.PasswordHash, even, background bool,
 		case name == "writeProtection" && h != nil:
 			writeWriteProtection(x, h)
 		case name == "displayBackgroundShape":
-			if background {
+			if d.Background.HasFill {
 				x.Start("w:displayBackgroundShape")
 				x.End()
 			}
 		case name == "evenAndOddHeaders" && even:
 			x.Start("w:evenAndOddHeaders")
 			x.End()
+		case name == newTextStyle || name == newTableStyle:
+			styles := ids.text
+			if name == newTableStyle {
+				styles = ids.tables
+			}
+			if id := styles[strings.ToLower(string(kept[settingsPrefix+name]))]; id != "" {
+				val(x, "w:"+name, id)
+			}
 		case name == "compat" && !own:
 			writeCompat(x)
+		case name == colorMapping && newTheme:
+			x.Raw(newColorMapping)
 		default:
 			x.Raw(string(kept[settingsPrefix+name]))
 		}
@@ -219,7 +230,7 @@ func (e *headerFooter) write(x *xmlx.Writer, d *model.Document, ids styleIDs, nu
 		lead = func() { writeWatermark(x, d, n) }
 	}
 	writeBlocks(x, e.blocks, ids.tables, func(p *model.Paragraph) {
-		writeParagraph(x, p, e.links, ids, numPr{id: num.items[p], level: p.ListLevel}, lead)
+		writeParagraph(x, p, e.links, ids, num.of(p), lead)
 		lead = nil
 	})
 	if lead != nil || len(e.blocks) == 0 {

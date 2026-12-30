@@ -27,10 +27,9 @@ func TestEffects(t *testing.T) {
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.Read(x); err != nil {
+	if err := th.Read(x, DefaultColorMap); err != nil {
 		t.Fatal(err)
 	}
-	th.MapColors(DefaultColorMap)
 	for _, tt := range []struct {
 		name, xml string
 		want      model.Shadow
@@ -44,9 +43,9 @@ func TestEffects(t *testing.T) {
 				ScaleX: 1, ScaleY: 0.23, SkewX: -1200000, Align: model.BottomRightPoint}},
 		{"inner", `<p:spPr ` + ns + `><a:effectLst><a:innerShdw blurRad="63500" dist="50800" dir="13500000">` +
 			`<a:schemeClr val="accent1"/></a:innerShdw></a:effectLst></p:spPr>`,
-			model.Shadow{Kind: model.InnerShadow, Color: 0x4472C4, Blur: 63500, Distance: 50800, Angle: 225 * 60000, ScaleX: 1, ScaleY: 1}},
+			model.Shadow{Kind: model.InnerShadow, Color: th.own.At(model.Accent1), Blur: 63500, Distance: 50800, Angle: 225 * 60000, ScaleX: 1, ScaleY: 1}},
 		{"of the style", `<p:sp ` + ns + `><p:spPr/><p:style><a:effectRef idx="2"><a:schemeClr val="accent1"/></a:effectRef></p:style></p:sp>`,
-			model.Shadow{Kind: model.OuterShadow, Color: 0x4472C4, Transparency: 0.65, Blur: 40000, Distance: 23000, Angle: 90 * 60000, ScaleX: 1, ScaleY: 1}},
+			model.Shadow{Kind: model.OuterShadow, Color: th.own.At(model.Accent1), Transparency: 0.65, Blur: 40000, Distance: 23000, Angle: 90 * 60000, ScaleX: 1, ScaleY: 1}},
 		{"none of the style", `<p:sp ` + ns + `><p:spPr/><p:style><a:effectRef idx="1"><a:schemeClr val="accent1"/></a:effectRef></p:style></p:sp>`,
 			model.Shadow{}},
 	} {
@@ -121,12 +120,11 @@ func TestStyleThreeD(t *testing.T) {
 	if _, err := x.Root(); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.Read(x); err != nil {
+	if err := th.Read(x, DefaultColorMap); err != nil {
 		t.Fatal(err)
 	}
-	th.MapColors(DefaultColorMap)
 	styled := model.ThreeD{LightRig: "twoPt", LightRotation: model.Some(model.Rotation3D{Revolution: 7800000}), Contour: 6350,
-		ContourColor: model.Some[model.Color](0x2F528F), BevelTop: model.Bevel{Kind: "circle", Width: 50800, Height: 16510}}
+		ContourColor: model.Some(th.own.At(model.Accent1).Changed(model.Shaded, 50000)), BevelTop: model.Bevel{Kind: "circle", Width: 50800, Height: 16510}}
 	style := `<p:style><a:effectRef idx="2"><a:schemeClr val="accent1"/></a:effectRef></p:style>`
 	for _, tt := range []struct {
 		name, spPr string

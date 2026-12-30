@@ -1,6 +1,7 @@
 package odf
 
 import (
+	"cmp"
 	"encoding/xml"
 	"math"
 	"strings"
@@ -40,24 +41,29 @@ type GraphicStyle struct {
 	// grows to fit it or it shrinks, and its direction.
 	padding                          [4]model.Opt[int64]
 	vAlign, wrapOption, grow, shrink model.Opt[string]
+	growWidth                        model.Opt[string]
 	fitToSize, writingMode           model.Opt[string]
-	// The alignment and the color of the text, "auto" for an automatic one.
-	textAlign, textColor model.Opt[string]
+	// The alignment, the color, itself not set for an automatic one, and the
+	// font of the text.
+	textAlign model.Opt[string]
+	textColor model.Opt[model.Opt[model.Color]]
+	font      string
 	// Where a drawing of a text document is placed, across and down, and
 	// whether the text runs along its outline.
 	hPos, hRel, vPos, vRel model.Opt[string]
 	contour, contourMode   model.Opt[string]
 	mirror                 model.Opt[string] // of a picture
 	effects                effectStyle
-	// The border of a frame, fo:border, which LibreOffice draws around
-	// a picture.
-	Border      model.Border
-	BorderWidth int64
-	HasBorder   bool
+	// The border of a frame of Writer, of a picture or of text, and its
+	// width: its outline.
+	border      model.Opt[model.Border]
+	borderWidth int64
 }
 
-// ReadProperties reads the style:graphic-properties se into g.
-func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
+// ReadProperties reads se, the style:graphic-properties of g or other ones that
+// hold the fill of g, into it. other, when not nil, reads the children of se
+// that g leaves out.
+func (g *GraphicStyle) ReadProperties(x *xmlx.Reader, se xml.StartElement, other func(se xml.StartElement) error) error {
 	opt := func(o *model.Opt[string], space, local string) {
 		if v, ok := xmlx.Attr(se, space, local); ok {
 			*o = model.Some(strings.TrimSpace(v))
@@ -95,6 +101,7 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	opt(&g.vAlign, NSDraw, "textarea-vertical-align")
 	opt(&g.wrapOption, NSFO, "wrap-option")
 	opt(&g.grow, NSDraw, "auto-grow-height")
+	opt(&g.growWidth, NSDraw, "auto-grow-width")
 	opt(&g.shrink, NSStyle, "shrink-to-fit")
 	opt(&g.fitToSize, NSDraw, "fit-to-size")
 	opt(&g.writingMode, NSStyle, "writing-mode")
@@ -127,19 +134,38 @@ func (g *GraphicStyle) ReadProperties(se xml.StartElement) {
 	if c, ok := ParseColor(attr(se, NSDraw, "fill-color")); ok {
 		g.fillColor = model.Some(c)
 	}
+	if c, ok := ParseColor(attr(se, NSFO, "background-color")); ok && !g.fill.Set {
+		g.fill, g.fillColor = model.Some("solid"), model.Some(c) // of a frame of OpenOffice
+	}
 	if c, ok := ParseColor(attr(se, NSDraw, "secondary-fill-color")); ok {
 		g.sideColor = model.Some(c)
 	}
 	border := attr(se, NSFO, "border")
-	if b, ok := ParseBorder(border); ok && b.Style != model.NoBorder {
-		g.Border, g.HasBorder = b, true
+	if b, ok := ParseBorder(border); ok {
+		g.border = model.Some(b)
 		for field := range strings.FieldsSeq(border) {
 			if w, ok := ParseLength(field); ok {
-				g.BorderWidth = w
+				g.borderWidth = w
 				break
 			}
 		}
 	}
+	return x.Children(func(se xml.StartElement) error {
+		if se.Name.Space != NSLoext && other != nil {
+			return other(se)
+		}
+		return ReadLink(x, se, func(name string) *model.Color {
+			switch {
+			case name == "stroke" && g.strokeColor.Set:
+				return &g.strokeColor.Value
+			case name == "fill" && g.fillColor.Set:
+				return &g.fillColor.Value
+			case strings.HasPrefix(name, "border-") && g.border.Set:
+				return &g.border.Value.Color // the same on the four sides
+			}
+			return nil
+		})
+	})
 }
 
 // GraphicStyles are the graphic styles of a file, named and automatic, by
@@ -163,6 +189,15 @@ func NewGraphicStyles(zr *zipx.Reader) *GraphicStyles {
 
 // Add adds g, the style called name.
 func (gs *GraphicStyles) Add(name string, g *GraphicStyle) { gs.styles[name] = g }
+
+// Font returns the font that the style called name gives the text, "" for
+// none.
+func (gs *GraphicStyles) Font(name string) string {
+	if g := gs.styles[name]; g != nil {
+		return g.font
+	}
+	return ""
+}
 
 // AddGradient reads the draw:gradient se, which styles name.
 func (gs *GraphicStyles) AddGradient(x *xmlx.Reader, se xml.StartElement) {
@@ -189,58 +224,63 @@ func (gs *GraphicStyles) AddDash(se xml.StartElement) {
 	gs.dashes[attr(se, NSDraw, "name")] = readDash(se)
 }
 
+// Inherit gives g what base sets where g sets nothing.
+func (g *GraphicStyle) Inherit(base *GraphicStyle) {
+	for _, o := range []struct{ to, from *model.Opt[string] }{
+		{&g.stroke, &base.stroke}, {&g.fill, &base.fill}, {&g.markerStart, &base.markerStart},
+		{&g.markerEnd, &base.markerEnd}, {&g.wrap, &base.wrap}, {&g.runThrough, &base.runThrough},
+		{&g.vAlign, &base.vAlign}, {&g.wrapOption, &base.wrapOption}, {&g.grow, &base.grow},
+		{&g.shrink, &base.shrink}, {&g.fitToSize, &base.fitToSize}, {&g.writingMode, &base.writingMode},
+		{&g.textAlign, &base.textAlign},
+		{&g.hPos, &base.hPos}, {&g.hRel, &base.hRel}, {&g.vPos, &base.vPos}, {&g.vRel, &base.vRel},
+		{&g.contour, &base.contour}, {&g.contourMode, &base.contourMode}, {&g.mirror, &base.mirror},
+		{&g.strokeDash, &base.strokeDash}, {&g.join, &base.join}, {&g.cap, &base.cap}, {&g.fillGradient, &base.fillGradient},
+		{&g.fillImage, &base.fillImage}, {&g.repeat, &base.repeat},
+		{&g.opacity, &base.opacity}, {&g.opacityName, &base.opacityName}, {&g.strokeOpacity, &base.strokeOpacity},
+		{&g.imageOpacity, &base.imageOpacity}, {&g.clip, &base.clip}, {&g.growWidth, &base.growWidth},
+	} {
+		if !o.to.Set {
+			*o.to = *o.from
+		}
+	}
+	for i := range g.padding {
+		if !g.padding[i].Set {
+			g.padding[i] = base.padding[i]
+		}
+	}
+	if !g.textColor.Set {
+		g.textColor = base.textColor
+	}
+	if !g.strokeColor.Set {
+		g.strokeColor = base.strokeColor
+	}
+	if !g.fillColor.Set {
+		g.fillColor = base.fillColor
+	}
+	if !g.sideColor.Set {
+		g.sideColor = base.sideColor
+	}
+	if !g.strokeWidth.Set {
+		g.strokeWidth = base.strokeWidth
+	}
+	if !g.markerStartWidth.Set {
+		g.markerStartWidth = base.markerStartWidth
+	}
+	if !g.markerEndWidth.Set {
+		g.markerEndWidth = base.markerEndWidth
+	}
+	g.effects.merge(base.effects)
+	if !g.border.Set {
+		g.border, g.borderWidth = base.border, base.borderWidth
+	}
+}
+
 // Look returns what the graphic style called name sets, with what the
-// styles it inherits from and the default style set.
+// styles it inherits from and the default style set, and its parent.
 func (gs *GraphicStyles) Look(name string) GraphicStyle {
 	var out GraphicStyle
-	merge := func(g *GraphicStyle) {
-		if g == nil {
-			return
-		}
-		for _, o := range []struct{ to, from *model.Opt[string] }{
-			{&out.stroke, &g.stroke}, {&out.fill, &g.fill}, {&out.markerStart, &g.markerStart},
-			{&out.markerEnd, &g.markerEnd}, {&out.wrap, &g.wrap}, {&out.runThrough, &g.runThrough},
-			{&out.vAlign, &g.vAlign}, {&out.wrapOption, &g.wrapOption}, {&out.grow, &g.grow},
-			{&out.shrink, &g.shrink}, {&out.fitToSize, &g.fitToSize}, {&out.writingMode, &g.writingMode},
-			{&out.textAlign, &g.textAlign}, {&out.textColor, &g.textColor},
-			{&out.hPos, &g.hPos}, {&out.hRel, &g.hRel}, {&out.vPos, &g.vPos}, {&out.vRel, &g.vRel},
-			{&out.contour, &g.contour}, {&out.contourMode, &g.contourMode}, {&out.mirror, &g.mirror},
-			{&out.strokeDash, &g.strokeDash}, {&out.join, &g.join}, {&out.cap, &g.cap}, {&out.fillGradient, &g.fillGradient},
-			{&out.fillImage, &g.fillImage}, {&out.repeat, &g.repeat},
-			{&out.opacity, &g.opacity}, {&out.opacityName, &g.opacityName}, {&out.strokeOpacity, &g.strokeOpacity},
-			{&out.imageOpacity, &g.imageOpacity}, {&out.clip, &g.clip},
-		} {
-			if !o.to.Set {
-				*o.to = *o.from
-			}
-		}
-		for i := range out.padding {
-			if !out.padding[i].Set {
-				out.padding[i] = g.padding[i]
-			}
-		}
-		if !out.strokeColor.Set {
-			out.strokeColor = g.strokeColor
-		}
-		if !out.fillColor.Set {
-			out.fillColor = g.fillColor
-		}
-		if !out.sideColor.Set {
-			out.sideColor = g.sideColor
-		}
-		if !out.strokeWidth.Set {
-			out.strokeWidth = g.strokeWidth
-		}
-		if !out.markerStartWidth.Set {
-			out.markerStartWidth = g.markerStartWidth
-		}
-		if !out.markerEndWidth.Set {
-			out.markerEndWidth = g.markerEndWidth
-		}
-		out.effects.merge(g.effects)
-		if !out.HasBorder && g.HasBorder {
-			out.Border, out.BorderWidth, out.HasBorder = g.Border, g.BorderWidth, true
-		}
+	if g := gs.styles[name]; g != nil {
+		out.Parent = g.Parent
 	}
 	seen := map[string]bool{}
 	for name != "" && !seen[name] {
@@ -249,10 +289,12 @@ func (gs *GraphicStyles) Look(name string) GraphicStyle {
 		if g == nil {
 			break
 		}
-		merge(g)
+		out.Inherit(g)
 		name = g.Parent
 	}
-	merge(gs.Default)
+	if gs.Default != nil {
+		out.Inherit(gs.Default)
+	}
 	if d, ok := gs.dashes[out.strokeDash.Value]; ok {
 		out.dash = &d
 	}
@@ -272,7 +314,11 @@ func (gs *GraphicStyles) Resolve(g GraphicStyle) GraphicStyle {
 	return g
 }
 
-// Apply gives sh the outline of g, its dashes, joins and ends, and its
+// borderDashes are the dashes of the borders of frames.
+var borderDashes = map[model.BorderStyle]model.LineDash{model.BorderDashed: model.Dash, model.BorderDotted: model.Dot}
+
+// Apply gives sh the outline of g, its dashes, joins and ends, or the border
+// of its frame, as Writer gives pictures and boxes of text one, and its
 // arrowheads and their widths to a line, its fill to the other shapes,
 // its mirroring to a picture, one mirrored across and turned half a turn
 // being one mirrored down, and its effects but to a table or a group, the
@@ -293,11 +339,15 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		g.ApplyPicture(sh)
 	}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
-		warp := sh.Text.Warp // of the geometry of Fontwork
-		sh.Text = g.textFrame()
-		sh.Text.Warp = warp
+		own := sh.Text // the warp of the geometry of Fontwork, and a frame that grows
+		sh.Text = g.textFrame(sh)
+		sh.Text.Warp = own.Warp
+		if sh.Text.AutoFit == model.NoAutoFit {
+			sh.Text.AutoFit = own.AutoFit
+		}
 	}
-	if g.stroke.Set && g.stroke.Value != "none" {
+	switch {
+	case g.stroke.Set && g.stroke.Value != "none":
 		sh.HasLine, sh.Line, sh.LineWidth = true, g.strokeColor.Value, g.strokeWidth.Value
 		if g.stroke.Value == "dash" {
 			sh.Dash = model.Dash
@@ -305,11 +355,14 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 				sh.Dash = dashOf(*g.dash, sh.LineWidth)
 			}
 		}
-		sh.Join, sh.Cap = invertName[model.LineJoin](joinNames[:], g.join.Value), invertName[model.LineCap](capNames[:], g.cap.Value)
 		if g.strokeOpacity.Set {
-			sh.LineTransparency = model.Transparency(1 - percent(g.strokeOpacity.Value, 1))
+			sh.LineTransparency = transparencyOf(g.strokeOpacity.Value)
 		}
+	case (sh.Kind == model.PictureShape || sh.Kind == model.TextBoxShape) && g.border.Value.Style != model.NoBorder:
+		b := g.border.Value
+		sh.HasLine, sh.Line, sh.LineWidth, sh.Dash = true, b.Color, g.borderWidth, borderDashes[b.Style]
 	}
+	sh.Join, sh.Cap = invertName[model.LineJoin](joinNames[:], g.join.Value), invertName[model.LineCap](capNames[:], g.cap.Value)
 	if sh.Kind == model.LineShape {
 		sh.HeadEnd, sh.TailEnd = Arrowhead(g.markerStart.Value), Arrowhead(g.markerEnd.Value)
 		for _, end := range []struct {
@@ -327,7 +380,7 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 		g.ApplyFill(&sh.Filling)
 	}
 	model.SettleOutline(sh)
-	if sh.ThreeD != (model.ThreeD{}) && g.sideColor.Set && g.sideColor.Value != sideColor(sh) {
+	if sh.ThreeD != (model.ThreeD{}) && g.sideColor.Set && g.sideColor.Value != sideColor(sh).RGB() {
 		sh.ThreeD.DepthColor = g.sideColor
 	}
 	if sh.Kind == model.DrawnShape && sh.Text.Warp.Preset != "" {
@@ -474,19 +527,29 @@ var ShapeKinds = map[xml.Name]model.ShapeKind{
 	{Space: NSDraw, Local: "connector"}: model.LineShape,
 }
 
+// IsHidden reports whether se, the element of a shape or a group, keeps it
+// from showing, at least on screen: as OpenOffice writes it, or as ODF 1.4.
+func IsHidden(se xml.StartElement) bool {
+	switch cmp.Or(attr(se, NSDrawOOo, "display"), attr(se, NSDraw, "display")) {
+	case "none", "printer":
+		return true
+	}
+	return false
+}
+
 // ReadShape reads the shape se of kind: its frame, or its points for a
-// line, its alternative text, and its geometry: the preset or the path of a
-// custom shape, which may flip it, or that of the element. text reads into
-// sh the paragraphs of its draw:text-box, or else of a text:p, text:h or
-// text:list, which a line and a frame have none of; other reads another
-// child of it kells keeps, such as a picture. It reports whether the shape
-// holds a draw:text-box.
+// line, whether it is hidden, its alternative text, and its geometry: the
+// preset or the path of a custom shape, which may flip it, or that of the
+// element. text reads into sh the paragraphs of its draw:text-box, or else of a
+// text:p, text:h or text:list, which a line and a frame have none of; other
+// reads another child of it kells keeps, such as a picture. It reports whether
+// the shape holds a draw:text-box.
 func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, other func(sh *model.Shape, se xml.StartElement) error) (*model.Shape, bool, error) {
 	length := func(local string) int64 {
 		v, _ := ParseLength(attr(se, NSSVG, local))
 		return v
 	}
-	sh := &model.Shape{Kind: kind}
+	sh := &model.Shape{Kind: kind, Hidden: IsHidden(se)}
 	if kind == model.LineShape {
 		x1, y1, x2, y2 := length("x1"), length("y1"), length("x2"), length("y2")
 		sh.Frame = model.Rect{X: min(x1, x2), Y: min(y1, y2), Width: max(x1, x2) - min(x1, x2), Height: max(y1, y2) - min(y1, y2)}
@@ -518,6 +581,14 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 			return err
 		case xml.Name{Space: NSDraw, Local: "text-box"}:
 			textBox = true
+			// The frames of Writer that grow to fit their text state the least
+			// they take there, down and across, where their lines do not wrap.
+			if h, ok := ParseLength(attr(se, NSFO, "min-height")); ok && sh.Frame.Height == 0 {
+				sh.Frame.Height, sh.Text.AutoFit = max(h, 0), model.GrowShape
+			}
+			if w, ok := ParseLength(attr(se, NSFO, "min-width")); ok {
+				sh.Frame.Width, sh.Text.NoWrap = max(w, sh.Frame.Width), true
+			}
 			return text(sh, se)
 		case xml.Name{Space: NSDraw, Local: "enhanced-geometry"}:
 			sh.FlipH = attr(se, NSDraw, "mirror-horizontal") == "true"
@@ -538,6 +609,10 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 				}
 				return nil
 			})
+			if attr(se, NSDraw, "type") == textBoxType {
+				sh.Kind, sh.Geometry = model.TextBoxShape, model.Geometry{}
+				return err
+			}
 			sh.Geometry = customGeometry(se, equations, sh.Frame)
 			return err
 		case xml.Name{Space: NSText, Local: "p"}, xml.Name{Space: NSText, Local: "h"}, xml.Name{Space: NSText, Local: "list"}:
@@ -551,10 +626,13 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, false, err
+	}
 	if len(sh.Paragraphs) == 1 && len(sh.Paragraphs[0].Runs) == 0 && sh.Paragraphs[0].Format == (model.ParagraphFormat{}) {
 		sh.Paragraphs = nil // the empty paragraph of a shape without text
 	}
-	return sh, textBox, err
+	return sh, textBox, nil
 }
 
 // connectorPresets are the preset geometries of the draw:type of
@@ -562,46 +640,47 @@ func ReadShape(x *xmlx.Reader, se xml.StartElement, kind model.ShapeKind, text, 
 // right angles.
 var connectorPresets = map[string]string{"": "bentConnector3", "standard": "bentConnector3", "lines": "bentConnector3", "curve": "curvedConnector3"}
 
-// ReadGraphicStyle reads the properties of a graphic style into g.
-func ReadGraphicStyle(x *xmlx.Reader, g *GraphicStyle) error {
+// ReadGraphicStyle reads the properties of a graphic style into g: its graphic
+// properties, the alignment its paragraph properties give the text, and the
+// color and the font its text properties do, of the font faces fonts.
+func ReadGraphicStyle(x *xmlx.Reader, fonts map[string]string, g *GraphicStyle) error {
 	return x.Children(func(se xml.StartElement) error {
-		g.Read(se)
+		if se.Name.Space != NSStyle {
+			return nil
+		}
+		switch se.Name.Local {
+		case "graphic-properties":
+			return g.ReadProperties(x, se, nil)
+		case "paragraph-properties":
+			if v := attr(se, NSFO, "text-align"); v != "" {
+				g.textAlign = model.Some(v)
+			}
+		case "text-properties":
+			var f model.RunFormat
+			auto := attr(se, NSStyle, "use-window-font-color") == "true"
+			if err := ReadTextProperties(x, se, fonts, &f); err != nil {
+				return err
+			}
+			if auto {
+				g.textColor = model.Some(model.Opt[model.Color]{})
+			} else if f.Color.Set {
+				g.textColor = model.Some(f.Color)
+			}
+			g.font = f.Font
+		}
 		return nil
 	})
-}
-
-// Read reads se, properties of a graphic style, into g: its graphic
-// properties, the alignment its paragraph properties give the text, and
-// the color its text properties do.
-func (g *GraphicStyle) Read(se xml.StartElement) {
-	if se.Name.Space != NSStyle {
-		return
-	}
-	switch se.Name.Local {
-	case "graphic-properties":
-		g.ReadProperties(se)
-	case "paragraph-properties":
-		if v := attr(se, NSFO, "text-align"); v != "" {
-			g.textAlign = model.Some(v)
-		}
-	case "text-properties":
-		if attr(se, NSStyle, "use-window-font-color") == "true" {
-			g.textColor = model.Some("auto")
-		} else if v := attr(se, NSFO, "color"); v != "" {
-			g.textColor = model.Some(v)
-		}
-	}
 }
 
 // Text returns the alignment and the color g gives the text of the shape
 // sh, on a page of the given background: left where it sets none, and an
 // automatic color.
 func (g GraphicStyle) Text(sh *model.Shape, background model.Filling) (model.Align, model.Color) {
-	color, ok := ParseColor(g.textColor.Value)
-	if !ok {
-		color = model.AutoColor(sh.Filling, background)
+	color := g.textColor.Value
+	if !color.Set {
+		color.Value = model.AutoColor(sh.Filling, background)
 	}
-	return textAlignments[g.textAlign.Value], color
+	return textAlignments[g.textAlign.Value], color.Value
 }
 
 // ReadImage reads the draw:image se of a frame, sh, of the package zr,
@@ -628,7 +707,7 @@ func ReadImage(zr *zipx.Reader, sh *model.Shape, se xml.StartElement) error {
 
 // textFrame returns how g says the text sits in a shape, its unset fields
 // those of the shape's kind.
-func (g GraphicStyle) textFrame() model.TextFrame {
+func (g GraphicStyle) textFrame(sh *model.Shape) model.TextFrame {
 	var f model.TextFrame
 	if p := g.padding; p[0].Set || p[1].Set || p[2].Set || p[3].Set {
 		in := model.DefaultInsets
@@ -648,6 +727,9 @@ func (g GraphicStyle) textFrame() model.TextFrame {
 		f.Anchor = model.Some(model.VAlignBottom)
 	}
 	f.NoWrap = g.wrapOption.Value == "no-wrap"
+	if sh.Kind == model.TextBoxShape { // which wraps unless it grows
+		f.NoWrap = g.growWidth.Value == "true"
+	}
 	switch {
 	case g.shrink.Value == "true" || g.fitToSize.Value == "shrink-to-fit":
 		f.AutoFit = model.ShrinkText
@@ -681,7 +763,7 @@ func (g GraphicStyle) ApplyFill(f *model.Filling) {
 			}
 		}
 		if g.opacity.Set {
-			f.FillTransparency = model.Transparency(1 - percent(g.opacity.Value, 1))
+			f.FillTransparency = transparencyOf(g.opacity.Value)
 		}
 		if o := g.opacityGradient; o != nil && !g.opacity.Set {
 			f.FillTransparency = o.Stops[0].Transparency

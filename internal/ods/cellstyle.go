@@ -17,7 +17,7 @@ type cellStyles struct {
 	cells map[cellKey]int          // the same, by what cells hold
 	order []model.CellFormat
 	names []string
-	types []string // the value types of their numbers: see valueType
+	types []string // the types of the numbers they show, see valueType
 	data  *dataStyles
 	fonts odf.Fonts
 }
@@ -30,7 +30,7 @@ type cellKey struct {
 }
 
 func newCellStyles(book *model.Workbook) *cellStyles {
-	return &cellStyles{book: book, ids: map[model.CellFormat]int{}, cells: map[cellKey]int{}, data: newDataStyles("N")}
+	return &cellStyles{book: book, ids: map[model.CellFormat]int{}, cells: map[cellKey]int{}, data: newDataStyles("N"), fonts: odf.Fonts{Theme: book.Theme}}
 }
 
 // add returns the place, from 1, of the style of the format c is shown
@@ -158,6 +158,7 @@ func (cs *cellStyles) write(x *xmlx.Writer) {
 			if f.Align.Set {
 				x.Attr("style:text-align-source", "fix")
 			}
+			odf.WriteCellLinks(x, f.Fill, [4]model.Border{f.Top, f.Left, f.Bottom, f.Right})
 			x.End()
 		}
 		if f.Align.Set {
@@ -166,7 +167,7 @@ func (cs *cellStyles) write(x *xmlx.Writer) {
 			x.End()
 		}
 		if run := f.Run(); run != (model.RunFormat{}) {
-			odf.WriteTextProperties(x, run)
+			odf.WriteTextProperties(x, cs.book.Theme, run)
 		}
 		x.End()
 	}

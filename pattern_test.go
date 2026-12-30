@@ -120,7 +120,7 @@ func TestFillErrors(t *testing.T) {
 	if _, ok := rect.Gradient(); ok {
 		t.Error("a gradient after a pattern")
 	}
-	rect.SetFillColor(white)
+	check(t, rect.SetFillColor(white))
 	if _, _, _, ok := rect.Pattern(); ok {
 		t.Error("a pattern after a fill color")
 	}

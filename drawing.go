@@ -55,8 +55,17 @@ func (p *Paragraph) addDrawing(sh *model.Shape) (*Shape, error) {
 	if p.doc == nil {
 		return nil, fmt.Errorf("kells: a %v in the paragraph of a slide or a shape: add it to the slide", (&Shape{model: sh}).Kind())
 	}
-	p.model.Runs = append(p.model.Runs, model.Run{Shape: sh})
-	return &Shape{model: sh, doc: p.doc}, nil
+	p.model.Runs = append(p.model.Runs, &model.Run{Shape: sh})
+	return p.drawing(sh), nil
+}
+
+// drawing returns sh, a drawing of the text of the paragraph.
+func (p *Paragraph) drawing(sh *model.Shape) *Shape {
+	doc := p.doc
+	if p.shape != nil {
+		doc = p.shape.doc // a text box is a drawing of the document too
+	}
+	return &Shape{themed: p.themed, model: sh, doc: doc}
 }
 
 // AddPicture adds a picture, PNG, JPEG, GIF, TIFF, BMP, WebP, EMF, WMF or
@@ -90,21 +99,29 @@ func (p *Paragraph) AddLinkedPicture(frame Rect, target string) (*Shape, error) 
 
 // AddShape adds a shape of kind kind at the end of the paragraph, floating
 // in front of its text, anchored to the paragraph at the position of frame:
-// a rectangle, an ellipse or another shape of a preset geometry, filled in
-// blue with a darker outline as Word makes them, their text white and
-// centered; a text box, white with a black outline; or a line across frame,
-// from its top left to its bottom right. A kind kells does not know adds a
-// rectangle, as do Picture and TableFrame, which AddPicture and
-// Document.AddTable add. SetWrap and SetAnchor place it otherwise. It fails
-// in the paragraphs of slides and of shapes.
+// a rectangle, an ellipse or another shape of a preset geometry, filled in the
+// first accent color of the theme, blue at first, with a darker outline as Word
+// makes them, their text white and centered; a text box, in the first
+// background color of the theme, white at first, with a black outline; or a
+// line across frame, from its top left to its bottom right. A kind kells does
+// not know adds a rectangle, as do Picture and TableFrame, which AddPicture and
+// Document.AddTable add. SetWrap and SetAnchor place it otherwise. It fails in
+// the paragraphs of slides and of shapes.
 func (p *Paragraph) AddShape(kind ShapeKind, frame Rect) (*Shape, error) {
-	sh := newShape(kind, frame)
-	if sh.Kind == model.TextBoxShape {
-		sh.Fill, sh.HasFill = 0xFFFFFF, true
-		sh.Line, sh.LineWidth, sh.HasLine = 0, int64(Pt(0.5)), true
-	}
+	sh := newDrawing(kind, frame, p.theme())
 	sh.Wrap = model.WrapInFront
 	return p.addDrawing(sh)
+}
+
+// newDrawing returns a shape of kind in frame, as the documents and the sheets
+// of theme get it: as newShape does, but for the look of text boxes.
+func newDrawing(kind ShapeKind, frame Rect, theme *model.Theme) *model.Shape {
+	sh := newShape(kind, frame, theme)
+	if sh.Kind == model.TextBoxShape {
+		sh.Fill, sh.HasFill = theme.At(model.Background1), true
+		sh.Line, sh.LineWidth, sh.HasLine = 0, int64(Pt(0.5)), true
+	}
+	return sh
 }
 
 // AddLine adds a straight line from start to end at the end of the
@@ -134,7 +151,7 @@ func (p *Paragraph) Shapes() []*Shape {
 	var shapes []*Shape
 	for _, r := range p.model.Runs {
 		if r.Shape != nil {
-			shapes = append(shapes, &Shape{model: r.Shape, doc: p.doc})
+			shapes = append(shapes, p.drawing(r.Shape))
 		}
 	}
 	return shapes

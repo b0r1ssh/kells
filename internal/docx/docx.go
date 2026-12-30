@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/b0r1ssh/kells/internal/codec"
+	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -30,11 +31,11 @@ type Codec struct{}
 func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	dir := opts.Dir
 	props, rels := opc.Properties(&d.Meta)
-	dr := newDrawings(dir, d)
+	num := numberingOf(d)
+	dr := newDrawings(dir, d, num)
 	body := linksOf(d.Body, dr)
 	hfs := headersFootersOf(d, dr)
 	ids := idsOf(d)
-	num := numberingOf(d)
 	numParts := num.parts()
 	docRels := append([]opc.Rel{{ID: "rIdStyles", Type: opc.RelStyles, Target: "styles.xml"}}, body.rels...)
 	if len(numParts) > 0 {
@@ -44,8 +45,13 @@ func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	if pic := backgroundPicture(&d.Background); pic != nil {
 		docRels = append(docRels, opc.Rel{ID: backgroundRel, Type: opc.RelImage, Target: dr.media(pic)})
 	}
-	setRels, setParts := settings(d, hfs.even, d.Background.HasFill)
+	original, themed := dml.WithTheme(d.Original.Of(formatName), d.Theme)
+	setRels, setParts := settings(d, ids, hfs.even, !themed)
 	docRels = append(docRels, setRels...)
+	if !themed {
+		docRels = append(docRels, opc.Rel{ID: "rIdTheme", Type: opc.RelTheme, Target: "theme/theme1.xml"})
+		setParts = append(setParts, opc.Part{Name: themeName, ContentType: opc.TypeTheme, Write: opc.Static(dml.ThemeXML(d.Theme, dml.DefaultColorMap))})
+	}
 	parts := make([]opc.Part, 0, 4+len(numParts)+len(props))
 	parts = append(parts,
 		opc.RelsPart("", append([]opc.Rel{{Type: opc.RelOfficeDocument, Target: documentName}}, rels...)),
@@ -58,7 +64,7 @@ func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
 	parts = append(parts, setParts...)
 	parts = append(parts, dr.parts...)
 	parts = append(parts, props...)
-	kept, keptRels, _ := opc.Kept(d.Original, formatName, documentName, parts)
+	kept, keptRels, _ := opc.Kept(original, formatName, documentName, parts)
 	parts[2] = opc.RelsPart(documentName, append(docRels, keptRels...))
 	return opc.Write(w, append(parts, kept...))
 }
@@ -71,6 +77,7 @@ type links struct {
 	rels     []opc.Rel
 	drawings *drawings
 	drawn    bool // the part has drawings
+	inShape  bool // the text is that of a shape
 }
 
 // linksOf returns the links of blocks, the text of one part, whose
@@ -117,7 +124,7 @@ func writeDocument(x *xmlx.Writer, d *model.Document, l links, ids styleIDs, num
 	writeBackground(x, &d.Background)
 	x.Start("w:body")
 	writeBlocks(x, d.Body, ids.tables, func(p *model.Paragraph) {
-		writeParagraph(x, p, l, ids, numPr{id: num.items[p], level: p.ListLevel}, nil)
+		writeParagraph(x, p, l, ids, num.of(p), nil)
 	})
 	writeSection(x, d, hfs)
 	x.End()
@@ -155,7 +162,7 @@ var fieldCodes = [...]string{model.PageNumber: " PAGE ", model.PageCount: " NUMP
 // a column break before p goes there too.
 func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids styleIDs, num numPr, lead func()) {
 	x.Start("w:p")
-	writeParagraphFormat(x, ids.text[strings.ToLower(p.Style)], p.Format, 0, num)
+	writeParagraphFormat(x, paragraphFormat{format: p.Format, style: ids.text[strings.ToLower(p.Style)], num: num, hiddenMark: p.HiddenMark})
 	if lead != nil {
 		lead()
 	}
@@ -170,7 +177,9 @@ func writeParagraph(x *xmlx.Writer, p *model.Paragraph, l links, ids styleIDs, n
 				link = ""
 			}
 			if r.Shape != nil {
-				l.drawings.writeDrawing(x, r.Shape, func(q *model.Paragraph) { writeParagraph(x, q, l, ids, numPr{}, nil) })
+				held := l
+				held.inShape = true
+				l.drawings.writeDrawing(x, r.Shape, l.inShape, func(q *model.Paragraph, num numPr) { writeParagraph(x, q, held, ids, num, nil) })
 				continue
 			}
 			x.Start("w:fldSimple")

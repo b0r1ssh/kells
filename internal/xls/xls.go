@@ -18,6 +18,7 @@ package xls
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"github.com/b0r1ssh/cfb"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/crypt/offcrypto"
 	"github.com/b0r1ssh/kells/internal/errs"
+	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/msbin"
 	"github.com/b0r1ssh/kells/internal/numfmt"
@@ -62,6 +64,12 @@ type reader struct {
 	fonts       []font
 	palette     []model.Color
 	defaultFont model.RunFormat
+	// packedTheme is the package of the theme, nil for that of Office 2007,
+	// dxfs are the DXF records, and styles the records of the table styles,
+	// which take the formats of their parts from these.
+	packedTheme []byte
+	dxfs        [][]byte
+	styles      []*record
 	sheets      []boundSheet
 	active      int
 	// names are the defined names, comments their comments, by name;
@@ -103,6 +111,8 @@ func (Codec) Read(src *codec.Source) (*model.Workbook, error) {
 		return nil, err
 	}
 	wb.Meta = key.Meta(c)
+	// LibreOffice may state 0 for a text, as others do for all the results.
+	wb.Calculated = wb.Calculated && strings.Contains(wb.Meta.Application, "Excel")
 	src.Protected = protected
 	return wb, nil
 }
@@ -179,16 +189,19 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 			return nil, nil, false, err
 		}
 	}
-	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{}, formats: map[int]string{}, comments: map[string]string{},
+	rd := &reader{b: b, biff: biff, codepage: 1252, wb: &model.Workbook{Calculated: true}, formats: map[int]string{}, comments: map[string]string{},
 		budget: maxShared, columns: maxColumns}
 	end := rd.globals()
 	end += 4 + int(binx.U16(b, end+2)) // past the EOF record of the globals
 	if end > len(b) {
 		return nil, nil, false, fmt.Errorf("%w: the workbook is cut short", errs.ErrCorrupt)
 	}
-	// The first font is that of the cells of no other, as in xlsx.
-	rd.defaultFont = rd.font(0)
-	rd.wb.SetFont(rd.defaultFont)
+	rd.wb.SetTheme(officeTheme)
+	if rd.packedTheme != nil {
+		rd.readTheme()
+	}
+	rd.readDefaultFont()
+	rd.readTableStyles()
 	// The sheets, where their BOUNDSHEET records say they start, or one
 	// after the other after the globals when they say none.
 	next := end
@@ -224,6 +237,8 @@ func read(b []byte, password string) (*model.Workbook, *offcrypto.BinaryKey, boo
 		byIndex[i] = sh
 	}
 	rd.readNames(byIndex)
+	formula.FreeNames(rd.wb)
+	formula.SettleTables(rd.wb)
 	return rd.wb, key, protected, nil
 }
 
@@ -237,10 +252,7 @@ func (rd *reader) globals() int {
 		case recEOF:
 			return false
 		case recMsoDrawingGroup:
-			rd.art = append(rd.art, r.data...)
-			for _, m := range r.more {
-				rd.art = append(rd.art, m...)
-			}
+			rd.art = append(rd.art, r.all()...)
 		case recCodePage:
 			rd.codepage = codePage(int(binx.U16(d, 0)))
 		case recDateMode:
@@ -278,6 +290,14 @@ func (rd *reader) globals() int {
 			rd.readName(r)
 		case recNameCmt:
 			rd.readNameComment(r)
+		case recDXF:
+			rd.dxfs = append(rd.dxfs, r.data)
+		case recTableStyle, recStyleElement:
+			rd.styles = append(rd.styles, r)
+		case recTheme:
+			if b := r.all(); len(b) > frtHeader+4 {
+				rd.packedTheme = b[frtHeader+4:]
+			}
 		}
 		return true
 	})

@@ -362,7 +362,7 @@ func (sc *scope) group(g record, m space, depth int) *model.Shape {
 		return nil
 	}
 	grp := model.GroupAt(frame, members)
-	grp.Alt = self.props[msbin.PropDescription].Text()
+	msbin.ReadNonVisual(grp, self.props)
 	sc.click(self, grp)
 	model.TurnShapes(grp, msbin.Rotation(self.props), self.flags&fspFlipH != 0, self.flags&fspFlipV != 0)
 	return grp
@@ -382,8 +382,8 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	sh := &model.Shape{
 		Frame: msbin.Unturned(frame, s.props), Rotation: msbin.Rotation(s.props),
 		FlipH: s.flags&fspFlipH != 0, FlipV: s.flags&fspFlipV != 0,
-		Alt: s.props[msbin.PropDescription].Text(),
 	}
+	msbin.ReadNonVisual(sh, s.props)
 	sc.click(s, sh)
 	if pib, picture := s.props[msbin.PropPib]; picture || s.typ == sptPictureFrame {
 		// A picture, held in the file or linked to, with its outline.
@@ -432,7 +432,7 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 		for line := range strings.SplitSeq(strings.ReplaceAll(gtext, "\r\n", "\n"), "\n") {
 			p := &model.Paragraph{}
 			if line != "" {
-				p.Runs = []model.Run{{Text: line}}
+				p.Runs = []*model.Run{{Text: line}}
 			}
 			paras = append(paras, p)
 		}
@@ -442,6 +442,9 @@ func (sc *scope) shape(s *sp, m space) *model.Shape {
 	}
 	msbin.Paint(sh, s.props, sc.scheme, sc.rd.picture, filled, lined)
 	sh.Paragraphs = paras
+	if sh.Kind != model.DrawnShape {
+		sc.ownColor(paras, typ)
+	}
 	for _, p := range paras {
 		style := sc.textStyle(typ)[min(p.ListLevel, 4)]
 		model.SettleParagraph(sh, p, style.align, style.color)

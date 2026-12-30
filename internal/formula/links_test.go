@@ -2,6 +2,7 @@ package formula
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,10 +16,11 @@ func TestLinksOf(t *testing.T) {
 		"PrevSheet":                          {Names: []string{"PREVSHEET"}},
 		`INDIRECT("'"&PrevSheet&"'!C6")`:     {Names: []string{"PREVSHEET"}},
 		"Sales*2+Sheet2!Rate":                {Names: []string{"SALES", "RATE"}, Scoped: true},
-		"Table1[Col]":                        {Tables: true},
-		"SUM(Table1[[#All],[It''s]])+[@Qty]": {Tables: true},
+		"Table1[Col]":                        {Tables: []TableRef{{Table: "Table1", First: "Col", Last: "Col"}}},
+		"SUM(Table1[[#All],[It''s]])+[@Qty]": {Tables: []TableRef{{Table: "Table1", Items: []string{"#All"}, First: "It's", Last: "It's"}, {Items: []string{"#This Row"}, First: "Qty", Last: "Qty"}}},
+		"[1]!Sales[Qty]+T[[a],[b],[c]]":      {Books: true, Tables: []TableRef{{Table: "T", First: "[[a],[b],[c]]", Last: "[[a],[b],[c]]"}}},
 		"[1]Sheet1!A1+[12]!Total":            {Books: true, Names: []string{"TOTAL"}},
-		"[2]":                                {Tables: true},
+		"[2]":                                {Tables: []TableRef{{First: "2", Last: "2"}}},
 		"[0]!Rate":                           {Self: true, Names: []string{"RATE"}},
 		"'[1]My sheet'!$A$1:B2":              {Books: true},
 		"'[file:///tmp/b.ods]S'!A1":          {Files: true},
@@ -50,8 +52,11 @@ func TestKnownStates(t *testing.T) {
 			t.Errorf("States(%q) = %v", f, got)
 		}
 	}
-	k = Known{AnyName: true, Tables: true, Books: true}
-	for f, want := range map[string]bool{"Other": true, "T[a]": true, "[1]S!A1": true, "'[b.xls]S'!A1": false} {
+	k = Known{AnyName: true, Tables: tablesOf("T", "a", "b"), Books: true}
+	for f, want := range map[string]bool{
+		"Other": true, "T[a]": true, "t[[A]:[B]]": true, "T[#All]": true, "T[c]": false, "U[a]": false, "[@a]": true,
+		"[1]S!A1": true, "'[b.xls]S'!A1": false,
+	} {
 		if got := k.States(f); got != want {
 			t.Errorf("with all, States(%q) = %v", f, got)
 		}
@@ -79,7 +84,7 @@ func TestStated(t *testing.T) {
 		c.SetResult(model.Cell{Type: model.TextCell, Text: "r"})
 		sh.SetCell(row, c)
 	}
-	if got := Stated(sh, Known{AnyName: true, Tables: true}); got != sh {
+	if got := Stated(sh, Known{AnyName: true, Tables: tablesOf("T", "a")}); got != sh {
 		t.Error("a sheet whose formulas are all known was copied")
 	}
 	before := *sh.Cell(0, 1)
@@ -105,6 +110,10 @@ func TestStated(t *testing.T) {
 	}
 	if *sh.Cell(0, 1) != before || len(sh.Arrays) != 2 {
 		t.Error("the sheet itself changed")
+	}
+	formula(7, 0, "SUM(t)", 5)
+	if got := Stated(sh, Known{AnyName: true, Tables: tablesOf("T", "a")}).Cell(7, 0).Text; got != "SUM(T[])" {
+		t.Errorf("a table alone is written %s", got)
 	}
 }
 
@@ -143,5 +152,42 @@ func TestValidName(t *testing.T) {
 		if got := ValidName(name); got != want {
 			t.Errorf("ValidName(%q) = %v", name, got)
 		}
+	}
+}
+
+// TestFreeNames checks that the names Excel reads as cells take a "_", or more
+// when the workbook has that name too, in the formulas as well.
+func TestFreeNames(t *testing.T) {
+	t.Parallel()
+
+	sh := &model.Sheet{Name: "TAX2010", Tables: []*model.SheetTable{{Name: "Tab1", Range: model.CellRange{Bottom: 1}}}}
+	cell := func(f string) model.Cell { return model.Cell{Type: model.FormulaCell, Text: f} }
+	sh.SetCell(0, cell(`TAX2010*2+tax2010+TAX2010!A1+"TAX2010"+Rate`))
+	sh.SetCell(1, cell("SUM(Tab1[Qty])+LOG10(R1C1)+A1"))
+	wb := &model.Workbook{Sheets: []*model.Sheet{sh}, Names: []model.Name{
+		{Name: "TAX2010", Formula: "1"}, {Name: "_Tax2010", Formula: "2"}, {Name: "tax2010", Sheet: sh, Formula: "3"},
+		{Name: "R1C1", Formula: "TAX2010+1"}, {Name: "Rate", Formula: "4"},
+	}}
+	FreeNames(wb)
+	names := make([]string, len(wb.Names))
+	for i, n := range wb.Names {
+		names[i] = n.Name
+	}
+	if want := []string{"__TAX2010", "_Tax2010", "__TAX2010", "_R1C1", "Rate"}; !slices.Equal(names, want) || sh.Tables[0].Name != "_Tab1" {
+		t.Errorf("names %q and table %q, want %q and _Tab1", names, sh.Tables[0].Name, want)
+	}
+	for f, want := range map[string]string{
+		sh.Cell(0, 0).Text:  `__TAX2010*2+__TAX2010+TAX2010!A1+"TAX2010"+Rate`,
+		sh.Cell(1, 0).Text:  "SUM(_Tab1[Qty])+LOG10(_R1C1)+A1",
+		wb.Names[3].Formula: "__TAX2010+1",
+	} {
+		if f != want {
+			t.Errorf("formula %s, want %s", f, want)
+		}
+	}
+	// Without such a name, all stays.
+	wb = &model.Workbook{Names: []model.Name{{Name: "Rate", Formula: "A1"}}}
+	if FreeNames(wb); wb.Names[0] != (model.Name{Name: "Rate", Formula: "A1"}) {
+		t.Errorf("a name no reference became %+v", wb.Names[0])
 	}
 }

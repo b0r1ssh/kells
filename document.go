@@ -7,10 +7,11 @@ import (
 // Document is a text document: Odt or Docx, which kells writes and reads,
 // or Doc, which it reads. A document read from a file, saved in the format
 // of that file, keeps the parts of it kells does not model and nothing in
-// its text points to: the theme, the font table, the web settings, the
-// custom XML and the building blocks of a docx file, with the settings and
-// the latent styles it does not model; the settings, the configuration of
-// the user interface, the macros and the RDF metadata of an odt file.
+// its text points to: the effects of the theme, the font table, the web
+// settings, the custom XML and the building blocks of a docx file, with the
+// settings and the latent styles it does not model; the settings, the
+// configuration of the user interface, the macros and the RDF metadata of an
+// odt file.
 type Document struct {
 	file[*model.Document]
 }
@@ -19,14 +20,16 @@ type Document struct {
 // properties give the time it was created as its dates of creation and of
 // modification, revision 1 and kells as its application. It has the styles
 // that Word and LibreOffice both build in: Normal, Heading 1 to 9, Title
-// and Subtitle, which render the same in both: Calibri of 11 points,
-// which LibreOffice shows with Carlito, of the same size.
+// and Subtitle, which render the same in both, in the fonts of its theme:
+// Calibri, of 11 points in Normal, which LibreOffice shows with Carlito, of
+// the same size.
 func NewDocument(format Format) (*Document, error) {
 	if err := checkNew(format, document); err != nil {
 		return nil, err
 	}
+	theme := model.DocumentTheme
 	return &Document{file[*model.Document]{format: format, formats: documentFormats, model: &model.Document{
-		File:             model.File{Meta: newMeta()},
+		File:             model.File{Meta: newMeta(), Theme: &theme},
 		DefaultRun:       model.DefaultRun,
 		DefaultParagraph: model.DefaultParagraph,
 		Styles:           model.BuiltinStyles(),

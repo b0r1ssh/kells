@@ -58,3 +58,69 @@ func TestGroupOf(t *testing.T) {
 		t.Error("the bounds of no shape")
 	}
 }
+
+// TestSetFrame checks that a group sizes its shapes with it, those of its
+// groups too, and that one of no size, or taking none, leaves them theirs.
+func TestSetFrame(t *testing.T) {
+	t.Parallel()
+
+	const cm = Centimeter
+	inner := &Shape{Kind: DrawnShape, Frame: Rect{X: 1 * cm, Y: 2 * cm, Width: 1 * cm, Height: 2 * cm}}
+	nested := &Shape{Kind: GroupShape, Frame: Rect{X: 10 * cm, Y: 2 * cm, Width: 2 * cm, Height: 4 * cm}, Shapes: []*Shape{inner}}
+	left := &Shape{Kind: PictureShape, Frame: Rect{Width: 4 * cm, Height: 2 * cm}}
+	g := &Shape{Kind: GroupShape, Frame: Rect{X: 7, Y: 7, Width: 12 * cm, Height: 6 * cm}, Shapes: []*Shape{left, nested}}
+	frames := func(g *Shape) [4]Rect {
+		return [4]Rect{g.Frame, g.Shapes[0].Frame, g.Shapes[1].Frame, g.Shapes[1].Shapes[0].Frame}
+	}
+	before := frames(g)
+	moved := Rect{X: 1, Y: 2, Width: 24 * cm, Height: 3 * cm}
+	want := [4]Rect{moved, {Width: 8 * cm, Height: 1 * cm}, {X: 20 * cm, Y: 1 * cm, Width: 4 * cm, Height: 2 * cm}, {X: 2 * cm, Y: 1 * cm, Width: 2 * cm, Height: 1 * cm}}
+
+	copies := map[*Shape]*Shape{}
+	at := g.At(moved, func(from, to *Shape) { copies[from] = to })
+	if frames(g) != before {
+		t.Errorf("At changed the group to %v", frames(g))
+	}
+	if frames(at) != want {
+		t.Errorf("the copy has %v, want %v", frames(at), want)
+	}
+	if len(copies) != 4 || copies[g] != at || copies[left] != at.Shapes[0] || copies[inner] != at.Shapes[1].Shapes[0] {
+		t.Errorf("%d shapes copied", len(copies))
+	}
+	// Moved alone, it holds the same shapes.
+	if at := g.At(Rect{Width: 12 * cm, Height: 6 * cm}, func(_, _ *Shape) {}); at.Shapes[0] != left || frames(g) != before {
+		t.Errorf("moved alone, %v", frames(at))
+	}
+
+	g.SetFrame(moved)
+	if frames(g) != want {
+		t.Errorf("sized, %v, want %v", frames(g), want)
+	}
+	// Of no size, then of one again, and of one files round so.
+	for _, f := range []Rect{{}, {X: 3}, moved, {Width: 24*cm + 360, Height: 3*cm - 360}} {
+		g.SetFrame(f)
+		if got := frames(g); got[0] != f || [3]Rect(got[1:]) != [3]Rect(want[1:]) {
+			t.Errorf("at %v, %v", f, got)
+		}
+	}
+	left.SetFrame(Rect{Width: 5})
+	if left.Frame != (Rect{Width: 5}) {
+		t.Errorf("a picture at %v", left.Frame)
+	}
+}
+
+func TestLinkTo(t *testing.T) {
+	t.Parallel()
+
+	link := Action{Kind: LinkAction, Target: "a"}
+	for _, tt := range []struct {
+		has    Action
+		target string
+		want   Action
+	}{{Action{}, "a", link}, {Action{}, "", Action{}}, {link, "b", link}, {Action{Kind: EndShowAction}, "a", Action{Kind: EndShowAction}}} {
+		s := &Shape{Action: tt.has}
+		if s.LinkTo(tt.target); s.Action != tt.want {
+			t.Errorf("a shape of %+v linked to %q has %+v, want %+v", tt.has, tt.target, s.Action, tt.want)
+		}
+	}
+}

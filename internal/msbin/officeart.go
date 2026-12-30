@@ -44,12 +44,13 @@ const (
 	PropPosRelH     = 0x0390 // what a shape is placed from across: 0 the margin, 1 the page, 2 the text
 	PropPosV        = 0x0391 // how it is placed down: 0 at its offset, then top, center, bottom, inside, outside
 	PropPosRelV     = 0x0392 // what it is placed from down: 0 the margin, 1 the page, 2 the text
-	PropGroupShape  = 0x03BF // the booleans of shapes, behind the text among them
+	PropGroupShape  = 0x03BF // the booleans of shapes, hidden and behind the text among them
 )
 
 // The booleans of PropGroupShape: each a bit of value, and a bit that
 // says it is set, 16 bits above.
 const (
+	shapeHidden    = 1 << 1 // the shape does not show
 	BehindDocument = 1 << 5 // the shape is behind the text
 )
 
@@ -313,13 +314,20 @@ func bmpOfDIB(dib []byte) []byte {
 	return append(b, dib...)
 }
 
-// FinishPicture gives the picture shape sh its alternative text and its
-// link, of its properties props or link, the target the file gives it
-// otherwise: a picture the file keeps wins over a link, unless the file
-// says to keep no copy of it. It returns nil for a shape with neither a
+// ReadNonVisual gives sh its alternative text and whether it is hidden, of its
+// properties props.
+func ReadNonVisual(sh *model.Shape, props map[uint16]Prop) {
+	hidden, set := props[PropGroupShape].Bool(shapeHidden)
+	sh.Alt, sh.Hidden = props[PropDescription].Text(), hidden && set
+}
+
+// FinishPicture gives the picture shape sh its alternative text, whether it is
+// hidden, and its link, of its properties props or link, the target the file
+// gives it otherwise: a picture the file keeps wins over a link, unless the
+// file says to keep no copy of it. It returns nil for a shape with neither a
 // picture nor a link.
 func FinishPicture(sh *model.Shape, props map[uint16]Prop, link string) *model.Shape {
-	sh.Alt = props[PropDescription].Text()
+	ReadNonVisual(sh, props)
 	flags := props[PropPibFlags].Value
 	if link == "" && flags&PibLinkToFile != 0 {
 		link = props[PropPibName].Text()

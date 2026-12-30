@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 // Block is a block of the body of a document: a *Paragraph or a *Table.
 type Block interface{ block() }
 
@@ -7,12 +9,16 @@ type Block interface{ block() }
 type Paragraph struct {
 	Style  string // the name of its paragraph style, "" for the default one
 	Format ParagraphFormat
-	Runs   []Run
+	Runs   []*Run
 	// List makes the paragraph an item of a list, at level ListLevel from
 	// 0. Restart, from 1, restarts the numbering of its level at it.
 	List      *List
 	ListLevel int
 	Restart   int
+	// HiddenMark hides the mark that ends a paragraph of a document, which
+	// its styles do otherwise: office suites then show nothing of it when its
+	// text is hidden too, and else run it on into the next one.
+	HiddenMark Opt[bool]
 }
 
 func (*Paragraph) block() {}
@@ -27,6 +33,41 @@ func (p *Paragraph) Text() string {
 		b = append(b, r.Text...)
 	}
 	return string(b)
+}
+
+// Copy returns a copy of p whose formats, and those of its runs, may change
+// without changing p. Its drawings and its list are those of p.
+func (p *Paragraph) Copy() *Paragraph {
+	c := *p
+	c.Runs = slices.Clone(p.Runs)
+	for i, r := range c.Runs {
+		run := *r
+		c.Runs[i] = &run
+	}
+	return &c
+}
+
+// SetHidden hides the whole of p, a paragraph of a document, or shows it:
+// its text, its drawings and the mark that ends it.
+func (p *Paragraph) SetHidden(hidden bool) {
+	for _, r := range p.Runs {
+		if r.Shape != nil {
+			r.Shape.Hidden = hidden
+		} else {
+			r.Format.Hidden = Some(hidden)
+		}
+	}
+	p.HiddenMark = Some(hidden)
+}
+
+// Hidden reports whether p hides all it holds, as SetHidden does.
+func (p *Paragraph) Hidden() bool {
+	for _, r := range p.Runs {
+		if r.Shape != nil && !r.Shape.Hidden || r.Shape == nil && !r.Format.Hidden.Value {
+			return false
+		}
+	}
+	return p.HiddenMark.Value
 }
 
 // Run is a piece of the text of a paragraph, of one formatting. Its text

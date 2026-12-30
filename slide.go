@@ -68,37 +68,43 @@ type Point struct {
 	X, Y Length
 }
 
-// The fill and the outline new shapes get, as in PowerPoint: the first
-// accent color of the default theme, and a darker shade of it.
+// The widths of the outlines and of the lines of new shapes, as in PowerPoint.
 var (
-	shapeFill   = RGB(0x44, 0x72, 0xC4)
-	shapeLine   = RGB(0x2F, 0x52, 0x8F)
-	shapeWidth  = Pt(1)
-	lineDefault = shapeFill
-	lineWidth   = Pt(0.75)
+	shapeWidth = Pt(1)
+	lineWidth  = Pt(0.75)
 )
 
-// AddShape adds a shape of kind kind, in frame, in front of the others: a
-// rectangle, an ellipse or another shape of a preset geometry, filled in
-// blue with a darker outline as PowerPoint makes them; an empty text box;
-// or a line across frame, from its top left to its bottom right. A kind
-// kells does not know adds a rectangle, as do Picture and TableFrame, which
-// AddPicture and AddTable add. A negative width or height counts as zero.
-func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
-	sh := newShape(kind, frame)
-	s.model.Shapes = append(s.model.Shapes, sh)
-	return &Shape{model: sh, in: &s.model.Shapes, pres: s.pres}
+// shape returns sh, a shape of the slide out of its groups.
+func (s *Slide) shape(sh *model.Shape) *Shape {
+	return &Shape{themed: s.themed(), model: sh, in: &s.model.Shapes, pres: s.pres}
 }
 
-// newShape returns a shape of kind in frame, as AddShape adds it.
-func newShape(kind ShapeKind, frame Rect) *model.Shape {
+func (s *Slide) themed() themed { return themed{file: &s.pres.File, slide: s.model} }
+
+// AddShape adds a shape of kind kind, in frame, in front of the others: a
+// rectangle, an ellipse or another shape of a preset geometry, filled in the
+// first accent color of the theme, blue at first, with a darker outline, as
+// PowerPoint makes them; an empty text box; or a line across frame, from its
+// top left to its bottom right. A kind kells does not know adds a rectangle,
+// as do Picture and TableFrame, which AddPicture and AddTable add. A negative
+// width or height counts as zero.
+func (s *Slide) AddShape(kind ShapeKind, frame Rect) *Shape {
+	sh := newShape(kind, frame, s.themed().theme())
+	s.model.Shapes = append(s.model.Shapes, sh)
+	return s.shape(sh)
+}
+
+// newShape returns a shape of kind in frame, as AddShape adds it where the
+// theme is theme.
+func newShape(kind ShapeKind, frame Rect, theme *model.Theme) *model.Shape {
+	accent := theme.At(model.Accent1)
 	sh := &model.Shape{Frame: modelRect(frame)}
 	switch kind {
 	case TextBox:
 		sh.Kind = model.TextBoxShape
 	case Line, ElbowConnector, CurvedConnector:
 		sh.Kind = model.LineShape
-		sh.Line, sh.LineWidth, sh.HasLine = model.Color(lineDefault.rgb()), int64(lineWidth), true
+		sh.Line, sh.LineWidth, sh.HasLine = accent, int64(lineWidth), true
 		switch kind {
 		case ElbowConnector:
 			sh.Geometry.Preset = elbowPreset
@@ -110,8 +116,8 @@ func newShape(kind ShapeKind, frame Rect) *model.Shape {
 		sh.Geometry.Preset, _ = presetOf(kind)
 	}
 	if sh.Kind == model.DrawnShape {
-		sh.Fill, sh.HasFill = model.Color(shapeFill.rgb()), true
-		sh.Line, sh.LineWidth, sh.HasLine = model.Color(shapeLine.rgb()), int64(shapeWidth), true
+		sh.Fill, sh.HasFill = accent, true
+		sh.Line, sh.LineWidth, sh.HasLine = accent.Changed(model.Shaded, model.Whole/2), int64(shapeWidth), true
 	}
 	return sh
 }
@@ -126,7 +132,8 @@ func textLines(text string) []*model.Paragraph {
 }
 
 // AddLine adds a straight line from start to end, in front of the other
-// shapes, in blue as PowerPoint draws lines, without arrowheads.
+// shapes, in the first accent color of the theme as PowerPoint draws lines,
+// without arrowheads.
 func (s *Slide) AddLine(start, end Point) *Shape {
 	sh := s.AddShape(Line, Rect{})
 	sh.setEndpoints(start, end)
@@ -146,7 +153,7 @@ func (s *Slide) AddTextBox(frame Rect, text string) *Shape {
 func (s *Slide) Shapes() []*Shape {
 	shapes := make([]*Shape, len(s.model.Shapes))
 	for i, sh := range s.model.Shapes {
-		shapes[i] = &Shape{model: sh, in: &s.model.Shapes, pres: s.pres}
+		shapes[i] = s.shape(sh)
 	}
 	return shapes
 }
@@ -157,6 +164,7 @@ func (s *Slide) Shapes() []*Shape {
 // shapes of a preset geometry hold paragraphs of text; a table holds them
 // in its cells.
 type Shape struct {
+	themed
 	model *model.Shape
 	doc   *model.Document // the document of a drawing, nil on a slide
 	sheet *model.Sheet    // the sheet of a drawing, nil on a slide
@@ -203,16 +211,17 @@ func (sh *Shape) Kind() ShapeKind {
 func (sh *Shape) Frame() Rect {
 	f := sh.model.Frame
 	if sh.sheet != nil && sh.group == nil {
-		f = sheetFrame(sh.sheet, sh.model)
+		f = sh.sheet.FrameOf(sh.model)
 	}
 	return Rect{X: Length(f.X), Y: Length(f.Y), Width: Length(f.Width), Height: Length(f.Height)}
 }
 
 // SetFrame moves and sizes the shape to frame; a line then goes across
-// frame, in the direction it had, and a drawing of a sheet lies over the
-// cells under it. A negative width or height counts as zero.
+// frame, in the direction it had, a group sizes its shapes with it, and a
+// drawing of a sheet lies over the cells under it. A negative width or
+// height counts as zero.
 func (sh *Shape) SetFrame(frame Rect) {
-	sh.model.Frame = modelRect(frame)
+	sh.model.SetFrame(modelRect(frame))
 	sh.placeCells()
 }
 
@@ -231,8 +240,15 @@ func (sh *Shape) Endpoints() (start, end Point) {
 }
 
 // SetEndpoints makes the shape go from start to end, as a line does: it
-// sets its frame to the rectangle they span, and its direction.
-func (sh *Shape) SetEndpoints(start, end Point) { sh.setEndpoints(start, end) }
+// sets its frame to the rectangle they span, and its direction. It fails for
+// a group or a table.
+func (sh *Shape) SetEndpoints(start, end Point) error {
+	if sh.model.Kind == model.GroupShape || sh.model.Kind == model.TableShape {
+		return fmt.Errorf("kells: endpoints for a %v, which has no direction", sh.Kind())
+	}
+	sh.setEndpoints(start, end)
+	return nil
+}
 
 func (sh *Shape) setEndpoints(start, end Point) {
 	sh.model.Frame = model.Rect{
@@ -243,13 +259,20 @@ func (sh *Shape) setEndpoints(start, end Point) {
 	sh.placeCells()
 }
 
-// SetFillColor fills the shape with color c, in place of another fill.
-func (sh *Shape) SetFillColor(c Color) { setFillColor(&sh.model.Filling, c) }
+// SetFillColor fills the shape with color c, in place of another fill. It
+// fails for a line, a group or a table.
+func (sh *Shape) SetFillColor(c Color) error {
+	if err := sh.filled("a fill color"); err != nil {
+		return err
+	}
+	sh.setFillColor(&sh.model.Filling, c)
+	return nil
+}
 
 // setFillColor fills f with c, in place of another fill, of the
 // transparency it had.
-func setFillColor(f *model.Filling, c Color) {
-	*f = model.Filling{HasFill: true, Fill: model.Color(c.rgb()), FillTransparency: f.FillTransparency}
+func (t themed) setFillColor(f *model.Filling, c Color) {
+	*f = model.Filling{HasFill: true, Fill: t.own(c), FillTransparency: f.FillTransparency}
 }
 
 // RemoveFill leaves the shape without fill: what is behind it shows.
@@ -266,12 +289,16 @@ func fillColorOf(f *model.Filling) (Color, bool) {
 }
 
 // SetOutline draws the outline of the shape, or a line, in color c and of
-// width, from above 0 to 1584 points.
+// width. It fails for a width out of the range above 0 to 1584 points, and for
+// a group or a table.
 func (sh *Shape) SetOutline(c Color, width Length) error {
 	if width <= 0 || width > maxMeasure {
 		return fmt.Errorf("kells: outline width %v out of the range above 0 to %g points", width, maxMeasure.Points())
 	}
-	sh.model.Line, sh.model.LineWidth, sh.model.HasLine = model.Color(c.rgb()), int64(width), true
+	if err := sh.outlined("an outline"); err != nil {
+		return err
+	}
+	sh.model.Line, sh.model.LineWidth, sh.model.HasLine = sh.own(c), int64(width), true
 	return nil
 }
 
@@ -303,13 +330,16 @@ const (
 )
 
 // SetArrowheads sets the arrowheads of a line, at its start and at its
-// end: an arrow is a line with ArrowTriangle at its end. Shapes other than
-// lines do not show them.
+// end: an arrow is a line with ArrowTriangle at its end. It fails for an
+// arrowhead kells does not know, and for a shape other than a line.
 func (sh *Shape) SetArrowheads(start, end Arrowhead) error {
 	for _, a := range []Arrowhead{start, end} {
 		if a < ArrowNone || a > ArrowOpen {
 			return fmt.Errorf("kells: unknown arrowhead %d", a)
 		}
+	}
+	if err := sh.pointed("arrowheads"); err != nil {
+		return err
 	}
 	sh.model.HeadEnd, sh.model.TailEnd = model.Arrowhead(start), model.Arrowhead(end)
 	return nil
@@ -331,19 +361,22 @@ func (sh *Shape) Text() string {
 
 // AddParagraph adds a paragraph of text at the end of the shape. In text,
 // "\t" is a tab and "\n" a line break, within the paragraph. The text of a
-// rectangle or an ellipse is centered from top to bottom; a line shows
-// none.
-func (sh *Shape) AddParagraph(text string) *Paragraph {
+// rectangle or an ellipse is centered from top to bottom. It fails for a
+// shape that holds no text: a line, a picture, a table or a group.
+func (sh *Shape) AddParagraph(text string) (*Paragraph, error) {
+	if err := sh.holdsText("a paragraph"); err != nil {
+		return nil, err
+	}
 	p := newParagraph(text)
 	sh.model.Paragraphs = append(sh.model.Paragraphs, p)
-	return wrapParagraph(p, nil)
+	return sh.paragraph(p), nil
 }
 
 // Paragraphs returns the paragraphs of the shape.
 func (sh *Shape) Paragraphs() []*Paragraph {
 	ps := make([]*Paragraph, len(sh.model.Paragraphs))
 	for i, p := range sh.model.Paragraphs {
-		ps[i] = wrapParagraph(p, nil)
+		ps[i] = sh.paragraph(p)
 	}
 	return ps
 }

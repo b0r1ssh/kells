@@ -11,10 +11,11 @@ import (
 )
 
 // RemoveSheet removes the sheet called name, whatever the case, with its
-// cells. Formulas that refer to it refer to #REF! in its place, as Excel
-// makes them. When it was the active sheet, the next one shown becomes
-// active, or else the one before. It fails when the workbook has no such
-// sheet, and for the last sheet shown of a workbook that has hidden ones.
+// cells. Formulas that refer to it, or to its tables, refer to #REF! in its
+// place, as Excel makes them. When it was the active sheet, the next one shown
+// becomes active, or else the one before. It fails when the workbook has no
+// such sheet, for the last sheet shown of a workbook that has hidden ones, and
+// for one whose tables have slicers, which kells keeps as they are.
 func (wb *Workbook) RemoveSheet(name string) error {
 	m := wb.model
 	i := slices.IndexFunc(m.Sheets, func(s *model.Sheet) bool { return strings.EqualFold(s.Name, name) })
@@ -26,6 +27,11 @@ func (wb *Workbook) RemoveSheet(name string) error {
 	shown := func(s *model.Sheet) bool { return !s.Hidden }
 	if len(rest) > 0 && !slices.ContainsFunc(rest, shown) {
 		return fmt.Errorf("kells: sheet %s is the last one shown", sh.Name)
+	}
+	for _, t := range sh.Tables {
+		if err := checkSlicers(m, t); err != nil {
+			return err
+		}
 	}
 	m.Sheets = rest
 	switch {
@@ -45,25 +51,11 @@ func (wb *Workbook) RemoveSheet(name string) error {
 		}
 	}
 
-	for _, s := range rest {
-		for r := range s.Rows {
-			cells := s.Rows[r].Cells
-			for c := range cells {
-				if cells[c].Type != model.FormulaCell {
-					continue
-				}
-				if f := formula.RemoveSheet(cells[c].Text, sh.Name); f != cells[c].Text {
-					cells[c].Text = f
-					cells[c].SetResult(model.Cell{}) // no longer its value
-				}
-			}
-		}
-	}
 	m.Names = slices.DeleteFunc(m.Names, func(n model.Name) bool { return n.Sheet == sh })
-	for j := range m.Names {
-		m.Names[j].Formula = formula.RemoveSheet(m.Names[j].Formula, sh.Name)
-	}
+	tables := formula.TablesOf([]*model.Sheet{sh})
+	formula.Edit(m, false, func(f string, _ formula.Place) string { return formula.RemoveSheet(tables.Removed(f), sh.Name) })
 	xlsx.RemoveSheet(m, sh)
+	m.Calculated = false
 	return nil
 }
 
@@ -96,8 +88,10 @@ func (r *Range) Clear() error {
 			return fmt.Errorf("kells: range %s holds a part of the array formula of %s", r.Ref(), rangeRef(a))
 		}
 	}
-	sh.Arrays = arrays
-	sh.EachCell(area, func(_ int, c *model.Cell) { *c = model.Cell{Col: c.Col, Format: c.Format} })
+	r.sheet.change(func() {
+		sh.Arrays = arrays
+		sh.EachCell(area, func(_ int, c *model.Cell) { *c = model.Cell{Col: c.Col, Format: c.Format} })
+	}, r.sheet.titles(area)...)
 	return nil
 }
 

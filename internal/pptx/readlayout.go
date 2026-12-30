@@ -235,15 +235,22 @@ func (r *reader) resolvePlaceholders(s *model.Slide, layout, master string) {
 }
 
 // readNotes reads the notes page called name: the paragraphs of its
-// placeholder of the body, none when it holds one empty paragraph.
+// placeholder of the body, none when it holds one empty paragraph, as the
+// theme of its master shows them.
 func (r *reader) readNotes(name string) ([]*model.Paragraph, error) {
 	rels, err := opc.ReadRels(r.zr, name)
 	if err != nil {
 		return nil, err
 	}
-	slideRels, slidePlaceholders := r.rels, r.placeholders
-	defer func() { r.rels, r.placeholders = slideRels, slidePlaceholders }()
-	r.rels, r.placeholders = resolveRels(name, rels), map[*model.Shape]phRef{}
+	slideRels, slideTheme, slidePlaceholders := r.rels, r.theme, r.placeholders
+	defer func() { r.rels, r.theme, r.placeholders = slideRels, slideTheme, slidePlaceholders }()
+	r.rels, r.theme, r.placeholders = resolveRels(name, rels), r.first, map[*model.Shape]phRef{}
+	for _, rel := range rels {
+		if rel.Type == relNotesMaster && !rel.External {
+			r.theme = r.themeOf(opc.Resolve(name, rel.Target))
+			break
+		}
+	}
 	var shapes []*model.Shape
 	err = opc.ReadXMLRoot(r.zr, name, func(x *xmlx.Reader, root xml.StartElement) error {
 		if err := xmlx.CheckRoot(root, pn("notes")); err != nil {
@@ -268,18 +275,19 @@ func (r *reader) readNotes(name string) ([]*model.Paragraph, error) {
 			for _, p := range sh.Paragraphs {
 				p.ListLevel = 0
 			}
-			return sh.Paragraphs, err
+			theme := r.theme.Model()
+			return r.p.Theme.OwnParagraphs(sh.Paragraphs, &theme), err
 		}
 	}
 	return nil, err
 }
 
 // inheritBackground gives slide s, which has no background of its own,
-// that of its layout, or else of its master, when it is a picture or a
-// color but white, which the writer's master gives: the slide then looks
-// as it did with a master of kells.
+// that of its layout, or else of its master, when it is a picture or
+// another color than the one of its theme, which the writer's master gives:
+// the slide then looks as it did with a master of kells.
 func (r *reader) inheritBackground(s *model.Slide, layout, master string) {
-	slideRels := r.rels
+	slideRels, theme := r.rels, r.theme.Model()
 	defer func() { r.rels = slideRels }()
 	for _, part := range []string{layout, master} {
 		if part == "" || r.zr.File(part) == nil {
@@ -309,7 +317,7 @@ func (r *reader) inheritBackground(s *model.Slide, layout, master string) {
 		if !found {
 			continue // the background of the master
 		}
-		if f := bg.Background; f.HasFill && !f.White() {
+		if f := bg.Background; f.HasFill && !f.Plain(theme.At(model.Background1)) {
 			s.Background = f
 		}
 		return

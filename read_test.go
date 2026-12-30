@@ -87,7 +87,7 @@ func readableDocument(t *testing.T, format Format) *Document {
 // style and target that follow each other merged, as odt writes them.
 func mergeRuns(blocks []model.Block) {
 	model.BlockParagraphs(blocks, func(p *model.Paragraph) {
-		var runs []model.Run
+		var runs []*model.Run
 		for _, r := range p.Runs {
 			if n := len(runs); n > 0 && runs[n-1].Format == r.Format && runs[n-1].Style == r.Style && runs[n-1].Link == r.Link && r.Shape == nil && runs[n-1].Shape == nil {
 				runs[n-1].Text += r.Text
@@ -468,11 +468,14 @@ func readablePage(t *testing.T, format Format) *Document {
 	h.AddParagraph("all")
 	f, _ := doc.AddFooter(AllPages)
 	p := f.AddParagraph("page ")
-	p.AddPageNumber().SetBold(true)
+	number, err := p.AddPageNumber()
+	check(t, err)
+	number.SetBold(true)
 	p.AddText(" of ")
-	p.AddPageCount()
+	_, err = p.AddPageCount()
+	check(t, err)
 	first, _ := doc.AddHeader(FirstPage)
-	_, err := first.AddTable(1, 1)
+	_, err = first.AddTable(1, 1)
 	check(t, err)
 	even, _ := doc.AddFooter(EvenPages)
 	even.AddParagraph("even")
@@ -553,21 +556,18 @@ func TestReadThemeFonts(t *testing.T) {
 	var b bytes.Buffer
 	check(t, doc.Write(&b))
 	parts, names := readZip(t, b.Bytes())
-	edit(t, parts, "word/_rels/document.xml.rels", "</Relationships>",
-		`<Relationship Id="rT" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/></Relationships>`)
-	edit(t, parts, "[Content_Types].xml", "</Types>",
-		`<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>`)
-	edit(t, parts, "word/styles.xml", `<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>`,
+	edit(t, parts, "word/styles.xml", `<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:eastAsiaTheme="minorHAnsi" w:cstheme="minorHAnsi"/>`,
 		`<w:rFonts w:ascii="Calibri" w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/>`)
 	edit(t, parts, "word/document.xml", "<w:t", `<w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="minorEastAsia" w:cs="Gautami"/></w:rPr><w:t`)
-	src := rebuild(t, parts, names, "word/theme/theme1.xml", testTheme)
+	parts["word/theme/theme1.xml"] = []byte(testTheme)
+	src := rebuild(t, parts, names)
 	read, err := ReadDocument(bytes.NewReader(src), int64(len(src)))
 	check(t, err)
-	run := read.model.Body[0].(*model.Paragraph).Runs[0].Format
-	if run.Font != "Aptos Display" || run.EastAsianFont != "" || run.ComplexFont != "Gautami" {
-		t.Errorf("run fonts %q, %q, %q", run.Font, run.EastAsianFont, run.ComplexFont)
+	run := read.Paragraphs()[0].Runs()[0]
+	if run.Font() != "Aptos Display" || run.EastAsianFont() != "" || run.ComplexScriptFont() != "Gautami" {
+		t.Errorf("run fonts %q, %q, %q", run.Font(), run.EastAsianFont(), run.ComplexScriptFont())
 	}
-	if def := read.model.DefaultRun; def.Font != "Aptos" || def.ComplexFont != "Arial" || def.EastAsianFont != "" {
+	if def, th := read.model.DefaultRun, read.model.Theme; th.Font(def.Font) != "Aptos" || th.Font(def.ComplexFont) != "Arial" || def.EastAsianFont != "" {
 		t.Errorf("default fonts %q, %q, %q", def.Font, def.EastAsianFont, def.ComplexFont)
 	}
 }
@@ -607,7 +607,7 @@ func TestReadRunBreaks(t *testing.T) {
 		centered bool
 	}
 	wants := []want{{"end of page 1", NoBreak, false}, {"page 2", PageBreak, false}, {"a", NoBreak, true}, {"b", ColumnBreak, true},
-		{"c", PageBreak, true}, {"x", PageBreak, false}, {"", PageBreak, false}, {"before table", NoBreak, false}, {"", PageBreak, false},
+		{"c", PageBreak, true}, {"x", PageBreak, false}, {"", PageBreak, false}, {"before table", NoBreak, false},
 		{"left\tcenter", NoBreak, false}, {"last", NoBreak, false}, {"", PageBreak, false}}
 	ps := read.Paragraphs()
 	if len(ps) != len(wants) {
@@ -621,10 +621,14 @@ func TestReadRunBreaks(t *testing.T) {
 		}
 	}
 	cell, _ := read.Tables()[0].Cell(1, 1)
-	if cps := cell.Paragraphs(); len(cps) != 2 || cps[0].Text() != "cell" {
-		t.Errorf("cell paragraphs %q", cell.Text())
-	} else if b, _ := cps[1].BreakBefore(); b != PageBreak {
-		t.Errorf("cell break %v", b)
+	cps := cell.Paragraphs()
+	if len(cps) != 2 || cps[0].Text() != "cell" {
+		t.Fatalf("cell paragraphs %q", cell.Text())
+	}
+	for i, what := range []string{"the table, after a break", "a break in the cell"} {
+		if b, _ := cps[i].BreakBefore(); b != PageBreak {
+			t.Errorf("%s: %v", what, b)
+		}
 	}
 }
 

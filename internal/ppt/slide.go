@@ -78,41 +78,6 @@ func (hf headerFooter) fixedDate() string {
 // The flags of a SlideAtom read.
 const fMasterScheme = 0x0002 // the slide takes the color scheme of its master
 
-// defaultScheme is the color scheme of a slide that states none, that of
-// PowerPoint: the background, the text and lines, shadows, the text of
-// titles, fills, then three accents.
-var defaultScheme = []model.Color{0xFFFFFF, 0x000000, 0x808080, 0x000000, 0xBBE0E3, 0x333399, 0x009999, 0x99CC00}
-
-// schemeOf returns the colors of the ColorSchemeAtom c, nil for a damaged
-// one.
-func schemeOf(c record) []model.Color {
-	if len(c.Data) < 32 {
-		return nil
-	}
-	out := make([]model.Color, 8)
-	for i := range out {
-		b := c.Data[4*i:]
-		out[i] = model.Color(b[0])<<16 | model.Color(b[1])<<8 | model.Color(b[2])
-	}
-	return out
-}
-
-// masterScheme returns the color scheme of the master whose slide id is
-// id, nil for none: a main master, or a master of title slides.
-func (rd *reader) masterScheme(id uint32) []model.Color {
-	if s, ok := rd.schemes[id]; ok {
-		return s
-	}
-	var s []model.Color
-	if m, ok := rd.master(id); ok {
-		if c, ok := childInstance(m, rtColorSchemeAtom, 1); ok {
-			s = schemeOf(c)
-		}
-	}
-	rd.schemes[id] = s
-	return s
-}
-
 // The flags of a SlideAtom read, besides fMasterScheme.
 const fMasterBackground = 0x0004 // the slide shows the background of its master
 
@@ -148,6 +113,7 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 			geom, masterID, notesID, flags = binx.U32(c.Data, 0), binx.U32(c.Data, 12), binx.U32(c.Data, 16), binx.U16(c.Data, 20)
 			if rd.firstMaster == 0 {
 				rd.firstMaster = masterID
+				rd.setTheme()
 			}
 		case rtSlideShowSlideInfoAtom:
 			s.Hidden = binx.U16(c.Data, 10)&fHidden != 0
@@ -169,7 +135,7 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	if scheme == nil {
 		scheme = defaultScheme
 	}
-	sc := &scope{rd: rd, number: n, scheme: scheme, master: masterID, texts: e.texts, hf: hf, used: map[int]bool{}}
+	sc := &scope{rd: rd, number: n, scheme: rd.link(scheme), master: masterID, texts: e.texts, hf: hf, used: map[int]bool{}}
 	if hasDrawing {
 		s.Shapes = sc.drawing(drawing)
 	}
@@ -180,12 +146,12 @@ func (rd *reader) slide(n int, e listEntry) *model.Slide {
 	}
 	if m, ok := rd.master(masterID); ok && !own {
 		if dr, ok := m.Child(rtDrawing); ok {
-			// That of its master, when it is a picture or a color but
-			// white, as pptx reads them: the slide then looks as it does
-			// with a master of kells.
+			// That of its master, when it is a picture or another color than
+			// that of the theme, as pptx reads them: the slide then looks as
+			// it does with a master of kells.
 			var bg model.Slide
 			sc.background(dr, &bg)
-			if f := bg.Background; f.HasFill && !f.White() {
+			if f := bg.Background; f.HasFill && !f.Plain(rd.p.Theme.At(model.Background1)) {
 				s.Background = f
 			}
 		}
