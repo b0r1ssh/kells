@@ -24,6 +24,7 @@ type look struct {
 	wrap         model.Wrap
 	across, down model.Placement
 	text         model.TextFrame // of a text box, a rectangle or an ellipse
+	align        model.Align     // of its text that does not wrap, which goes past its edges from there
 	flipH, flipV bool            // of a picture
 	picture      PictureLook
 	effects      model.Effects
@@ -112,6 +113,9 @@ func lookOf(sh *model.Shape, inText bool) look {
 			l.kind = model.TextBoxShape
 		}
 		l.text = sh.Text
+		if sh.Text.NoWrap && len(sh.Paragraphs) > 0 {
+			l.align = model.ShapeParagraph(sh, sh.Paragraphs[0]).Format.Align.Value
+		}
 	}
 	if fontwork(sh) {
 		var c model.Color
@@ -355,6 +359,9 @@ func (g *Graphics) Write(x *xmlx.Writer) {
 		}
 		if l.kind == model.TextBoxShape || l.kind == model.DrawnShape {
 			writeTextFrame(x, l.kind, l.text)
+			if l.text.NoWrap && l.text.Direction == model.Horizontal {
+				x.Attr("draw:textarea-horizontal-align", textAligns[l.align])
+			}
 		}
 		l.picture.Write(x)
 		if m := Mirror(l.flipH, l.flipV); m != "" {
@@ -475,8 +482,8 @@ func AnchorType(sh *model.Shape) string {
 func writeTextFrame(x *xmlx.Writer, kind model.ShapeKind, f model.TextFrame) {
 	insets, anchor := model.TextLayout(&model.Shape{Kind: kind, Text: f})
 	x.Attr("draw:auto-grow-height", strconv.FormatBool(f.AutoFit == model.GrowShape))
-	if kind == model.TextBoxShape {
-		x.Attr("draw:auto-grow-width", "false")
+	if kind == model.TextBoxShape { // whose text wraps unless it grows
+		x.Attr("draw:auto-grow-width", strconv.FormatBool(f.NoWrap))
 	}
 	x.Attr("draw:textarea-vertical-align", [...]string{model.VAlignTop: "top", model.VAlignMiddle: "middle", model.VAlignBottom: "bottom"}[anchor])
 	if f.AutoFit == model.ShrinkText {

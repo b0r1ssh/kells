@@ -3,6 +3,7 @@ package odf
 import (
 	"encoding/xml"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/b0r1ssh/kells/internal/model"
@@ -89,5 +90,66 @@ func TestReadFrames(t *testing.T) {
 			}
 			return nil
 		})
+	}
+}
+
+// A text box wraps its text unless it widens with it, whatever its style says
+// of wrapping, which it says of the other shapes.
+func TestReadWrapping(t *testing.T) {
+	t.Parallel()
+
+	for properties, want := range map[string]map[model.ShapeKind]bool{
+		``:                            {model.TextBoxShape: false, model.DrawnShape: false},
+		`fo:wrap-option="no-wrap"`:    {model.TextBoxShape: false, model.DrawnShape: true},
+		`draw:auto-grow-width="true"`: {model.TextBoxShape: true, model.DrawnShape: false},
+		`fo:wrap-option="wrap" draw:auto-grow-width="false"`: {model.TextBoxShape: false, model.DrawnShape: false},
+	} {
+		styles := NewGraphicStyles(nil)
+		base, heir := &GraphicStyle{}, &GraphicStyle{Parent: "base"}
+		styles.Add("base", base)
+		styles.Add("heir", heir)
+		readIn(t, `<style:graphic-properties `+properties+`/>`, func(x *xmlx.Reader, se xml.StartElement) error { return base.ReadProperties(x, se, nil) })
+		for kind, noWrap := range want {
+			for _, name := range []string{"base", "heir"} {
+				sh := &model.Shape{Kind: kind}
+				if styles.Look(name).Apply(sh); sh.Text.NoWrap != noWrap {
+					t.Errorf("%s of a shape of kind %d, in %s: no wrap %v", properties, kind, name, sh.Text.NoWrap)
+				}
+			}
+		}
+	}
+}
+
+// Text that does not wrap goes past the edges of its shape from where it is
+// aligned, and a text box widens with it.
+func TestWriteWrapping(t *testing.T) {
+	t.Parallel()
+
+	const grows, fixed, noWrap, from = `draw:auto-grow-width="true"`, `draw:auto-grow-width="false"`, `fo:wrap-option="no-wrap"`, `draw:textarea-horizontal-align=`
+	right := []*model.Paragraph{{Format: model.ParagraphFormat{Align: model.Some(model.AlignRight)}}}
+	for _, tt := range []struct {
+		name       string
+		sh         model.Shape
+		wants, not []string
+	}{
+		{"a text box", model.Shape{Paragraphs: right}, []string{fixed}, []string{noWrap, from}},
+		{"a text box that does not wrap", model.Shape{Paragraphs: right, Text: model.TextFrame{NoWrap: true}}, []string{grows, noWrap, from + `"right"`}, nil},
+		{"a text box without text", model.Shape{Text: model.TextFrame{NoWrap: true}}, []string{grows, noWrap, from + `"left"`}, nil},
+		{"a text box of vertical text", model.Shape{Paragraphs: right, Text: model.TextFrame{NoWrap: true, Direction: model.Vertical}}, []string{grows, noWrap}, []string{from}},
+		{"a shape that does not wrap", model.Shape{Kind: model.DrawnShape, Paragraphs: []*model.Paragraph{{}}, Text: model.TextFrame{NoWrap: true}}, []string{noWrap, from + `"center"`}, []string{"auto-grow-width"}},
+	} {
+		g := NewGraphics(nil, "", false, &Pictures{})
+		g.Add(&tt.sh)
+		written := xmlOf(t, g.Write)
+		for _, want := range tt.wants {
+			if !strings.Contains(written, want) {
+				t.Errorf("%s has no %s:\n%s", tt.name, want, written)
+			}
+		}
+		for _, not := range tt.not {
+			if strings.Contains(written, not) {
+				t.Errorf("%s has %s:\n%s", tt.name, not, written)
+			}
+		}
 	}
 }

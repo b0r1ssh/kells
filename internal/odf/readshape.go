@@ -40,6 +40,7 @@ type GraphicStyle struct {
 	// grows to fit it or it shrinks, and its direction.
 	padding                          [4]model.Opt[int64]
 	vAlign, wrapOption, grow, shrink model.Opt[string]
+	growWidth                        model.Opt[string]
 	fitToSize, writingMode           model.Opt[string]
 	// The alignment, the color, itself not set for an automatic one, and the
 	// font of the text.
@@ -99,6 +100,7 @@ func (g *GraphicStyle) ReadProperties(x *xmlx.Reader, se xml.StartElement, other
 	opt(&g.vAlign, NSDraw, "textarea-vertical-align")
 	opt(&g.wrapOption, NSFO, "wrap-option")
 	opt(&g.grow, NSDraw, "auto-grow-height")
+	opt(&g.growWidth, NSDraw, "auto-grow-width")
 	opt(&g.shrink, NSStyle, "shrink-to-fit")
 	opt(&g.fitToSize, NSDraw, "fit-to-size")
 	opt(&g.writingMode, NSStyle, "writing-mode")
@@ -234,7 +236,7 @@ func (g *GraphicStyle) Inherit(base *GraphicStyle) {
 		{&g.strokeDash, &base.strokeDash}, {&g.join, &base.join}, {&g.cap, &base.cap}, {&g.fillGradient, &base.fillGradient},
 		{&g.fillImage, &base.fillImage}, {&g.repeat, &base.repeat},
 		{&g.opacity, &base.opacity}, {&g.opacityName, &base.opacityName}, {&g.strokeOpacity, &base.strokeOpacity},
-		{&g.imageOpacity, &base.imageOpacity}, {&g.clip, &base.clip},
+		{&g.imageOpacity, &base.imageOpacity}, {&g.clip, &base.clip}, {&g.growWidth, &base.growWidth},
 	} {
 		if !o.to.Set {
 			*o.to = *o.from
@@ -334,7 +336,7 @@ func (g GraphicStyle) Apply(sh *model.Shape) {
 	}
 	if sh.Kind == model.TextBoxShape || sh.Kind == model.DrawnShape {
 		own := sh.Text // the warp of the geometry of Fontwork, and a frame that grows
-		sh.Text = g.textFrame()
+		sh.Text = g.textFrame(sh)
 		sh.Text.Warp = own.Warp
 		if sh.Text.AutoFit == model.NoAutoFit {
 			sh.Text.AutoFit = own.AutoFit
@@ -684,7 +686,7 @@ func ReadImage(zr *zipx.Reader, sh *model.Shape, se xml.StartElement) error {
 
 // textFrame returns how g says the text sits in a shape, its unset fields
 // those of the shape's kind.
-func (g GraphicStyle) textFrame() model.TextFrame {
+func (g GraphicStyle) textFrame(sh *model.Shape) model.TextFrame {
 	var f model.TextFrame
 	if p := g.padding; p[0].Set || p[1].Set || p[2].Set || p[3].Set {
 		in := model.DefaultInsets
@@ -704,6 +706,9 @@ func (g GraphicStyle) textFrame() model.TextFrame {
 		f.Anchor = model.Some(model.VAlignBottom)
 	}
 	f.NoWrap = g.wrapOption.Value == "no-wrap"
+	if sh.Kind == model.TextBoxShape { // which wraps unless it grows
+		f.NoWrap = g.growWidth.Value == "true"
+	}
 	switch {
 	case g.shrink.Value == "true" || g.fitToSize.Value == "shrink-to-fit":
 		f.AutoFit = model.ShrinkText
