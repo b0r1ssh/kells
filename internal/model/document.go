@@ -157,6 +157,14 @@ func (p PageSetup) Resolved() PageSetup {
 	return p
 }
 
+// TextWidth returns the width of the text of the pages, that of one of its
+// columns.
+func (p PageSetup) TextWidth() int64 {
+	p = p.Resolved()
+	m, columns := p.Margins.Value, int64(p.Columns)
+	return (p.Width - m.Left - m.Right - (columns-1)*p.ColumnGap.Value) / columns
+}
+
 // Margins are the margins of a page, from its edges to the text.
 type Margins struct {
 	Top, Right, Bottom, Left int64

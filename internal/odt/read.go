@@ -49,7 +49,7 @@ type reader struct {
 	// The automatic styles of tables, rows, columns, cells and frames.
 	tables      map[string]tableStyle
 	rowFills    map[string]model.Opt[model.Color]
-	columns     map[string]int64 // the width of each column style, 0 for a relative one
+	columns     map[string]columnStyle
 	cells       map[string]*cellStyle
 	copied      int                // the paragraphs and runs of the cells repeated
 	graphics    *odf.GraphicStyles // of the drawings: named, automatic and default
@@ -63,15 +63,26 @@ type reader struct {
 	inHeader     bool // the text read is that of a header or a footer
 	watermarked  bool // the paragraph read holds the watermark
 	hides        bool // a style of the file hides its text
+	// spread gives the tables whose width depends on that of the text the
+	// widths of their columns.
+	spread []func(text int64)
 }
 
-// tableStyle is what the style of a table sets: its table:align, the fill
-// behind its rows, which are behind their cells, and what it starts on.
+// tableStyle is what the style of a table sets: its table:align, its width, a
+// length or a share of that of the text, at most all of it as LibreOffice
+// draws it, the fill behind its rows, which are behind their cells, and what
+// it starts on.
 type tableStyle struct {
 	align string
+	width int64
+	share float64
 	fill  model.Opt[model.Color]
 	start model.Break
 }
+
+// columnStyle is what the style of a column sets: its width, in EMU, and its
+// share of that of its table, among those of the others.
+type columnStyle struct{ width, share float64 }
 
 // cellStyle is what the style of a cell sets: its fill and borders, top,
 // left, bottom and right.
@@ -88,7 +99,7 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		zr: zr, d: &model.Document{}, theme: model.DefaultTheme, fonts: map[string]string{}, auto: map[string]*autoStyle{},
 		listStyles: map[string]*model.List{}, lists: map[string]*model.List{}, last: map[string]*model.List{},
 		outline: map[int]string{}, tables: map[string]tableStyle{}, rowFills: map[string]model.Opt[model.Color]{},
-		columns: map[string]int64{}, cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(zr),
+		columns: map[string]columnStyle{}, cells: map[string]*cellStyle{}, graphics: odf.NewGraphicStyles(zr),
 		pageLayouts: map[string]*pageLayout{}, masters: map[string]*masterPage{}, startMasters: map[string]string{}, master: "Standard",
 	}
 	// Properties damaged do not keep the document from being read, as
@@ -107,6 +118,9 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 		return nil, err
 	}
 	r.setPage()
+	for _, spread := range r.spread {
+		spread(r.d.Page.TextWidth())
+	}
 	r.d.LinkFonts(&r.theme)
 	r.d.SetTheme(r.theme)
 	odf.SettleLinks(r.d)
@@ -301,7 +315,7 @@ func (r *reader) readAutoStyles(x *xmlx.Reader) error {
 }
 
 // readObjectStyle reads the automatic style called n: of a table, its
-// alignment and fill; of a row, its fill; of a column, its width; of a
+// alignment, width and fill; of a row, its fill; of a column, its width; of a
 // cell, its fill and borders.
 func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 	return x.Children(func(se xml.StartElement) error {
@@ -311,12 +325,16 @@ func (r *reader) readObjectStyle(x *xmlx.Reader, n string) error {
 		}
 		switch se.Name {
 		case name(odf.NSStyle, "table-properties"):
-			r.tables[n] = tableStyle{align: attr(se, odf.NSTable, "align"), fill: fill, start: odf.ReadBreak(se).Value}
+			width, _ := odf.ParseLength(attr(se, odf.NSStyle, "width"))
+			r.tables[n] = tableStyle{
+				align: attr(se, odf.NSTable, "align"), width: width, share: min(share(attr(se, odf.NSStyle, "rel-width"), "%")/100, 1),
+				fill: fill, start: odf.ReadBreak(se).Value,
+			}
 		case name(odf.NSStyle, "table-row-properties"):
 			r.rowFills[n] = fill
 		case name(odf.NSStyle, "table-column-properties"):
 			w, _ := odf.ParseLength(attr(se, odf.NSStyle, "column-width"))
-			r.columns[n] = w
+			r.columns[n] = columnStyle{width: float64(w), share: share(attr(se, odf.NSStyle, "rel-column-width"), "*")}
 		case name(odf.NSStyle, "table-cell-properties"):
 			c := &cellStyle{fill: fill}
 			all, _ := odf.ParseBorder(attr(se, odf.NSFO, "border"))

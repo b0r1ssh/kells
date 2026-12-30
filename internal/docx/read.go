@@ -75,6 +75,9 @@ type reader struct {
 	// settingStyles the IDs of the styles the settings name, by setting.
 	keptSettings, keptStyles *opc.Fragments
 	settingStyles            map[string]string
+	// spread gives the tables whose width depends on that of the text the
+	// widths of their columns.
+	spread []func(text int64)
 }
 
 // Read reads the document of the package of src, a docx file: its
@@ -137,6 +140,9 @@ func (Codec) Read(src *codec.Source) (*model.Document, error) {
 	}
 	if err := r.readHeadersFooters(); err != nil {
 		return nil, err
+	}
+	for _, spread := range r.spread {
+		spread(r.d.Page.TextWidth())
 	}
 	for setting, id := range r.settingStyles {
 		names := r.styles

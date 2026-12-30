@@ -332,6 +332,65 @@ func TestTableOnNewPage(t *testing.T) {
 	}
 }
 
+// TestReadColumnWidths checks the widths of the columns of the tables of a
+// text 16 cm wide: the lengths they state, but on the margins, or their shares
+// of the table; none for columns alike over the whole text.
+func TestReadColumnWidths(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		table   string
+		columns [2]string
+		want    []int64 // in centimeters
+	}{
+		{`table:align="margins"`, [2]string{`style:rel-column-width="1*"`, `style:rel-column-width="1*"`}, nil},
+		{`table:align="margins"`, [2]string{`style:rel-column-width="16384*"`, `style:rel-column-width="49152*"`}, []int64{4, 12}},
+		{`table:align="margins" style:width="8cm"`, [2]string{`style:column-width="1cm" style:rel-column-width="1*"`, `style:column-width="1cm" style:rel-column-width="3*"`}, []int64{4, 12}},
+		{`table:align="margins"`, [2]string{`style:column-width="1cm"`, `style:column-width="3cm"`}, []int64{4, 12}},
+		{`table:align="left" style:rel-width="50%"`, [2]string{`style:rel-column-width="1*"`, `style:rel-column-width="1*"`}, []int64{4, 4}},
+		{`table:align="right" style:rel-width="75%"`, [2]string{`style:rel-column-width="1*"`, `style:rel-column-width="2*"`}, []int64{4, 8}},
+		{`table:align="left" style:rel-width="103%"`, [2]string{`style:rel-column-width="1*"`, `style:rel-column-width="3*"`}, []int64{4, 12}},
+		{`table:align="center" style:width="6cm" style:rel-width="75%"`, [2]string{`style:rel-column-width="1*"`, `style:rel-column-width="2*"`}, []int64{2, 4}},
+		{`table:align="left" style:width="6cm"`, [2]string{`style:column-width="1cm" style:rel-column-width="1*"`, `style:column-width="2cm" style:rel-column-width="1*"`}, []int64{1, 2}},
+		{`table:align="left" style:width="16cm"`, [2]string{`style:column-width="8cm"`, `style:column-width="8cm"`}, []int64{8, 8}},
+		{`table:align="margins"`, [2]string{`style:rel-column-width="1*"`, `style:column-width="1cm"`}, nil},
+		{`table:align="margins"`, [2]string{`style:rel-column-width="1"`, `style:rel-column-width="x*"`}, nil},
+	} {
+		styles := `<style:style style:name="T" style:family="table"><style:table-properties ` + tt.table + `/></style:style>`
+		table := `<table:table table:style-name="T">`
+		for i, c := range tt.columns {
+			styles += fmt.Sprintf(`<style:style style:name="T.%d" style:family="table-column"><style:table-column-properties %s/></style:style>`, i, c)
+			table += fmt.Sprintf(`<table:table-column table:style-name="T.%d"/>`, i)
+		}
+		// The cell repeated gives the table paragraphs of its own.
+		table += `<table:table-row><table:table-cell table:number-columns-repeated="2"><text:p>a</text:p></table:table-cell></table:table-row></table:table>`
+		want := slices.Clone(tt.want)
+		for i := range want {
+			want[i] *= 10 * model.Millimeter
+		}
+		if got := readContent(t, styles, table).Body[0].(*model.Table).ColumnWidths; !slices.Equal(got, want) || (got == nil) != (want == nil) {
+			t.Errorf("%s, columns of %s: widths %v, want %v", tt.table, strings.Join(tt.columns[:], " and "), got, want)
+		}
+	}
+}
+
+// TestReadHeaderColumnWidths checks that a table of a header, read before the
+// page of the document is known, has the widths of its columns too.
+func TestReadHeaderColumnWidths(t *testing.T) {
+	t.Parallel()
+
+	const cm = 10 * model.Millimeter
+	want := []int64{4 * cm, 12 * cm}
+	d := &model.Document{}
+	d.Headers[model.AllPages] = &model.HeaderFooter{Body: []model.Block{&model.Table{Cells: [][]model.TableCell{{{}, {}}}, ColumnWidths: want}}}
+	parts := partsOf(t, d)
+	change(t, parts, "styles.xml", `style:width="16cm" table:align="left"`, `table:align="margins"`,
+		`style:column-width="4cm"`, `style:rel-column-width="1*"`, `style:column-width="12cm"`, `style:rel-column-width="3*"`)
+	if got := documentOf(t, parts).Headers[model.AllPages].Body[0].(*model.Table).ColumnWidths; !slices.Equal(got, want) {
+		t.Errorf("widths %v, want %v", got, want)
+	}
+}
+
 // TestRepeatedCells checks that the cells and the rows a table repeats hold
 // paragraphs of their own, as many as the document may hold.
 func TestRepeatedCells(t *testing.T) {
