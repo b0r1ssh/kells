@@ -384,7 +384,7 @@ func TestCalculated(t *testing.T) {
 		f[4+14] = tt.flags
 		b := workbook(8, nil, func(pos []uint32) [][]byte { return [][]byte{boundSheetRec(pos[0], 0, sheetWorksheet, "A")} },
 			join(bof(8, 0x0010), f, eof()))
-		wb, _, err := readWith(compound(t, map[string][]byte{"Workbook": b, "\x05SummaryInformation": summary(tt.application)}), "")
+		wb, _, err := Read(compound(t, map[string][]byte{"Workbook": b, "\x05SummaryInformation": summary(tt.application)}), "")
 		if err != nil {
 			t.Fatal(err)
 		}

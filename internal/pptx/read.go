@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/errs"
 	"github.com/b0r1ssh/kells/internal/model"
@@ -42,11 +41,9 @@ type reader struct {
 	conns dml.Connections
 }
 
-// Read reads the presentation of the package of src, a pptx file: its
-// properties, the size of its slides and its slides, in order, with their
-// shapes.
-func (Codec) Read(src *codec.Source) (*model.Presentation, error) {
-	zr := src.Zip
+// Read reads the presentation of zr, a pptx file: its properties, the size
+// of its slides and its slides, in order, with their shapes.
+func Read(zr *zipx.Reader) (*model.Presentation, error) {
 	main, _, err := opc.MainPart(zr)
 	if err != nil {
 		return nil, err

@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -22,14 +21,10 @@ const (
 	ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
 
-// Codec reads and writes docx files: see [codec.Codec].
-type Codec struct{}
-
-// Write writes d to w as a docx file. opts.Dir is the folder of the file
+// Write writes d to w as a docx file. dir is the folder of the file
 // written, from which relative links to pictures become file URLs, or
 // empty when unknown: see [opc.LinkTarget].
-func (Codec) Write(w io.Writer, d *model.Document, opts codec.Options) error {
-	dir := opts.Dir
+func Write(w io.Writer, d *model.Document, dir string) error {
 	props, rels := opc.Properties(&d.Meta)
 	num := numberingOf(d)
 	dr := newDrawings(dir, d, num)

@@ -5,7 +5,6 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -14,14 +13,11 @@ import (
 // formatName names odt in the parts a document keeps of its file.
 const formatName = "odt"
 
-// Codec reads and writes odt files: see [codec.Codec].
-type Codec struct{}
-
 // Write writes d to w as an odt file, with the files d keeps of the odt
 // file it was read from. Its tables of a style are drawn: Writer shows the
 // template of a table only once it applies it, which it then does to all of
 // its cells, over what they set.
-func (Codec) Write(w io.Writer, d *model.Document, _ codec.Options) error {
+func Write(w io.Writer, d *model.Document) error {
 	d = d.Drawn()
 	sh := newShared(d)
 	body := newText(d, d.Body, false, sh)

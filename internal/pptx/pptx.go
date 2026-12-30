@@ -6,7 +6,6 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/dml"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
@@ -54,19 +53,15 @@ const (
 	viewPropsXML = xmlx.Declaration + `<p:viewPr` + namespaces + `><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>`
 )
 
-// Codec reads and writes pptx files: see [codec.Codec].
-type Codec struct{}
-
-// Write writes p to w as a pptx file. opts.Dir is the folder of the file
+// Write writes p to w as a pptx file. dir is the folder of the file
 // written, from which relative links to pictures become file URLs, or
 // empty when unknown: see [opc.LinkTarget]. A presentation read from a
 // pptx file keeps its masters, layouts and themes, which Write copies in
 // place of those of kells, each slide on its layout.
-func (Codec) Write(w io.Writer, p *model.Presentation, opts codec.Options) error {
+func Write(w io.Writer, p *model.Presentation, dir string) error {
 	if p.Original.Of(formatName) == nil {
 		p = p.InOneTheme() // that of kells
 	}
-	dir := opts.Dir
 	props, rels := opc.Properties(&p.Meta)
 	// The relationships of the slides, and their pictures.
 	var m media

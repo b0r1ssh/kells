@@ -5,7 +5,6 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/odf"
 	"github.com/b0r1ssh/kells/internal/xmlx"
@@ -19,12 +18,9 @@ const (
 // formatName names odp in the parts a presentation keeps of its file.
 const formatName = "odp"
 
-// Codec reads and writes odp files: see [codec.Codec].
-type Codec struct{}
-
 // Write writes p to w as an odp file, of one master and one theme, with the
 // files p keeps of the odp file it was read from.
-func (Codec) Write(w io.Writer, p *model.Presentation, _ codec.Options) error {
+func Write(w io.Writer, p *model.Presentation) error {
 	p = p.InOneTheme()
 	pics := picturesOf(p)
 	graphics := newGraphicStyles(p, pics)

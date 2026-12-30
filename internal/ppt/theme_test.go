@@ -51,7 +51,7 @@ func TestReadTheme(t *testing.T) {
 	read := func(first []byte) *model.Presentation {
 		t.Helper()
 		doc := document(4320, 1, fonts, slideListOf(0, persistAtom(2, 256), persistAtom(3, 257), persistAtom(4, 258)), slideListOf(1, persistAtom(5, main), persistAtom(6, second)))
-		p, _, err := readWith(compound(t, builtFile(doc, [][]byte{
+		p, _, err := Read(compound(t, builtFile(doc, [][]byte{
 			slide(main, fMasterScheme|fMasterBackground, shapes()), slide(second, fMasterScheme|fMasterBackground, shapes()), slide(main, 0, schemeAtom(other...), shapes()),
 		}, [][]byte{first, master(other)})), "")
 		if err != nil {
@@ -144,7 +144,7 @@ func TestFontsOfTableStyle(t *testing.T) {
 		master := append([][]byte{drawing(), rec(rtRoundTripTheme, 0, packed(t, themePart, dml.ThemeXML(nil, dml.DefaultColorMap)))}, tt.master...)
 		doc := document(4320, 1, rec(rtEnvironment, 0, rec(rtFontCollection, 0, fontAtom("Georgia"))), slideListOf(0, persistAtom(2, 256)), slideListOf(1, persistAtom(3, main)),
 			rec(rtRoundTripTableStyles, 0, packed(t, tableStylesPart, styles)))
-		p, _, err := readWith(compound(t, builtFile(doc, [][]byte{slide(main, 0, drawing())}, [][]byte{rec(rtMainMaster, 0, master...)})), "")
+		p, _, err := Read(compound(t, builtFile(doc, [][]byte{slide(main, 0, drawing())}, [][]byte{rec(rtMainMaster, 0, master...)})), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func TestReadNoTheme(t *testing.T) {
 	} {
 		doc := document(4320, 1, slideListOf(0, persistAtom(2, 256)), slideListOf(1, persistAtom(3, main)))
 		box := shape(1, 0, anchor(0, 0, 100, 100), props(0x0181, 0x08000004))
-		p, _, err := readWith(compound(t, builtFile(doc, [][]byte{slide(main, fMasterScheme, drawing(box))}, [][]byte{tt.master})), "")
+		p, _, err := Read(compound(t, builtFile(doc, [][]byte{slide(main, fMasterScheme, drawing(box))}, [][]byte{tt.master})), "")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"testing"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
@@ -103,7 +102,7 @@ func seedTableStyles() model.TableStyles {
 // panic or hang.
 func FuzzRead(f *testing.F) {
 	var b bytes.Buffer
-	if err := (Codec{}).Write(&b, seedPresentation(), codec.Options{}); err != nil {
+	if err := Write(&b, seedPresentation(), ""); err != nil {
 		f.Fatal(err)
 	}
 	seed, err := zipx.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()), zipx.Limits{})
@@ -158,10 +157,10 @@ func FuzzRead(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := Codec{}.Read(&codec.Source{Zip: zr})
+		p, err := Read(zr)
 		if err != nil {
 			return // errors are expected: only panics and hangs fail
 		}
-		_ = Codec{}.Write(io.Discard, p, codec.Options{})
+		_ = Write(io.Discard, p, "")
 	})
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/zipx"
 )
@@ -16,7 +15,7 @@ func partsOf(t *testing.T, wb *model.Workbook) map[string]string {
 	t.Helper()
 
 	var b bytes.Buffer
-	if err := (Codec{}).Write(&b, wb, codec.Options{}); err != nil {
+	if err := Write(&b, wb); err != nil {
 		t.Fatal(err)
 	}
 	zr, err := zipx.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()), zipx.Limits{})
@@ -52,7 +51,7 @@ func bookOf(t *testing.T, parts map[string]string) *model.Workbook {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wb, err := Codec{}.Read(&codec.Source{Zip: zr})
+	wb, err := Read(zr)
 	if err != nil {
 		t.Fatal(err)
 	}

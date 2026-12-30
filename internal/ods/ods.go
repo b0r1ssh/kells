@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/formula"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/numfmt"
@@ -17,11 +16,8 @@ import (
 	"github.com/b0r1ssh/kells/internal/xmlx"
 )
 
-// Codec reads and writes ods files: see [codec.Codec].
-type Codec struct{}
-
 // Write writes wb to w as an ods file.
-func (Codec) Write(w io.Writer, wb *model.Workbook, _ codec.Options) error {
+func Write(w io.Writer, wb *model.Workbook) error {
 	original := wb.Sheets
 	if len(original) == 0 {
 		original = []*model.Sheet{{Name: model.DefaultSheetName}}

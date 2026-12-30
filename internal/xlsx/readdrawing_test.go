@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/b0r1ssh/kells/internal/codec"
 	"github.com/b0r1ssh/kells/internal/model"
 	"github.com/b0r1ssh/kells/internal/opc"
 	"github.com/b0r1ssh/kells/internal/zipx"
@@ -230,7 +229,7 @@ func TestLinkedPictures(t *testing.T) {
 	full := opc.LinkTarget(target, dir)
 	for _, tt := range []struct{ dir, want string }{{"", target}, {dir, full}} {
 		var b bytes.Buffer
-		if err := (Codec{}).Write(&b, book, codec.Options{Dir: tt.dir}); err != nil {
+		if err := Write(&b, book, tt.dir); err != nil {
 			t.Fatal(err)
 		}
 		zr, err := zipx.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()), zipx.Limits{})
@@ -248,7 +247,7 @@ func TestLinkedPictures(t *testing.T) {
 		if want := []string{opc.RelHyperlink + " " + target, opc.RelImage + " " + tt.want}; !slices.Equal(got, want) {
 			t.Errorf("from %q, the relationships %q, want %q", tt.dir, got, want)
 		}
-		wb, err := Codec{}.Read(&codec.Source{Zip: zr})
+		wb, err := Read(zr)
 		if err != nil {
 			t.Fatal(err)
 		}
